@@ -9,6 +9,7 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Wand2,
   Wind,
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../types/editor';
@@ -24,6 +25,7 @@ interface ContextMenuProps {
   onOpenMotion: () => void;
   onCopyTailwindDeltas: () => void;
   onCopyComputedTailwind: () => void;
+  onCopyDesignPrompt: () => void;
   onCopySelector: () => void;
   onCopyComponentInfo: () => void;
   onResetElement: () => void;
@@ -42,6 +44,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onOpenMotion,
   onCopyTailwindDeltas,
   onCopyComputedTailwind,
+  onCopyDesignPrompt,
   onCopySelector,
   onCopyComponentInfo,
   onResetElement,
@@ -143,6 +146,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       >
         <Wind className="h-3.5 w-3.5" />
         <span>Copy Computed Tailwind</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => run(onCopyDesignPrompt)}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-violet hover:text-white"
+      >
+        <Wand2 className="h-3.5 w-3.5 text-figma-violet" />
+        <span>Copy AI Design Prompt</span>
       </button>
 
       <button

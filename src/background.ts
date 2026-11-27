@@ -155,6 +155,16 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         break;
       }
 
+      case 'CAPTURE_TAB': {
+        try {
+          const dataUrl = await chrome.tabs.captureVisibleTab({ format: 'png' });
+          sendResponse({ ok: true, dataUrl });
+        } catch (err) {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Capture failed' });
+        }
+        break;
+      }
+
       case 'PUSH_TO_MCP': {
         try {
           const res = await fetch(message.endpoint, {

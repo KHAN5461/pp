@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Copy, Check, Send, Code2, RotateCcw, X, Wifi } from 'lucide-react';
+import { Camera, Copy, Check, Send, Code2, RotateCcw, X, Wifi } from 'lucide-react';
 import type { EditSession, ExtensionMessage } from '../../types/editor';
-import { compileAgentJson, generateTailwindCssPatch } from '../../utils/jsonCompiler';
+import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 
 interface ExportModalProps {
   edits: EditSession[];
@@ -12,16 +12,40 @@ interface ExportModalProps {
 export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, onClose }) => {
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
+  const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
   const [copied, setCopied] = useState(false);
   const [bridgeStatus, setBridgeStatus] = useState<{ state: 'idle' | 'sending' | 'ok' | 'error'; msg?: string }>({
     state: 'idle',
   });
 
-  const manifest = compileAgentJson(edits, window.location.href, {
-    width: window.innerWidth,
-    height: window.innerHeight,
-  });
+  const manifest = compileAgentJson(
+    edits,
+    window.location.href,
+    {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    },
+    stack
+  );
+
+  const handleScreenshot = () => {
+    if (!chrome.runtime?.id) return;
+    chrome.runtime.sendMessage(
+      { type: 'CAPTURE_TAB' } satisfies ExtensionMessage,
+      (res?: { ok?: boolean; dataUrl?: string; error?: string }) => {
+        if (res?.ok && res.dataUrl) {
+          const a = document.createElement('a');
+          a.href = res.dataUrl;
+          a.download = `morph-snapshot-${Date.now()}.png`;
+          a.click();
+          setBridgeStatus({ state: 'ok', msg: 'Downloaded viewport PNG snapshot.' });
+        } else {
+          setBridgeStatus({ state: 'error', msg: res?.error || 'Could not capture screenshot.' });
+        }
+      }
+    );
+  };
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
   const patchText = generateTailwindCssPatch(edits);
@@ -124,6 +148,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, on
 
           {viewMode === 'json' && (
             <div className="flex items-center gap-3 text-[10px] text-ink-muted">
+              <select
+                value={stack}
+                onChange={(e) => setStack(e.target.value as TargetStack)}
+                title="Target Stack Instruction"
+                className="rounded bg-surface-input px-2 py-1 text-[10px] text-ink outline-none"
+              >
+                <option value="react-tailwind">React + Tailwind</option>
+                <option value="nextjs-framer">Next.js + Framer</option>
+                <option value="shadcn">shadcn/ui</option>
+              </select>
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="checkbox"
@@ -180,6 +214,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, on
           </button>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleScreenshot}
+              title="Download PNG screenshot for multimodal AI"
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+            >
+              <Camera className="h-3.5 w-3.5 text-figma-violet" />
+              PNG
+            </button>
             <button
               type="button"
               onClick={handlePushWs}

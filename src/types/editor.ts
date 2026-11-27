@@ -210,5 +210,6 @@ export type ExtensionMessage =
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
+  | { type: 'CAPTURE_TAB' }
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest }
   | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest };

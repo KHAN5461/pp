@@ -97,10 +97,22 @@ export function buildFramerMotionHint(motion: MotionSpec): string {
   }
 }
 
+export type TargetStack = 'react-tailwind' | 'nextjs-framer' | 'shadcn';
+
+const STACK_INSTRUCTIONS: Record<TargetStack, string> = {
+  'react-tailwind':
+    'Apply these layout, styling, and motion updates to the corresponding React components. Prefer existing Tailwind CSS utility classes.',
+  'nextjs-framer':
+    'Apply these updates to the Next.js React components using Tailwind CSS and Framer Motion (useScroll/useTransform for scroll-linked specs).',
+  shadcn:
+    'Apply these updates to the shadcn/ui + Tailwind CSS components, preserving existing design tokens, cn() utilities, and Radix primitives.',
+};
+
 export function compileAgentJson(
   edits: EditSession[],
   url: string,
-  viewport: { width: number; height: number }
+  viewport: { width: number; height: number },
+  stack: TargetStack = 'react-tailwind'
 ): AgentJsonManifest {
   const activeEdits = edits.filter((e) => e.enabled);
 
@@ -110,8 +122,7 @@ export function compileAgentJson(
       url,
       viewport,
     },
-    global_instruction:
-      'Apply these layout, styling, and motion updates to the corresponding React components. Prefer existing Tailwind classes.',
+    global_instruction: STACK_INSTRUCTIONS[stack],
     edits: activeEdits.map((edit, idx) => {
       const id = `edit_${String(idx + 1).padStart(2, '0')}`;
       return {

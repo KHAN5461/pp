@@ -927,10 +927,32 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   </div>
                 )}
 
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
                     <MessageSquare className="h-3 w-3 text-ink-subtle" />
                     <span>Intent Note</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: 'Responsive', note: 'Make responsive on mobile' },
+                      { label: 'Center', note: 'Center horizontally and vertically' },
+                      { label: 'Hover Lift', note: 'Add smooth hover elevation' },
+                      { label: 'Contrast', note: 'Improve text contrast & readability' },
+                      { label: 'Glass', note: 'Apply subtle glassmorphism' },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => {
+                          const cur = activeEdit?.userIntentNote?.trim() ?? '';
+                          const next = cur ? `${cur}; ${chip.note}` : chip.note;
+                          onNoteChange(next);
+                        }}
+                        className="rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted transition hover:bg-figma-blue hover:text-white"
+                      >
+                        + {chip.label}
+                      </button>
+                    ))}
                   </div>
                   <textarea
                     rows={2}
@@ -939,7 +961,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     onChange={(e) => onNoteChange(e.target.value)}
                     className="w-full resize-none rounded-md bg-surface-input px-2 py-1.5 text-[11px] text-ink placeholder-ink-subtle outline-none focus:ring-1 focus:ring-figma-blue"
                   />
-                </label>
+                </div>
               </div>
             )}
           </div>

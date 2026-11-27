@@ -427,6 +427,25 @@ const EditorApp: React.FC = () => {
     [showToast]
   );
 
+  const handleCopyDesignPrompt = useCallback(
+    async (node: FiberNodeInfo) => {
+      const tw = extractComputedTailwind(node.computedBox, snapToScale);
+      const b = node.computedBox;
+      const prompt = [
+        `Recreate this React + Tailwind component (<${node.componentName} />):`,
+        `- Size: ${Math.round(b.rect.width)}x${Math.round(b.rect.height)}px`,
+        tw ? `- Tailwind utilities: \`${tw}\`` : null,
+        `- Colors: bg \`${b.backgroundColor}\`, text \`${b.color}\``,
+        node.textContent ? `- Sample text: "${node.textContent}"` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      await navigator.clipboard.writeText(prompt);
+      showToast('Copied AI Design Prompt');
+    },
+    [snapToScale, showToast]
+  );
+
   const handleResize = (width: string, height: string, transient = false) => {
     upsertEditForSelected(
       (cur) => ({
@@ -935,6 +954,7 @@ const EditorApp: React.FC = () => {
               onOpenMotion={() => setShowTimeline(true)}
               onCopyTailwindDeltas={handleCopyTailwind}
               onCopyComputedTailwind={() => handleCopyComputedTailwind(contextMenu.node)}
+              onCopyDesignPrompt={() => handleCopyDesignPrompt(contextMenu.node)}
               onCopySelector={() => handleCopySelector(contextMenu.node)}
               onCopyComponentInfo={() => handleCopyComponentInfo(contextMenu.node)}
               onResetElement={handleResetSelected}
