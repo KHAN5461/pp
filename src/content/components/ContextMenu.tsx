@@ -4,7 +4,9 @@ import {
   Braces,
   Code2,
   Copy,
+  CopyPlus,
   Diamond,
+  MessageSquarePlus,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -23,6 +25,8 @@ interface ContextMenuProps {
   onEditText: () => void;
   onSelectParent: () => void;
   onOpenMotion: () => void;
+  onDuplicate: () => void;
+  onFocusComment: () => void;
   onCopyTailwindDeltas: () => void;
   onCopyComputedTailwind: () => void;
   onCopyDesignPrompt: () => void;
@@ -42,6 +46,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onEditText,
   onSelectParent,
   onOpenMotion,
+  onDuplicate,
+  onFocusComment,
   onCopyTailwindDeltas,
   onCopyComputedTailwind,
   onCopyDesignPrompt,
@@ -123,6 +129,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           Motion &amp; Scroll
         </span>
         <kbd className="font-mono text-[9px] opacity-70">M</kbd>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => run(onFocusComment)}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+      >
+        <MessageSquarePlus className="h-3.5 w-3.5" />
+        <span>Add Comment for Agent</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => run(onDuplicate)}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+      >
+        <CopyPlus className="h-3.5 w-3.5" />
+        <span>Duplicate Element</span>
       </button>
 
       <div className="my-1 h-px bg-surface-border" />

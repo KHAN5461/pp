@@ -130,13 +130,21 @@ export interface EditTarget {
   props_context: Record<string, unknown>;
 }
 
+export interface ElementComment {
+  id: string;
+  text: string;
+  createdAt: number;
+}
+
 export interface EditSession {
   id: string;
   vreId: string;
   enabled: boolean;
   deleted?: boolean;
+  duplicated?: boolean;
   target: EditTarget;
   userIntentNote: string;
+  comments?: ElementComment[];
   textDelta?: { before: string; after: string } | null;
   styleDeltas: StyleDelta[];
   layoutReorder: LayoutReorder | null;
@@ -155,9 +163,10 @@ export interface AgentJsonManifest {
   global_instruction: string;
   edits: Array<{
     id: string;
-    action?: 'modify' | 'delete';
+    action?: 'modify' | 'delete' | 'duplicate';
     target: EditTarget;
     user_intent_note: string;
+    comments?: Array<{ text: string; created_at: string }>;
     text_delta?: { before: string; after: string } | null;
     style_deltas: Array<{
       property: string;
@@ -200,6 +209,10 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SCRUB_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; easing: string; progress: number | null }
   | { source: 'morph-content-script'; type: 'SET_SCROLL_PREVIEW'; enabled: boolean; vreId: string; keyframes: KeyframeStop[]; easing: string; mode: 'view' | 'page' }
   | { source: 'morph-content-script'; type: 'SET_WIREFRAME'; enabled: boolean }
+  | { source: 'morph-content-script'; type: 'SET_VIEWPORT'; width: number | null }
+  | { source: 'morph-content-script'; type: 'SET_COMPARE'; active: boolean }
+  | { source: 'morph-content-script'; type: 'DUPLICATE_ELEMENT'; vreId: string }
+  | { source: 'morph-content-script'; type: 'LOAD_FONT'; fontFamily: string }
   | { source: 'morph-content-script'; type: 'REHYDRATE_TARGETS'; targets: Array<{ vreId: string; selector: string; text?: string }> }
   | { source: 'morph-content-script'; type: 'REVERT_ALL' };
 

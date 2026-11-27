@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '../tailwindMapper';
 import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
+import { getContrastRatio } from '../contrast';
 import type { ComputedBox, EditSession } from '../../types/editor';
 
 const mockBox: ComputedBox = {
@@ -147,5 +148,18 @@ describe('jsonCompiler', () => {
     expect(fmHint).toContain('useScroll');
     expect(fmHint).toContain('useTransform');
     expect(cssHint).toContain('animation-timeline: view()');
+  });
+
+  it('computes WCAG contrast ratio and includes comments in JSON manifest', () => {
+    const res = getContrastRatio('#0f172a', '#ffffff');
+    expect(res?.label).toBe('AAA');
+    expect(res?.ratio).toBeGreaterThan(10);
+
+    const withComment: EditSession = {
+      ...sampleEdit,
+      comments: [{ id: 'c1', text: 'Make this sticky on scroll', createdAt: 1700000000000 }],
+    };
+    const manifest = compileAgentJson([withComment], 'http://localhost:3000', { width: 1280, height: 800 });
+    expect(manifest.edits[0].comments?.[0].text).toBe('Make this sticky on scroll');
   });
 });

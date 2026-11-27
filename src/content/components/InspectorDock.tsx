@@ -25,11 +25,14 @@ import {
   Link2,
   Maximize2,
   MessageSquare,
+  Mic,
   Palette,
   PanelLeft,
   PanelRight,
+  Pipette,
   RotateCcw,
   Scan,
+  Send,
   Sliders,
   Sparkles,
   Square,
@@ -39,6 +42,7 @@ import {
 } from 'lucide-react';
 import type { EditSession, FiberNodeInfo } from '../../types/editor';
 import { SHADOW_PRESETS } from '../../utils/tailwindMapper';
+import { getContrastRatio } from '../../utils/contrast';
 
 interface InspectorDockProps {
   selectedNode: FiberNodeInfo | null;
@@ -47,7 +51,10 @@ interface InspectorDockProps {
   dockSide: 'left' | 'right';
   onChangeDockSide: (side: 'left' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
+  onLoadFont: (fontFamily: string) => void;
   onTextChange: (text: string) => void;
+  onAddComment: (text: string) => void;
+  onRemoveComment: (commentId: string) => void;
   onStartInlineEdit: () => void;
   onSelectParent: () => void;
   onOpenMotion: () => void;
@@ -94,7 +101,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   dockSide,
   onChangeDockSide,
   onStyleChange,
+  onLoadFont,
   onTextChange,
+  onAddComment,
+  onRemoveComment,
   onStartInlineEdit,
   onSelectParent,
   onOpenMotion,
@@ -111,6 +121,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
   const [pos, setPos] = useState({ x: Math.max(12, window.innerWidth - 280), y: 12 });
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
 
@@ -221,8 +233,51 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
     }
   };
 
+  const handleEyedropper = async (prop: string) => {
+    const EyeDropperCtor = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } })
+      .EyeDropper;
+    if (!EyeDropperCtor) return;
+    try {
+      const res = await new EyeDropperCtor().open();
+      if (res?.sRGBHex) onStyleChange(prop, res.sRGBHex);
+    } catch {
+      // User cancelled eyedropper
+    }
+  };
+
+  const handleVoiceNote = () => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec || isListening) return;
+    const rec = new SpeechRec() as {
+      lang: string;
+      interimResults: boolean;
+      onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+    };
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    setIsListening(true);
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript;
+      if (transcript) {
+        const cur = activeEdit?.userIntentNote?.trim() ?? '';
+        onNoteChange(cur ? `${cur}; ${transcript}` : transcript);
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    rec.start();
+  };
+
   const activeCount = edits.filter((e) => e.enabled).length;
   const stackEdits = edits.slice().reverse();
+  const contrast = selectedNode ? getContrastRatio(getVal('color'), getVal('backgroundColor')) : null;
+  const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
 
   return (
     <div
@@ -558,11 +613,25 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   </div>
                 </div>
 
-                {/* Fill & Text Color Swatches */}
+                {/* Fill & Text Color Swatches + WCAG Contrast Badge + Eyedropper */}
                 <div className="space-y-2 p-3">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                    <Palette className="h-3 w-3 text-ink-subtle" />
-                    <span>Fill &amp; Stroke</span>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <Palette className="h-3 w-3 text-ink-subtle" />
+                      <span>Fill &amp; Stroke</span>
+                    </div>
+                    {contrast && (
+                      <span
+                        title={`WCAG contrast ratio: ${contrast.ratio}:1`}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                          contrast.label === 'Fail'
+                            ? 'bg-figma-red/15 text-figma-red'
+                            : 'bg-figma-green/15 text-figma-green'
+                        }`}
+                      >
+                        {contrast.ratio}:1 · {contrast.label}
+                      </span>
+                    )}
                   </div>
                   {[
                     { label: 'Fill', prop: 'backgroundColor' },
@@ -587,6 +656,16 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                             onChange={(e) => onStyleChange(prop, e.target.value)}
                             className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
                           />
+                          {hasEyeDropper && (
+                            <button
+                              type="button"
+                              onClick={() => handleEyedropper(prop)}
+                              title="Pick color from page"
+                              className="shrink-0 rounded p-0.5 text-ink-subtle hover:text-figma-blue"
+                            >
+                              <Pipette className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -627,12 +706,30 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   </div>
                 </div>
 
-                {/* Typography */}
+                {/* Typography + Google Fonts Previewer */}
                 <div className="space-y-1.5 p-3">
                   <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
                     <Type className="h-3 w-3 text-ink-subtle" />
                     <span>Typography</span>
                   </div>
+                  <select
+                    value={getVal('fontFamily', '')}
+                    onChange={(e) => {
+                      const font = e.target.value;
+                      if (font) {
+                        onLoadFont(font);
+                        onStyleChange('fontFamily', `'${font}', sans-serif`);
+                      }
+                    }}
+                    className="w-full rounded-md bg-surface-input px-2 py-1 text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  >
+                    <option value="">Font Family (Current)</option>
+                    {['Inter', 'Geist', 'Plus Jakarta Sans', 'Space Grotesk', 'JetBrains Mono'].map((f) => (
+                      <option key={f} value={f} className="bg-surface text-ink">
+                        {f}
+                      </option>
+                    ))}
+                  </select>
                   <div className="grid grid-cols-2 gap-1.5">
                     <label
                       title="Font Size (↑/↓ to adjust)"
@@ -928,9 +1025,21 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 )}
 
                 <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                    <MessageSquare className="h-3 w-3 text-ink-subtle" />
-                    <span>Intent Note</span>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <MessageSquare className="h-3 w-3 text-ink-subtle" />
+                      <span>Intent Note</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleVoiceNote}
+                      title="Voice-to-Intent (SpeechRecognition)"
+                      className={`rounded p-1 transition ${
+                        isListening ? 'animate-pulse bg-figma-red text-white' : 'text-ink-subtle hover:text-figma-blue'
+                      }`}
+                    >
+                      <Mic className="h-3 w-3" />
+                    </button>
                   </div>
                   <div className="flex flex-wrap gap-1">
                     {[
@@ -961,6 +1070,58 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     onChange={(e) => onNoteChange(e.target.value)}
                     className="w-full resize-none rounded-md bg-surface-input px-2 py-1.5 text-[11px] text-ink placeholder-ink-subtle outline-none focus:ring-1 focus:ring-figma-blue"
                   />
+                </div>
+
+                {/* Element Comments for AI Agent */}
+                <div className="space-y-1.5 border-t border-surface-border pt-2.5">
+                  <div className="text-[10px] font-semibold text-ink-muted">
+                    Comments ({activeEdit?.comments?.length ?? 0})
+                  </div>
+                  {activeEdit?.comments && activeEdit.comments.length > 0 && (
+                    <div className="max-h-24 space-y-1 overflow-y-auto">
+                      {activeEdit.comments.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-start justify-between gap-1.5 rounded bg-surface-elevated px-2 py-1 text-[10px] text-ink-muted"
+                        >
+                          <span className="break-words">{c.text}</span>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveComment(c.id)}
+                            className="shrink-0 text-ink-subtle hover:text-figma-red"
+                          >
+                            <Trash2 className="h-2.5 w-2.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      placeholder="Add comment for agent..."
+                      value={commentDraft}
+                      onChange={(e) => setCommentDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && commentDraft.trim()) {
+                          onAddComment(commentDraft.trim());
+                          setCommentDraft('');
+                        }
+                      }}
+                      className="flex-1 rounded-md bg-surface-input px-2 py-1 text-[10px] text-ink placeholder-ink-subtle outline-none focus:ring-1 focus:ring-figma-blue"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!commentDraft.trim()) return;
+                        onAddComment(commentDraft.trim());
+                        setCommentDraft('');
+                      }}
+                      className="rounded-md bg-figma-blue p-1 text-white hover:bg-figma-blueHover"
+                    >
+                      <Send className="h-3 w-3" />
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

@@ -1,15 +1,17 @@
-import React, { useState } from 'react';
-import { Camera, Copy, Check, Send, Code2, RotateCcw, X, Wifi } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Camera, Copy, Check, Download, Send, Code2, RotateCcw, Upload, X, Wifi } from 'lucide-react';
 import type { EditSession, ExtensionMessage } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 
 interface ExportModalProps {
   edits: EditSession[];
+  onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
   onClose: () => void;
 }
 
-export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, onClose }) => {
+export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession, onRevertAll, onClose }) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
@@ -28,6 +30,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, on
     },
     stack
   );
+
+  const handleDownloadSession = () => {
+    const blob = new Blob([JSON.stringify(edits, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `session-${Date.now()}.morph.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBridgeStatus({ state: 'ok', msg: 'Exported shareable .morph.json session.' });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (Array.isArray(parsed)) {
+        onImportSession(parsed as EditSession[]);
+        setBridgeStatus({ state: 'ok', msg: `Imported ${parsed.length} edit(s) from ${file.name}.` });
+      }
+    } catch {
+      setBridgeStatus({ state: 'error', msg: 'Invalid .morph.json session file.' });
+    }
+  };
 
   const handleScreenshot = () => {
     if (!chrome.runtime?.id) return;
@@ -213,7 +240,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, on
             Revert Live DOM
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.morph.json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Import .morph.json session"
+              className="flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+            >
+              <Upload className="h-3 w-3" />
+              Import
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSession}
+              title="Download shareable .morph.json"
+              className="flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+            >
+              <Download className="h-3 w-3" />
+              .morph.json
+            </button>
             <button
               type="button"
               onClick={handleScreenshot}

@@ -1,16 +1,18 @@
 import React, { useRef, useState } from 'react';
-import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy } from 'lucide-react';
-import type { FiberNodeInfo, LayoutReorder } from '../../types/editor';
+import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
+import type { ElementComment, FiberNodeInfo, LayoutReorder } from '../../types/editor';
 
 interface CanvasOverlayProps {
   hoveredNode: FiberNodeInfo | null;
   selectedNode: FiberNodeInfo | null;
+  comments: ElementComment[];
   hasTailwindDeltas: boolean;
   onSelectBreadcrumb: (vreId: string) => void;
   onResize: (width: string, height: string, transient?: boolean) => void;
   onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
   onFlexReorder: (reorder: LayoutReorder, orderCss: string) => void;
   onStartInlineEdit: () => void;
+  onAddComment: (text: string) => void;
   onCopyTailwind: () => void;
   onDeleteSelected: () => void;
   onGestureStart: () => void;
@@ -43,18 +45,22 @@ const HANDLE_POSITIONS: Record<ResizeDir, React.CSSProperties> = {
 export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   hoveredNode,
   selectedNode,
+  comments,
   hasTailwindDeltas,
   onSelectBreadcrumb,
   onResize,
   onMoveOffset,
   onFlexReorder,
   onStartInlineEdit,
+  onAddComment,
   onCopyTailwind,
   onDeleteSelected,
   onGestureStart,
 }) => {
   const [dragMode, setDragMode] = useState<'transform' | 'flex_grid'>('transform');
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [commentDraft, setCommentDraft] = useState('');
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -337,6 +343,22 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setCommentOpen((v) => !v);
+                }}
+                title="Add comment for AI agent (C)"
+                className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                  commentOpen || comments.length > 0
+                    ? 'bg-figma-blue/15 text-figma-blue'
+                    : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+                }`}
+              >
+                <MessageSquarePlus className="h-3 w-3" />
+                <span>{comments.length > 0 ? comments.length : 'Comment'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
                   onDeleteSelected();
                 }}
                 title="Delete / Hide element (Del)"
@@ -346,6 +368,77 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 <span>Delete</span>
               </button>
             </div>
+
+            {/* Canvas Comment Pin + Inline Popover */}
+            {comments.length > 0 && !commentOpen && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCommentOpen(true);
+                }}
+                title={`${comments.length} comment(s)`}
+                className="pointer-events-auto absolute -right-3 -top-3 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-figma-blue px-1 text-[9px] font-bold text-white shadow-md"
+              >
+                {comments.length}
+              </button>
+            )}
+
+            {commentOpen && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute left-0 top-full z-20 mt-8 w-64 rounded-xl border border-figma-blue bg-surface p-2 shadow-2xl"
+              >
+                <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold text-ink">
+                  <span>Agent Comments ({comments.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setCommentOpen(false)}
+                    className="rounded p-0.5 text-ink-subtle hover:text-ink"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+                {comments.length > 0 && (
+                  <div className="mb-2 max-h-24 space-y-1 overflow-y-auto">
+                    {comments.map((c) => (
+                      <div key={c.id} className="rounded bg-surface-elevated px-2 py-1 text-[10px] text-ink-muted">
+                        {c.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Comment for AI agent..."
+                    value={commentDraft}
+                    onChange={(e) => setCommentDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && commentDraft.trim()) {
+                        onAddComment(commentDraft.trim());
+                        setCommentDraft('');
+                      } else if (e.key === 'Escape') {
+                        setCommentOpen(false);
+                      }
+                    }}
+                    className="flex-1 rounded bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!commentDraft.trim()) return;
+                      onAddComment(commentDraft.trim());
+                      setCommentDraft('');
+                    }}
+                    className="rounded bg-figma-blue p-1 text-white hover:bg-figma-blueHover"
+                  >
+                    <Send className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            )}
 
             {dropPreviewIndex !== null && (
               <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-figma-blue px-2 py-0.5 text-[10px] font-semibold text-white shadow">

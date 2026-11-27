@@ -18,6 +18,7 @@ import { ExportModal } from './components/ExportModal';
 import { EdgeLauncher } from './components/EdgeLauncher';
 import { BottomToolbar } from './components/BottomToolbar';
 import { ContextMenu } from './components/ContextMenu';
+import { LayersDrawer } from './components/LayersDrawer';
 
 const HOST_ID = 'visual-react-editor-root';
 
@@ -37,6 +38,9 @@ const EditorApp: React.FC = () => {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
   const [wireframe, setWireframe] = useState(false);
+  const [showLayers, setShowLayers] = useState(false);
+  const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
+  const [compareActive, setCompareActive] = useState(false);
 
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
   const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(null);
@@ -124,10 +128,16 @@ const EditorApp: React.FC = () => {
       type: 'SET_WIREFRAME',
       enabled: active && !minimized && wireframe,
     });
+    const vpWidth = !active || minimized ? null : viewportMode === 'mobile' ? 390 : viewportMode === 'tablet' ? 768 : null;
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_VIEWPORT',
+      width: vpWidth,
+    });
     if (minimized) {
       setHoveredNode(null);
     }
-  }, [active, minimized, wireframe]);
+  }, [active, minimized, wireframe, viewportMode]);
 
   // Recompute style deltas when snapToScale toggles
   useEffect(() => {
@@ -355,6 +365,44 @@ const EditorApp: React.FC = () => {
       }));
     },
     [selectedNode, upsertEditForSelected]
+  );
+
+  const handleAddComment = useCallback(
+    (text: string) => {
+      if (!selectedNode) return;
+      upsertEditForSelected((cur) => ({
+        ...cur,
+        comments: [
+          ...(cur.comments ?? []),
+          { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, createdAt: Date.now() },
+        ],
+      }));
+      showToast('Comment attached for AI agent');
+    },
+    [selectedNode, upsertEditForSelected, showToast]
+  );
+
+  const handleRemoveComment = useCallback(
+    (commentId: string) => {
+      if (!selectedNode) return;
+      upsertEditForSelected((cur) => ({
+        ...cur,
+        comments: (cur.comments ?? []).filter((c) => c.id !== commentId),
+      }));
+    },
+    [selectedNode, upsertEditForSelected]
+  );
+
+  const handleDuplicate = useCallback(
+    (node: FiberNodeInfo) => {
+      postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: node.vreId });
+      upsertEditForSelected((cur) => ({
+        ...cur,
+        duplicated: true,
+      }));
+      showToast(`Duplicated <${node.componentName} />`);
+    },
+    [upsertEditForSelected, showToast]
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -660,6 +708,11 @@ const EditorApp: React.FC = () => {
           setShowTimeline((v) => !v);
           return;
         }
+        if (lower === 'l') {
+          e.preventDefault();
+          setShowLayers((v) => !v);
+          return;
+        }
         if (lower === 'g') {
           e.preventDefault();
           setWireframe((w) => {
@@ -727,7 +780,16 @@ const EditorApp: React.FC = () => {
             onChangeSide={setEdgeSide}
           />
           {showExport && (
-            <ExportModal edits={edits} onRevertAll={handleRevertAll} onClose={() => setShowExport(false)} />
+            <ExportModal
+              edits={edits}
+              onImportSession={(imported) => {
+                commitEdits(() => imported);
+                rehydrateToBridge(imported);
+                showToast(`Imported ${imported.length} edit(s)`);
+              }}
+              onRevertAll={handleRevertAll}
+              onClose={() => setShowExport(false)}
+            />
           )}
         </>
       ) : (
@@ -735,6 +797,7 @@ const EditorApp: React.FC = () => {
           <CanvasOverlay
             hoveredNode={hoveredNode}
             selectedNode={selectedNode}
+            comments={activeEdit?.comments ?? []}
             hasTailwindDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
             onSelectBreadcrumb={(vreId) =>
               postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
@@ -751,10 +814,22 @@ const EditorApp: React.FC = () => {
                 mode: 'cursor',
               })
             }
+            onAddComment={handleAddComment}
             onCopyTailwind={handleCopyTailwind}
             onDeleteSelected={handleDeleteSelected}
             onGestureStart={handleGestureStart}
           />
+
+          {showLayers && (
+            <LayersDrawer
+              selectedNode={selectedNode}
+              edits={edits}
+              onSelectVreId={(vreId) =>
+                postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
+              }
+              onClose={() => setShowLayers(false)}
+            />
+          )}
 
           <InspectorDock
             selectedNode={selectedNode}
@@ -763,7 +838,12 @@ const EditorApp: React.FC = () => {
             dockSide={dockSide}
             onChangeDockSide={setDockSide}
             onStyleChange={handleStyleChange}
+            onLoadFont={(fontFamily) =>
+              postToBridge({ source: 'morph-content-script', type: 'LOAD_FONT', fontFamily })
+            }
             onTextChange={handleTextChange}
+            onAddComment={handleAddComment}
+            onRemoveComment={handleRemoveComment}
             onStartInlineEdit={() =>
               selectedNode &&
               postToBridge({
@@ -813,6 +893,9 @@ const EditorApp: React.FC = () => {
             theme={theme}
             activeTool={activeTool}
             wireframe={wireframe}
+            showLayers={showLayers}
+            viewportMode={viewportMode}
+            compareActive={compareActive}
             snapToScale={snapToScale}
             showTimeline={showTimeline}
             hasSelection={Boolean(selectedNode)}
@@ -829,6 +912,18 @@ const EditorApp: React.FC = () => {
                 return !w;
               })
             }
+            onToggleLayers={() => setShowLayers((l) => !l)}
+            onCycleViewport={() =>
+              setViewportMode((m) => {
+                const next = m === 'full' ? 'tablet' : m === 'tablet' ? 'mobile' : 'full';
+                showToast(`Viewport: ${next === 'full' ? 'Full' : next === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
+                return next;
+              })
+            }
+            onSetCompare={(cmp) => {
+              setCompareActive(cmp);
+              postToBridge({ source: 'morph-content-script', type: 'SET_COMPARE', active: cmp });
+            }}
             onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
             onToggleSnap={() => setSnapToScale((s) => !s)}
             onToggleTimeline={() => setShowTimeline((s) => !s)}
@@ -923,7 +1018,16 @@ const EditorApp: React.FC = () => {
           )}
 
           {showExport && (
-            <ExportModal edits={edits} onRevertAll={handleRevertAll} onClose={() => setShowExport(false)} />
+            <ExportModal
+              edits={edits}
+              onImportSession={(imported) => {
+                commitEdits(() => imported);
+                rehydrateToBridge(imported);
+                showToast(`Imported ${imported.length} edit(s)`);
+              }}
+              onRevertAll={handleRevertAll}
+              onClose={() => setShowExport(false)}
+            />
           )}
 
           {contextMenu && (
@@ -952,6 +1056,11 @@ const EditorApp: React.FC = () => {
                 }
               }}
               onOpenMotion={() => setShowTimeline(true)}
+              onDuplicate={() => handleDuplicate(contextMenu.node)}
+              onFocusComment={() => {
+                const text = window.prompt(`Add comment for <${contextMenu.node.componentName} />:`);
+                if (text?.trim()) handleAddComment(text.trim());
+              }}
               onCopyTailwindDeltas={handleCopyTailwind}
               onCopyComputedTailwind={() => handleCopyComputedTailwind(contextMenu.node)}
               onCopyDesignPrompt={() => handleCopyDesignPrompt(contextMenu.node)}

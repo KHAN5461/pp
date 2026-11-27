@@ -125,11 +125,20 @@ export function compileAgentJson(
     global_instruction: STACK_INSTRUCTIONS[stack],
     edits: activeEdits.map((edit, idx) => {
       const id = `edit_${String(idx + 1).padStart(2, '0')}`;
+      const action = edit.deleted ? ('delete' as const) : edit.duplicated ? ('duplicate' as const) : undefined;
       return {
         id,
-        ...(edit.deleted ? { action: 'delete' as const } : {}),
+        ...(action ? { action } : {}),
         target: edit.target,
         user_intent_note: edit.userIntentNote,
+        ...(edit.comments && edit.comments.length > 0
+          ? {
+              comments: edit.comments.map((c) => ({
+                text: c.text,
+                created_at: new Date(c.createdAt).toISOString(),
+              })),
+            }
+          : {}),
         ...(edit.textDelta ? { text_delta: edit.textDelta } : {}),
         style_deltas: edit.styleDeltas.map((d) => ({
           property: d.property,

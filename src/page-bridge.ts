@@ -33,6 +33,7 @@ interface ReactFiberLike {
 const HOST_ELEMENT_ID = 'visual-react-editor-root';
 const OVERRIDE_STYLE_ID = 'vre-live-overrides';
 const WIREFRAME_STYLE_ID = 'vre-wireframe';
+const VIEWPORT_STYLE_ID = 'vre-viewport';
 
 let isActive = false;
 let idCounter = 0;
@@ -736,11 +737,62 @@ function rehydrateTargets(targets: Array<{ vreId: string; selector: string; text
   }
 }
 
+function setViewport(width: number | null): void {
+  const existing = document.getElementById(VIEWPORT_STYLE_ID);
+  if (!width) {
+    if (existing) existing.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = VIEWPORT_STYLE_ID;
+  styleEl.textContent = `body { max-width: ${width}px !important; margin-left: auto !important; margin-right: auto !important; box-shadow: 0 0 0 1px rgba(13, 153, 255, 0.45) !important; min-height: 100vh !important; }`;
+  if (!existing) document.head.appendChild(styleEl);
+}
+
+function setCompareMode(active: boolean): void {
+  const styleEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
+  if (styleEl) {
+    styleEl.disabled = active;
+  }
+}
+
+function duplicateElement(vreId: string): void {
+  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el || !el.parentElement) return;
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.removeAttribute('data-vre-id');
+  clone.setAttribute('data-vre-clone', 'true');
+  el.parentElement.insertBefore(clone, el.nextSibling);
+}
+
+const GOOGLE_FONT_URLS: Record<string, string> = {
+  Inter: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
+  'Plus Jakarta Sans': 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap',
+  'Space Grotesk': 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap',
+  'JetBrains Mono': 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap',
+  Geist: 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap',
+};
+
+function loadFont(fontFamily: string): void {
+  const url = GOOGLE_FONT_URLS[fontFamily];
+  if (!url) return;
+  const id = `vre-font-${fontFamily.toLowerCase().replace(/\s+/g, '-')}`;
+  if (document.getElementById(id)) return;
+  const link = document.createElement('link');
+  link.id = id;
+  link.rel = 'stylesheet';
+  link.href = url;
+  document.head.appendChild(link);
+}
+
 function revertAll(): void {
   const styleEl = document.getElementById(OVERRIDE_STYLE_ID);
   if (styleEl) styleEl.remove();
   const wfEl = document.getElementById(WIREFRAME_STYLE_ID);
   if (wfEl) wfEl.remove();
+  const vpEl = document.getElementById(VIEWPORT_STYLE_ID);
+  if (vpEl) vpEl.remove();
+  document.querySelectorAll('[data-vre-clone="true"]').forEach((node) => node.remove());
   for (const [vreId, origText] of originalTextMap.entries()) {
     const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
     if (el) el.textContent = origText;
@@ -823,6 +875,18 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'SET_WIREFRAME':
       setWireframe(msg.enabled);
+      break;
+    case 'SET_VIEWPORT':
+      setViewport(msg.width);
+      break;
+    case 'SET_COMPARE':
+      setCompareMode(msg.active);
+      break;
+    case 'DUPLICATE_ELEMENT':
+      duplicateElement(msg.vreId);
+      break;
+    case 'LOAD_FONT':
+      loadFont(msg.fontFamily);
       break;
     case 'REHYDRATE_TARGETS':
       rehydrateTargets(msg.targets);

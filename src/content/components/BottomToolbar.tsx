@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import {
   Download,
+  Eye,
   Grid,
   HelpCircle,
+  Layers,
   Minimize2,
+  Monitor,
   Moon,
   MousePointer2,
   Redo2,
+  Smartphone,
   Sparkles,
   Sun,
+  Tablet,
   Type,
   Undo2,
   X,
@@ -18,6 +23,9 @@ interface BottomToolbarProps {
   theme: 'dark' | 'light';
   activeTool: 'select' | 'text';
   wireframe: boolean;
+  showLayers: boolean;
+  viewportMode: 'full' | 'tablet' | 'mobile';
+  compareActive: boolean;
   snapToScale: boolean;
   showTimeline: boolean;
   hasSelection: boolean;
@@ -26,6 +34,9 @@ interface BottomToolbarProps {
   canRedo: boolean;
   onSelectTool: (tool: 'select' | 'text') => void;
   onToggleWireframe: () => void;
+  onToggleLayers: () => void;
+  onCycleViewport: () => void;
+  onSetCompare: (active: boolean) => void;
   onToggleTheme: () => void;
   onToggleSnap: () => void;
   onToggleTimeline: () => void;
@@ -54,6 +65,9 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   theme,
   activeTool,
   wireframe,
+  showLayers,
+  viewportMode,
+  compareActive,
   snapToScale,
   showTimeline,
   hasSelection,
@@ -62,6 +76,9 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   canRedo,
   onSelectTool,
   onToggleWireframe,
+  onToggleLayers,
+  onCycleViewport,
+  onSetCompare,
   onToggleTheme,
   onToggleSnap,
   onToggleTimeline,
@@ -145,6 +162,56 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
       >
         <Grid className="h-3.5 w-3.5" />
         <kbd className="font-mono text-[9px] opacity-70">G</kbd>
+      </button>
+
+      {/* Component Tree Layers (L) */}
+      <button
+        type="button"
+        onClick={onToggleLayers}
+        title="Toggle Component Tree (L)"
+        className={`flex h-8 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition ${
+          showLayers
+            ? 'bg-surface-input text-figma-violet'
+            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+        }`}
+      >
+        <Layers className="h-3.5 w-3.5" />
+      </button>
+
+      {/* Responsive Viewport Simulator */}
+      <button
+        type="button"
+        onClick={onCycleViewport}
+        title={`Viewport: ${viewportMode === 'full' ? 'Full' : viewportMode === 'tablet' ? '768px Tablet' : '390px Mobile'} (click to cycle)`}
+        className={`flex h-8 items-center gap-1 rounded-xl px-2 text-[10px] font-medium transition ${
+          viewportMode !== 'full'
+            ? 'bg-surface-input text-figma-blue'
+            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+        }`}
+      >
+        {viewportMode === 'mobile' ? (
+          <Smartphone className="h-3.5 w-3.5" />
+        ) : viewportMode === 'tablet' ? (
+          <Tablet className="h-3.5 w-3.5" />
+        ) : (
+          <Monitor className="h-3.5 w-3.5" />
+        )}
+      </button>
+
+      {/* Hold to Compare Original vs Edited */}
+      <button
+        type="button"
+        onMouseDown={() => onSetCompare(true)}
+        onMouseUp={() => onSetCompare(false)}
+        onMouseLeave={() => compareActive && onSetCompare(false)}
+        title="Hold to compare original page (Before / After)"
+        className={`flex h-8 items-center gap-1 rounded-xl px-2 text-[10px] font-medium transition ${
+          compareActive
+            ? 'bg-figma-green text-white'
+            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+        }`}
+      >
+        <Eye className="h-3.5 w-3.5" />
       </button>
 
       {/* Animation Layer (M) */}
