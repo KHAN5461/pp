@@ -1,0 +1,611 @@
+import React, { useRef, useState } from 'react';
+import {
+  Activity,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Clock,
+  Diamond,
+  Eye,
+  Maximize2,
+  Move,
+  MoveHorizontal,
+  MoveVertical,
+  Play,
+  Plus,
+  RotateCw,
+  ScrollText,
+  Sparkles,
+  Timer,
+  Trash2,
+  Wind,
+  Zap,
+} from 'lucide-react';
+import type { KeyframeStop, MotionSpec, MotionTrigger, ScrollConfig } from '../../types/editor';
+import { EASING_PRESETS, buildCssScrollHint, buildFramerMotionHint } from '../../utils/jsonCompiler';
+
+interface KeyframeDrawerProps {
+  componentName: string;
+  dockSide: 'left' | 'right';
+  motionSpec: MotionSpec | null;
+  playhead: number;
+  isRecording: boolean;
+  liveScrollPreview: boolean;
+  onPlayheadChange: (offset: number) => void;
+  onToggleRecord: () => void;
+  onToggleLiveScroll: () => void;
+  onChange: (spec: MotionSpec) => void;
+  onPreview: (spec: MotionSpec) => void;
+  onScrub: (spec: MotionSpec, progress: number | null) => void;
+  onClose: () => void;
+}
+
+const DEFAULT_KEYFRAMES: KeyframeStop[] = [
+  { offset: 0, translateX: 0, translateY: 24, scale: 0.96, rotate: 0, opacity: 0, blur: 0 },
+  { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+];
+
+const MOTION_PRESETS: Array<{ label: string; trigger: MotionTrigger; keyframes: KeyframeStop[] }> = [
+  {
+    label: 'Scroll Parallax',
+    trigger: 'onScroll',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 48, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: -48, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Reveal & Scale',
+    trigger: 'onScroll',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 32, scale: 0.9, rotate: 0, opacity: 0, blur: 0 },
+      { offset: 0.5, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: -12, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Blur-to-Sharp',
+    trigger: 'onScroll',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 16, scale: 0.98, rotate: 0, opacity: 0, blur: 8 },
+      { offset: 0.45, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Sticky Spin',
+    trigger: 'onScroll',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 0, scale: 0.9, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: 0, scale: 1.05, rotate: 180, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Hover Lift',
+    trigger: 'onHover',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: -6, scale: 1.02, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+];
+
+function parseBezier(easing: string): [number, number, number, number] {
+  const m = easing.match(/cubic-bezier\(\s*([\d.-]+)\s*,\s*([\d.-]+)\s*,\s*([\d.-]+)\s*,\s*([\d.-]+)\s*\)/);
+  if (m) return [parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]), parseFloat(m[4])];
+  return [0, 0, 1, 1];
+}
+
+const EasingCurvePreview: React.FC<{ easing: string }> = ({ easing }) => {
+  const [x1, y1, x2, y2] = parseBezier(easing);
+  const sx = (v: number) => 4 + v * 20;
+  const sy = (v: number) => 24 - v * 20;
+  const d = `M ${sx(0)} ${sy(0)} C ${sx(x1)} ${sy(y1)}, ${sx(x2)} ${sy(y2)}, ${sx(1)} ${sy(1)}`;
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" className="shrink-0 rounded-md bg-surface-input p-0.5">
+      <line x1="4" y1="24" x2="24" y2="4" stroke="currentColor" strokeOpacity="0.15" strokeWidth="1" />
+      <path d={d} fill="none" stroke="#0d99ff" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
+  componentName,
+  dockSide,
+  motionSpec,
+  playhead,
+  isRecording,
+  liveScrollPreview,
+  onPlayheadChange,
+  onToggleRecord,
+  onToggleLiveScroll,
+  onChange,
+  onPreview,
+  onScrub,
+  onClose,
+}) => {
+  const [collapsed, setCollapsed] = useState(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const spec: MotionSpec = motionSpec ?? {
+    trigger: 'onScroll',
+    duration_ms: 450,
+    delay_ms: 0,
+    easing: EASING_PRESETS[0].value,
+    keyframes: DEFAULT_KEYFRAMES,
+    scrollConfig: { mode: 'view', startOffset: 'start end', endOffset: 'end start', scrub: true },
+    framer_motion_hint: '',
+  };
+
+  const sortedFrames = spec.keyframes.slice().sort((a, b) => a.offset - b.offset);
+  const nearestStop =
+    sortedFrames.reduce(
+      (best, cur) => (Math.abs(cur.offset - playhead) < Math.abs(best.offset - playhead) ? cur : best),
+      sortedFrames[0]
+    );
+
+  const emitUpdate = (next: MotionSpec) => {
+    const withHints: MotionSpec = {
+      ...next,
+      framer_motion_hint: buildFramerMotionHint(next),
+      css_scroll_hint: buildCssScrollHint(next),
+    };
+    onChange(withHints);
+    return withHints;
+  };
+
+  const updateScrollConfig = (patch: Partial<ScrollConfig>) => {
+    const current: ScrollConfig = spec.scrollConfig ?? {
+      mode: 'view',
+      startOffset: 'start end',
+      endOffset: 'end start',
+      scrub: true,
+    };
+    emitUpdate({ ...spec, scrollConfig: { ...current, ...patch } });
+  };
+
+  const addKeyframeAtPlayhead = () => {
+    const rounded = Number(playhead.toFixed(2));
+    if (sortedFrames.some((k) => Math.abs(k.offset - rounded) < 0.02)) return;
+    const base: KeyframeStop = nearestStop
+      ? { ...nearestStop, offset: rounded }
+      : { offset: rounded, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
+    const nextFrames = [...spec.keyframes, base].sort((a, b) => a.offset - b.offset);
+    const updated = emitUpdate({ ...spec, keyframes: nextFrames });
+    onScrub(updated, rounded);
+  };
+
+  const updateActiveStop = (patch: Partial<KeyframeStop>) => {
+    const nextFrames = spec.keyframes.map((k) =>
+      k.offset === nearestStop.offset ? { ...k, ...patch } : k
+    );
+    const updated = emitUpdate({ ...spec, keyframes: nextFrames });
+    onScrub(updated, nearestStop.offset);
+  };
+
+  const removeStop = (offset: number) => {
+    if (spec.keyframes.length <= 2) return;
+    const nextFrames = spec.keyframes.filter((k) => k.offset !== offset);
+    const updated = emitUpdate({ ...spec, keyframes: nextFrames });
+    onPlayheadChange(nextFrames[0].offset);
+    onScrub(updated, nextFrames[0].offset);
+  };
+
+  const handleRulerMouseDown = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button[data-diamond="true"]')) return;
+    e.preventDefault();
+    const updateFromClientX = (clientX: number) => {
+      if (!trackRef.current) return;
+      const r = trackRef.current.getBoundingClientRect();
+      const t = Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      const rounded = Number(t.toFixed(2));
+      onPlayheadChange(rounded);
+      onScrub(spec, rounded);
+    };
+    updateFromClientX(e.clientX);
+    const onMove = (ev: MouseEvent) => updateFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startDiamondDrag = (origOffset: number, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onPlayheadChange(origOffset);
+    onScrub(spec, origOffset);
+
+    let currentOffset = origOffset;
+    const onMove = (ev: MouseEvent) => {
+      if (!trackRef.current) return;
+      const r = trackRef.current.getBoundingClientRect();
+      const t = Number(Math.max(0, Math.min(1, (ev.clientX - r.left) / Math.max(1, r.width))).toFixed(2));
+      if (t === currentOffset) return;
+      const nextFrames = spec.keyframes.map((k) => (k.offset === currentOffset ? { ...k, offset: t } : k));
+      currentOffset = t;
+      onPlayheadChange(t);
+      const updated = emitUpdate({ ...spec, keyframes: nextFrames });
+      onScrub(updated, t);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const isScrollMode = spec.trigger === 'onScroll';
+
+  const lanes = [
+    {
+      label: 'Position',
+      Icon: Move,
+      hasValue: (kf: KeyframeStop) => kf.translateX !== 0 || kf.translateY !== 0,
+    },
+    {
+      label: 'Scale / Rot',
+      Icon: Maximize2,
+      hasValue: (kf: KeyframeStop) => kf.scale !== 1 || kf.rotate !== 0,
+    },
+    {
+      label: 'Opacity / Blur',
+      Icon: Eye,
+      hasValue: (kf: KeyframeStop) => kf.opacity !== 1 || (kf.blur ?? 0) > 0,
+    },
+  ];
+
+  return (
+    <div
+      className={`pointer-events-auto fixed bottom-16 z-[2147483645] rounded-xl border border-surface-border bg-surface/95 text-ink shadow-[0_14px_38px_rgba(0,0,0,0.48)] backdrop-blur-md ${
+        dockSide === 'left' ? 'left-[294px] right-4' : 'left-4 right-[294px]'
+      }`}
+    >
+      {/* Header Transport Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border px-3.5 py-2">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-3.5 w-3.5 text-figma-violet" />
+          <span className="text-[11px] font-semibold text-ink">Animation Layer</span>
+          <span className="rounded bg-figma-violet/15 px-1.5 py-0.5 font-mono text-[10px] text-figma-violet">
+            &lt;{componentName} /&gt;
+          </span>
+
+          <select
+            value=""
+            onChange={(e) => {
+              const preset = MOTION_PRESETS.find((p) => p.label === e.target.value);
+              if (!preset) return;
+              const updated = emitUpdate({
+                ...spec,
+                trigger: preset.trigger,
+                keyframes: preset.keyframes,
+              });
+              onPlayheadChange(0);
+              onScrub(updated, 0);
+            }}
+            className="rounded-md bg-surface-input px-2 py-0.5 text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+          >
+            <option value="" disabled>
+              Presets...
+            </option>
+            {MOTION_PRESETS.map((p) => (
+              <option key={p.label} value={p.label} className="bg-surface text-ink">
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleRecord}
+            title="Auto-Key Record: scrub playhead then drag element on canvas"
+            className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition ${
+              isRecording ? 'bg-figma-red text-white shadow-sm' : 'bg-surface-input text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Circle
+              className={`h-2.5 w-2.5 ${isRecording ? 'animate-pulse fill-current' : 'fill-figma-red text-figma-red'}`}
+            />
+            <span>{isRecording ? 'Recording' : 'Rec'}</span>
+          </button>
+
+          {isScrollMode && (
+            <button
+              type="button"
+              onClick={onToggleLiveScroll}
+              title="Scroll the webpage to preview scroll-linked animation live"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold transition ${
+                liveScrollPreview
+                  ? 'bg-figma-green text-white shadow-sm'
+                  : 'bg-surface-input text-ink-muted hover:text-ink'
+              }`}
+            >
+              <ScrollText className="h-3 w-3" />
+              <span>{liveScrollPreview ? 'Scroll Live' : 'Test Scroll'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onPreview(spec)}
+            className="flex items-center gap-1 rounded-md bg-figma-blue px-2.5 py-1 text-[10px] font-semibold text-white transition hover:bg-figma-blueHover"
+          >
+            <Play className="h-2.5 w-2.5 fill-current" />
+            Play
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="rounded p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
+          >
+            {collapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onScrub(spec, null);
+              onClose();
+            }}
+            className="rounded px-2 py-0.5 text-[10px] text-ink-muted hover:bg-surface-hover hover:text-ink"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <div className="space-y-2.5 p-3">
+          {/* Trigger & Timing / Scroll Controls + Easing Curve */}
+          <div className="grid grid-cols-4 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-ink-subtle">
+                <Zap className="h-2.5 w-2.5" /> Trigger
+              </span>
+              <select
+                value={spec.trigger}
+                onChange={(e) => emitUpdate({ ...spec, trigger: e.target.value as MotionTrigger })}
+                className="rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+              >
+                <option value="onScroll">onScroll (Scrub)</option>
+                <option value="onMount">onMount</option>
+                <option value="onHover">onHover</option>
+                <option value="onClick">onClick</option>
+                <option value="inView">inView</option>
+              </select>
+            </label>
+
+            {isScrollMode ? (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-ink-subtle">
+                    <ScrollText className="h-2.5 w-2.5" /> Scroll Target
+                  </span>
+                  <select
+                    value={spec.scrollConfig?.mode ?? 'view'}
+                    onChange={(e) => updateScrollConfig({ mode: e.target.value as 'view' | 'page' })}
+                    className="rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  >
+                    <option value="view">Element in View</option>
+                    <option value="page">Full Page Scroll</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase tracking-wider text-ink-subtle">Range Start</span>
+                  <input
+                    type="text"
+                    value={spec.scrollConfig?.startOffset ?? 'start end'}
+                    onChange={(e) => updateScrollConfig({ startOffset: e.target.value })}
+                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[9px] uppercase tracking-wider text-ink-subtle">Range End</span>
+                  <input
+                    type="text"
+                    value={spec.scrollConfig?.endOffset ?? 'end start'}
+                    onChange={(e) => updateScrollConfig({ endOffset: e.target.value })}
+                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="flex flex-col gap-1">
+                  <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-ink-subtle">
+                    <Timer className="h-2.5 w-2.5" /> Duration
+                  </span>
+                  <input
+                    type="number"
+                    min={50}
+                    step={50}
+                    value={spec.duration_ms}
+                    onChange={(e) => emitUpdate({ ...spec, duration_ms: Math.max(50, Number(e.target.value) || 350) })}
+                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-ink-subtle">
+                    <Clock className="h-2.5 w-2.5" /> Delay
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={spec.delay_ms}
+                    onChange={(e) => emitUpdate({ ...spec, delay_ms: Math.max(0, Number(e.target.value) || 0) })}
+                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+                <div className="flex flex-col gap-1">
+                  <span className="flex items-center gap-1 text-[9px] uppercase tracking-wider text-ink-subtle">
+                    <Activity className="h-2.5 w-2.5" /> Easing
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <EasingCurvePreview easing={spec.easing} />
+                    <select
+                      value={spec.easing}
+                      onChange={(e) => emitUpdate({ ...spec, easing: e.target.value })}
+                      className="w-full rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    >
+                      {EASING_PRESETS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Multi-Track NLE Layer Grid */}
+          <div className="overflow-hidden rounded-lg border border-surface-border bg-surface-elevated">
+            <div className="flex items-center justify-between border-b border-surface-border px-2.5 py-1 text-[10px]">
+              <span className="font-mono text-ink-muted">
+                Playhead: <strong className="text-figma-blue">{Math.round(playhead * 100)}%</strong>
+                <span className="ml-2 text-ink-subtle">(Stop {Math.round(nearestStop.offset * 100)}%)</span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={addKeyframeAtPlayhead}
+                  className="flex items-center gap-1 rounded bg-surface-input px-2 py-0.5 text-[10px] font-medium text-ink hover:bg-figma-blue hover:text-white"
+                >
+                  <Plus className="h-2.5 w-2.5" />
+                  Add Key
+                </button>
+                {spec.keyframes.length > 2 && nearestStop.offset !== 0 && nearestStop.offset !== 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeStop(nearestStop.offset)}
+                    className="rounded p-1 text-figma-red hover:bg-figma-red/15"
+                    title="Delete selected keyframe"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex">
+              {/* Left Lane Labels */}
+              <div className="w-28 shrink-0 divide-y divide-surface-border border-r border-surface-border bg-surface/60">
+                <div className="h-5 px-2 text-[9px] font-medium leading-5 text-ink-subtle">Time</div>
+                {lanes.map(({ label, Icon }) => (
+                  <div key={label} className="flex h-6 items-center gap-1.5 px-2 text-[10px] text-ink-muted">
+                    <Icon className="h-2.5 w-2.5 text-ink-subtle" />
+                    <span className="truncate">{label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Right Scrubbable Ruler + 3 Property Lanes */}
+              <div
+                ref={trackRef}
+                onMouseDown={handleRulerMouseDown}
+                className="relative flex-1 cursor-ew-resize select-none"
+              >
+                {/* Playhead Line Across All Lanes */}
+                <div
+                  style={{ left: `${playhead * 100}%` }}
+                  className="pointer-events-none absolute bottom-0 top-0 z-20 w-0.5 -translate-x-1/2 bg-figma-red"
+                >
+                  <div className="h-2 w-2 -translate-x-[3px] rounded-full bg-figma-red" />
+                </div>
+
+                {/* Time Ruler Row */}
+                <div className="relative h-5 border-b border-surface-border bg-surface/40">
+                  {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
+                    <span
+                      key={tick}
+                      style={{ left: `calc(${tick * 100}% - 10px)` }}
+                      className="pointer-events-none absolute top-0.5 font-mono text-[8px] text-ink-subtle"
+                    >
+                      {Math.round(tick * 100)}%
+                    </span>
+                  ))}
+                </div>
+
+                {/* 3 Property Lanes */}
+                {lanes.map((lane) => (
+                  <div key={lane.label} className="relative h-6 border-b border-surface-border last:border-b-0">
+                    <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-surface-border/60" />
+                    {sortedFrames.map((kf, idx) => {
+                      const isSelected = kf.offset === nearestStop.offset;
+                      const active = lane.hasValue(kf);
+                      return (
+                        <button
+                          key={`${lane.label}-${kf.offset}-${idx}`}
+                          type="button"
+                          data-diamond="true"
+                          onMouseDown={(e) => startDiamondDrag(kf.offset, e)}
+                          style={{ left: `${kf.offset * 100}%` }}
+                          title={`${lane.label} @ ${Math.round(kf.offset * 100)}%`}
+                          className={`absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded p-0.5 transition ${
+                            isSelected
+                              ? 'scale-125 text-figma-blue'
+                              : active
+                              ? 'text-figma-violet'
+                              : 'text-ink-subtle/50 hover:text-ink-muted'
+                          }`}
+                        >
+                          <Diamond className="h-2.5 w-2.5 fill-current" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Active Keyframe Properties */}
+          {nearestStop && (
+            <div className="grid grid-cols-6 gap-1.5">
+              {[
+                { label: 'X (px)', val: nearestStop.translateX, key: 'translateX', step: 1, Icon: MoveHorizontal },
+                { label: 'Y (px)', val: nearestStop.translateY, key: 'translateY', step: 1, Icon: MoveVertical },
+                { label: 'Scale', val: nearestStop.scale, key: 'scale', step: 0.05, Icon: Maximize2 },
+                { label: 'Rotate', val: nearestStop.rotate, key: 'rotate', step: 5, Icon: RotateCw },
+                { label: 'Opacity', val: nearestStop.opacity, key: 'opacity', step: 0.1, Icon: Eye },
+                { label: 'Blur (px)', val: nearestStop.blur ?? 0, key: 'blur', step: 1, Icon: Wind },
+              ].map((field) => (
+                <label key={field.key} className="flex flex-col gap-0.5">
+                  <span className="flex items-center gap-1 text-[9px] text-ink-subtle">
+                    <field.Icon className="h-2.5 w-2.5" />
+                    {field.label}
+                  </span>
+                  <input
+                    type="number"
+                    step={field.step}
+                    value={field.val}
+                    onChange={(e) => {
+                      const num = Number(e.target.value);
+                      updateActiveStop({
+                        [field.key]:
+                          field.key === 'opacity'
+                            ? Math.min(1, Math.max(0, Number.isNaN(num) ? 1 : num))
+                            : field.key === 'blur'
+                            ? Math.max(0, Number.isNaN(num) ? 0 : num)
+                            : Number.isNaN(num)
+                            ? 0
+                            : num,
+                      });
+                    }}
+                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

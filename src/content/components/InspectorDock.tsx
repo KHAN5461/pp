@@ -1,0 +1,956 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpCircle,
+  Bold,
+  Braces,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Columns2,
+  Copy,
+  Diamond,
+  Droplet,
+  EyeOff,
+  Grid2x2,
+  GripVertical,
+  Layers,
+  Link2,
+  Maximize2,
+  MessageSquare,
+  Palette,
+  PanelLeft,
+  PanelRight,
+  RotateCcw,
+  Scan,
+  Sliders,
+  Sparkles,
+  Square,
+  Trash2,
+  Type,
+  Unlink2,
+} from 'lucide-react';
+import type { EditSession, FiberNodeInfo } from '../../types/editor';
+import { SHADOW_PRESETS } from '../../utils/tailwindMapper';
+
+interface InspectorDockProps {
+  selectedNode: FiberNodeInfo | null;
+  activeEdit: EditSession | null;
+  edits: EditSession[];
+  dockSide: 'left' | 'right';
+  onChangeDockSide: (side: 'left' | 'right') => void;
+  onStyleChange: (property: string, value: string) => void;
+  onTextChange: (text: string) => void;
+  onStartInlineEdit: () => void;
+  onSelectParent: () => void;
+  onOpenMotion: () => void;
+  onCopyTailwind: () => void;
+  onResetSelected: () => void;
+  onDeleteSelected: () => void;
+  onNoteChange: (note: string) => void;
+  onToggleEditEnabled: (id: string) => void;
+  onRemoveEdit: (id: string) => void;
+  onClearAllEdits: () => void;
+  onSelectEdit: (vreId: string) => void;
+}
+
+function stepCssValue(raw: string, delta: number, min = 0, fallbackUnit = 'px'): string {
+  const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
+  if (!m) {
+    const start = Math.max(min, delta);
+    return `${start}${fallbackUnit}`;
+  }
+  const num = parseFloat(m[1]);
+  const unit = m[2] || fallbackUnit;
+  const next = Math.max(min, Math.round((num + delta) * 100) / 100);
+  return `${next}${unit}`;
+}
+
+function cssColorToHex(color: string): string {
+  const c = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(c)) return c;
+  if (/^#[0-9a-fA-F]{3}$/.test(c)) {
+    return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`;
+  }
+  const m = c.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (m) {
+    const toHex = (n: string) => Math.max(0, Math.min(255, parseInt(n, 10))).toString(16).padStart(2, '0');
+    return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`;
+  }
+  return '#000000';
+}
+
+export const InspectorDock: React.FC<InspectorDockProps> = ({
+  selectedNode,
+  activeEdit,
+  edits,
+  dockSide,
+  onChangeDockSide,
+  onStyleChange,
+  onTextChange,
+  onStartInlineEdit,
+  onSelectParent,
+  onOpenMotion,
+  onCopyTailwind,
+  onResetSelected,
+  onDeleteSelected,
+  onNoteChange,
+  onToggleEditEnabled,
+  onRemoveEdit,
+  onClearAllEdits,
+  onSelectEdit,
+}) => {
+  const [tab, setTab] = useState<'design' | 'layout' | 'queue'>('design');
+  const [collapsed, setCollapsed] = useState(false);
+  const [linkPadding, setLinkPadding] = useState(false);
+  const [linkMargin, setLinkMargin] = useState(false);
+  const [pos, setPos] = useState({ x: Math.max(12, window.innerWidth - 280), y: 12 });
+  const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPos((p) => ({
+        x: Math.max(8, Math.min(window.innerWidth - 276, p.x)),
+        y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
+      }));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const snapDock = (side: 'left' | 'right') => {
+    onChangeDockSide(side);
+    setPos({
+      x: side === 'right' ? Math.max(12, window.innerWidth - 280) : 12,
+      y: 12,
+    });
+  };
+
+  const startDrag = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    dragStart.current = { mx: e.clientX, my: e.clientY, px: pos.x, py: pos.y };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!dragStart.current) return;
+      const nx = Math.max(8, Math.min(window.innerWidth - 276, dragStart.current.px + (ev.clientX - dragStart.current.mx)));
+      const ny = Math.max(8, Math.min(window.innerHeight - 60, dragStart.current.py + (ev.clientY - dragStart.current.my)));
+      setPos({ x: nx, y: ny });
+    };
+    const onUp = () => {
+      dragStart.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const getVal = (prop: string, fallback = ''): string => {
+    if (activeEdit?.overrides[prop] !== undefined) return activeEdit.overrides[prop];
+    if (!selectedNode) return fallback;
+    const b = selectedNode.computedBox;
+    switch (prop) {
+      case 'width': return b.width;
+      case 'height': return b.height;
+      case 'display': return b.display;
+      case 'flexDirection': return b.flexDirection;
+      case 'justifyContent': return b.justifyContent;
+      case 'alignItems': return b.alignItems;
+      case 'gap': return b.gap;
+      case 'paddingTop': return b.padding.top;
+      case 'paddingRight': return b.padding.right;
+      case 'paddingBottom': return b.padding.bottom;
+      case 'paddingLeft': return b.padding.left;
+      case 'marginTop': return b.margin.top;
+      case 'marginRight': return b.margin.right;
+      case 'marginBottom': return b.margin.bottom;
+      case 'marginLeft': return b.margin.left;
+      case 'backgroundColor': return b.backgroundColor;
+      case 'color': return b.color;
+      case 'borderRadius': return b.borderRadius;
+      case 'borderWidth': return b.borderWidth;
+      case 'boxShadow': return b.boxShadow;
+      case 'opacity': return b.opacity;
+      case 'fontSize': return b.fontSize;
+      case 'fontWeight': return b.fontWeight;
+      case 'lineHeight': return b.lineHeight;
+      case 'letterSpacing': return b.letterSpacing;
+      default: return fallback;
+    }
+  };
+
+  const handleBoxSideChange = (
+    group: 'padding' | 'margin',
+    prop: string,
+    val: string,
+    linked: boolean
+  ) => {
+    if (linked) {
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+        onStyleChange(`${group}${side}`, val);
+      }
+    } else {
+      onStyleChange(prop, val);
+    }
+  };
+
+  const handleNumericKeyDown = (
+    prop: string,
+    currentVal: string,
+    e: React.KeyboardEvent<HTMLInputElement>,
+    options?: { min?: number; step?: number; unit?: string; boxGroup?: { group: 'padding' | 'margin'; linked: boolean } }
+  ) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const baseStep = options?.step ?? 1;
+    const mult = e.shiftKey ? 10 : 1;
+    const delta = (e.key === 'ArrowUp' ? 1 : -1) * baseStep * mult;
+    const next = stepCssValue(currentVal, delta, options?.min ?? 0, options?.unit ?? 'px');
+    if (options?.boxGroup) {
+      handleBoxSideChange(options.boxGroup.group, prop, next, options.boxGroup.linked);
+    } else {
+      onStyleChange(prop, next);
+    }
+  };
+
+  const activeCount = edits.filter((e) => e.enabled).length;
+  const stackEdits = edits.slice().reverse();
+
+  return (
+    <div
+      style={{ left: pos.x, top: pos.y }}
+      className="pointer-events-auto fixed z-[2147483645] flex max-h-[calc(100vh-88px)] w-[268px] flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+    >
+      {/* Draggable Studio Header */}
+      <div
+        onMouseDown={startDrag}
+        className="flex cursor-grab items-center justify-between border-b border-surface-border px-2.5 py-2 active:cursor-grabbing"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+          <Diamond className="h-3 w-3 shrink-0 fill-figma-violet text-figma-violet" />
+          <span className="truncate text-[11px] font-semibold text-ink">
+            {selectedNode ? selectedNode.componentName : 'Morph Studio'}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => snapDock(dockSide === 'right' ? 'left' : 'right')}
+            title={`Snap panel to ${dockSide === 'right' ? 'left' : 'right'}`}
+            className="rounded p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+          >
+            {dockSide === 'right' ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelRight className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            title={collapsed ? 'Expand panel' : 'Collapse panel'}
+            className="rounded p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+          >
+            {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {!collapsed && (
+        <>
+          {/* Source Path Subheader + Quick Action & Shortcut Strip */}
+          {selectedNode && (
+            <div className="border-b border-surface-border bg-surface-elevated/60 px-2.5 py-1.5">
+              <p
+                className="truncate font-mono text-[10px] text-ink-muted"
+                title={
+                  selectedNode.sourceLocation
+                    ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
+                    : selectedNode.fallbackSelector
+                }
+              >
+                {selectedNode.sourceLocation
+                  ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
+                  : selectedNode.fallbackSelector}
+              </p>
+              <div className="mt-1.5 flex items-center gap-1">
+                {selectedNode.hierarchy.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={onSelectParent}
+                    title="Select Parent Component"
+                    className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  >
+                    <ArrowUpCircle className="h-2.5 w-2.5" />
+                    <span>Parent</span>
+                  </button>
+                )}
+                {selectedNode.textContent !== null && (
+                  <button
+                    type="button"
+                    onClick={onStartInlineEdit}
+                    title="Edit Text Inline (T)"
+                    className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-figma-blue hover:text-white"
+                  >
+                    <Type className="h-2.5 w-2.5" />
+                    <span>T</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenMotion}
+                  title="Animation Layer (M)"
+                  className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-figma-violet hover:text-white"
+                >
+                  <Sparkles className="h-2.5 w-2.5" />
+                  <span>M</span>
+                </button>
+                <div className="ml-auto flex items-center gap-0.5">
+                  {activeEdit && (
+                    <button
+                      type="button"
+                      onClick={onResetSelected}
+                      title="Reset this element's overrides"
+                      className="rounded p-1 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onDeleteSelected}
+                    title="Delete / Hide element (Del)"
+                    className="rounded p-1 text-figma-red transition hover:bg-figma-red/15"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Figma-style Tab Bar */}
+          <div className="grid grid-cols-3 gap-1 border-b border-surface-border bg-surface-elevated/40 p-1.5">
+            <button
+              type="button"
+              onClick={() => setTab('design')}
+              className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition ${
+                tab === 'design' ? 'bg-surface-input text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Sliders className="h-3 w-3" />
+              Design
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('layout')}
+              className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition ${
+                tab === 'layout' ? 'bg-surface-input text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              Layout
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('queue')}
+              className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition ${
+                tab === 'queue' ? 'bg-surface-input text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <span>Edits</span>
+              {activeCount > 0 && (
+                <span className="rounded-full bg-figma-blue px-1.5 text-[9px] font-bold text-white">
+                  {activeCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Inspector Body */}
+          <div className="flex-1 divide-y divide-surface-border overflow-y-auto">
+            {tab === 'queue' ? (
+              <div className="space-y-1.5 p-2.5">
+                {stackEdits.length > 0 && (
+                  <div className="mb-1 flex items-center justify-between text-[10px] text-ink-subtle">
+                    <span>Edit Stack (Latest First)</span>
+                    <button
+                      type="button"
+                      onClick={onClearAllEdits}
+                      className="rounded px-1.5 py-0.5 text-[9px] font-medium text-figma-red hover:bg-figma-red/15"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                )}
+                {stackEdits.length === 0 ? (
+                  <p className="py-8 text-center text-[11px] text-ink-subtle">No edits recorded yet.</p>
+                ) : (
+                  stackEdits.map((ed, idx) => (
+                    <div
+                      key={ed.id}
+                      className="flex items-start justify-between gap-2 rounded-lg border border-surface-border bg-surface-elevated p-2 transition hover:border-figma-blue/50"
+                    >
+                      <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                        <input
+                          type="checkbox"
+                          checked={ed.enabled}
+                          onChange={() => onToggleEditEnabled(ed.id)}
+                          className="mt-0.5 accent-figma-blue"
+                        />
+                        <div className="min-w-0" onClick={() => onSelectEdit(ed.vreId)}>
+                          <div className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-figma-violet">
+                            <Diamond className="h-2.5 w-2.5 shrink-0 fill-current" />
+                            <span className="truncate">{ed.target.component_name}</span>
+                            {idx === 0 && (
+                              <span className="rounded bg-figma-blue/20 px-1 text-[8px] font-bold text-figma-blue">
+                                TOP
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-ink-muted">
+                            {ed.deleted ? 'Deleted · ' : ''}
+                            {ed.textDelta ? 'Text · ' : ''}
+                            {ed.styleDeltas.length} style{ed.styleDeltas.length === 1 ? '' : 's'}
+                            {ed.motionSpec ? ' · Motion' : ''}
+                            {ed.layoutReorder ? ' · Reorder' : ''}
+                          </div>
+                          {ed.userIntentNote && (
+                            <div className="mt-0.5 line-clamp-1 text-[10px] italic text-ink-subtle">
+                              "{ed.userIntentNote}"
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveEdit(ed.id)}
+                        title="Delete this edit"
+                        className="shrink-0 rounded p-1 text-ink-subtle hover:bg-figma-red/15 hover:text-figma-red"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : !selectedNode ? (
+              <div className="px-4 py-12 text-center text-[11px] text-ink-subtle">
+                Hover and click any element on the page to inspect its React component.
+              </div>
+            ) : tab === 'design' ? (
+              <>
+                {/* Inline Text Content */}
+                {selectedNode.textContent !== null && (
+                  <div className="space-y-1.5 p-3">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <Type className="h-3 w-3 text-ink-subtle" />
+                      <span>Text Content</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={activeEdit?.textDelta?.after ?? selectedNode.textContent}
+                      onChange={(e) => onTextChange(e.target.value)}
+                      className="w-full rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    />
+                  </div>
+                )}
+
+                {/* Frame: X, Y, W, H + Quick Sizing Pills */}
+                <div className="space-y-2 p-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <Maximize2 className="h-3 w-3 text-ink-subtle" />
+                      <span>Frame</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {[
+                        { label: 'Auto', val: 'auto' },
+                        { label: '100%', val: '100%' },
+                        { label: 'Fit', val: 'fit-content' },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => onStyleChange('width', p.val)}
+                          title={`Set width: ${p.val}`}
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-medium transition ${
+                            getVal('width') === p.val
+                              ? 'bg-figma-blue text-white'
+                              : 'bg-surface-input text-ink-subtle hover:text-ink'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex items-center rounded-md bg-surface-input px-2 py-1">
+                      <span className="w-4 text-[10px] text-ink-subtle">X</span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {Math.round(selectedNode.computedBox.rect.left)}
+                      </span>
+                    </div>
+                    <div className="flex items-center rounded-md bg-surface-input px-2 py-1">
+                      <span className="w-4 text-[10px] text-ink-subtle">Y</span>
+                      <span className="font-mono text-[11px] text-ink-muted">
+                        {Math.round(selectedNode.computedBox.rect.top)}
+                      </span>
+                    </div>
+                    <label className="flex items-center rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                      <span className="w-4 text-[10px] text-ink-subtle">W</span>
+                      <input
+                        type="text"
+                        value={getVal('width')}
+                        onChange={(e) => onStyleChange('width', e.target.value)}
+                        onKeyDown={(e) => handleNumericKeyDown('width', getVal('width'), e)}
+                        className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+                      />
+                    </label>
+                    <label className="flex items-center rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                      <span className="w-4 text-[10px] text-ink-subtle">H</span>
+                      <input
+                        type="text"
+                        value={getVal('height')}
+                        onChange={(e) => onStyleChange('height', e.target.value)}
+                        onKeyDown={(e) => handleNumericKeyDown('height', getVal('height'), e)}
+                        className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Corner Radius & Opacity */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label
+                      title="Corner Radius (↑/↓ to adjust)"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <Scan className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <input
+                        type="text"
+                        value={getVal('borderRadius', '0px')}
+                        onChange={(e) => onStyleChange('borderRadius', e.target.value)}
+                        onKeyDown={(e) => handleNumericKeyDown('borderRadius', getVal('borderRadius', '0px'), e)}
+                        className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+                      />
+                    </label>
+                    <label
+                      title="Opacity (0 - 1)"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <Droplet className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={getVal('opacity', '1')}
+                        onChange={(e) => onStyleChange('opacity', e.target.value)}
+                        className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Fill & Text Color Swatches */}
+                <div className="space-y-2 p-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                    <Palette className="h-3 w-3 text-ink-subtle" />
+                    <span>Fill &amp; Stroke</span>
+                  </div>
+                  {[
+                    { label: 'Fill', prop: 'backgroundColor' },
+                    { label: 'Text', prop: 'color' },
+                  ].map(({ label, prop }) => {
+                    const val = getVal(prop);
+                    return (
+                      <div key={prop} className="flex items-center gap-1.5">
+                        <span className="w-8 text-[10px] text-ink-subtle">{label}</span>
+                        <div className="flex flex-1 items-center gap-1.5 rounded-md bg-surface-input px-1.5 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                          <label className="relative h-4 w-4 shrink-0 cursor-pointer overflow-hidden rounded border border-surface-border">
+                            <input
+                              type="color"
+                              value={cssColorToHex(val)}
+                              onChange={(e) => onStyleChange(prop, e.target.value)}
+                              className="absolute -inset-1 h-6 w-6 cursor-pointer border-0 bg-transparent p-0"
+                            />
+                          </label>
+                          <input
+                            type="text"
+                            value={val}
+                            onChange={(e) => onStyleChange(prop, e.target.value)}
+                            className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-8 text-[10px] text-ink-subtle">Border</span>
+                    <input
+                      type="text"
+                      value={getVal('borderWidth', '0px')}
+                      onChange={(e) => onStyleChange('borderWidth', e.target.value)}
+                      onKeyDown={(e) => handleNumericKeyDown('borderWidth', getVal('borderWidth', '0px'), e)}
+                      className="flex-1 rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    />
+                  </div>
+                </div>
+
+                {/* Effects (Drop Shadow) */}
+                <div className="space-y-1.5 p-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                    <Sparkles className="h-3 w-3 text-ink-subtle" />
+                    <span>Effects</span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1">
+                    {SHADOW_PRESETS.map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => onStyleChange('boxShadow', p.css)}
+                        className={`rounded py-1 text-[10px] font-medium transition ${
+                          getVal('boxShadow') === p.css
+                            ? 'bg-figma-blue text-white'
+                            : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Typography */}
+                <div className="space-y-1.5 p-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                    <Type className="h-3 w-3 text-ink-subtle" />
+                    <span>Typography</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <label
+                      title="Font Size (↑/↓ to adjust)"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <span className="text-[9px] font-semibold text-ink-subtle">Sz</span>
+                      <input
+                        type="text"
+                        value={getVal('fontSize')}
+                        onChange={(e) => onStyleChange('fontSize', e.target.value)}
+                        onKeyDown={(e) => handleNumericKeyDown('fontSize', getVal('fontSize'), e, { min: 6 })}
+                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                      />
+                    </label>
+                    <label
+                      title="Font Weight"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <Bold className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <select
+                        value={getVal('fontWeight', '400')}
+                        onChange={(e) => onStyleChange('fontWeight', e.target.value)}
+                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                      >
+                        {['300', '400', '500', '600', '700', '800'].map((w) => (
+                          <option key={w} value={w} className="bg-surface text-ink">
+                            {w}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label
+                      title="Line Height"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <span className="text-[9px] font-semibold text-ink-subtle">LH</span>
+                      <input
+                        type="text"
+                        value={getVal('lineHeight')}
+                        onChange={(e) => onStyleChange('lineHeight', e.target.value)}
+                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                      />
+                    </label>
+                    <label
+                      title="Letter Spacing"
+                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                    >
+                      <span className="text-[9px] font-semibold text-ink-subtle">LS</span>
+                      <input
+                        type="text"
+                        value={getVal('letterSpacing')}
+                        onChange={(e) => onStyleChange('letterSpacing', e.target.value)}
+                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+              </>
+            ) : (
+              /* Layout Tab (Auto Layout + Spacing) */
+              <>
+                <div className="space-y-2 p-3">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                    <Layers className="h-3 w-3 text-ink-subtle" />
+                    <span>Auto Layout</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { val: 'block', label: 'Block', Icon: Square },
+                      { val: 'flex', label: 'Flex', Icon: Columns2 },
+                      { val: 'grid', label: 'Grid', Icon: Grid2x2 },
+                      { val: 'none', label: 'Hide', Icon: EyeOff },
+                    ].map(({ val, label, Icon }) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => onStyleChange('display', val)}
+                        title={label}
+                        className={`flex flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-[9px] font-medium transition ${
+                          getVal('display') === val
+                            ? 'bg-figma-blue text-white'
+                            : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                        }`}
+                      >
+                        <Icon className="h-3 w-3" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {getVal('display').includes('flex') && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex gap-1">
+                          {[
+                            { v: 'row', Icon: ArrowRight, title: 'Row' },
+                            { v: 'column', Icon: ArrowDown, title: 'Column' },
+                            { v: 'row-reverse', Icon: ArrowLeft, title: 'Row Reverse' },
+                            { v: 'column-reverse', Icon: ArrowUp, title: 'Column Reverse' },
+                          ].map(({ v, Icon, title }) => (
+                            <button
+                              key={v}
+                              type="button"
+                              title={title}
+                              onClick={() => onStyleChange('flexDirection', v)}
+                              className={`rounded p-1.5 transition ${
+                                getVal('flexDirection', 'row') === v
+                                  ? 'bg-figma-blue text-white'
+                                  : 'bg-surface-input text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <Icon className="h-3 w-3" />
+                            </button>
+                          ))}
+                        </div>
+                        <label
+                          title="Flex Gap (↑/↓ to adjust)"
+                          className="flex w-20 items-center gap-1 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                        >
+                          <span className="text-[9px] text-ink-subtle">Gap</span>
+                          <input
+                            type="text"
+                            value={getVal('gap', '0px')}
+                            onChange={(e) => onStyleChange('gap', e.target.value)}
+                            onKeyDown={(e) => handleNumericKeyDown('gap', getVal('gap', '0px'), e)}
+                            className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-ink-subtle">Justify</span>
+                        <div className="flex gap-1">
+                          {[
+                            { v: 'flex-start', Icon: AlignLeft, title: 'Start' },
+                            { v: 'center', Icon: AlignCenter, title: 'Center' },
+                            { v: 'flex-end', Icon: AlignRight, title: 'End' },
+                            { v: 'space-between', Icon: AlignJustify, title: 'Space Between' },
+                          ].map(({ v, Icon, title }) => (
+                            <button
+                              key={v}
+                              type="button"
+                              title={title}
+                              onClick={() => onStyleChange('justifyContent', v)}
+                              className={`rounded p-1 transition ${
+                                getVal('justifyContent') === v
+                                  ? 'bg-figma-blue text-white'
+                                  : 'bg-surface-input text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <Icon className="h-3 w-3" />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Padding */}
+                <div className="space-y-1.5 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-ink-muted">Padding</span>
+                    <button
+                      type="button"
+                      onClick={() => setLinkPadding((l) => !l)}
+                      title={linkPadding ? 'Unlink sides' : 'Link all 4 sides'}
+                      className={`rounded p-1 transition ${
+                        linkPadding ? 'bg-figma-blue/20 text-figma-blue' : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      {linkPadding ? <Link2 className="h-3 w-3" /> : <Unlink2 className="h-3 w-3" />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { label: 'T', prop: 'paddingTop' },
+                      { label: 'R', prop: 'paddingRight' },
+                      { label: 'B', prop: 'paddingBottom' },
+                      { label: 'L', prop: 'paddingLeft' },
+                    ].map(({ label, prop }) => (
+                      <label key={prop} className="flex flex-col gap-0.5">
+                        <span className="text-center text-[9px] text-ink-subtle">{label}</span>
+                        <input
+                          type="text"
+                          value={getVal(prop, '0px')}
+                          onChange={(e) => handleBoxSideChange('padding', prop, e.target.value, linkPadding)}
+                          onKeyDown={(e) =>
+                            handleNumericKeyDown(prop, getVal(prop, '0px'), e, {
+                              boxGroup: { group: 'padding', linked: linkPadding },
+                            })
+                          }
+                          className="w-full rounded bg-surface-input px-1 py-1 text-center font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Margin */}
+                <div className="space-y-1.5 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold text-ink-muted">Margin</span>
+                    <button
+                      type="button"
+                      onClick={() => setLinkMargin((l) => !l)}
+                      title={linkMargin ? 'Unlink sides' : 'Link all 4 sides'}
+                      className={`rounded p-1 transition ${
+                        linkMargin ? 'bg-figma-blue/20 text-figma-blue' : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      {linkMargin ? <Link2 className="h-3 w-3" /> : <Unlink2 className="h-3 w-3" />}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { label: 'T', prop: 'marginTop' },
+                      { label: 'R', prop: 'marginRight' },
+                      { label: 'B', prop: 'marginBottom' },
+                      { label: 'L', prop: 'marginLeft' },
+                    ].map(({ label, prop }) => (
+                      <label key={prop} className="flex flex-col gap-0.5">
+                        <span className="text-center text-[9px] text-ink-subtle">{label}</span>
+                        <input
+                          type="text"
+                          value={getVal(prop, '0px')}
+                          onChange={(e) => handleBoxSideChange('margin', prop, e.target.value, linkMargin)}
+                          onKeyDown={(e) =>
+                            handleNumericKeyDown(prop, getVal(prop, '0px'), e, {
+                              min: -999,
+                              boxGroup: { group: 'margin', linked: linkMargin },
+                            })
+                          }
+                          className="w-full rounded bg-surface-input px-1 py-1 text-center font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* React Props Snapshot + Tailwind Chips + Intent Note */}
+            {selectedNode && tab !== 'queue' && (
+              <div className="space-y-2.5 p-3">
+                {Object.keys(selectedNode.propsSnapshot).length > 0 && (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <Braces className="h-3 w-3 text-figma-violet" />
+                      <span>React Props</span>
+                    </div>
+                    <div className="max-h-20 space-y-0.5 overflow-y-auto rounded-md bg-surface-elevated p-2 font-mono text-[9px]">
+                      {Object.entries(selectedNode.propsSnapshot).map(([k, v]) => (
+                        <div key={k} className="flex items-baseline justify-between gap-2 truncate">
+                          <span className="text-figma-violet">{k}</span>
+                          <span className="truncate text-ink-muted">{JSON.stringify(v)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeEdit && activeEdit.styleDeltas.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                        <Code2 className="h-3 w-3 text-figma-blue" />
+                        <span>Tailwind</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onCopyTailwind}
+                        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium text-figma-blue hover:bg-figma-blue/15"
+                      >
+                        <Copy className="h-2.5 w-2.5" />
+                        Copy All
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {activeEdit.styleDeltas.map((d) => (
+                        <button
+                          key={d.property}
+                          type="button"
+                          onClick={onCopyTailwind}
+                          title="Click to copy Tailwind classes"
+                          className="rounded bg-figma-blue/15 px-1.5 py-0.5 font-mono text-[9px] font-medium text-figma-blue hover:bg-figma-blue/25"
+                        >
+                          {d.tailwindSuggestion}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                    <MessageSquare className="h-3 w-3 text-ink-subtle" />
+                    <span>Intent Note</span>
+                  </div>
+                  <textarea
+                    rows={2}
+                    placeholder="Describe behavior or responsive intent..."
+                    value={activeEdit?.userIntentNote ?? ''}
+                    onChange={(e) => onNoteChange(e.target.value)}
+                    className="w-full resize-none rounded-md bg-surface-input px-2 py-1.5 text-[11px] text-ink placeholder-ink-subtle outline-none focus:ring-1 focus:ring-figma-blue"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Shortcut Tip Footer */}
+          <div className="flex items-center justify-between border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[9px] text-ink-subtle">
+            <span>Type or ⌫ to edit text</span>
+            <span>Arrows: 1px · Del: hide</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

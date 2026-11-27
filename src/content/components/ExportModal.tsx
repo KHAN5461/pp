@@ -1,0 +1,212 @@
+import React, { useState } from 'react';
+import { Copy, Check, Send, Code2, RotateCcw, X, Wifi } from 'lucide-react';
+import type { EditSession, ExtensionMessage } from '../../types/editor';
+import { compileAgentJson, generateTailwindCssPatch } from '../../utils/jsonCompiler';
+
+interface ExportModalProps {
+  edits: EditSession[];
+  onRevertAll: () => void;
+  onClose: () => void;
+}
+
+export const ExportModal: React.FC<ExportModalProps> = ({ edits, onRevertAll, onClose }) => {
+  const [includeWrapper, setIncludeWrapper] = useState(true);
+  const [minified, setMinified] = useState(false);
+  const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
+  const [copied, setCopied] = useState(false);
+  const [bridgeStatus, setBridgeStatus] = useState<{ state: 'idle' | 'sending' | 'ok' | 'error'; msg?: string }>({
+    state: 'idle',
+  });
+
+  const manifest = compileAgentJson(edits, window.location.href, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+
+  const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
+  const patchText = generateTailwindCssPatch(edits);
+  const displayCode = viewMode === 'json' ? jsonText : patchText;
+
+  const handleCopy = async () => {
+    const payload =
+      viewMode === 'json' && includeWrapper
+        ? `Apply the following UI diff to my codebase:\n\n\`\`\`json\n${jsonText}\n\`\`\``
+        : displayCode;
+    await navigator.clipboard.writeText(payload);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handlePushHttp = async () => {
+    setBridgeStatus({ state: 'sending', msg: 'Sending to localhost:4567...' });
+    chrome.runtime.sendMessage(
+      {
+        type: 'PUSH_TO_MCP',
+        endpoint: 'http://localhost:4567/api/ui-edits',
+        payload: manifest,
+      } satisfies ExtensionMessage,
+      (res: { ok?: boolean; error?: string } | undefined) => {
+        if (res?.ok) {
+          setBridgeStatus({ state: 'ok', msg: 'Delivered to local MCP HTTP bridge.' });
+        } else {
+          setBridgeStatus({
+            state: 'error',
+            msg: res?.error || 'No local MCP server listening on localhost:4567.',
+          });
+        }
+      }
+    );
+  };
+
+  const handlePushWs = async () => {
+    setBridgeStatus({ state: 'sending', msg: 'Connecting ws://localhost:4567...' });
+    chrome.runtime.sendMessage(
+      {
+        type: 'PUSH_WS_MCP',
+        wsUrl: 'ws://localhost:4567',
+        payload: manifest,
+      } satisfies ExtensionMessage,
+      (res: { ok?: boolean; error?: string } | undefined) => {
+        if (res?.ok) {
+          setBridgeStatus({ state: 'ok', msg: 'Sent over WebSocket to ws://localhost:4567.' });
+        } else {
+          setBridgeStatus({
+            state: 'error',
+            msg: res?.error || 'WebSocket bridge unavailable at ws://localhost:4567.',
+          });
+        }
+      }
+    );
+  };
+
+  return (
+    <div className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-surface-border bg-surface text-ink shadow-2xl">
+        <div className="flex items-center justify-between border-b border-surface-border px-4 py-3">
+          <div>
+            <h2 className="text-xs font-semibold text-ink">Export Visual Intent</h2>
+            <p className="text-[10px] text-ink-muted">
+              {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'} compiled to{' '}
+              <span className="font-mono text-figma-violet">react-visual-intent/v1</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated px-4 py-2">
+          <div className="flex items-center gap-1 rounded-md bg-surface p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('json')}
+              className={`rounded px-2.5 py-1 text-[10px] font-medium ${
+                viewMode === 'json' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              Agent JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('patch')}
+              className={`flex items-center gap-1 rounded px-2.5 py-1 text-[10px] font-medium ${
+                viewMode === 'patch' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+              Tailwind / CSS Patch
+            </button>
+          </div>
+
+          {viewMode === 'json' && (
+            <div className="flex items-center gap-3 text-[10px] text-ink-muted">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={includeWrapper}
+                  onChange={(e) => setIncludeWrapper(e.target.checked)}
+                  className="accent-figma-blue"
+                />
+                Prompt wrapper
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={minified}
+                  onChange={(e) => setMinified(e.target.checked)}
+                  className="accent-figma-blue"
+                />
+                Minify
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-auto bg-[#161616] p-4">
+          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-200">
+            {displayCode}
+          </pre>
+        </div>
+
+        {bridgeStatus.state !== 'idle' && (
+          <div
+            className={`border-t border-surface-border px-4 py-2 text-[10px] ${
+              bridgeStatus.state === 'ok'
+                ? 'bg-figma-green/10 text-figma-green'
+                : bridgeStatus.state === 'error'
+                ? 'bg-figma-red/10 text-figma-red'
+                : 'bg-figma-blue/10 text-figma-blue'
+            }`}
+          >
+            {bridgeStatus.msg}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border bg-surface px-4 py-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              onRevertAll();
+              onClose();
+            }}
+            className="flex items-center gap-1.5 rounded-lg border border-figma-red/30 bg-figma-red/10 px-3 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Revert Live DOM
+          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePushWs}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+            >
+              <Wifi className="h-3.5 w-3.5 text-figma-blue" />
+              WS Bridge
+            </button>
+            <button
+              type="button"
+              onClick={handlePushHttp}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+            >
+              <Send className="h-3.5 w-3.5 text-figma-blue" />
+              Push MCP
+            </button>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="flex items-center gap-1.5 rounded-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy Agent JSON' : 'Copy Patch'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

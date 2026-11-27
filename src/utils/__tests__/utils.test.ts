@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '../tailwindMapper';
+import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
+import type { ComputedBox, EditSession } from '../../types/editor';
+
+const mockBox: ComputedBox = {
+  rect: { top: 0, left: 0, width: 320, height: 180, right: 320, bottom: 180 },
+  margin: { top: '0px', right: '0px', bottom: '0px', left: '0px' },
+  padding: { top: '24px', right: '24px', bottom: '24px', left: '24px' },
+  display: 'flex',
+  flexDirection: 'column',
+  justifyContent: 'flex-start',
+  alignItems: 'stretch',
+  gap: '12px',
+  backgroundColor: 'rgb(255, 255, 255)',
+  color: 'rgb(15, 23, 42)',
+  borderRadius: '8px',
+  borderWidth: '1px',
+  borderColor: 'rgb(226, 232, 240)',
+  boxShadow: 'none',
+  opacity: '1',
+  fontSize: '16px',
+  fontWeight: '400',
+  lineHeight: '24px',
+  letterSpacing: '0px',
+  width: '320px',
+  height: '180px',
+  parentDisplay: 'grid',
+  parentFlexDirection: 'row',
+  siblingIndex: 1,
+  siblingCount: 3,
+};
+
+describe('tailwindMapper', () => {
+  it('maps pixel values to nearest Tailwind scale when snapToScale is true', () => {
+    expect(mapCssToTailwind('gap', '16px', true)).toBe('gap-4');
+    expect(mapCssToTailwind('borderRadius', '12px', true)).toBe('rounded-xl');
+    expect(mapCssToTailwind('paddingLeft', '24px', true)).toBe('pl-6');
+    expect(mapCssToTailwind('fontSize', '18px', true)).toBe('text-lg');
+  });
+
+  it('emits exact arbitrary values when snapToScale is false', () => {
+    expect(mapCssToTailwind('width', '213px', false)).toBe('w-[213px]');
+    expect(mapCssToTailwind('gap', '13px', false)).toBe('gap-[13px]');
+    expect(mapCssToTailwind('borderRadius', '10px', false)).toBe('rounded-[10px]');
+  });
+
+  it('computes style deltas against baseline box', () => {
+    const deltas = computeStyleDeltas(mockBox, { gap: '16px', borderRadius: '16px' }, true);
+    expect(deltas).toEqual([
+      { property: 'gap', before: '12px', after: '16px', tailwindSuggestion: 'gap-4' },
+      { property: 'borderRadius', before: '8px', after: '16px', tailwindSuggestion: 'rounded-2xl' },
+    ]);
+  });
+
+  it('extracts computed Tailwind classes from ComputedBox', () => {
+    const tw = extractComputedTailwind(mockBox, true);
+    expect(tw).toContain('flex');
+    expect(tw).toContain('flex-col');
+    expect(tw).toContain('gap-3');
+    expect(tw).toContain('p-6');
+    expect(tw).toContain('rounded-lg');
+  });
+});
+
+describe('jsonCompiler', () => {
+  const sampleEdit: EditSession = {
+    id: 'session_1',
+    vreId: 'vre-1',
+    enabled: true,
+    target: {
+      component_name: 'PricingCard',
+      source_file: 'src/components/PricingCard.tsx',
+      source_line: 34,
+      fallback_selector: 'main > section:nth-of-type(2) > div.grid > div:nth-child(2)',
+      props_context: { tier: 'Pro', highlighted: true },
+    },
+    userIntentNote: 'Lift the Pro card slightly on hover.',
+    styleDeltas: [
+      { property: 'borderRadius', before: '8px', after: '16px', tailwindSuggestion: 'rounded-2xl' },
+    ],
+    layoutReorder: null,
+    motionSpec: {
+      trigger: 'onHover',
+      duration_ms: 250,
+      delay_ms: 0,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      keyframes: [
+        { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1 },
+        { offset: 1, translateX: 0, translateY: -6, scale: 1, rotate: 0, opacity: 1 },
+      ],
+      framer_motion_hint: '',
+    },
+    overrides: { borderRadius: '16px' },
+    baselineBox: mockBox,
+    updatedAt: 1700000000000,
+  };
+
+  it('compiles react-visual-intent/v1 manifest', () => {
+    const manifest = compileAgentJson([sampleEdit], 'http://localhost:3000/dashboard', {
+      width: 1440,
+      height: 900,
+    });
+    expect(manifest.protocol).toBe('react-visual-intent/v1');
+    expect(manifest.edits).toHaveLength(1);
+    expect(manifest.edits[0].id).toBe('edit_01');
+    expect(manifest.edits[0].motion_spec?.framer_motion_hint).toContain('whileHover={{ y: -6 }}');
+  });
+
+  it('builds Framer Motion hint for onMount', () => {
+    const hint = buildFramerMotionHint({
+      trigger: 'onMount',
+      duration_ms: 350,
+      delay_ms: 0,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      keyframes: [
+        { offset: 0, translateX: 0, translateY: 12, scale: 1, rotate: 0, opacity: 0 },
+        { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1 },
+      ],
+      framer_motion_hint: '',
+    });
+    expect(hint).toContain('initial={');
+    expect(hint).toContain('animate={');
+  });
+
+  it('generates human-readable Tailwind/CSS patch', () => {
+    const patch = generateTailwindCssPatch([sampleEdit]);
+    expect(patch).toContain('<PricingCard />');
+    expect(patch).toContain('rounded-2xl');
+  });
+
+  it('generates useScroll + useTransform and CSS scroll-timeline hints for onScroll', () => {
+    const scrollMotion = {
+      trigger: 'onScroll' as const,
+      duration_ms: 450,
+      delay_ms: 0,
+      easing: 'linear',
+      scrollConfig: { mode: 'view' as const, startOffset: 'start end', endOffset: 'end start', scrub: true },
+      keyframes: [
+        { offset: 0, translateX: 0, translateY: 40, scale: 0.95, rotate: 0, opacity: 0 },
+        { offset: 1, translateX: 0, translateY: -40, scale: 1, rotate: 0, opacity: 1 },
+      ],
+      framer_motion_hint: '',
+    };
+    const fmHint = buildFramerMotionHint(scrollMotion);
+    const cssHint = buildCssScrollHint(scrollMotion);
+    expect(fmHint).toContain('useScroll');
+    expect(fmHint).toContain('useTransform');
+    expect(cssHint).toContain('animation-timeline: view()');
+  });
+});

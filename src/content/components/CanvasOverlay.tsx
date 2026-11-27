@@ -1,0 +1,373 @@
+import React, { useRef, useState } from 'react';
+import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy } from 'lucide-react';
+import type { FiberNodeInfo, LayoutReorder } from '../../types/editor';
+
+interface CanvasOverlayProps {
+  hoveredNode: FiberNodeInfo | null;
+  selectedNode: FiberNodeInfo | null;
+  hasTailwindDeltas: boolean;
+  onSelectBreadcrumb: (vreId: string) => void;
+  onResize: (width: string, height: string, transient?: boolean) => void;
+  onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
+  onFlexReorder: (reorder: LayoutReorder, orderCss: string) => void;
+  onStartInlineEdit: () => void;
+  onCopyTailwind: () => void;
+  onDeleteSelected: () => void;
+  onGestureStart: () => void;
+}
+
+type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+const HANDLE_CURSORS: Record<ResizeDir, string> = {
+  nw: 'nwse-resize',
+  n: 'ns-resize',
+  ne: 'nesw-resize',
+  e: 'ew-resize',
+  se: 'nwse-resize',
+  s: 'ns-resize',
+  sw: 'nesw-resize',
+  w: 'ew-resize',
+};
+
+const HANDLE_POSITIONS: Record<ResizeDir, React.CSSProperties> = {
+  nw: { top: -4, left: -4 },
+  n: { top: -4, left: '50%', transform: 'translateX(-50%)' },
+  ne: { top: -4, right: -4 },
+  e: { top: '50%', right: -4, transform: 'translateY(-50%)' },
+  se: { bottom: -4, right: -4 },
+  s: { bottom: -4, left: '50%', transform: 'translateX(-50%)' },
+  sw: { bottom: -4, left: -4 },
+  w: { top: '50%', left: -4, transform: 'translateY(-50%)' },
+};
+
+export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
+  hoveredNode,
+  selectedNode,
+  hasTailwindDeltas,
+  onSelectBreadcrumb,
+  onResize,
+  onMoveOffset,
+  onFlexReorder,
+  onStartInlineEdit,
+  onCopyTailwind,
+  onDeleteSelected,
+  onGestureStart,
+}) => {
+  const [dragMode, setDragMode] = useState<'transform' | 'flex_grid'>('transform');
+  const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+  } | null>(null);
+
+  const startResize = (dir: ResizeDir, e: React.MouseEvent) => {
+    if (!selectedNode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onGestureStart();
+
+    const { width, height } = selectedNode.computedBox.rect;
+    const aspect = height > 0 ? width / height : 1;
+    dragRef.current = { startX: e.clientX, startY: e.clientY, startW: width, startH: height };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!dragRef.current) return;
+      const dx = ev.clientX - dragRef.current.startX;
+      const dy = ev.clientY - dragRef.current.startY;
+      let nextW = dragRef.current.startW;
+      let nextH = dragRef.current.startH;
+
+      if (dir.includes('e')) nextW = Math.max(16, dragRef.current.startW + dx);
+      if (dir.includes('w')) nextW = Math.max(16, dragRef.current.startW - dx);
+      if (dir.includes('s')) nextH = Math.max(16, dragRef.current.startH + dy);
+      if (dir.includes('n')) nextH = Math.max(16, dragRef.current.startH - dy);
+
+      if (ev.shiftKey) {
+        if (dir === 'n' || dir === 's') {
+          nextW = nextH * aspect;
+        } else {
+          nextH = nextW / aspect;
+        }
+      }
+
+      onResize(`${Math.round(nextW)}px`, `${Math.round(nextH)}px`, true);
+    };
+
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startMove = (e: React.MouseEvent) => {
+    if (!selectedNode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onGestureStart();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const { parentDisplay, parentFlexDirection, siblingIndex, siblingCount } = selectedNode.computedBox;
+    const isFlexOrGrid = parentDisplay.includes('flex') || parentDisplay.includes('grid');
+    const activeMode = isFlexOrGrid && dragMode === 'flex_grid' ? 'flex_grid' : 'transform';
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = Math.round(ev.clientX - startX);
+      const dy = Math.round(ev.clientY - startY);
+
+      if (activeMode === 'flex_grid') {
+        const isRow = parentFlexDirection.startsWith('row');
+        const deltaSteps = Math.round((isRow ? dx : dy) / 48);
+        const targetIdx = Math.max(0, Math.min(siblingCount - 1, siblingIndex + deltaSteps));
+        setDropPreviewIndex(targetIdx);
+        onFlexReorder(
+          { mode: 'flex_grid', fromIndex: siblingIndex, toIndex: targetIdx },
+          String(targetIdx - siblingIndex)
+        );
+      } else {
+        onMoveOffset(dx, dy, true);
+      }
+    };
+
+    const onUp = () => {
+      setDropPreviewIndex(null);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const isParentFlexOrGrid =
+    selectedNode &&
+    (selectedNode.computedBox.parentDisplay.includes('flex') ||
+      selectedNode.computedBox.parentDisplay.includes('grid'));
+
+  const rect = selectedNode?.computedBox.rect;
+  const isSmallForPath = rect ? rect.width < 120 || rect.height < 44 : false;
+  const isTinyForCenterHandle = rect ? rect.width < 88 || rect.height < 40 : false;
+  const placePathBelow = rect ? rect.top < 36 : false;
+  const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
+
+  return (
+    <div className="pointer-events-none fixed inset-0 z-[2147483640]">
+      {/* Hover Bounding Box */}
+      {hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
+        <div
+          className="fixed border border-dashed border-figma-blue bg-figma-blue/5 transition-all duration-75"
+          style={{
+            top: hoveredNode.computedBox.rect.top,
+            left: hoveredNode.computedBox.rect.left,
+            width: hoveredNode.computedBox.rect.width,
+            height: hoveredNode.computedBox.rect.height,
+          }}
+        >
+          <div
+            className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md ${
+              hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
+            }`}
+          >
+            <Diamond className="h-2.5 w-2.5 fill-current" />
+            <span>{hoveredNode.componentName}</span>
+            <span className="font-mono text-[9px] text-white/80">
+              {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Active Selection Box */}
+      {selectedNode && rect && (
+        <>
+          {/* Figma Red Sibling Distance Guides */}
+          {selectedNode.siblingGuides.map((g, i) => {
+            const isVert = g.direction === 'top' || g.direction === 'bottom';
+            const left = Math.min(g.x1, g.x2);
+            const top = Math.min(g.y1, g.y2);
+            const len = isVert ? Math.abs(g.y2 - g.y1) : Math.abs(g.x2 - g.x1);
+            return (
+              <div
+                key={`${g.direction}-${i}`}
+                className="fixed bg-figma-red"
+                style={{
+                  left,
+                  top,
+                  width: isVert ? 1 : len,
+                  height: isVert ? len : 1,
+                }}
+              >
+                <span
+                  className="absolute rounded bg-figma-red px-1 py-0.5 font-mono text-[9px] font-semibold text-white shadow"
+                  style={{
+                    top: isVert ? len / 2 - 8 : -16,
+                    left: isVert ? 4 : len / 2 - 12,
+                  }}
+                >
+                  {g.distance}
+                </span>
+              </div>
+            );
+          })}
+
+          <div
+            className="fixed border-[1.5px] border-figma-blue"
+            style={{
+              top: rect.top,
+              left: rect.left,
+              width: rect.width,
+              height: rect.height,
+            }}
+          >
+            {/* Hierarchy Breadcrumb Bar: hidden on small elements so it never covers them */}
+            {!isSmallForPath && (
+              <div
+                className={`pointer-events-auto absolute left-0 flex max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl backdrop-blur ${
+                  placePathBelow ? 'top-full mt-1.5' : '-top-7'
+                }`}
+              >
+                {selectedNode.hierarchy.map((node, idx) => {
+                  const isCurrent = idx === selectedNode.hierarchy.length - 1;
+                  return (
+                    <React.Fragment key={`${node.vreId}-${idx}`}>
+                      {idx > 0 && <span className="text-ink-subtle">/</span>}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectBreadcrumb(node.vreId);
+                        }}
+                        className={`flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] transition ${
+                          isCurrent
+                            ? 'bg-figma-violet font-semibold text-white'
+                            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+                        }`}
+                      >
+                        {isCurrent && <Diamond className="h-2.5 w-2.5 fill-current" />}
+                        {node.componentName}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+                <span className="ml-1 border-l border-surface-border pl-1.5 font-mono text-[10px] text-figma-blue">
+                  {Math.round(rect.width)} × {Math.round(rect.height)}
+                </span>
+              </div>
+            )}
+
+            {/* Center Spatial Move Handle (only when element is large enough not to be covered) */}
+            {!isTinyForCenterHandle && (
+              <div className="pointer-events-auto absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-figma-blue/60 bg-surface/95 px-2 py-0.5 shadow-lg backdrop-blur">
+                <button
+                  type="button"
+                  onMouseDown={startMove}
+                  title={dragMode === 'flex_grid' ? 'Drag to reorder sibling' : 'Drag to offset transform'}
+                  className="flex cursor-grab items-center gap-1 text-[10px] font-medium text-figma-blue hover:text-ink active:cursor-grabbing"
+                >
+                  <Move className="h-3 w-3" />
+                  <span>{dragMode === 'flex_grid' ? 'Reorder' : 'Move'}</span>
+                </button>
+                {isParentFlexOrGrid && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDragMode((m) => (m === 'transform' ? 'flex_grid' : 'transform'));
+                    }}
+                    title="Toggle Transform Offset vs Flex/Grid Reorder"
+                    className="rounded-full bg-surface-input p-0.5 text-ink-muted hover:bg-figma-blue hover:text-white"
+                  >
+                    <ArrowLeftRight className="h-2.5 w-2.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Quick Action Pill (positioned outside bottom of element so it never covers content) */}
+            <div
+              className={`pointer-events-auto absolute left-0 flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
+                placePathBelow && !isSmallForPath ? 'top-full mt-9' : 'top-full mt-1.5'
+              }`}
+            >
+              {isTinyForCenterHandle && (
+                <button
+                  type="button"
+                  onMouseDown={startMove}
+                  title="Drag to move"
+                  className="flex cursor-grab items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
+                >
+                  <Move className="h-3 w-3" />
+                </button>
+              )}
+              {selectedNode.textContent !== null && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartInlineEdit();
+                  }}
+                  title="Edit inline text (T or double-click)"
+                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                >
+                  <Type className="h-3 w-3" />
+                  <span>Edit</span>
+                </button>
+              )}
+              {hasTailwindDeltas && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCopyTailwind();
+                  }}
+                  title="Copy mapped Tailwind classes"
+                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-figma-blue transition hover:bg-figma-blue/15"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy TW</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteSelected();
+                }}
+                title="Delete / Hide element (Del)"
+                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-figma-red transition hover:bg-figma-red/15"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Delete</span>
+              </button>
+            </div>
+
+            {dropPreviewIndex !== null && (
+              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-figma-blue px-2 py-0.5 text-[10px] font-semibold text-white shadow">
+                Index {dropPreviewIndex}
+              </div>
+            )}
+
+            {/* 8-Point Figma Resize Handles */}
+            {(Object.keys(HANDLE_POSITIONS) as ResizeDir[]).map((dir) => (
+              <div
+                key={dir}
+                onMouseDown={(e) => startResize(dir, e)}
+                style={{
+                  ...HANDLE_POSITIONS[dir],
+                  cursor: HANDLE_CURSORS[dir],
+                }}
+                className="pointer-events-auto absolute h-2 w-2 rounded-[1px] border-[1.5px] border-figma-blue bg-white shadow-sm"
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

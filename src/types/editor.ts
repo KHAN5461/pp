@@ -1,0 +1,214 @@
+export interface SourceLocation {
+  fileName: string;
+  lineNumber: number;
+  columnNumber?: number;
+}
+
+export interface RectBox {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+  right: number;
+  bottom: number;
+}
+
+export interface BoxSides {
+  top: string;
+  right: string;
+  bottom: string;
+  left: string;
+}
+
+export interface ComputedBox {
+  rect: RectBox;
+  margin: BoxSides;
+  padding: BoxSides;
+  display: string;
+  flexDirection: string;
+  justifyContent: string;
+  alignItems: string;
+  gap: string;
+  backgroundColor: string;
+  color: string;
+  borderRadius: string;
+  borderWidth: string;
+  borderColor: string;
+  boxShadow: string;
+  opacity: string;
+  fontSize: string;
+  fontWeight: string;
+  lineHeight: string;
+  letterSpacing: string;
+  width: string;
+  height: string;
+  parentDisplay: string;
+  parentFlexDirection: string;
+  siblingIndex: number;
+  siblingCount: number;
+}
+
+export interface HierarchyNode {
+  componentName: string;
+  vreId: string;
+  sourceLocation: SourceLocation | null;
+  fallbackSelector: string;
+}
+
+export interface SiblingGuide {
+  direction: 'top' | 'bottom' | 'left' | 'right';
+  distance: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface FiberNodeInfo {
+  vreId: string;
+  componentName: string;
+  sourceLocation: SourceLocation | null;
+  fallbackSelector: string;
+  propsSnapshot: Record<string, unknown>;
+  textContent: string | null;
+  computedBox: ComputedBox;
+  hierarchy: HierarchyNode[];
+  siblingGuides: SiblingGuide[];
+}
+
+export interface StyleDelta {
+  property: string;
+  before: string;
+  after: string;
+  tailwindSuggestion: string;
+}
+
+export interface LayoutReorder {
+  mode: 'transform' | 'flex_grid';
+  fromIndex?: number;
+  toIndex?: number;
+  translateX?: number;
+  translateY?: number;
+}
+
+export interface KeyframeStop {
+  offset: number;
+  translateX: number;
+  translateY: number;
+  scale: number;
+  rotate: number;
+  opacity: number;
+  blur?: number;
+  boxShadow?: string;
+}
+
+export type MotionTrigger = 'onMount' | 'onHover' | 'onClick' | 'inView' | 'onScroll';
+
+export interface ScrollConfig {
+  mode: 'view' | 'page';
+  startOffset: string;
+  endOffset: string;
+  scrub: boolean;
+}
+
+export interface MotionSpec {
+  trigger: MotionTrigger;
+  duration_ms: number;
+  delay_ms: number;
+  easing: string;
+  keyframes: KeyframeStop[];
+  scrollConfig?: ScrollConfig;
+  framer_motion_hint: string;
+  css_scroll_hint?: string;
+}
+
+export interface EditTarget {
+  component_name: string;
+  source_file: string | null;
+  source_line: number | null;
+  fallback_selector: string;
+  props_context: Record<string, unknown>;
+}
+
+export interface EditSession {
+  id: string;
+  vreId: string;
+  enabled: boolean;
+  deleted?: boolean;
+  target: EditTarget;
+  userIntentNote: string;
+  textDelta?: { before: string; after: string } | null;
+  styleDeltas: StyleDelta[];
+  layoutReorder: LayoutReorder | null;
+  motionSpec: MotionSpec | null;
+  overrides: Record<string, string>;
+  baselineBox: ComputedBox;
+  updatedAt: number;
+}
+
+export interface AgentJsonManifest {
+  protocol: 'react-visual-intent/v1';
+  page_context: {
+    url: string;
+    viewport: { width: number; height: number };
+  };
+  global_instruction: string;
+  edits: Array<{
+    id: string;
+    action?: 'modify' | 'delete';
+    target: EditTarget;
+    user_intent_note: string;
+    text_delta?: { before: string; after: string } | null;
+    style_deltas: Array<{
+      property: string;
+      before: string;
+      after: string;
+      tailwind_suggestion: string;
+    }>;
+    layout_reorder: LayoutReorder | null;
+    motion_spec: {
+      trigger: MotionTrigger;
+      duration_ms: number;
+      delay_ms?: number;
+      easing: string;
+      scroll_config?: ScrollConfig;
+      keyframes: Array<Record<string, string | number>>;
+      framer_motion_hint: string;
+      css_scroll_hint?: string;
+    } | null;
+  }>;
+}
+
+// Strict typed postMessage protocol between page-bridge.ts (MAIN) and content script (ISOLATED)
+export type PageToContentMessage =
+  | { source: 'morph-page-bridge'; type: 'BRIDGE_READY'; hasReact: boolean }
+  | { source: 'morph-page-bridge'; type: 'HOVER_NODE'; payload: FiberNodeInfo | null }
+  | { source: 'morph-page-bridge'; type: 'SELECT_NODE'; payload: FiberNodeInfo | null }
+  | { source: 'morph-page-bridge'; type: 'CONTEXT_SELECT_NODE'; payload: FiberNodeInfo; x: number; y: number }
+  | { source: 'morph-page-bridge'; type: 'REFRESH_BOX'; payload: { vreId: string; computedBox: ComputedBox; siblingGuides: SiblingGuide[] } }
+  | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_COMMIT'; vreId: string; text: string }
+  | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_CANCEL'; vreId: string };
+
+export type ContentToPageMessage =
+  | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
+  | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
+  | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
+  | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
+  | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
+  | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
+  | { source: 'morph-content-script'; type: 'PREVIEW_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; duration: number; delay: number; easing: string }
+  | { source: 'morph-content-script'; type: 'SCRUB_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; easing: string; progress: number | null }
+  | { source: 'morph-content-script'; type: 'SET_SCROLL_PREVIEW'; enabled: boolean; vreId: string; keyframes: KeyframeStop[]; easing: string; mode: 'view' | 'page' }
+  | { source: 'morph-content-script'; type: 'SET_WIREFRAME'; enabled: boolean }
+  | { source: 'morph-content-script'; type: 'REHYDRATE_TARGETS'; targets: Array<{ vreId: string; selector: string; text?: string }> }
+  | { source: 'morph-content-script'; type: 'REVERT_ALL' };
+
+// Messages between Popup / Background / Content Script
+export type ExtensionMessage =
+  | { type: 'GET_TAB_STATE'; tabId?: number }
+  | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
+  | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
+  | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
+  | { type: 'LOAD_SESSION'; sessionKey: string }
+  | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest }
+  | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest };
