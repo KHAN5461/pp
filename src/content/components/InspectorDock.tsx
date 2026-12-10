@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
+  AlignCenterHorizontal,
   AlignJustify,
   AlignLeft,
   AlignRight,
@@ -48,9 +49,9 @@ interface InspectorDockProps {
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
   edits: EditSession[];
-  dockSide: 'left' | 'right';
+  dockSide: 'left' | 'center' | 'right';
   compactMode: boolean;
-  onChangeDockSide: (side: 'left' | 'right') => void;
+  onChangeDockSide: (side: 'left' | 'center' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
   onLoadFont: (fontFamily: string) => void;
   onTextChange: (text: string) => void;
@@ -125,11 +126,13 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [linkMargin, setLinkMargin] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
-  const [pos, setPos] = useState({ x: Math.max(12, window.innerWidth - 280), y: 12 });
-  const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
-
   const [desktopWide, setDesktopWide] = useState(() => window.innerWidth >= 1440);
   const panelWidth = compactMode ? 216 : desktopWide ? 288 : 268;
+  const [pos, setPos] = useState(() => ({
+    x: Math.max(8, Math.round((window.innerWidth - panelWidth) / 2)),
+    y: 12,
+  }));
+  const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
 
   useEffect(() => {
     const onResize = () => {
@@ -137,19 +140,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       setDesktopWide(wide);
       const w = compactMode ? 216 : wide ? 288 : 268;
       setPos((p) => ({
-        x: Math.max(8, Math.min(window.innerWidth - w - 8, p.x)),
+        x: dockSide === 'center'
+          ? Math.max(8, Math.round((window.innerWidth - w) / 2))
+          : Math.max(8, Math.min(window.innerWidth - w - 8, p.x)),
         y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
       }));
     };
     onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [compactMode]);
+  }, [compactMode, dockSide]);
 
-  const snapDock = (side: 'left' | 'right') => {
+  const snapDock = (side: 'left' | 'center' | 'right') => {
     onChangeDockSide(side);
     setPos({
-      x: side === 'right' ? Math.max(12, window.innerWidth - panelWidth - 12) : 12,
+      x:
+        side === 'center'
+          ? Math.max(8, Math.round((window.innerWidth - panelWidth) / 2))
+          : side === 'right'
+          ? Math.max(12, window.innerWidth - panelWidth - 12)
+          : 12,
       y: 12,
     });
   };
@@ -308,11 +318,33 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            onClick={() => snapDock(dockSide === 'right' ? 'left' : 'right')}
-            title={`Snap panel to ${dockSide === 'right' ? 'left' : 'right'}`}
-            className="rounded p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+            onClick={() => snapDock('left')}
+            title="Dock Left"
+            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
+              dockSide === 'left' ? 'text-figma-blue' : 'text-ink-subtle'
+            }`}
           >
-            {dockSide === 'right' ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelRight className="h-3.5 w-3.5" />}
+            <PanelLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => snapDock('center')}
+            title="Dock Middle"
+            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
+              dockSide === 'center' ? 'text-figma-blue' : 'text-ink-subtle'
+            }`}
+          >
+            <AlignCenterHorizontal className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => snapDock('right')}
+            title="Dock Right"
+            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
+              dockSide === 'right' ? 'text-figma-blue' : 'text-ink-subtle'
+            }`}
+          >
+            <PanelRight className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

@@ -26,7 +26,7 @@ import { EASING_PRESETS, buildCssScrollHint, buildFramerMotionHint } from '../..
 
 interface KeyframeDrawerProps {
   componentName: string;
-  dockSide: 'left' | 'right';
+  dockSide: 'left' | 'center' | 'right';
   showLayers: boolean;
   compactMode: boolean;
   motionSpec: MotionSpec | null;

@@ -34,7 +34,7 @@ const EditorApp: React.FC = () => {
   const [active, setActive] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
-  const [dockSide, setDockSide] = useState<'left' | 'right'>('right');
+  const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('center');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [compactMode, setCompactMode] = useState(() => window.innerWidth < 1024);
   const compactManualRef = useRef(false);
