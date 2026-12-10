@@ -128,19 +128,23 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [pos, setPos] = useState({ x: Math.max(12, window.innerWidth - 280), y: 12 });
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
 
-  const panelWidth = compactMode ? 216 : 268;
+  const [desktopWide, setDesktopWide] = useState(() => window.innerWidth >= 1440);
+  const panelWidth = compactMode ? 216 : desktopWide ? 288 : 268;
 
   useEffect(() => {
     const onResize = () => {
+      const wide = window.innerWidth >= 1440;
+      setDesktopWide(wide);
+      const w = compactMode ? 216 : wide ? 288 : 268;
       setPos((p) => ({
-        x: Math.max(8, Math.min(window.innerWidth - panelWidth - 8, p.x)),
+        x: Math.max(8, Math.min(window.innerWidth - w - 8, p.x)),
         y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
       }));
     };
     onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [panelWidth]);
+  }, [compactMode]);
 
   const snapDock = (side: 'left' | 'right') => {
     onChangeDockSide(side);
@@ -456,14 +460,19 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       key={ed.id}
                       className="flex items-start justify-between gap-2 rounded-lg border border-surface-border bg-surface-elevated p-2 transition hover:border-figma-blue/50"
                     >
-                      <label className="flex min-w-0 cursor-pointer items-start gap-2">
+                      <div className="flex min-w-0 items-start gap-2">
                         <input
                           type="checkbox"
                           checked={ed.enabled}
                           onChange={() => onToggleEditEnabled(ed.id)}
+                          aria-label={`Toggle ${ed.target.component_name}`}
                           className="mt-0.5 accent-figma-blue"
                         />
-                        <div className="min-w-0" onClick={() => onSelectEdit(ed.vreId)}>
+                        <button
+                          type="button"
+                          onClick={() => onSelectEdit(ed.vreId)}
+                          className="min-w-0 text-left focus-visible:outline-none focus-visible:underline"
+                        >
                           <div className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-figma-violet">
                             <Diamond className="h-2.5 w-2.5 shrink-0 fill-current" />
                             <span className="truncate">{ed.target.component_name}</span>
@@ -473,7 +482,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-ink-muted">
+                          <div className="truncate text-[10px] text-ink-muted">
                             {ed.deleted ? 'Deleted · ' : ''}
                             {ed.textDelta ? 'Text · ' : ''}
                             {ed.styleDeltas.length} style{ed.styleDeltas.length === 1 ? '' : 's'}
@@ -485,8 +494,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                               "{ed.userIntentNote}"
                             </div>
                           )}
-                        </div>
-                      </label>
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => onRemoveEdit(ed.id)}
@@ -500,8 +509,16 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 )}
               </div>
             ) : !selectedNode ? (
-              <div className="px-4 py-12 text-center text-[11px] text-ink-subtle">
-                Hover and click any element on the page to inspect its React component.
+              <div className="space-y-2.5 px-3.5 py-6 text-center">
+                <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl bg-figma-blue/15 text-figma-blue">
+                  <Diamond className="h-4 w-4 fill-current" />
+                </div>
+                <p className="text-[11px] font-medium text-ink">Select any React element</p>
+                <div className="space-y-1 rounded-lg border border-surface-border bg-surface-elevated p-2.5 text-left text-[10px] text-ink-muted">
+                  <div>• Click to inspect &amp; style</div>
+                  <div>• Type or ⌫ to edit text inline</div>
+                  <div>• Right-click for AI Design Prompt</div>
+                </div>
               </div>
             ) : tab === 'design' ? (
               <>

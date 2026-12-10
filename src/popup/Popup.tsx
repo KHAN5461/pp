@@ -3,6 +3,7 @@ import { Diamond, Power, Trash2 } from 'lucide-react';
 import type { EditSession, ExtensionMessage } from '../types/editor';
 
 export const Popup: React.FC = () => {
+  const [loading, setLoading] = useState(true);
   const [active, setActive] = useState(false);
   const [tabId, setTabId] = useState<number | undefined>();
   const [pageUrl, setPageUrl] = useState('');
@@ -11,31 +12,39 @@ export const Popup: React.FC = () => {
 
   useEffect(() => {
     (async () => {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab?.id) return;
-      setTabId(tab.id);
-      if (tab.url) {
-        setPageUrl(tab.url);
-        try {
-          const u = new URL(tab.url);
-          const key = `${u.origin}${u.pathname}`;
-          setSessionKey(key);
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab?.id) return;
+        setTabId(tab.id);
+        if (tab.url) {
+          setPageUrl(tab.url);
+          try {
+            const u = new URL(tab.url);
+            const key = `${u.origin}${u.pathname}`;
+            setSessionKey(key);
+            if (chrome.runtime?.id) {
+              chrome.runtime.sendMessage(
+                { type: 'LOAD_SESSION', sessionKey: key } satisfies ExtensionMessage,
+                (res?: { edits?: EditSession[] }) => {
+                  setEditCount(res?.edits?.filter((e) => e.enabled).length ?? 0);
+                }
+              );
+            }
+          } catch {
+            // Ignore non-http URLs like chrome://
+          }
+        }
+        if (chrome.runtime?.id) {
           chrome.runtime.sendMessage(
-            { type: 'LOAD_SESSION', sessionKey: key } satisfies ExtensionMessage,
-            (res?: { edits?: EditSession[] }) => {
-              setEditCount(res?.edits?.filter((e) => e.enabled).length ?? 0);
+            { type: 'GET_TAB_STATE', tabId: tab.id } satisfies ExtensionMessage,
+            (res?: { active?: boolean }) => {
+              setActive(Boolean(res?.active));
             }
           );
-        } catch {
-          // Ignore non-http URLs like chrome://
         }
+      } finally {
+        setLoading(false);
       }
-      chrome.runtime.sendMessage(
-        { type: 'GET_TAB_STATE', tabId: tab.id } satisfies ExtensionMessage,
-        (res?: { active?: boolean }) => {
-          setActive(Boolean(res?.active));
-        }
-      );
     })();
   }, []);
 
@@ -83,20 +92,29 @@ export const Popup: React.FC = () => {
       </div>
 
       <div className="mt-3.5 rounded-lg border border-[#2e323d] bg-[#0e0f12] p-2.5">
-        <div className="truncate font-mono text-[10px] text-[#e2e8f0]">{pageUrl || 'No active page'}</div>
-        <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#a8aeba]">
-          <span>Saved edits: {editCount}</span>
-          {editCount > 0 && (
-            <button
-              type="button"
-              onClick={handleClearSession}
-              className="flex items-center gap-1 text-[#f24822] hover:underline"
-            >
-              <Trash2 className="h-3 w-3" />
-              Clear
-            </button>
-          )}
-        </div>
+        {loading ? (
+          <div className="space-y-1.5 animate-pulse">
+            <div className="h-3 w-4/5 rounded bg-[#20232a]" />
+            <div className="h-2.5 w-1/2 rounded bg-[#20232a]" />
+          </div>
+        ) : (
+          <>
+            <div className="truncate font-mono text-[10px] text-[#e2e8f0]">{pageUrl || 'No active page'}</div>
+            <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#a8aeba]">
+              <span>Saved edits: {editCount}</span>
+              {editCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearSession}
+                  className="flex items-center gap-1 text-[#f24822] hover:underline"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Clear
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <button

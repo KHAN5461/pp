@@ -17,7 +17,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
   const [copied, setCopied] = useState(false);
-  const [bridgeStatus, setBridgeStatus] = useState<{ state: 'idle' | 'sending' | 'ok' | 'error'; msg?: string }>({
+  const [bridgeStatus, setBridgeStatus] = useState<{
+    state: 'idle' | 'sending' | 'ok' | 'error';
+    msg?: string;
+    lastTransport?: 'http' | 'ws';
+  }>({
     state: 'idle',
   });
 
@@ -89,7 +93,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   };
 
   const handlePushHttp = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Sending to localhost:4567...' });
+    setBridgeStatus({ state: 'sending', msg: 'Sending to localhost:4567...', lastTransport: 'http' });
     chrome.runtime.sendMessage(
       {
         type: 'PUSH_TO_MCP',
@@ -98,11 +102,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
-          setBridgeStatus({ state: 'ok', msg: 'Delivered to local MCP HTTP bridge.' });
+          setBridgeStatus({ state: 'ok', msg: 'Delivered to local MCP HTTP bridge.', lastTransport: 'http' });
         } else {
           setBridgeStatus({
             state: 'error',
             msg: res?.error || 'No local MCP server listening on localhost:4567.',
+            lastTransport: 'http',
           });
         }
       }
@@ -110,7 +115,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   };
 
   const handlePushWs = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Connecting ws://localhost:4567...' });
+    setBridgeStatus({ state: 'sending', msg: 'Connecting ws://localhost:4567...', lastTransport: 'ws' });
     chrome.runtime.sendMessage(
       {
         type: 'PUSH_WS_MCP',
@@ -119,11 +124,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
-          setBridgeStatus({ state: 'ok', msg: 'Sent over WebSocket to ws://localhost:4567.' });
+          setBridgeStatus({ state: 'ok', msg: 'Sent over WebSocket to ws://localhost:4567.', lastTransport: 'ws' });
         } else {
           setBridgeStatus({
             state: 'error',
             msg: res?.error || 'WebSocket bridge unavailable at ws://localhost:4567.',
+            lastTransport: 'ws',
           });
         }
       }
@@ -215,7 +221,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
 
         {bridgeStatus.state !== 'idle' && (
           <div
-            className={`border-t border-surface-border px-4 py-2 text-[10px] ${
+            role={bridgeStatus.state === 'error' ? 'alert' : 'status'}
+            className={`flex items-center justify-between gap-2 border-t border-surface-border px-4 py-2 text-[10px] ${
               bridgeStatus.state === 'ok'
                 ? 'bg-figma-green/10 text-figma-green'
                 : bridgeStatus.state === 'error'
@@ -223,7 +230,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
                 : 'bg-figma-blue/10 text-figma-blue'
             }`}
           >
-            {bridgeStatus.msg}
+            <span className="min-w-0 truncate">{bridgeStatus.msg}</span>
+            {bridgeStatus.state === 'error' && bridgeStatus.lastTransport && (
+              <button
+                type="button"
+                onClick={bridgeStatus.lastTransport === 'ws' ? handlePushWs : handlePushHttp}
+                className="shrink-0 rounded bg-figma-red/20 px-2 py-0.5 font-semibold text-figma-red hover:bg-figma-red/30"
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 

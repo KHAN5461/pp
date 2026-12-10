@@ -262,14 +262,14 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
     },
   ];
 
-  const inspectorInset = compactMode ? 242 : 294;
+  const inspectorInset = compactMode ? 242 : window.innerWidth >= 1440 ? 314 : 294;
   const leftPx = dockSide === 'left' ? inspectorInset : showLayers ? 244 : 16;
   const rightPx = dockSide === 'right' ? inspectorInset : 16;
 
   return (
     <div
       style={{ left: leftPx, right: rightPx }}
-      className="morph-surface morph-enter pointer-events-auto fixed bottom-16 z-[2147483645] rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
+      className="morph-surface morph-enter pointer-events-auto fixed bottom-16 z-[2147483645] mx-auto max-w-4xl rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
     >
       {/* Header Transport Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border px-3.5 py-2">
