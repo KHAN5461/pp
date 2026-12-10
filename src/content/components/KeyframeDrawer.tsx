@@ -27,6 +27,8 @@ import { EASING_PRESETS, buildCssScrollHint, buildFramerMotionHint } from '../..
 interface KeyframeDrawerProps {
   componentName: string;
   dockSide: 'left' | 'right';
+  showLayers: boolean;
+  compactMode: boolean;
   motionSpec: MotionSpec | null;
   playhead: number;
   isRecording: boolean;
@@ -112,6 +114,8 @@ const EasingCurvePreview: React.FC<{ easing: string }> = ({ easing }) => {
 export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
   componentName,
   dockSide,
+  showLayers,
+  compactMode,
   motionSpec,
   playhead,
   isRecording,
@@ -258,11 +262,14 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
     },
   ];
 
+  const inspectorInset = compactMode ? 242 : 294;
+  const leftPx = dockSide === 'left' ? inspectorInset : showLayers ? 244 : 16;
+  const rightPx = dockSide === 'right' ? inspectorInset : 16;
+
   return (
     <div
-      className={`pointer-events-auto fixed bottom-16 z-[2147483645] rounded-xl border border-surface-border bg-surface/95 text-ink shadow-[0_14px_38px_rgba(0,0,0,0.48)] backdrop-blur-md ${
-        dockSide === 'left' ? 'left-[294px] right-4' : 'left-4 right-[294px]'
-      }`}
+      style={{ left: leftPx, right: rightPx }}
+      className="morph-surface morph-enter pointer-events-auto fixed bottom-16 z-[2147483645] rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
     >
       {/* Header Transport Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border px-3.5 py-2">

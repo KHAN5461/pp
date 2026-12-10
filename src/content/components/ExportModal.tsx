@@ -132,7 +132,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-surface-border bg-surface text-ink shadow-2xl">
+      <div className="morph-surface morph-enter flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-surface-border bg-surface text-ink">
         <div className="flex items-center justify-between border-b border-surface-border px-4 py-3">
           <div>
             <h2 className="text-xs font-semibold text-ink">Export Visual Intent</h2>

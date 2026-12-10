@@ -16,7 +16,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
   onClose,
 }) => {
   return (
-    <div className="pointer-events-auto fixed left-3 top-3 z-[2147483645] flex max-h-[calc(100vh-88px)] w-56 flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md">
+    <div className="morph-surface morph-enter pointer-events-auto fixed left-3 top-3 z-[2147483645] flex max-h-[calc(100vh-88px)] w-56 flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-surface-border px-3 py-2">
         <div className="flex items-center gap-1.5">
           <Layers className="h-3.5 w-3.5 text-figma-violet" />

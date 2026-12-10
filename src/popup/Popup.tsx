@@ -62,29 +62,29 @@ export const Popup: React.FC = () => {
   const isRestricted = pageUrl.startsWith('chrome://') || pageUrl.startsWith('edge://') || !pageUrl;
 
   return (
-    <div className="w-72 bg-[#2c2c2c] p-4 text-white">
+    <div className="w-72 bg-[#16181d] p-4 text-[#fafaf9]">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0d99ff] text-white shadow">
             <Diamond className="h-3.5 w-3.5 fill-current" />
           </div>
           <div>
-            <h1 className="text-xs font-semibold leading-tight text-white">Morph Studio</h1>
-            <p className="text-[10px] text-[#b3b3b3]">Visual React Editor</p>
+            <h1 className="text-xs font-semibold leading-tight tracking-[-0.015em] text-[#fafaf9]">Morph Studio</h1>
+            <p className="text-[10px] text-[#a8aeba]">Visual React Editor</p>
           </div>
         </div>
         <span
           className={`rounded-full px-2 py-0.5 text-[9px] font-semibold tracking-wide ${
-            active ? 'bg-[#14ae5c]/20 text-[#14ae5c]' : 'bg-[#383838] text-[#b3b3b3]'
+            active ? 'bg-[#14ae5c]/20 text-[#14ae5c]' : 'bg-[#20232a] text-[#a8aeba]'
           }`}
         >
           {active ? 'ACTIVE' : 'IDLE'}
         </span>
       </div>
 
-      <div className="mt-3.5 rounded-lg border border-[#444444] bg-[#1e1e1e] p-2.5">
+      <div className="mt-3.5 rounded-lg border border-[#2e323d] bg-[#0e0f12] p-2.5">
         <div className="truncate font-mono text-[10px] text-[#e2e8f0]">{pageUrl || 'No active page'}</div>
-        <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#b3b3b3]">
+        <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#a8aeba]">
           <span>Saved edits: {editCount}</span>
           {editCount > 0 && (
             <button

@@ -36,6 +36,8 @@ const EditorApp: React.FC = () => {
   const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
   const [dockSide, setDockSide] = useState<'left' | 'right'>('right');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [compactMode, setCompactMode] = useState(() => window.innerWidth < 1024);
+  const compactManualRef = useRef(false);
   const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
   const [wireframe, setWireframe] = useState(false);
   const [showLayers, setShowLayers] = useState(false);
@@ -294,12 +296,18 @@ const EditorApp: React.FC = () => {
         }
       });
     };
+    const onResize = () => {
+      scheduleRefresh();
+      if (!compactManualRef.current) {
+        setCompactMode(window.innerWidth < 1024);
+      }
+    };
     window.addEventListener('scroll', scheduleRefresh, true);
-    window.addEventListener('resize', scheduleRefresh);
+    window.addEventListener('resize', onResize);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', scheduleRefresh, true);
-      window.removeEventListener('resize', scheduleRefresh);
+      window.removeEventListener('resize', onResize);
     };
   }, [active, minimized]);
 
@@ -836,6 +844,7 @@ const EditorApp: React.FC = () => {
             activeEdit={activeEdit}
             edits={edits}
             dockSide={dockSide}
+            compactMode={compactMode}
             onChangeDockSide={setDockSide}
             onStyleChange={handleStyleChange}
             onLoadFont={(fontFamily) =>
@@ -891,6 +900,7 @@ const EditorApp: React.FC = () => {
 
           <BottomToolbar
             theme={theme}
+            compactMode={compactMode}
             activeTool={activeTool}
             wireframe={wireframe}
             showLayers={showLayers}
@@ -905,6 +915,13 @@ const EditorApp: React.FC = () => {
             onSelectTool={(tool) => {
               setActiveTool(tool);
               showToast(tool === 'text' ? 'Text tool (T)' : 'Select tool (V)');
+            }}
+            onToggleCompact={() => {
+              compactManualRef.current = true;
+              setCompactMode((c) => {
+                showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
+                return !c;
+              });
             }}
             onToggleWireframe={() =>
               setWireframe((w) => {
@@ -940,6 +957,8 @@ const EditorApp: React.FC = () => {
             <KeyframeDrawer
               componentName={selectedNode.componentName}
               dockSide={dockSide}
+              showLayers={showLayers}
+              compactMode={compactMode}
               motionSpec={activeEdit?.motionSpec ?? null}
               playhead={playhead}
               isRecording={isRecordingKeyframes}

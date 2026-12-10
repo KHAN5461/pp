@@ -73,7 +73,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       style={{ left, top, width: menuW }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="pointer-events-auto fixed z-[2147483647] rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink shadow-[0_14px_38px_rgba(0,0,0,0.5)] backdrop-blur-md"
+      className="morph-surface morph-enter pointer-events-auto fixed z-[2147483647] rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink backdrop-blur-md"
     >
       {/* Component Header */}
       <div className="mb-1 flex items-center justify-between rounded-lg bg-surface-elevated px-2.5 py-1.5">

@@ -49,6 +49,7 @@ interface InspectorDockProps {
   activeEdit: EditSession | null;
   edits: EditSession[];
   dockSide: 'left' | 'right';
+  compactMode: boolean;
   onChangeDockSide: (side: 'left' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
   onLoadFont: (fontFamily: string) => void;
@@ -99,6 +100,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   activeEdit,
   edits,
   dockSide,
+  compactMode,
   onChangeDockSide,
   onStyleChange,
   onLoadFont,
@@ -126,21 +128,24 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [pos, setPos] = useState({ x: Math.max(12, window.innerWidth - 280), y: 12 });
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
 
+  const panelWidth = compactMode ? 216 : 268;
+
   useEffect(() => {
     const onResize = () => {
       setPos((p) => ({
-        x: Math.max(8, Math.min(window.innerWidth - 276, p.x)),
+        x: Math.max(8, Math.min(window.innerWidth - panelWidth - 8, p.x)),
         y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
       }));
     };
+    onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [panelWidth]);
 
   const snapDock = (side: 'left' | 'right') => {
     onChangeDockSide(side);
     setPos({
-      x: side === 'right' ? Math.max(12, window.innerWidth - 280) : 12,
+      x: side === 'right' ? Math.max(12, window.innerWidth - panelWidth - 12) : 12,
       y: 12,
     });
   };
@@ -281,8 +286,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
   return (
     <div
-      style={{ left: pos.x, top: pos.y }}
-      className="pointer-events-auto fixed z-[2147483645] flex max-h-[calc(100vh-88px)] w-[268px] flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink shadow-[0_12px_36px_rgba(0,0,0,0.45)] backdrop-blur-md"
+      style={{ left: pos.x, top: pos.y, width: panelWidth }}
+      className="morph-surface morph-enter pointer-events-auto fixed z-[2147483645] flex max-h-[calc(100vh-88px)] flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
     >
       {/* Draggable Studio Header */}
       <div
@@ -682,29 +687,31 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   </div>
                 </div>
 
-                {/* Effects (Drop Shadow) */}
-                <div className="space-y-1.5 p-3">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                    <Sparkles className="h-3 w-3 text-ink-subtle" />
-                    <span>Effects</span>
+                {/* Effects (Drop Shadow) — hidden in Compact Mode */}
+                {!compactMode && (
+                  <div className="space-y-1.5 p-3">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                      <Sparkles className="h-3 w-3 text-ink-subtle" />
+                      <span>Effects</span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1">
+                      {SHADOW_PRESETS.map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          onClick={() => onStyleChange('boxShadow', p.css)}
+                          className={`rounded py-1 text-[10px] font-medium transition ${
+                            getVal('boxShadow') === p.css
+                              ? 'bg-figma-blue text-white'
+                              : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="grid grid-cols-6 gap-1">
-                    {SHADOW_PRESETS.map((p) => (
-                      <button
-                        key={p.label}
-                        type="button"
-                        onClick={() => onStyleChange('boxShadow', p.css)}
-                        className={`rounded py-1 text-[10px] font-medium transition ${
-                          getVal('boxShadow') === p.css
-                            ? 'bg-figma-blue text-white'
-                            : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 {/* Typography + Google Fonts Previewer */}
                 <div className="space-y-1.5 p-3">
@@ -761,30 +768,34 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         ))}
                       </select>
                     </label>
-                    <label
-                      title="Line Height"
-                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
-                    >
-                      <span className="text-[9px] font-semibold text-ink-subtle">LH</span>
-                      <input
-                        type="text"
-                        value={getVal('lineHeight')}
-                        onChange={(e) => onStyleChange('lineHeight', e.target.value)}
-                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
-                      />
-                    </label>
-                    <label
-                      title="Letter Spacing"
-                      className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
-                    >
-                      <span className="text-[9px] font-semibold text-ink-subtle">LS</span>
-                      <input
-                        type="text"
-                        value={getVal('letterSpacing')}
-                        onChange={(e) => onStyleChange('letterSpacing', e.target.value)}
-                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
-                      />
-                    </label>
+                    {!compactMode && (
+                      <>
+                        <label
+                          title="Line Height"
+                          className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                        >
+                          <span className="text-[9px] font-semibold text-ink-subtle">LH</span>
+                          <input
+                            type="text"
+                            value={getVal('lineHeight')}
+                            onChange={(e) => onStyleChange('lineHeight', e.target.value)}
+                            className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                          />
+                        </label>
+                        <label
+                          title="Letter Spacing"
+                          className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                        >
+                          <span className="text-[9px] font-semibold text-ink-subtle">LS</span>
+                          <input
+                            type="text"
+                            value={getVal('letterSpacing')}
+                            onChange={(e) => onStyleChange('letterSpacing', e.target.value)}
+                            className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                          />
+                        </label>
+                      </>
+                    )}
                   </div>
                 </div>
               </>
@@ -975,7 +986,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             {/* React Props Snapshot + Tailwind Chips + Intent Note */}
             {selectedNode && tab !== 'queue' && (
               <div className="space-y-2.5 p-3">
-                {Object.keys(selectedNode.propsSnapshot).length > 0 && (
+                {!compactMode && Object.keys(selectedNode.propsSnapshot).length > 0 && (
                   <div className="space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
                       <Braces className="h-3 w-3 text-figma-violet" />
@@ -1127,11 +1138,13 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             )}
           </div>
 
-          {/* Shortcut Tip Footer */}
-          <div className="flex items-center justify-between border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[9px] text-ink-subtle">
-            <span>Type or ⌫ to edit text</span>
-            <span>Arrows: 1px · Del: hide</span>
-          </div>
+          {/* Shortcut Tip Footer (hidden in Compact Mode) */}
+          {!compactMode && (
+            <div className="flex items-center justify-between border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[9px] text-ink-subtle">
+              <span>Type or ⌫ to edit text</span>
+              <span>Arrows: 1px · Del: hide</span>
+            </div>
+          )}
         </>
       )}
     </div>
