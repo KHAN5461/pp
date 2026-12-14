@@ -713,7 +713,7 @@ const EditorApp: React.FC = () => {
 
   // Persistent bidirectional WS studio channel
   useEffect(() => {
-    if (!active || !chrome.runtime?.id) return;
+    if (!active || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') return;
     const port = chrome.runtime.connect({ name: 'morph-studio-channel' });
     studioPortRef.current = port;
     let token: string | undefined;
