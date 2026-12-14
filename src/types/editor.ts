@@ -224,5 +224,5 @@ export type ExtensionMessage =
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }
-  | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest }
-  | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest };
+  | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
+  | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string };

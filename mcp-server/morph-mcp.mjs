@@ -4,12 +4,81 @@ import crypto from 'crypto';
 import readline from 'readline';
 
 const PORT = Number(process.env.MORPH_PORT || 4567);
-let latestManifest = null;
+const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
+/** @type {Map<string, any>} */
+const manifestQueue = new Map();
+let latestPageKey = null;
+
+function getPageKey(manifest) {
+  const rawUrl = manifest?.page_context?.url;
+  if (!rawUrl) return 'default';
+  try {
+    const u = new URL(rawUrl);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return String(rawUrl);
+  }
+}
+
+function storeManifest(manifest) {
+  const key = getPageKey(manifest);
+  manifestQueue.set(key, {
+    ...manifest,
+    received_at: new Date().toISOString(),
+  });
+  latestPageKey = key;
+  return key;
+}
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true; // Local CLI / non-browser requests with valid token
+  return origin.startsWith('chrome-extension://');
+}
+
+function isAuthorizedHttp(req) {
+  const token = req.headers['x-morph-token'];
+  if (typeof token !== 'string' || token.length !== SESSION_TOKEN.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(SESSION_TOKEN));
+}
+
+function isAuthorizedWs(req) {
+  try {
+    const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+    const queryToken = url.searchParams.get('token') || '';
+    const headerToken = typeof req.headers['x-morph-token'] === 'string' ? req.headers['x-morph-token'] : '';
+    const token = queryToken || headerToken;
+    if (token.length !== SESSION_TOKEN.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(SESSION_TOKEN));
+  } catch {
+    return false;
+  }
+}
+
+function encodeWsFrame(opcode, payload = Buffer.alloc(0)) {
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x80 | (opcode & 0x0f);
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
 
 function decodeWsFrame(buf) {
   if (buf.length < 2) return null;
+  const fin = (buf[0] & 0x80) !== 0;
   const opcode = buf[0] & 0x0f;
-  if (opcode === 0x8) return { close: true };
   const masked = (buf[1] & 0x80) !== 0;
   let len = buf[1] & 0x7f;
   let offset = 2;
@@ -22,23 +91,48 @@ function decodeWsFrame(buf) {
     len = Number(buf.readBigUInt64BE(2));
     offset = 10;
   }
-  if (!masked || buf.length < offset + 4 + len) return null;
-  const mask = buf.subarray(offset, offset + 4);
-  const payload = Buffer.alloc(len);
-  for (let i = 0; i < len; i++) {
-    payload[i] = buf[offset + 4 + i] ^ mask[i % 4];
+  const maskBytes = masked ? 4 : 0;
+  if (buf.length < offset + maskBytes + len) return null;
+  let payload = buf.subarray(offset + maskBytes, offset + maskBytes + len);
+  if (masked) {
+    const mask = buf.subarray(offset, offset + 4);
+    const unmasked = Buffer.alloc(len);
+    for (let i = 0; i < len; i++) {
+      unmasked[i] = payload[i] ^ mask[i % 4];
+    }
+    payload = unmasked;
   }
-  return { text: payload.toString('utf8') };
+  return {
+    fin,
+    opcode,
+    payload,
+    bytesConsumed: offset + maskBytes + len,
+  };
 }
 
 const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers.origin;
+  if (!isAllowedOrigin(origin)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: 'Origin not allowed' }));
+    return;
+  }
+  if (origin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Morph-Token');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  if (!isAuthorizedHttp(req)) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: 'Unauthorized: invalid or missing X-Morph-Token' }));
     return;
   }
 
@@ -47,11 +141,12 @@ const server = http.createServer((req, res) => {
     req.on('data', (chunk) => (body += chunk));
     req.on('end', () => {
       try {
-        latestManifest = JSON.parse(body);
-        process.stderr.write(`[morph-mcp] Received ${latestManifest?.edits?.length ?? 0} UI edits via HTTP\n`);
+        const parsed = JSON.parse(body);
+        const key = storeManifest(parsed);
+        process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${key} via HTTP\n`);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true }));
-      } catch (err) {
+        res.end(JSON.stringify({ ok: true, pageKey: key }));
+      } catch {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
       }
@@ -60,8 +155,14 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/api/ui-edits') {
+    const latest = latestPageKey ? manifestQueue.get(latestPageKey) : null;
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify(latestManifest ?? { edits: [] }));
+    res.end(
+      JSON.stringify({
+        latest: latest ?? { edits: [] },
+        queued_pages: Array.from(manifestQueue.keys()),
+      })
+    );
     return;
   }
 
@@ -70,6 +171,12 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('upgrade', (req, socket) => {
+  const origin = req.headers.origin;
+  if (!isAllowedOrigin(origin) || !isAuthorizedWs(req)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
   const key = req.headers['sec-websocket-key'];
   if (!key) {
     socket.destroy();
@@ -92,28 +199,47 @@ server.on('upgrade', (req, socket) => {
   );
 
   let buffer = Buffer.alloc(0);
+  let fragmentedChunks = [];
   socket.on('data', (chunk) => {
     buffer = Buffer.concat([buffer, chunk]);
-    const frame = decodeWsFrame(buffer);
-    if (!frame) return;
-    if (frame.close) {
-      socket.end();
-      return;
-    }
-    if (frame.text) {
-      try {
-        latestManifest = JSON.parse(frame.text);
-        process.stderr.write(`[morph-mcp] Received ${latestManifest?.edits?.length ?? 0} UI edits via WebSocket\n`);
-      } catch {
-        // Ignore malformed frame
+    while (true) {
+      const frame = decodeWsFrame(buffer);
+      if (!frame) break;
+      buffer = buffer.subarray(frame.bytesConsumed);
+
+      if (frame.opcode === 0x8) {
+        socket.write(encodeWsFrame(0x8));
+        socket.end();
+        return;
+      }
+      if (frame.opcode === 0x9) {
+        socket.write(encodeWsFrame(0xa, frame.payload));
+        continue;
+      }
+      if (frame.opcode === 0xa) {
+        continue;
+      }
+      if (frame.opcode === 0x1 || frame.opcode === 0x0) {
+        fragmentedChunks.push(frame.payload);
+        if (frame.fin) {
+          const text = Buffer.concat(fragmentedChunks).toString('utf8');
+          fragmentedChunks = [];
+          try {
+            const parsed = JSON.parse(text);
+            const pageKey = storeManifest(parsed);
+            process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${pageKey} via WebSocket\n`);
+          } catch {
+            // Ignore malformed JSON payload
+          }
+        }
       }
     }
-    buffer = Buffer.alloc(0);
   });
 });
 
 server.listen(PORT, '127.0.0.1', () => {
   process.stderr.write(`[morph-mcp] Listening on http://127.0.0.1:${PORT} and ws://127.0.0.1:${PORT}\n`);
+  process.stderr.write(`[morph-mcp] Session token: ${SESSION_TOKEN}\n`);
 });
 
 // Minimal MCP stdio JSON-RPC 2.0 server
@@ -149,13 +275,23 @@ rl.on('line', (line) => {
         tools: [
           {
             name: 'get_ui_edits',
-            description: 'Return the latest react-visual-intent/v1 UI edits, comments, and motion specs pushed from Morph Chrome Extension.',
-            inputSchema: { type: 'object', properties: {} },
+            description: 'Return the latest react-visual-intent/v1 UI edits, comments, and motion specs pushed from Morph Chrome Extension (or a specific pageKey).',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                pageKey: { type: 'string', description: 'Optional origin + pathname key to fetch a specific page manifest.' },
+              },
+            },
           },
           {
             name: 'clear_ui_edits',
             description: 'Clear the pending UI edits buffer after applying them to the codebase.',
-            inputSchema: { type: 'object', properties: {} },
+            inputSchema: {
+              type: 'object',
+              properties: {
+                pageKey: { type: 'string', description: 'Optional origin + pathname key to clear only that page.' },
+              },
+            },
           },
         ],
       },
@@ -163,6 +299,13 @@ rl.on('line', (line) => {
   } else if (method === 'tools/call') {
     const name = params?.name;
     if (name === 'get_ui_edits') {
+      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
+      const manifest = requestedKey
+        ? manifestQueue.get(requestedKey)
+        : latestPageKey
+        ? manifestQueue.get(latestPageKey)
+        : null;
+      const queuedKeys = Array.from(manifestQueue.keys());
       sendRpc({
         jsonrpc: '2.0',
         id,
@@ -170,19 +313,41 @@ rl.on('line', (line) => {
           content: [
             {
               type: 'text',
-              text: latestManifest
-                ? JSON.stringify(latestManifest, null, 2)
+              text: manifest
+                ? JSON.stringify(
+                    queuedKeys.length > 1 && !requestedKey
+                      ? { active: manifest, queued_pages: queuedKeys }
+                      : manifest,
+                    null,
+                    2
+                  )
                 : 'No UI edits pushed yet. Click "Push MCP" or "WS Bridge" in Morph.',
             },
           ],
         },
       });
     } else if (name === 'clear_ui_edits') {
-      latestManifest = null;
+      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
+      if (requestedKey) {
+        manifestQueue.delete(requestedKey);
+        if (latestPageKey === requestedKey) {
+          latestPageKey = Array.from(manifestQueue.keys()).pop() ?? null;
+        }
+      } else {
+        manifestQueue.clear();
+        latestPageKey = null;
+      }
       sendRpc({
         jsonrpc: '2.0',
         id,
-        result: { content: [{ type: 'text', text: 'Cleared pending Morph UI edits.' }] },
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: requestedKey ? `Cleared Morph UI edits for ${requestedKey}.` : 'Cleared all pending Morph UI edits.',
+            },
+          ],
+        },
       });
     } else {
       sendRpc({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } });

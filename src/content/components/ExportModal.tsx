@@ -17,6 +17,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
   const [copied, setCopied] = useState(false);
+  const [mcpToken, setMcpToken] = useState<string>(() => {
+    try {
+      return localStorage.getItem('morph_mcp_token') || '';
+    } catch {
+      return '';
+    }
+  });
   const [bridgeStatus, setBridgeStatus] = useState<{
     state: 'idle' | 'sending' | 'ok' | 'error';
     msg?: string;
@@ -99,6 +106,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
         type: 'PUSH_TO_MCP',
         endpoint: 'http://localhost:4567/api/ui-edits',
         payload: manifest,
+        token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
@@ -121,6 +129,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
         type: 'PUSH_WS_MCP',
         wsUrl: 'ws://localhost:4567',
         payload: manifest,
+        token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
@@ -209,6 +218,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
                 />
                 Minify
               </label>
+              <input
+                type="password"
+                value={mcpToken}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMcpToken(val);
+                  try {
+                    localStorage.setItem('morph_mcp_token', val);
+                  } catch {
+                    // Ignore storage error
+                  }
+                }}
+                placeholder="MCP Token"
+                title="Bearer token printed by morph-mcp (X-Morph-Token)"
+                className="w-24 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-muted"
+              />
             </div>
           )}
         </div>

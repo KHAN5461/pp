@@ -88,7 +88,95 @@ const SPACING_PREFIX_MAP: Record<string, string> = {
   gap: 'gap',
   width: 'w',
   height: 'h',
+  translateX: 'translate-x',
+  translateY: 'translate-y',
 };
+
+const TAILWIND_COLOR_PALETTE: Array<{ name: string; rgb: [number, number, number] }> = [
+  { name: 'black', rgb: [0, 0, 0] },
+  { name: 'white', rgb: [255, 255, 255] },
+  { name: 'slate-50', rgb: [248, 250, 252] },
+  { name: 'slate-100', rgb: [241, 245, 249] },
+  { name: 'slate-200', rgb: [226, 232, 240] },
+  { name: 'slate-300', rgb: [203, 213, 225] },
+  { name: 'slate-400', rgb: [148, 163, 184] },
+  { name: 'slate-500', rgb: [100, 116, 139] },
+  { name: 'slate-600', rgb: [71, 85, 105] },
+  { name: 'slate-700', rgb: [51, 65, 85] },
+  { name: 'slate-800', rgb: [30, 41, 59] },
+  { name: 'slate-900', rgb: [15, 23, 42] },
+  { name: 'slate-950', rgb: [2, 6, 23] },
+  { name: 'gray-100', rgb: [243, 244, 246] },
+  { name: 'gray-200', rgb: [229, 231, 235] },
+  { name: 'gray-500', rgb: [107, 114, 128] },
+  { name: 'gray-900', rgb: [17, 24, 39] },
+  { name: 'zinc-900', rgb: [24, 24, 27] },
+  { name: 'zinc-950', rgb: [9, 9, 11] },
+  { name: 'red-500', rgb: [239, 68, 68] },
+  { name: 'red-600', rgb: [220, 38, 38] },
+  { name: 'orange-500', rgb: [249, 115, 22] },
+  { name: 'amber-500', rgb: [245, 158, 11] },
+  { name: 'yellow-400', rgb: [250, 204, 21] },
+  { name: 'green-500', rgb: [34, 197, 94] },
+  { name: 'emerald-500', rgb: [16, 185, 129] },
+  { name: 'teal-500', rgb: [20, 184, 166] },
+  { name: 'cyan-500', rgb: [6, 182, 212] },
+  { name: 'sky-500', rgb: [14, 165, 233] },
+  { name: 'blue-500', rgb: [59, 130, 246] },
+  { name: 'blue-600', rgb: [37, 99, 235] },
+  { name: 'indigo-500', rgb: [99, 102, 241] },
+  { name: 'indigo-600', rgb: [79, 70, 229] },
+  { name: 'violet-500', rgb: [139, 92, 246] },
+  { name: 'purple-500', rgb: [168, 85, 247] },
+  { name: 'pink-500', rgb: [236, 72, 153] },
+  { name: 'rose-500', rgb: [244, 63, 94] },
+];
+
+function parseColorRgb(val: string): [number, number, number] | null {
+  const s = val.trim().toLowerCase();
+  if (s === 'transparent' || s === 'rgba(0, 0, 0, 0)' || s === 'rgba(0,0,0,0)') return null;
+  const hexMatch = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+  if (hexMatch) {
+    const h = hexMatch[1];
+    if (h.length === 3) {
+      return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
+    }
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  const rgbMatch = s.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgbMatch) {
+    return [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])];
+  }
+  return null;
+}
+
+function mapColorToTailwind(prefix: 'bg' | 'text' | 'border', value: string, snapToScale: boolean): string {
+  const lower = value.trim().toLowerCase();
+  if (lower === 'transparent' || lower === 'rgba(0, 0, 0, 0)' || lower === 'rgba(0,0,0,0)') {
+    return `${prefix}-transparent`;
+  }
+  if (snapToScale) {
+    const rgb = parseColorRgb(value);
+    if (rgb) {
+      let bestName: string | null = null;
+      let bestDist = Infinity;
+      for (const entry of TAILWIND_COLOR_PALETTE) {
+        const dr = rgb[0] - entry.rgb[0];
+        const dg = rgb[1] - entry.rgb[1];
+        const db = rgb[2] - entry.rgb[2];
+        const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestName = entry.name;
+        }
+      }
+      if (bestName && bestDist <= 18) {
+        return `${prefix}-${bestName}`;
+      }
+    }
+  }
+  return `${prefix}-[${normalizeCssColor(value)}]`;
+}
 
 export const SHADOW_PRESETS: Array<{ label: string; tailwind: string; css: string }> = [
   { label: 'None', tailwind: 'shadow-none', css: 'none' },
@@ -264,10 +352,13 @@ export function mapCssToTailwind(property: string, value: string, snapToScale = 
 
   // Colors
   if (property === 'backgroundColor') {
-    return `bg-[${normalizeCssColor(v)}]`;
+    return mapColorToTailwind('bg', v, snapToScale);
   }
   if (property === 'color') {
-    return `text-[${normalizeCssColor(v)}]`;
+    return mapColorToTailwind('text', v, snapToScale);
+  }
+  if (property === 'borderColor') {
+    return mapColorToTailwind('border', v, snapToScale);
   }
 
   // Box shadow
@@ -277,17 +368,28 @@ export function mapCssToTailwind(property: string, value: string, snapToScale = 
     return `shadow-[${v.replace(/\s+/g, '_')}]`;
   }
 
-  // Transform translate
+  // Transform translate / scale / rotate
   if (property === 'transform') {
-    const match = v.match(/translate\((-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px\)/);
-    if (match) {
-      const tx = parseFloat(match[1]);
-      const ty = parseFloat(match[2]);
-      const parts: string[] = [];
-      if (tx !== 0) parts.push(mapCssToTailwind('translateX', `${tx}px`, snapToScale).replace('translateX-', 'translate-x-'));
-      if (ty !== 0) parts.push(mapCssToTailwind('translateY', `${ty}px`, snapToScale).replace('translateY-', 'translate-y-'));
-      return parts.join(' ') || 'translate-none';
+    const parts: string[] = [];
+    const translateMatch = v.match(/translate(?:3d)?\(\s*(-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px/);
+    if (translateMatch) {
+      const tx = parseFloat(translateMatch[1]);
+      const ty = parseFloat(translateMatch[2]);
+      if (tx !== 0) parts.push(mapCssToTailwind('translateX', `${tx}px`, snapToScale));
+      if (ty !== 0) parts.push(mapCssToTailwind('translateY', `${ty}px`, snapToScale));
     }
+    const rotateMatch = v.match(/rotate\(\s*(-?\d+(?:\.\d+)?)deg\s*\)/);
+    if (rotateMatch) {
+      const deg = Math.round(parseFloat(rotateMatch[1]));
+      if (deg !== 0) parts.push(deg < 0 ? `-rotate-${Math.abs(deg)}` : `rotate-${deg}`);
+    }
+    const scaleMatch = v.match(/scale\(\s*(-?\d+(?:\.\d+)?)\s*\)/);
+    if (scaleMatch) {
+      const pct = Math.round(parseFloat(scaleMatch[1]) * 100);
+      if (pct !== 100) parts.push(`scale-${pct}`);
+    }
+    if (parts.length > 0) return parts.join(' ');
+    if (v === 'none') return 'transform-none';
   }
 
   const kebab = property.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
@@ -313,6 +415,7 @@ export function getBaselineValue(box: ComputedBox, property: string): string {
     case 'color': return box.color;
     case 'borderRadius': return box.borderRadius;
     case 'borderWidth': return box.borderWidth;
+    case 'borderColor': return box.borderColor;
     case 'boxShadow': return box.boxShadow;
     case 'opacity': return box.opacity;
     case 'fontSize': return box.fontSize;

@@ -62,6 +62,24 @@ describe('tailwindMapper', () => {
     expect(tw).toContain('p-6');
     expect(tw).toContain('rounded-lg');
   });
+
+  it('maps translateX, translateY, transform, and borderColor cleanly', () => {
+    expect(mapCssToTailwind('translateX', '16px', true)).toBe('translate-x-4');
+    expect(mapCssToTailwind('translateY', '-8px', true)).toBe('-translate-y-2');
+    expect(mapCssToTailwind('transform', 'translate(16px, -8px)', true)).toBe('translate-x-4 -translate-y-2');
+    expect(mapCssToTailwind('borderColor', 'rgb(226, 232, 240)', true)).toBe('border-slate-200');
+    expect(mapCssToTailwind('backgroundColor', '#6366f1', true)).toBe('bg-indigo-500');
+    expect(mapCssToTailwind('backgroundColor', '#6366f1', false)).toBe('bg-[#6366f1]');
+    const deltas = computeStyleDeltas(mockBox, { borderColor: 'rgb(99, 102, 241)' }, true);
+    expect(deltas).toEqual([
+      {
+        property: 'borderColor',
+        before: 'rgb(226, 232, 240)',
+        after: 'rgb(99, 102, 241)',
+        tailwindSuggestion: 'border-indigo-500',
+      },
+    ]);
+  });
 });
 
 describe('jsonCompiler', () => {

@@ -51,10 +51,13 @@ async function sendTabState(tabId: number, active: boolean): Promise<void> {
   }
 }
 
-async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest): Promise<{ ok: boolean; error?: string }> {
+async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token?: string): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
     try {
-      const ws = new WebSocket(wsUrl);
+      const targetUrl = token
+        ? `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+        : wsUrl;
+      const ws = new WebSocket(targetUrl);
       const timer = setTimeout(() => {
         ws.close();
         resolve({ ok: false, error: 'WebSocket connection timed out' });
@@ -167,13 +170,18 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
       case 'PUSH_TO_MCP': {
         try {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (message.token) {
+            headers['X-Morph-Token'] = message.token;
+          }
           const res = await fetch(message.endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify(message.payload),
           });
           if (!res.ok) {
-            sendResponse({ ok: false, error: `HTTP ${res.status} ${res.statusText}` });
+            const errMsg = res.status === 401 ? 'HTTP 401 Unauthorized — check Morph MCP token' : `HTTP ${res.status} ${res.statusText}`;
+            sendResponse({ ok: false, error: errMsg });
           } else {
             sendResponse({ ok: true });
           }
@@ -184,7 +192,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'PUSH_WS_MCP': {
-        const result = await pushViaWebSocket(message.wsUrl, message.payload);
+        const result = await pushViaWebSocket(message.wsUrl, message.payload, message.token);
         sendResponse(result);
         break;
       }
