@@ -180,4 +180,15 @@ describe('jsonCompiler', () => {
     const manifest = compileAgentJson([withComment], 'http://localhost:3000', { width: 1280, height: 800 });
     expect(manifest.edits[0].comments?.[0].text).toBe('Make this sticky on scroll');
   });
+
+  it('applies breakpoint-aware Tailwind prefixes for tablet and mobile edits', () => {
+    const tabletEdit: EditSession = { ...sampleEdit, viewportContext: 'tablet' };
+    const mobileEdit: EditSession = { ...sampleEdit, viewportContext: 'mobile' };
+    const tabletManifest = compileAgentJson([tabletEdit], 'http://localhost:3000', { width: 768, height: 900 });
+    const mobileManifest = compileAgentJson([mobileEdit], 'http://localhost:3000', { width: 390, height: 844 });
+    expect(tabletManifest.edits[0].viewport_context).toBe('tablet');
+    expect(tabletManifest.edits[0].style_deltas[0].tailwind_suggestion).toBe('md:rounded-2xl');
+    expect(mobileManifest.edits[0].viewport_context).toBe('mobile');
+    expect(mobileManifest.edits[0].style_deltas[0].tailwind_suggestion).toBe('max-sm:rounded-2xl');
+  });
 });

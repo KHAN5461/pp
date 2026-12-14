@@ -100,18 +100,71 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const captureCroppedScreenshots = async (): Promise<Record<string, string> | undefined> => {
+    const activeEdits = edits.filter((e) => e.enabled);
+    if (!chrome.runtime?.id || activeEdits.length === 0) return undefined;
+    try {
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        chrome.runtime.sendMessage(
+          { type: 'CAPTURE_TAB' } satisfies ExtensionMessage,
+          (res?: { ok?: boolean; dataUrl?: string }) => resolve(res?.ok && res.dataUrl ? res.dataUrl : null)
+        );
+      });
+      if (!dataUrl) return undefined;
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = dataUrl;
+      });
+      const dpr = window.devicePixelRatio || 1;
+      const screenshots: Record<string, string> = {};
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return undefined;
+
+      for (let i = 0; i < Math.min(activeEdits.length, 6); i++) {
+        const ed = activeEdits[i];
+        const r = ed.baselineBox.rect;
+        const pad = 12;
+        const sx = Math.max(0, (r.left - pad) * dpr);
+        const sy = Math.max(0, (r.top - pad) * dpr);
+        const sw = Math.min(img.width - sx, (r.width + pad * 2) * dpr);
+        const sh = Math.min(img.height - sy, (r.height + pad * 2) * dpr);
+        if (sw <= 2 || sh <= 2) continue;
+        const scale = Math.min(1, 480 / Math.max(sw, sh));
+        canvas.width = Math.max(1, Math.round(sw * scale));
+        canvas.height = Math.max(1, Math.round(sh * scale));
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+        const id = `edit_${String(i + 1).padStart(2, '0')}`;
+        screenshots[id] = canvas.toDataURL('image/jpeg', 0.75);
+      }
+      return Object.keys(screenshots).length > 0 ? screenshots : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
   const handlePushHttp = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Sending to localhost:4567...', lastTransport: 'http' });
+    setBridgeStatus({ state: 'sending', msg: 'Capturing element snapshots & sending to localhost:4567...', lastTransport: 'http' });
+    const screenshots = await captureCroppedScreenshots();
+    const payload = screenshots ? { ...manifest, screenshots } : manifest;
     chrome.runtime.sendMessage(
       {
         type: 'PUSH_TO_MCP',
         endpoint: 'http://localhost:4567/api/ui-edits',
-        payload: manifest,
+        payload,
         token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
-          setBridgeStatus({ state: 'ok', msg: 'Delivered to local MCP HTTP bridge.', lastTransport: 'http' });
+          const snapCount = screenshots ? Object.keys(screenshots).length : 0;
+          setBridgeStatus({
+            state: 'ok',
+            msg: snapCount > 0 ? `Delivered to MCP with ${snapCount} element snapshot(s).` : 'Delivered to local MCP HTTP bridge.',
+            lastTransport: 'http',
+          });
         } else {
           setBridgeStatus({
             state: 'error',
@@ -124,12 +177,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   };
 
   const handlePushWs = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Connecting ws://localhost:4567...', lastTransport: 'ws' });
+    setBridgeStatus({ state: 'sending', msg: 'Capturing snapshots & connecting ws://localhost:4567...', lastTransport: 'ws' });
+    const screenshots = await captureCroppedScreenshots();
+    const payload = screenshots ? { ...manifest, screenshots } : manifest;
     chrome.runtime.sendMessage(
       {
         type: 'PUSH_WS_MCP',
         wsUrl: 'ws://localhost:4567',
-        payload: manifest,
+        payload,
         token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {

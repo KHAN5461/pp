@@ -2,12 +2,15 @@
 import http from 'http';
 import crypto from 'crypto';
 import readline from 'readline';
+import fs from 'fs';
+import path from 'path';
 
 const PORT = Number(process.env.MORPH_PORT || 4567);
 const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
 /** @type {Map<string, any>} */
 const manifestQueue = new Map();
 let latestPageKey = null;
+let lastClearedAt = 0;
 
 function getPageKey(manifest) {
   const rawUrl = manifest?.page_context?.url;
@@ -161,6 +164,18 @@ const server = http.createServer((req, res) => {
       JSON.stringify({
         latest: latest ?? { edits: [] },
         queued_pages: Array.from(manifestQueue.keys()),
+        lastClearedAt,
+      })
+    );
+    return;
+  }
+
+  if (req.method === 'GET' && req.url === '/api/ui-edits/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        pendingCount: manifestQueue.size,
+        lastClearedAt,
       })
     );
     return;
@@ -293,6 +308,23 @@ rl.on('line', (line) => {
               },
             },
           },
+          {
+            name: 'apply_simple_patch',
+            description:
+              'Fast-path local source patcher for simple Tailwind className swaps or inline text replacements in a React/TSX file.',
+            inputSchema: {
+              type: 'object',
+              required: ['filePath'],
+              properties: {
+                filePath: { type: 'string', description: 'Relative or absolute path inside the current workspace.' },
+                lineNumber: { type: 'number', description: 'Approximate 1-based line number from React _debugSource.' },
+                oldText: { type: 'string', description: 'Exact text snippet to replace.' },
+                newText: { type: 'string', description: 'Replacement text snippet.' },
+                addTailwindClasses: { type: 'array', items: { type: 'string' }, description: 'Tailwind classes to add near lineNumber.' },
+                removeTailwindClasses: { type: 'array', items: { type: 'string' }, description: 'Tailwind classes to remove near lineNumber.' },
+              },
+            },
+          },
         ],
       },
     });
@@ -306,26 +338,31 @@ rl.on('line', (line) => {
         ? manifestQueue.get(latestPageKey)
         : null;
       const queuedKeys = Array.from(manifestQueue.keys());
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: manifest
-                ? JSON.stringify(
-                    queuedKeys.length > 1 && !requestedKey
-                      ? { active: manifest, queued_pages: queuedKeys }
-                      : manifest,
-                    null,
-                    2
-                  )
-                : 'No UI edits pushed yet. Click "Push MCP" or "WS Bridge" in Morph.',
-            },
-          ],
-        },
-      });
+      const content = [];
+      if (manifest) {
+        const { screenshots, ...rest } = manifest;
+        const payload = queuedKeys.length > 1 && !requestedKey ? { active: rest, queued_pages: queuedKeys } : rest;
+        content.push({ type: 'text', text: JSON.stringify(payload, null, 2) });
+        if (screenshots && typeof screenshots === 'object') {
+          for (const [editId, dataUrl] of Object.entries(screenshots)) {
+            if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+              const commaIdx = dataUrl.indexOf(',');
+              if (commaIdx > 0) {
+                const mimeMatch = dataUrl.slice(5, commaIdx).split(';')[0];
+                content.push({ type: 'text', text: `Element screenshot for ${editId}:` });
+                content.push({
+                  type: 'image',
+                  data: dataUrl.slice(commaIdx + 1),
+                  mimeType: mimeMatch || 'image/jpeg',
+                });
+              }
+            }
+          }
+        }
+      } else {
+        content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push MCP" or "WS Bridge" in Morph.' });
+      }
+      sendRpc({ jsonrpc: '2.0', id, result: { content } });
     } else if (name === 'clear_ui_edits') {
       const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
       if (requestedKey) {
@@ -337,6 +374,7 @@ rl.on('line', (line) => {
         manifestQueue.clear();
         latestPageKey = null;
       }
+      lastClearedAt = Date.now();
       sendRpc({
         jsonrpc: '2.0',
         id,
@@ -349,6 +387,73 @@ rl.on('line', (line) => {
           ],
         },
       });
+    } else if (name === 'apply_simple_patch') {
+      const args = params?.arguments || {};
+      const cwd = path.resolve(process.cwd());
+      const targetPath = path.resolve(cwd, String(args.filePath || ''));
+      if (!targetPath.startsWith(cwd + path.sep) && targetPath !== cwd) {
+        sendRpc({
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: `Refused path outside workspace: ${args.filePath}` }], isError: true },
+        });
+        return;
+      }
+      try {
+        let src = fs.readFileSync(targetPath, 'utf8');
+        let changed = false;
+        if (typeof args.oldText === 'string' && typeof args.newText === 'string' && src.includes(args.oldText)) {
+          src = src.replace(args.oldText, args.newText);
+          changed = true;
+        }
+        const addCls = Array.isArray(args.addTailwindClasses) ? args.addTailwindClasses : [];
+        const remCls = Array.isArray(args.removeTailwindClasses) ? args.removeTailwindClasses : [];
+        if (addCls.length > 0 || remCls.length > 0) {
+          const lines = src.split('\n');
+          const anchor = Math.max(0, Math.min(lines.length - 1, (Number(args.lineNumber) || 1) - 1));
+          for (let offset = 0; offset <= 12; offset++) {
+            const candidates = offset === 0 ? [anchor] : [anchor - offset, anchor + offset];
+            let patchedLine = false;
+            for (const idx of candidates) {
+              if (idx < 0 || idx >= lines.length) continue;
+              const m = lines[idx].match(/className=(["'`])([^"'`]*)\1/);
+              if (m) {
+                const quote = m[1];
+                let tokens = m[2].split(/\s+/).filter(Boolean).filter((t) => !remCls.includes(t));
+                for (const c of addCls) {
+                  if (!tokens.includes(c)) tokens.push(c);
+                }
+                lines[idx] = lines[idx].replace(m[0], `className=${quote}${tokens.join(' ')}${quote}`);
+                changed = true;
+                patchedLine = true;
+                break;
+              }
+            }
+            if (patchedLine) break;
+          }
+          src = lines.join('\n');
+        }
+        if (!changed) {
+          sendRpc({
+            jsonrpc: '2.0',
+            id,
+            result: { content: [{ type: 'text', text: `No matching target found in ${args.filePath}.` }], isError: true },
+          });
+          return;
+        }
+        fs.writeFileSync(targetPath, src, 'utf8');
+        sendRpc({
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: `Patched ${path.relative(cwd, targetPath)} cleanly.` }] },
+        });
+      } catch (err) {
+        sendRpc({
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: `Patch failed: ${err instanceof Error ? err.message : String(err)}` }], isError: true },
+        });
+      }
     } else {
       sendRpc({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } });
     }

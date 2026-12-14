@@ -7,6 +7,8 @@ import {
   CopyPlus,
   Diamond,
   MessageSquarePlus,
+  Paintbrush,
+  Pipette,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -22,11 +24,14 @@ interface ContextMenuProps {
   node: FiberNodeInfo;
   hasEdits: boolean;
   hasDeltas: boolean;
+  hasSavedVibe: boolean;
   onEditText: () => void;
   onSelectParent: () => void;
   onOpenMotion: () => void;
   onDuplicate: () => void;
   onFocusComment: () => void;
+  onStealVibe: () => void;
+  onApplyVibe: () => void;
   onCopyTailwindDeltas: () => void;
   onCopyComputedTailwind: () => void;
   onCopyDesignPrompt: () => void;
@@ -43,11 +48,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   node,
   hasEdits,
   hasDeltas,
+  hasSavedVibe,
   onEditText,
   onSelectParent,
   onOpenMotion,
   onDuplicate,
   onFocusComment,
+  onStealVibe,
+  onApplyVibe,
   onCopyTailwindDeltas,
   onCopyComputedTailwind,
   onCopyDesignPrompt,
@@ -148,6 +156,26 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <CopyPlus className="h-3.5 w-3.5" />
         <span>Duplicate Element</span>
       </button>
+
+      <button
+        type="button"
+        onClick={() => run(onStealVibe)}
+        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+      >
+        <Pipette className="h-3.5 w-3.5 text-figma-violet" />
+        <span>Steal This Vibe</span>
+      </button>
+
+      {hasSavedVibe && (
+        <button
+          type="button"
+          onClick={() => run(onApplyVibe)}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+        >
+          <Paintbrush className="h-3.5 w-3.5 text-figma-green" />
+          <span>Apply Saved Vibe</span>
+        </button>
+      )}
 
       <div className="my-1 h-px bg-surface-border" />
 

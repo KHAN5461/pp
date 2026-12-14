@@ -142,6 +142,7 @@ export interface EditSession {
   enabled: boolean;
   deleted?: boolean;
   duplicated?: boolean;
+  viewportContext?: 'full' | 'tablet' | 'mobile';
   target: EditTarget;
   userIntentNote: string;
   comments?: ElementComment[];
@@ -161,9 +162,11 @@ export interface AgentJsonManifest {
     viewport: { width: number; height: number };
   };
   global_instruction: string;
+  screenshots?: Record<string, string>;
   edits: Array<{
     id: string;
     action?: 'modify' | 'delete' | 'duplicate';
+    viewport_context?: 'full' | 'tablet' | 'mobile';
     target: EditTarget;
     user_intent_note: string;
     comments?: Array<{ text: string; created_at: string }>;

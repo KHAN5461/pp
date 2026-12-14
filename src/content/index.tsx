@@ -321,6 +321,7 @@ const EditorApp: React.FC = () => {
                 id: `session_${Date.now()}_${selectedNode.vreId}`,
                 vreId: selectedNode.vreId,
                 enabled: true,
+                viewportContext: viewportMode,
                 target: {
                   component_name: selectedNode.componentName,
                   source_file: selectedNode.sourceLocation?.fileName ?? null,
@@ -336,7 +337,7 @@ const EditorApp: React.FC = () => {
                 baselineBox: selectedNode.computedBox,
                 updatedAt: Date.now(),
               };
-        const updated = mutate({ ...base, updatedAt: Date.now() });
+        const updated = mutate({ ...base, viewportContext: viewportMode, updatedAt: Date.now() });
         updated.styleDeltas = computeStyleDeltas(updated.baselineBox, updated.overrides, snapToScale);
 
         if (existingIdx >= 0) {
@@ -350,8 +351,55 @@ const EditorApp: React.FC = () => {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
       });
     },
-    [selectedNode, snapToScale, commitEdits]
+    [selectedNode, snapToScale, viewportMode, commitEdits]
   );
+
+  const [hasSavedVibe, setHasSavedVibe] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem('morph_saved_vibe'));
+    } catch {
+      return false;
+    }
+  });
+
+  const handleStealVibe = useCallback(
+    (node: FiberNodeInfo) => {
+      const b = node.computedBox;
+      const recipe: Record<string, string> = {
+        backgroundColor: b.backgroundColor,
+        color: b.color,
+        borderRadius: b.borderRadius,
+        borderWidth: b.borderWidth,
+        borderColor: b.borderColor,
+        boxShadow: b.boxShadow,
+        fontSize: b.fontSize,
+        fontWeight: b.fontWeight,
+      };
+      try {
+        localStorage.setItem('morph_saved_vibe', JSON.stringify(recipe));
+        setHasSavedVibe(true);
+        showToast(`Stole vibe from <${node.componentName} />`);
+      } catch {
+        showToast('Could not save vibe');
+      }
+    },
+    [showToast]
+  );
+
+  const handleApplyVibe = useCallback(() => {
+    try {
+      const raw = localStorage.getItem('morph_saved_vibe');
+      if (!raw) return;
+      const recipe = JSON.parse(raw) as Record<string, string>;
+      upsertEditForSelected((cur) => ({
+        ...cur,
+        overrides: { ...cur.overrides, ...recipe },
+      }));
+      showToast('Applied saved vibe');
+    } catch {
+      showToast('Invalid saved vibe');
+    }
+  }, [upsertEditForSelected, showToast]);
 
   const handleStyleChange = (property: string, value: string) => {
     upsertEditForSelected((cur) => ({
@@ -964,6 +1012,7 @@ const EditorApp: React.FC = () => {
               node={contextMenu.node}
               hasEdits={Boolean(activeEdit)}
               hasDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
+              hasSavedVibe={hasSavedVibe}
               onEditText={() =>
                 postToBridge({
                   source: 'morph-content-script',
@@ -984,6 +1033,8 @@ const EditorApp: React.FC = () => {
               }}
               onOpenMotion={() => setShowTimeline(true)}
               onDuplicate={() => handleDuplicate(contextMenu.node)}
+              onStealVibe={() => handleStealVibe(contextMenu.node)}
+              onApplyVibe={handleApplyVibe}
               onFocusComment={() => {
                 const text = window.prompt(`Add comment for <${contextMenu.node.componentName} />:`);
                 if (text?.trim()) handleAddComment(text.trim());

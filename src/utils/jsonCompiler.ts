@@ -108,6 +108,16 @@ const STACK_INSTRUCTIONS: Record<TargetStack, string> = {
     'Apply these updates to the shadcn/ui + Tailwind CSS components, preserving existing design tokens, cn() utilities, and Radix primitives.',
 };
 
+function prefixTailwindForViewport(cls: string, vp?: 'full' | 'tablet' | 'mobile'): string {
+  if (!cls || !vp || vp === 'full') return cls;
+  const prefix = vp === 'tablet' ? 'md:' : 'max-sm:';
+  return cls
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) => (token.includes(':') ? token : `${prefix}${token}`))
+    .join(' ');
+}
+
 export function compileAgentJson(
   edits: EditSession[],
   url: string,
@@ -129,6 +139,9 @@ export function compileAgentJson(
       return {
         id,
         ...(action ? { action } : {}),
+        ...(edit.viewportContext && edit.viewportContext !== 'full'
+          ? { viewport_context: edit.viewportContext }
+          : {}),
         target: edit.target,
         user_intent_note: edit.userIntentNote,
         ...(edit.comments && edit.comments.length > 0
@@ -144,7 +157,7 @@ export function compileAgentJson(
           property: d.property,
           before: d.before,
           after: d.after,
-          tailwind_suggestion: d.tailwindSuggestion,
+          tailwind_suggestion: prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext),
         })),
         layout_reorder: edit.layoutReorder,
         motion_spec: edit.motionSpec
@@ -193,7 +206,9 @@ export function generateTailwindCssPatch(edits: EditSession[]): string {
       if (edit.userIntentNote) {
         lines.push(`// Note: ${edit.userIntentNote}`);
       }
-      const twClasses = edit.styleDeltas.map((d) => d.tailwindSuggestion).filter(Boolean);
+      const twClasses = edit.styleDeltas
+        .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
+        .filter(Boolean);
       if (twClasses.length > 0) {
         lines.push(`className="... ${twClasses.join(' ')}"`);
       }
