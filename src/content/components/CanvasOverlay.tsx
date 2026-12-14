@@ -316,10 +316,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
-            {/* Quick Action Pill (positioned outside element so it never covers content) */}
+            {/* Quick Action Pill (flips above when KeyframeDrawer occupies bottom half) */}
             <div
-              className={`pointer-events-auto absolute left-0 flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
-                placePathBelow && !isSmallForPath ? 'top-full mt-9' : 'top-full mt-1.5'
+              className={`pointer-events-auto absolute flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
+                showTimeline && rect.bottom > window.innerHeight - 380 && rect.top > 48
+                  ? 'right-0 -top-8'
+                  : placePathBelow && !isSmallForPath
+                  ? 'left-0 top-full mt-9'
+                  : 'left-0 top-full mt-1.5'
               }`}
             >
               <button

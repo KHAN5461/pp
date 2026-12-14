@@ -72,6 +72,8 @@ const EditorApp: React.FC = () => {
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [commentPinMode, setCommentPinMode] = useState(false);
+  const commentPinModeRef = useRef(false);
+  commentPinModeRef.current = commentPinMode;
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
@@ -250,7 +252,7 @@ const EditorApp: React.FC = () => {
         case 'SELECT_NODE':
           setSelectedNode(msg.payload);
           setContextMenu(null);
-          if (msg.payload && commentPinMode) {
+          if (msg.payload && commentPinModeRef.current) {
             setCommentPinMode(false);
             setOpenCommentTrigger((c) => c + 1);
           }
