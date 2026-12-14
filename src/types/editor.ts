@@ -132,10 +132,42 @@ export interface EditTarget {
   props_context: Record<string, unknown>;
 }
 
+export type StudioMode = 'design' | 'dev' | 'annotate' | 'motion' | 'ai';
+
+export type CommentCategory = 'Layout' | 'Polish' | 'Bug' | 'Copy';
+
 export interface ElementComment {
   id: string;
   text: string;
+  category?: CommentCategory;
+  pinNumber?: number;
   createdAt: number;
+}
+
+export interface SketchStroke {
+  id: string;
+  tool: 'pen' | 'rect' | 'arrow';
+  color: string;
+  points: Array<{ x: number; y: number }>;
+}
+
+export interface RuntimeErrorEntry {
+  message: string;
+  source?: string;
+  timestamp: number;
+}
+
+export interface ZIndexBadge {
+  vreId: string;
+  zIndex: string;
+  rect: { top: number; left: number; width: number; height: number };
+}
+
+export interface OverflowCulprit {
+  vreId: string;
+  componentName: string;
+  overflowX: number;
+  rect: { top: number; left: number; width: number; height: number };
 }
 
 export interface EditSession {
@@ -145,9 +177,11 @@ export interface EditSession {
   deleted?: boolean;
   duplicated?: boolean;
   viewportContext?: 'full' | 'tablet' | 'mobile';
+  applyScope?: 'single' | 'all_instances';
   target: EditTarget;
   userIntentNote: string;
   comments?: ElementComment[];
+  sketchStrokes?: SketchStroke[];
   textDelta?: { before: string; after: string } | null;
   styleDeltas: StyleDelta[];
   layoutReorder: LayoutReorder | null;
@@ -207,15 +241,17 @@ export interface AgentJsonManifest {
   };
   global_instruction: string;
   screenshots?: Record<string, string | ScreenshotPair>;
+  runtime_errors?: RuntimeErrorEntry[];
   edits: Array<{
     id: string;
     summary: string;
     action?: 'modify' | 'delete' | 'duplicate';
     viewport_context?: 'full' | 'tablet' | 'mobile';
+    scope?: 'single' | 'all_instances';
     target: EditTarget & { current_tailwind?: string };
     user_intent_note: string;
     design_tokens_used?: string[];
-    comments?: Array<{ text: string; created_at: string }>;
+    comments?: Array<{ text: string; category?: CommentCategory; pin_number?: number; created_at: string }>;
     text_delta?: { before: string; after: string } | null;
     style_deltas: Array<{
       property: string;
@@ -253,7 +289,10 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_COMMIT'; vreId: string; text: string }
   | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_CANCEL'; vreId: string }
   | { source: 'morph-page-bridge'; type: 'DESIGN_TOKENS'; tokens: DesignToken[] }
-  | { source: 'morph-page-bridge'; type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null };
+  | { source: 'morph-page-bridge'; type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null }
+  | { source: 'morph-page-bridge'; type: 'LAYOUT_DEBUG_OVERLAYS'; zIndices: ZIndexBadge[]; overflows: OverflowCulprit[] }
+  | { source: 'morph-page-bridge'; type: 'RUNTIME_ERRORS'; errors: RuntimeErrorEntry[] }
+  | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
@@ -261,6 +300,10 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_LIVE_INSPECT'; requestId: string; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_DESIGN_TOKENS' }
+  | { source: 'morph-content-script'; type: 'SET_LAYOUT_DEBUG'; zIndexMap: boolean; overflowAudit: boolean; renderFlash: boolean }
+  | { source: 'morph-content-script'; type: 'SET_PUSH_CANVAS'; enabled: boolean; side: 'left' | 'right' | 'center'; widthPx: number }
+  | { source: 'morph-content-script'; type: 'EXTRACT_ASSET'; vreId: string }
+  | { source: 'morph-content-script'; type: 'REQUEST_RUNTIME_ERRORS' }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }

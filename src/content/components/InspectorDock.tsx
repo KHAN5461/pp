@@ -41,17 +41,50 @@ import {
   Type,
   Unlink2,
 } from 'lucide-react';
-import type { DesignToken, EditSession, FiberNodeInfo } from '../../types/editor';
+import type {
+  CommentCategory,
+  DesignToken,
+  EditSession,
+  FiberNodeInfo,
+  RuntimeErrorEntry,
+  StudioMode,
+} from '../../types/editor';
 import { SHADOW_PRESETS } from '../../utils/tailwindMapper';
 import { getContrastRatio } from '../../utils/contrast';
+import { ModeSwitcher } from './ModeSwitcher';
+import { DevPanel } from './panels/DevPanel';
+import { AnnotatePanel } from './panels/AnnotatePanel';
+import { MotionPanel } from './panels/MotionPanel';
+import { AiLayoutPanel } from './panels/AiLayoutPanel';
 
 interface InspectorDockProps {
+  studioMode: StudioMode;
+  onChangeStudioMode: (mode: StudioMode) => void;
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
   edits: EditSession[];
   designTokens?: DesignToken[];
   dockSide: 'left' | 'center' | 'right';
   compactMode: boolean;
+  pushCanvas: boolean;
+  snapToScale: boolean;
+  zIndexMap: boolean;
+  overflowAudit: boolean;
+  renderFlash: boolean;
+  sketchMode: boolean;
+  runtimeErrors: RuntimeErrorEntry[];
+  onTogglePushCanvas: () => void;
+  onToggleZIndexMap: () => void;
+  onToggleOverflowAudit: () => void;
+  onToggleRenderFlash: () => void;
+  onExtractAsset: () => void;
+  onCopyText: (label: string, text: string) => void;
+  onToggleSketchMode: () => void;
+  onClearSketches: () => void;
+  onAddCategorizedComment: (text: string, category: CommentCategory) => void;
+  onRemoveAnyComment: (vreId: string, commentId: string) => void;
+  onCopyMarkdownBundle: () => void;
+  onOpenExport: () => void;
   onChangeDockSide: (side: 'left' | 'center' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
   onLoadFont: (fontFamily: string) => void;
@@ -135,12 +168,33 @@ const ScrubLabel: React.FC<{
 };
 
 export const InspectorDock: React.FC<InspectorDockProps> = ({
+  studioMode,
+  onChangeStudioMode,
   selectedNode,
   activeEdit,
   edits,
   designTokens = [],
   dockSide,
   compactMode,
+  pushCanvas,
+  snapToScale,
+  zIndexMap,
+  overflowAudit,
+  renderFlash,
+  sketchMode,
+  runtimeErrors,
+  onTogglePushCanvas,
+  onToggleZIndexMap,
+  onToggleOverflowAudit,
+  onToggleRenderFlash,
+  onExtractAsset,
+  onCopyText,
+  onToggleSketchMode,
+  onClearSketches,
+  onAddCategorizedComment,
+  onRemoveAnyComment,
+  onCopyMarkdownBundle,
+  onOpenExport,
   onChangeDockSide,
   onStyleChange,
   onLoadFont,
@@ -377,6 +431,16 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
         <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
+            onClick={onTogglePushCanvas}
+            title="Push Canvas (compresses page width so panel never overlaps content)"
+            className={`hidden rounded p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
+              pushCanvas ? 'text-figma-green' : 'text-ink-subtle'
+            }`}
+          >
+            <Columns2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
             onClick={() => snapDock('left')}
             title="Dock Left"
             className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
@@ -418,6 +482,53 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
       {!collapsed && (
         <>
+          <div className="flex items-center justify-center border-b border-surface-border px-2 py-1 sm:hidden">
+            <ModeSwitcher mode={studioMode} onChangeMode={onChangeStudioMode} compact />
+          </div>
+          {studioMode === 'dev' ? (
+            <div className="flex-1 overflow-y-auto">
+              <DevPanel
+                selectedNode={selectedNode}
+                snapToScale={snapToScale}
+                zIndexMap={zIndexMap}
+                overflowAudit={overflowAudit}
+                renderFlash={renderFlash}
+                onToggleZIndexMap={onToggleZIndexMap}
+                onToggleOverflowAudit={onToggleOverflowAudit}
+                onToggleRenderFlash={onToggleRenderFlash}
+                onExtractAsset={onExtractAsset}
+                onCopyText={onCopyText}
+              />
+            </div>
+          ) : studioMode === 'annotate' ? (
+            <div className="flex-1 overflow-y-auto">
+              <AnnotatePanel
+                selectedNode={selectedNode}
+                edits={edits}
+                sketchMode={sketchMode}
+                runtimeErrors={runtimeErrors}
+                onToggleSketchMode={onToggleSketchMode}
+                onClearSketches={onClearSketches}
+                onAddComment={onAddCategorizedComment}
+                onRemoveComment={onRemoveAnyComment}
+                onSelectEdit={onSelectEdit}
+                onCopyMarkdownBundle={onCopyMarkdownBundle}
+              />
+            </div>
+          ) : studioMode === 'motion' ? (
+            <div className="flex-1 overflow-y-auto">
+              <MotionPanel
+                selectedNode={selectedNode}
+                motionSpec={activeEdit?.motionSpec ?? null}
+                onOpenTimeline={onOpenMotion}
+              />
+            </div>
+          ) : studioMode === 'ai' ? (
+            <div className="flex-1 overflow-y-auto">
+              <AiLayoutPanel onOpenExport={onOpenExport} />
+            </div>
+          ) : (
+          <>
           {/* Source Path Subheader + Quick Action & Shortcut Strip */}
           {selectedNode && (
             <div className="border-b border-surface-border bg-surface-elevated/60 px-2.5 py-1.5">
@@ -1349,6 +1460,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               <span>Type or ⌫ to edit text</span>
               <span>Arrows: 1px · Del: hide</span>
             </div>
+          )}
+          </>
           )}
         </>
       )}

@@ -27,6 +27,8 @@ interface UseShortcutsOptions {
   onDeleteSelected: () => void;
   onMoveOffset: (x: number, y: number) => void;
   onSetTool: (tool: 'select' | 'text') => void;
+  onToggleDevMode?: () => void;
+  onToggleSketch?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -57,6 +59,8 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onDeleteSelected,
     onMoveOffset,
     onSetTool,
+    onToggleDevMode,
+    onToggleSketch,
     onToast,
   } = opts;
 
@@ -137,7 +141,17 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.shiftKey && e.key.toLowerCase() === 'd' && onToggleDevMode) {
+          e.preventDefault();
+          onToggleDevMode();
+          return;
+        }
         const lower = e.key.toLowerCase();
+        if (lower === 'd' && !e.shiftKey && onToggleSketch) {
+          e.preventDefault();
+          onToggleSketch();
+          return;
+        }
         if (lower === 'm' && selectedNode) {
           e.preventDefault();
           onToggleTimeline();

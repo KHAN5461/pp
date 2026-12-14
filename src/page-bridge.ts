@@ -5,9 +5,12 @@ import type {
   FiberNodeInfo,
   HierarchyNode,
   KeyframeStop,
+  OverflowCulprit,
   PageToContentMessage,
+  RuntimeErrorEntry,
   SiblingGuide,
   SourceLocation,
+  ZIndexBadge,
 } from './types/editor';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
@@ -35,6 +38,7 @@ const HOST_ELEMENT_ID = 'visual-react-editor-root';
 const OVERRIDE_STYLE_ID = 'vre-live-overrides';
 const WIREFRAME_STYLE_ID = 'vre-wireframe';
 const VIEWPORT_STYLE_ID = 'vre-viewport';
+const PUSH_CANVAS_STYLE_ID = 'vre-push-canvas';
 
 let isActive = false;
 let idCounter = 0;
@@ -44,6 +48,31 @@ const elementToVreId = new WeakMap<HTMLElement, string>();
 const vreIdToElement = new Map<string, HTMLElement>();
 const originalTextMap = new Map<string, string>();
 const scrubAnimationMap = new Map<string, { anim: Animation; sig: string }>();
+const recentErrors: RuntimeErrorEntry[] = [];
+let renderFlashObserver: MutationObserver | null = null;
+let renderFlashEnabled = false;
+
+function recordError(message: string, source?: string): void {
+  recentErrors.push({ message: message.slice(0, 300), source, timestamp: Date.now() });
+  if (recentErrors.length > 10) recentErrors.shift();
+}
+
+const origConsoleError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  try {
+    const msg = args.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))).join(' ');
+    if (msg) recordError(msg, 'console.error');
+  } catch {
+    // Ignore serialization error
+  }
+  origConsoleError(...args);
+};
+window.addEventListener('error', (ev) => {
+  if (ev.message) recordError(ev.message, ev.filename);
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  recordError(String(ev.reason || 'Unhandled promise rejection'), 'unhandledrejection');
+});
 let activeScrollPreview: {
   vreId: string;
   keyframes: KeyframeStop[];
@@ -875,6 +904,86 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       });
       break;
     }
+    case 'SET_PUSH_CANVAS': {
+      let el = document.getElementById(PUSH_CANVAS_STYLE_ID) as HTMLStyleElement | null;
+      if (!msg.enabled || msg.side === 'center') {
+        el?.remove();
+      } else {
+        if (!el) {
+          el = document.createElement('style');
+          el.id = PUSH_CANVAS_STYLE_ID;
+          document.head.appendChild(el);
+        }
+        el.textContent =
+          msg.side === 'right'
+            ? `html { width: calc(100% - ${msg.widthPx}px) !important; contain: layout; transition: width 180ms ease-out; }`
+            : `html { width: calc(100% - ${msg.widthPx}px) !important; margin-left: ${msg.widthPx}px !important; contain: layout; transition: width 180ms ease-out; }`;
+      }
+      break;
+    }
+    case 'SET_LAYOUT_DEBUG': {
+      setRenderFlash(msg.renderFlash);
+      const zIndices: ZIndexBadge[] = [];
+      const overflows: OverflowCulprit[] = [];
+      if (msg.zIndexMap || msg.overflowAudit) {
+        const all = document.querySelectorAll<HTMLElement>('body *');
+        for (let i = 0; i < all.length && (zIndices.length < 30 || overflows.length < 20); i++) {
+          const el = all[i];
+          if (el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          if (msg.zIndexMap && zIndices.length < 30) {
+            const z = getComputedStyle(el).zIndex;
+            if (z && z !== 'auto' && z !== '0') {
+              zIndices.push({
+                vreId: getOrAssignVreId(el),
+                zIndex: z,
+                rect: { top: r.top, left: r.left, width: r.width, height: r.height },
+              });
+            }
+          }
+          if (msg.overflowAudit && overflows.length < 20 && el.scrollWidth > el.clientWidth + 2) {
+            overflows.push({
+              vreId: getOrAssignVreId(el),
+              componentName: el.tagName.toLowerCase(),
+              overflowX: Math.round(el.scrollWidth - el.clientWidth),
+              rect: { top: r.top, left: r.left, width: r.width, height: r.height },
+            });
+          }
+        }
+      }
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'LAYOUT_DEBUG_OVERLAYS',
+        zIndices,
+        overflows,
+      });
+      break;
+    }
+    case 'EXTRACT_ASSET': {
+      const el = vreIdToElement.get(msg.vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+      if (!el) {
+        postToContent({ source: 'morph-page-bridge', type: 'ASSET_EXTRACT_RESULT', kind: 'svg', content: null });
+        break;
+      }
+      const svg = el.tagName.toLowerCase() === 'svg' ? el : el.querySelector('svg');
+      if (svg) {
+        postToContent({ source: 'morph-page-bridge', type: 'ASSET_EXTRACT_RESULT', kind: 'svg', content: svg.outerHTML });
+        break;
+      }
+      const img = el.tagName.toLowerCase() === 'img' ? (el as HTMLImageElement) : el.querySelector('img');
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'ASSET_EXTRACT_RESULT',
+        kind: 'img',
+        content: img?.src || null,
+      });
+      break;
+    }
+    case 'REQUEST_RUNTIME_ERRORS': {
+      postToContent({ source: 'morph-page-bridge', type: 'RUNTIME_ERRORS', errors: recentErrors.slice() });
+      break;
+    }
     case 'APPLY_OVERRIDES':
       applyOverrides(msg.rules);
       break;
@@ -934,6 +1043,45 @@ document.addEventListener('mouseover', handleMouseOver, true);
 document.addEventListener('click', handleClick, true);
 document.addEventListener('dblclick', handleDblClick, true);
 document.addEventListener('contextmenu', handleContextMenu, true);
+
+function flashElement(el: HTMLElement): void {
+  if (!renderFlashEnabled || el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) return;
+  const prev = el.style.outline;
+  el.style.outline = '2px solid rgba(16, 185, 129, 0.85)';
+  window.setTimeout(() => {
+    el.style.outline = prev;
+  }, 240);
+}
+
+function setRenderFlash(enabled: boolean): void {
+  renderFlashEnabled = enabled;
+  if (!enabled) {
+    renderFlashObserver?.disconnect();
+    renderFlashObserver = null;
+    return;
+  }
+  if (!renderFlashObserver) {
+    renderFlashObserver = new MutationObserver((mutations) => {
+      if (!renderFlashEnabled) return;
+      const flashed = new Set<HTMLElement>();
+      for (const m of mutations) {
+        if (m.type === 'attributes' && m.attributeName?.startsWith('data-vre-')) continue;
+        const target = m.target instanceof HTMLElement ? m.target : m.target.parentElement;
+        if (!target || target.id === HOST_ELEMENT_ID || target.closest(`#${HOST_ELEMENT_ID}`)) continue;
+        if (!flashed.has(target)) {
+          flashed.add(target);
+          flashElement(target);
+        }
+      }
+    });
+    renderFlashObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true,
+    });
+  }
+}
 
 function harvestDesignTokens(): DesignToken[] {
   const seen = new Set<string>();

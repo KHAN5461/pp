@@ -6,6 +6,7 @@ import type {
   AgentStatusState,
   AgentVariantOption,
   AgentVariantProposal,
+  CommentCategory,
   ContentToPageMessage,
   DesignToken,
   EditSession,
@@ -13,12 +14,19 @@ import type {
   FiberNodeInfo,
   LayoutReorder,
   MotionSpec,
+  OverflowCulprit,
   PageToContentMessage,
+  RuntimeErrorEntry,
+  SketchStroke,
+  StudioMode,
+  ZIndexBadge,
 } from '../types/editor';
 import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMapper';
 import { captureCleanElementSnapshot } from './utils/snapshot';
 import { CanvasOverlay } from './components/CanvasOverlay';
 import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
+import { ModeSwitcher } from './components/ModeSwitcher';
+import { SketchLayer } from './components/SketchLayer';
 import { InspectorDock } from './components/InspectorDock';
 import { KeyframeDrawer } from './components/KeyframeDrawer';
 import { ExportModal } from './components/ExportModal';
@@ -71,6 +79,15 @@ const EditorApp: React.FC = () => {
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>('design');
+  const [pushCanvas, setPushCanvas] = useState(false);
+  const [zIndexMap, setZIndexMap] = useState(false);
+  const [overflowAudit, setOverflowAudit] = useState(false);
+  const [renderFlash, setRenderFlash] = useState(false);
+  const [sketchMode, setSketchMode] = useState(false);
+  const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
+  const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
+  const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
   const [commentPinMode, setCommentPinMode] = useState(false);
   const commentPinModeRef = useRef(false);
   commentPinModeRef.current = commentPinMode;
@@ -176,11 +193,26 @@ const EditorApp: React.FC = () => {
     }
     if (active && !minimized) {
       postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
+      postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
     }
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_PUSH_CANVAS',
+      enabled: active && !minimized && pushCanvas && window.innerWidth >= 640,
+      side: dockSide,
+      widthPx: compactMode ? 228 : window.innerWidth >= 1440 ? 300 : 280,
+    });
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_LAYOUT_DEBUG',
+      zIndexMap: active && !minimized && zIndexMap,
+      overflowAudit: active && !minimized && overflowAudit,
+      renderFlash: active && !minimized && renderFlash,
+    });
     if (minimized) {
       setHoveredNode(null);
     }
-  }, [active, minimized, wireframe, viewportMode]);
+  }, [active, minimized, wireframe, viewportMode, pushCanvas, dockSide, compactMode, zIndexMap, overflowAudit, renderFlash]);
 
   // Recompute style deltas when snapToScale toggles
   useEffect(() => {
@@ -245,6 +277,21 @@ const EditorApp: React.FC = () => {
           break;
         case 'DESIGN_TOKENS':
           setDesignTokens(msg.tokens);
+          break;
+        case 'LAYOUT_DEBUG_OVERLAYS':
+          setZIndices(msg.zIndices);
+          setOverflows(msg.overflows);
+          break;
+        case 'RUNTIME_ERRORS':
+          setRuntimeErrors(msg.errors);
+          break;
+        case 'ASSET_EXTRACT_RESULT':
+          if (msg.content) {
+            navigator.clipboard.writeText(msg.content);
+            showToast(msg.kind === 'svg' ? 'Copied inline <svg> markup' : 'Copied image URL');
+          } else {
+            showToast('No SVG or image found in selection');
+          }
           break;
         case 'HOVER_NODE':
           setHoveredNode(msg.payload);
@@ -862,6 +909,20 @@ const EditorApp: React.FC = () => {
     onDeleteSelected: handleDeleteSelected,
     onMoveOffset: handleMoveOffset,
     onSetTool: setActiveTool,
+    onToggleDevMode: () => {
+      setStudioMode((m) => {
+        const next = m === 'dev' ? 'design' : 'dev';
+        showToast(next === 'dev' ? 'Dev Mode (Shift+D)' : 'Design Mode');
+        return next;
+      });
+    },
+    onToggleSketch: () => {
+      setStudioMode('annotate');
+      setSketchMode((s) => {
+        showToast(!s ? 'Sketch Tool ON (D)' : 'Sketch Tool OFF');
+        return !s;
+      });
+    },
     onToast: showToast,
   });
 
@@ -989,10 +1050,46 @@ const EditorApp: React.FC = () => {
         </>
       ) : (
         <>
+          <ModeSwitcher
+            mode={studioMode}
+            onChangeMode={(m) => {
+              setStudioMode(m);
+              if (m !== 'annotate') setSketchMode(false);
+              if (m === 'motion' && selectedNode) setShowTimeline(true);
+              showToast(`${m.toUpperCase()} Mode`);
+            }}
+          />
+
+          <SketchLayer
+            active={sketchMode}
+            strokes={edits.flatMap((e) => e.sketchStrokes ?? [])}
+            onAddStroke={(stroke: SketchStroke) => {
+              if (selectedNode) {
+                upsertEditForSelected((cur) => ({
+                  ...cur,
+                  sketchStrokes: [...(cur.sketchStrokes ?? []), stroke],
+                }));
+              }
+              showToast('Added sketch annotation');
+            }}
+          />
+
           <CanvasOverlay
+            studioMode={studioMode}
             hoveredNode={hoveredNode}
             selectedNode={selectedNode}
             comments={activeEdit?.comments ?? []}
+            zIndices={zIndices}
+            overflows={overflows}
+            allPins={edits.flatMap((ed) =>
+              (ed.comments ?? []).map((c, idx) => ({
+                vreId: ed.vreId,
+                pinNumber: c.pinNumber ?? idx + 1,
+                text: c.text,
+                top: ed.baselineBox.rect.top,
+                left: ed.baselineBox.rect.left,
+              }))
+            )}
             hasTailwindDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
             openCommentTrigger={openCommentTrigger}
             showTimeline={showTimeline}
@@ -1062,12 +1159,80 @@ const EditorApp: React.FC = () => {
           )}
 
           <InspectorDock
+            studioMode={studioMode}
+            onChangeStudioMode={(m) => {
+              setStudioMode(m);
+              if (m !== 'annotate') setSketchMode(false);
+              if (m === 'motion' && selectedNode) setShowTimeline(true);
+            }}
             selectedNode={selectedNode}
             activeEdit={activeEdit}
             edits={edits}
             designTokens={designTokens}
             dockSide={dockSide}
             compactMode={compactMode}
+            pushCanvas={pushCanvas}
+            snapToScale={snapToScale}
+            zIndexMap={zIndexMap}
+            overflowAudit={overflowAudit}
+            renderFlash={renderFlash}
+            sketchMode={sketchMode}
+            runtimeErrors={runtimeErrors}
+            onTogglePushCanvas={() => setPushCanvas((p) => !p)}
+            onToggleZIndexMap={() => setZIndexMap((z) => !z)}
+            onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
+            onToggleRenderFlash={() => setRenderFlash((r) => !r)}
+            onExtractAsset={() => {
+              if (!selectedNode) return;
+              postToBridge({ source: 'morph-content-script', type: 'EXTRACT_ASSET', vreId: selectedNode.vreId });
+            }}
+            onCopyText={(label, text) => {
+              navigator.clipboard.writeText(text);
+              showToast(label);
+            }}
+            onToggleSketchMode={() => setSketchMode((s) => !s)}
+            onClearSketches={() => {
+              if (!selectedNode) return;
+              upsertEditForSelected((cur) => ({ ...cur, sketchStrokes: [] }));
+              showToast('Cleared sketch strokes');
+            }}
+            onAddCategorizedComment={(text: string, category: CommentCategory) => {
+              const totalPins = edits.reduce((s, e) => s + (e.comments?.length ?? 0), 0);
+              upsertEditForSelected((cur) => ({
+                ...cur,
+                comments: [
+                  ...(cur.comments ?? []),
+                  { id: `c_${Date.now()}`, text, category, pinNumber: totalPins + 1, createdAt: Date.now() },
+                ],
+              }));
+              showToast(`Pinned #${totalPins + 1} (${category})`);
+            }}
+            onRemoveAnyComment={(vreId: string, commentId: string) => {
+              commitEdits((prev) =>
+                prev.map((e) =>
+                  e.vreId === vreId
+                    ? { ...e, comments: (e.comments ?? []).filter((c) => c.id !== commentId) }
+                    : e
+                )
+              );
+            }}
+            onCopyMarkdownBundle={() => {
+              const lines = [
+                `## Morph Visual Review (${window.location.href})`,
+                ...edits.flatMap((ed) =>
+                  (ed.comments ?? []).map(
+                    (c, i) =>
+                      `- **#${c.pinNumber ?? i + 1} [${c.category ?? 'Note'}]** \`<${ed.target.component_name} />\` (${ed.target.source_file ? `${ed.target.source_file}:${ed.target.source_line}` : ed.target.fallback_selector}): ${c.text}`
+                  )
+                ),
+              ];
+              if (runtimeErrors.length > 0) {
+                lines.push('', '### Runtime Errors', ...runtimeErrors.map((err) => `- \`${err.message}\``));
+              }
+              navigator.clipboard.writeText(lines.join('\n'));
+              showToast('Copied Markdown PR bundle');
+            }}
+            onOpenExport={() => setShowExport(true)}
             onChangeDockSide={setDockSide}
             onStyleChange={handleStyleChange}
             onLoadFont={(fontFamily) =>

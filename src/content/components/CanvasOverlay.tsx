@@ -1,11 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
-import type { ElementComment, FiberNodeInfo, KeyframeStop, LayoutReorder } from '../../types/editor';
+import type {
+  ElementComment,
+  FiberNodeInfo,
+  KeyframeStop,
+  LayoutReorder,
+  OverflowCulprit,
+  StudioMode,
+  ZIndexBadge,
+} from '../../types/editor';
+import { computeAnyToAnyRedlines } from '../../utils/geometry';
 
 interface CanvasOverlayProps {
+  studioMode?: StudioMode;
   hoveredNode: FiberNodeInfo | null;
   selectedNode: FiberNodeInfo | null;
   comments: ElementComment[];
+  zIndices?: ZIndexBadge[];
+  overflows?: OverflowCulprit[];
+  allPins?: Array<{ vreId: string; pinNumber: number; text: string; top: number; left: number }>;
   hasTailwindDeltas: boolean;
   openCommentTrigger?: number;
   showTimeline?: boolean;
@@ -47,9 +60,13 @@ const HANDLE_POSITIONS: Record<ResizeDir, React.CSSProperties> = {
 };
 
 export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
+  studioMode = 'design',
   hoveredNode,
   selectedNode,
   comments,
+  zIndices = [],
+  overflows = [],
+  allPins = [],
   hasTailwindDeltas,
   openCommentTrigger = 0,
   showTimeline = false,
@@ -179,6 +196,79 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[2147483640]">
+      {/* Z-Index & Overflow Debug Overlays */}
+      {zIndices.map((z) => (
+        <div
+          key={`z-${z.vreId}`}
+          className="fixed border border-emerald-400/50"
+          style={{ top: z.rect.top, left: z.rect.left, width: z.rect.width, height: z.rect.height }}
+        >
+          <span className="absolute right-0 top-0 rounded-bl bg-emerald-600 px-1 py-0.2 font-mono text-[9px] font-bold text-white">
+            z:{z.zIndex}
+          </span>
+        </div>
+      ))}
+      {overflows.map((ov) => (
+        <div
+          key={`ov-${ov.vreId}`}
+          className="fixed border-2 border-dashed border-figma-red bg-figma-red/10"
+          style={{ top: ov.rect.top, left: ov.rect.left, width: ov.rect.width, height: ov.rect.height }}
+        >
+          <span className="absolute left-0 top-0 rounded-br bg-figma-red px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+            +{ov.overflowX}px overflow
+          </span>
+        </div>
+      ))}
+
+      {/* Numbered Annotate Mode Pins */}
+      {studioMode === 'annotate' &&
+        allPins.map((pin) => (
+          <div
+            key={`pin-${pin.vreId}-${pin.pinNumber}`}
+            title={pin.text}
+            style={{ top: Math.max(4, pin.top - 10), left: Math.max(4, pin.left - 10) }}
+            className="fixed flex h-5 w-5 items-center justify-center rounded-full border border-white bg-amber-500 text-[9px] font-bold text-white shadow-lg"
+          >
+            {pin.pinNumber}
+          </div>
+        ))}
+
+      {/* Dev Mode Any-to-Any Redlines */}
+      {studioMode === 'dev' &&
+        selectedNode &&
+        hoveredNode &&
+        hoveredNode.vreId !== selectedNode.vreId &&
+        computeAnyToAnyRedlines(selectedNode.computedBox.rect, hoveredNode.computedBox.rect).map((seg, i) => {
+          const isVert = Math.abs(seg.x2 - seg.x1) < 1;
+          const left = Math.min(seg.x1, seg.x2);
+          const top = Math.min(seg.y1, seg.y2);
+          const len = isVert ? Math.abs(seg.y2 - seg.y1) : Math.abs(seg.x2 - seg.x1);
+          return (
+            <div
+              key={`rl-${i}`}
+              className={`fixed ${seg.kind === 'align' ? 'border-t border-dashed border-emerald-400' : 'bg-figma-red'}`}
+              style={{
+                left,
+                top,
+                width: isVert ? 1 : len,
+                height: isVert ? len : 1,
+              }}
+            >
+              {seg.kind !== 'align' && (
+                <span
+                  className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-0.5 font-mono text-[9px] font-semibold text-white shadow"
+                  style={{
+                    top: isVert ? len / 2 - 8 : -18,
+                    left: isVert ? 6 : len / 2 - 20,
+                  }}
+                >
+                  {seg.distance}px · {seg.tailwindToken}
+                </span>
+              )}
+            </div>
+          );
+        })}
+
       {/* Hover Bounding Box */}
       {hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
         <div
@@ -316,7 +406,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
-            {/* Quick Action Pill (flips above when KeyframeDrawer occupies bottom half) */}
+            {/* Quick Action Pill (hidden in zero-mutation Dev mode; flips above when KeyframeDrawer occupies bottom half) */}
+            {studioMode !== 'dev' && (
             <div
               className={`pointer-events-auto absolute flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
                 showTimeline && rect.bottom > window.innerHeight - 380 && rect.top > 48
@@ -405,6 +496,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 <span>Delete</span>
               </button>
             </div>
+            )}
 
             {/* Canvas Comment Pin + Inline Popover */}
             {comments.length > 0 && !commentOpen && (

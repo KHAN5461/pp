@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '../tailwindMapper';
 import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
 import { getContrastRatio } from '../contrast';
+import { computeAnyToAnyRedlines } from '../geometry';
 import type { ComputedBox, EditSession } from '../../types/editor';
 
 const mockBox: ComputedBox = {
@@ -193,5 +194,18 @@ describe('jsonCompiler', () => {
     expect(tabletManifest.edits[0].style_deltas[0].tailwind_suggestion).toBe('md:rounded-2xl');
     expect(mobileManifest.edits[0].viewport_context).toBe('mobile');
     expect(mobileManifest.edits[0].style_deltas[0].tailwind_suggestion).toBe('max-sm:rounded-2xl');
+  });
+
+  it('computes disjoint and nested any-to-any redlines', () => {
+    const cardA = { top: 100, left: 40, right: 240, bottom: 300, width: 200, height: 200 };
+    const cardB = { top: 100, left: 264, right: 464, bottom: 300, width: 200, height: 200 };
+    const disjoint = computeAnyToAnyRedlines(cardA, cardB);
+    expect(disjoint.some((s) => s.kind === 'gap' && s.distance === 24 && s.tailwindToken === 'gap-6')).toBe(true);
+    expect(disjoint.some((s) => s.kind === 'align' && s.tailwindToken === 'aligned-top')).toBe(true);
+
+    const innerBtn = { top: 124, left: 64, right: 164, bottom: 164, width: 100, height: 40 };
+    const nested = computeAnyToAnyRedlines(cardA, innerBtn);
+    expect(nested.every((s) => s.kind === 'inset' && s.distance > 0)).toBe(true);
+    expect(nested.some((s) => s.distance === 24)).toBe(true);
   });
 });
