@@ -614,41 +614,88 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
 
           {/* Active Keyframe Properties */}
           {nearestStop && (
-            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-              {[
-                { label: 'X (px)', val: nearestStop.translateX, key: 'translateX', step: 1, Icon: MoveHorizontal },
-                { label: 'Y (px)', val: nearestStop.translateY, key: 'translateY', step: 1, Icon: MoveVertical },
-                { label: 'Scale', val: nearestStop.scale, key: 'scale', step: 0.05, Icon: Maximize2 },
-                { label: 'Rotate', val: nearestStop.rotate, key: 'rotate', step: 5, Icon: RotateCw },
-                { label: 'Opacity', val: nearestStop.opacity, key: 'opacity', step: 0.1, Icon: Eye },
-                { label: 'Blur (px)', val: nearestStop.blur ?? 0, key: 'blur', step: 1, Icon: Wind },
-              ].map((field) => (
-                <label key={field.key} className="flex flex-col gap-0.5">
-                  <span className="flex items-center gap-1 text-[9px] text-ink-subtle">
-                    <field.Icon className="h-2.5 w-2.5" />
-                    {field.label}
-                  </span>
-                  <input
-                    type="number"
-                    step={field.step}
-                    value={field.val}
-                    onChange={(e) => {
-                      const num = Number(e.target.value);
-                      updateActiveStop({
-                        [field.key]:
-                          field.key === 'opacity'
-                            ? Math.min(1, Math.max(0, Number.isNaN(num) ? 1 : num))
-                            : field.key === 'blur'
-                            ? Math.max(0, Number.isNaN(num) ? 0 : num)
-                            : Number.isNaN(num)
-                            ? 0
-                            : num,
-                      });
-                    }}
-                    className="rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
-                  />
-                </label>
-              ))}
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                {[
+                  { label: 'X (px)', val: nearestStop.translateX, key: 'translateX', step: 1, Icon: MoveHorizontal },
+                  { label: 'Y (px)', val: nearestStop.translateY, key: 'translateY', step: 1, Icon: MoveVertical },
+                  { label: 'Scale', val: nearestStop.scale, key: 'scale', step: 0.05, Icon: Maximize2 },
+                  { label: 'Rotate', val: nearestStop.rotate, key: 'rotate', step: 5, Icon: RotateCw },
+                  { label: 'Opacity', val: nearestStop.opacity, key: 'opacity', step: 0.1, Icon: Eye },
+                  { label: 'Blur (px)', val: nearestStop.blur ?? 0, key: 'blur', step: 1, Icon: Wind },
+                ].map((field) => (
+                  <label key={field.key} className="flex flex-col gap-0.5">
+                    <span className="flex items-center gap-1 text-[9px] text-ink-subtle">
+                      <field.Icon className="h-2.5 w-2.5" />
+                      {field.label}
+                    </span>
+                    <input
+                      type="number"
+                      step={field.step}
+                      value={field.val}
+                      onChange={(e) => {
+                        const num = Number(e.target.value);
+                        updateActiveStop({
+                          [field.key]:
+                            field.key === 'opacity'
+                              ? Math.min(1, Math.max(0, Number.isNaN(num) ? 1 : num))
+                              : field.key === 'blur'
+                              ? Math.max(0, Number.isNaN(num) ? 0 : num)
+                              : Number.isNaN(num)
+                              ? 0
+                              : num,
+                        });
+                      }}
+                      className="rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1">
+                    <span className="text-[9px] text-ink-subtle">Bg</span>
+                    <input
+                      type="color"
+                      value={nearestStop.backgroundColor || '#6366f1'}
+                      onChange={(e) => updateActiveStop({ backgroundColor: e.target.value })}
+                      className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    />
+                    {nearestStop.backgroundColor && (
+                      <button
+                        type="button"
+                        onClick={() => updateActiveStop({ backgroundColor: undefined })}
+                        className="text-[9px] text-ink-subtle hover:text-ink"
+                        title="Clear Bg color stop"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </label>
+                  <label className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1">
+                    <span className="text-[9px] text-ink-subtle">Text</span>
+                    <input
+                      type="color"
+                      value={nearestStop.color || '#ffffff'}
+                      onChange={(e) => updateActiveStop({ color: e.target.value })}
+                      className="h-4 w-4 cursor-pointer border-0 bg-transparent p-0"
+                    />
+                    {nearestStop.color && (
+                      <button
+                        type="button"
+                        onClick={() => updateActiveStop({ color: undefined })}
+                        className="text-[9px] text-ink-subtle hover:text-ink"
+                        title="Clear Text color stop"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </label>
+                </div>
+                <span className="text-[9px] text-ink-subtle">
+                  Tip: Drag element on canvas to set A → B position for this stop
+                </span>
+              </div>
             </div>
           )}
         </div>

@@ -100,6 +100,8 @@ export interface KeyframeStop {
   opacity: number;
   blur?: number;
   boxShadow?: string;
+  backgroundColor?: string;
+  color?: string;
 }
 
 export type MotionTrigger = 'onMount' | 'onHover' | 'onClick' | 'inView' | 'onScroll';
@@ -281,6 +283,7 @@ export type ExtensionMessage =
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }
+  | { type: 'SET_DEVICE_VIEWPORT'; width: number | null; height?: number; mobile?: boolean }
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
   | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string }
   | { type: 'WS_CONNECT_STUDIO'; wsUrl: string; pageKey: string; token?: string }

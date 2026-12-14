@@ -29,6 +29,7 @@ interface BottomToolbarProps {
   theme: 'dark' | 'light';
   compactMode: boolean;
   activeTool: 'select' | 'text';
+  commentPinMode?: boolean;
   wireframe: boolean;
   showLayers: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
@@ -60,6 +61,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   theme,
   compactMode,
   activeTool,
+  commentPinMode = false,
   wireframe,
   showLayers,
   viewportMode,
@@ -144,13 +146,12 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
         <button
           type="button"
           onClick={onPinComment}
-          disabled={!hasSelection}
           aria-label="Comment"
-          title={hasSelection ? 'Pin comment on selected element' : 'Select an element to pin a comment'}
+          title={hasSelection ? 'Comment on selected element (C)' : 'Pin comment on any element'}
           className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
-            hasSelection
-              ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-              : 'cursor-not-allowed text-ink-subtle opacity-40'
+            commentPinMode
+              ? 'bg-figma-blue text-white'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
           <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
@@ -210,7 +211,28 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
 
         <div className="mx-0.5 h-4 w-px bg-surface-border" />
 
-        {/* Group 3: Export & Studio Menu */}
+        {/* Group 3: Undo/Redo, Export & Studio Menu */}
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={!canUndo}
+          aria-label="Undo"
+          title="Undo (⌘/Ctrl + Z)"
+          className="flex h-7 w-7 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={!canRedo}
+          aria-label="Redo"
+          title="Redo (⌘/Ctrl + Shift + Z)"
+          className="flex h-7 w-7 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+        </button>
+
         <button
           type="button"
           onClick={onOpenExport}

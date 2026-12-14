@@ -71,6 +71,8 @@ const EditorApp: React.FC = () => {
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [commentPinMode, setCommentPinMode] = useState(false);
+  const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
   const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
@@ -146,11 +148,30 @@ const EditorApp: React.FC = () => {
       enabled: active && !minimized && wireframe,
     });
     const vpWidth = !active || minimized ? null : viewportMode === 'mobile' ? 390 : viewportMode === 'tablet' ? 768 : null;
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'SET_VIEWPORT',
-      width: vpWidth,
-    });
+    if (chrome.runtime?.id) {
+      chrome.runtime.sendMessage(
+        {
+          type: 'SET_DEVICE_VIEWPORT',
+          width: vpWidth,
+          height: viewportMode === 'mobile' ? 844 : 1024,
+          mobile: viewportMode === 'mobile',
+        } satisfies ExtensionMessage,
+        (res?: { ok?: boolean }) => {
+          // Fall back to CSS viewport constraint if debugger emulation is unavailable
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'SET_VIEWPORT',
+            width: res?.ok ? null : vpWidth,
+          });
+        }
+      );
+    } else {
+      postToBridge({
+        source: 'morph-content-script',
+        type: 'SET_VIEWPORT',
+        width: vpWidth,
+      });
+    }
     if (active && !minimized) {
       postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
     }
@@ -229,6 +250,10 @@ const EditorApp: React.FC = () => {
         case 'SELECT_NODE':
           setSelectedNode(msg.payload);
           setContextMenu(null);
+          if (msg.payload && commentPinMode) {
+            setCommentPinMode(false);
+            setOpenCommentTrigger((c) => c + 1);
+          }
           if (msg.payload && !beforeSnapshotsRef.current[msg.payload.vreId] && chrome.runtime?.id) {
             const targetVreId = msg.payload.vreId;
             const targetRect = msg.payload.computedBox.rect;
@@ -963,6 +988,41 @@ const EditorApp: React.FC = () => {
             selectedNode={selectedNode}
             comments={activeEdit?.comments ?? []}
             hasTailwindDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
+            openCommentTrigger={openCommentTrigger}
+            showTimeline={showTimeline}
+            motionKeyframes={activeEdit?.motionSpec?.keyframes ?? []}
+            onMoveMotionKey={(dx, dy) => {
+              if (!selectedNode) return;
+              const baseSpec = activeEdit?.motionSpec ?? {
+                trigger: 'onScroll' as const,
+                duration_ms: 450,
+                delay_ms: 0,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                keyframes: [
+                  { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+                  { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+                ],
+                scrollConfig: { mode: 'view' as const, startOffset: 'start end', endOffset: 'end start', scrub: true },
+                framer_motion_hint: '',
+              };
+              const sorted = baseSpec.keyframes.slice().sort((a, b) => a.offset - b.offset);
+              const targetStop = sorted.reduce((best, cur) =>
+                Math.abs(cur.offset - playhead) < Math.abs(best.offset - playhead) ? cur : best
+              );
+              const nextFrames = baseSpec.keyframes.map((k) =>
+                k.offset === targetStop.offset ? { ...k, translateX: dx, translateY: dy } : k
+              );
+              const nextSpec = { ...baseSpec, keyframes: nextFrames };
+              upsertEditForSelected((cur) => ({ ...cur, motionSpec: nextSpec }), true);
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'SCRUB_ANIMATION',
+                vreId: selectedNode.vreId,
+                keyframes: nextFrames,
+                easing: nextSpec.easing,
+                progress: targetStop.offset,
+              });
+            }}
             onSelectBreadcrumb={(vreId) =>
               postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
             }
@@ -1059,6 +1119,7 @@ const EditorApp: React.FC = () => {
             theme={theme}
             compactMode={compactMode}
             activeTool={activeTool}
+            commentPinMode={commentPinMode}
             wireframe={wireframe}
             showLayers={showLayers}
             viewportMode={viewportMode}
@@ -1074,11 +1135,14 @@ const EditorApp: React.FC = () => {
               showToast(tool === 'text' ? 'Text tool (T)' : 'Select tool (V)');
             }}
             onPinComment={() => {
-              if (!selectedNode) return;
-              const note = window.prompt(`Add comment for <${selectedNode.componentName} />:`);
-              if (note && note.trim()) {
-                handleAddComment(note.trim());
-                showToast('Pinned comment');
+              if (selectedNode) {
+                setOpenCommentTrigger((c) => c + 1);
+              } else {
+                setCommentPinMode((p) => {
+                  const next = !p;
+                  showToast(next ? 'Click any element to pin a comment' : 'Comment pin mode OFF');
+                  return next;
+                });
               }
             }}
             onSetCompare={(cmp) => {

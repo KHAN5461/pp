@@ -528,6 +528,8 @@ function toWaapiFrames(keyframes: KeyframeStop[]): Keyframe[] {
       opacity: kf.opacity,
       ...(kf.blur !== undefined ? { filter: `blur(${kf.blur}px)` } : {}),
       ...(kf.boxShadow ? { boxShadow: kf.boxShadow } : {}),
+      ...(kf.backgroundColor ? { backgroundColor: kf.backgroundColor } : {}),
+      ...(kf.color ? { color: kf.color } : {}),
     }));
 }
 

@@ -31,6 +31,8 @@ function keyframeToFramerObject(kf: KeyframeStop): string {
   if (kf.rotate !== 0) entries.push(`rotate: ${kf.rotate}`);
   if (kf.opacity !== 1) entries.push(`opacity: ${kf.opacity}`);
   if (kf.boxShadow) entries.push(`boxShadow: "${kf.boxShadow}"`);
+  if (kf.backgroundColor) entries.push(`backgroundColor: "${kf.backgroundColor}"`);
+  if (kf.color) entries.push(`color: "${kf.color}"`);
   return `{ ${entries.join(', ')} }`;
 }
 
@@ -217,6 +219,8 @@ export function compileAgentJson(
                   ...(kf.opacity !== 1 ? { opacity: kf.opacity } : {}),
                   ...(kf.blur !== undefined && kf.blur > 0 ? { filter: `blur(${kf.blur}px)` } : {}),
                   ...(kf.boxShadow ? { boxShadow: kf.boxShadow } : {}),
+                  ...(kf.backgroundColor ? { backgroundColor: kf.backgroundColor } : {}),
+                  ...(kf.color ? { color: kf.color } : {}),
                 })),
               framer_motion_hint: edit.motionSpec.framer_motion_hint || buildFramerMotionHint(edit.motionSpec),
               ...(edit.motionSpec.trigger === 'onScroll'
