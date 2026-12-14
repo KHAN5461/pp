@@ -277,9 +277,36 @@ const EditorApp: React.FC = () => {
         setActive(true);
         setMinimized(false);
         setStudioMode(msg.mode);
+        if (msg.ideProtocol) {
+          try {
+            localStorage.setItem('morph_ide_protocol', msg.ideProtocol);
+          } catch {
+            // Ignore
+          }
+        }
         if (msg.action === 'export') setShowExport(true);
         if (msg.action === 'audit') setOverflowAudit(true);
         if (msg.action === 'theme' && msg.theme) setTheme(msg.theme);
+        if (msg.action === 'revert') {
+          handleRevertAll();
+          showToast('Cleared session & reverted DOM');
+        }
+        if (msg.action === 'design-md') {
+          const lines = [
+            `# DESIGN.md (${window.location.origin})`,
+            '',
+            '## Harvested CSS Tokens',
+            ...designTokens.map((t) => `- \`${t.name}\`: \`${t.value}\` (${t.category})`),
+            '',
+            `## Active Visual Edits (${edits.length})`,
+            ...edits.map(
+              (ed) =>
+                `- **<${ed.target.component_name} />**: ${ed.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') || ed.userIntentNote || 'Inspected'}`
+            ),
+          ];
+          navigator.clipboard.writeText(lines.join('\n'));
+          showToast('Copied DESIGN.md spec to clipboard');
+        }
       }
     };
     chrome.runtime.onMessage.addListener(listener);

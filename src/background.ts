@@ -266,7 +266,19 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
     }
   }
   if (changeInfo.status === 'complete') {
-    const active = await getTabActive(tabId);
+    let active = await getTabActive(tabId);
+    if (!active) {
+      const stateKey = `${TAB_STATE_PREFIX}${tabId}`;
+      const stored = await chrome.storage.local.get([stateKey, 'morph_auto_attach']);
+      const explicitlyDisabled = stored[stateKey] === false;
+      if (stored.morph_auto_attach === true && !explicitlyDisabled) {
+        const tab = await chrome.tabs.get(tabId).catch(() => null);
+        if (tab?.url && (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1'))) {
+          active = true;
+          await setTabActive(tabId, true);
+        }
+      }
+    }
     if (active) {
       await ensurePageBridge(tabId);
       await sendTabState(tabId, true);
