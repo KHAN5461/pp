@@ -262,14 +262,15 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
     },
   ];
 
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
   const inspectorInset = compactMode ? 242 : window.innerWidth >= 1440 ? 314 : 294;
-  const leftPx = dockSide === 'left' ? inspectorInset : showLayers ? 244 : 16;
-  const rightPx = dockSide === 'right' ? inspectorInset : 16;
+  const leftPx = isMobile ? 8 : dockSide === 'left' ? inspectorInset : showLayers ? 244 : 16;
+  const rightPx = isMobile ? 8 : dockSide === 'right' ? inspectorInset : 16;
 
   return (
     <div
       style={{ left: leftPx, right: rightPx }}
-      className="morph-surface morph-enter pointer-events-auto fixed bottom-16 z-[2147483645] mx-auto max-w-4xl rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
+      className="morph-surface morph-enter pointer-events-auto fixed bottom-[64px] z-[2147483645] mx-auto max-h-[54vh] max-w-4xl overflow-y-auto rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md sm:bottom-[68px]"
     >
       {/* Header Transport Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border px-3.5 py-2">
@@ -531,7 +532,13 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
                   {[0, 0.25, 0.5, 0.75, 1].map((tick) => (
                     <span
                       key={tick}
-                      style={{ left: `calc(${tick * 100}% - 10px)` }}
+                      style={
+                        tick === 0
+                          ? { left: 4 }
+                          : tick === 1
+                          ? { right: 4 }
+                          : { left: `${tick * 100}%`, transform: 'translateX(-50%)' }
+                      }
                       className="pointer-events-none absolute top-0.5 font-mono text-[8px] text-ink-subtle"
                     >
                       {Math.round(tick * 100)}%
@@ -574,7 +581,7 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
 
           {/* Active Keyframe Properties */}
           {nearestStop && (
-            <div className="grid grid-cols-6 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
               {[
                 { label: 'X (px)', val: nearestStop.translateX, key: 'translateX', step: 1, Icon: MoveHorizontal },
                 { label: 'Y (px)', val: nearestStop.translateY, key: 'translateY', step: 1, Icon: MoveVertical },

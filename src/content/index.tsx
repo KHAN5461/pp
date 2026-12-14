@@ -130,6 +130,9 @@ const EditorApp: React.FC = () => {
       type: 'SET_VIEWPORT',
       width: vpWidth,
     });
+    if (active && !minimized) {
+      postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
+    }
     if (minimized) {
       setHoveredNode(null);
     }

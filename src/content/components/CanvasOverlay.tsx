@@ -158,7 +158,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
   const rect = selectedNode?.computedBox.rect;
   const isSmallForPath = rect ? rect.width < 120 || rect.height < 44 : false;
-  const isTinyForCenterHandle = rect ? rect.width < 88 || rect.height < 40 : false;
   const placePathBelow = rect ? rect.top < 36 : false;
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
 
@@ -212,8 +211,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 <span
                   className="absolute rounded bg-figma-red px-1 py-0.5 font-mono text-[9px] font-semibold text-white shadow"
                   style={{
-                    top: isVert ? len / 2 - 8 : -16,
-                    left: isVert ? 4 : len / 2 - 12,
+                    top: isVert ? Math.max(4, Math.min(len - 16, 6)) : -18,
+                    left: isVert ? 6 : Math.max(4, Math.min(len - 24, 6)),
                   }}
                 >
                   {g.distance}
@@ -267,48 +266,32 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
-            {/* Center Spatial Move Handle (only when element is large enough not to be covered) */}
-            {!isTinyForCenterHandle && (
-              <div className="pointer-events-auto absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border border-figma-blue/60 bg-surface/95 px-2 py-0.5 shadow-lg backdrop-blur">
-                <button
-                  type="button"
-                  onMouseDown={startMove}
-                  title={dragMode === 'flex_grid' ? 'Drag to reorder sibling' : 'Drag to offset transform'}
-                  className="flex cursor-grab items-center gap-1 text-[10px] font-medium text-figma-blue hover:text-ink active:cursor-grabbing"
-                >
-                  <Move className="h-3 w-3" />
-                  <span>{dragMode === 'flex_grid' ? 'Reorder' : 'Move'}</span>
-                </button>
-                {isParentFlexOrGrid && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDragMode((m) => (m === 'transform' ? 'flex_grid' : 'transform'));
-                    }}
-                    title="Toggle Transform Offset vs Flex/Grid Reorder"
-                    className="rounded-full bg-surface-input p-0.5 text-ink-muted hover:bg-figma-blue hover:text-white"
-                  >
-                    <ArrowLeftRight className="h-2.5 w-2.5" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Quick Action Pill (positioned outside bottom of element so it never covers content) */}
+            {/* Quick Action Pill (positioned outside element so it never covers content) */}
             <div
               className={`pointer-events-auto absolute left-0 flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
                 placePathBelow && !isSmallForPath ? 'top-full mt-9' : 'top-full mt-1.5'
               }`}
             >
-              {isTinyForCenterHandle && (
+              <button
+                type="button"
+                onMouseDown={startMove}
+                title={dragMode === 'flex_grid' ? 'Drag to reorder sibling' : 'Drag to offset transform'}
+                className="flex cursor-grab items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
+              >
+                <Move className="h-3 w-3" />
+                <span>{dragMode === 'flex_grid' ? 'Reorder' : 'Move'}</span>
+              </button>
+              {isParentFlexOrGrid && (
                 <button
                   type="button"
-                  onMouseDown={startMove}
-                  title="Drag to move"
-                  className="flex cursor-grab items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDragMode((m) => (m === 'transform' ? 'flex_grid' : 'transform'));
+                  }}
+                  title="Toggle Transform Offset vs Flex/Grid Reorder"
+                  className="rounded p-0.5 text-ink-muted hover:bg-figma-blue hover:text-white"
                 >
-                  <Move className="h-3 w-3" />
+                  <ArrowLeftRight className="h-2.5 w-2.5" />
                 </button>
               )}
               {selectedNode.textContent !== null && (

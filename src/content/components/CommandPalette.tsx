@@ -271,7 +271,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-start justify-center bg-black/45 pt-24 backdrop-blur-[2px]"
+      className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-start justify-center bg-black/45 px-3 pt-16 backdrop-blur-[2px] sm:pt-24"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

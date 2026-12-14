@@ -353,10 +353,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const contrast = selectedNode ? getContrastRatio(getVal('color'), getVal('backgroundColor')) : null;
   const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
 
+  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 640;
+
   return (
     <div
-      style={{ left: pos.x, top: pos.y, width: panelWidth }}
-      className="morph-surface morph-enter pointer-events-auto fixed z-[2147483645] flex max-h-[calc(100vh-88px)] flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
+      style={isMobileViewport ? { left: 8, right: 8, bottom: 64 } : { left: pos.x, top: pos.y, width: panelWidth }}
+      className={`morph-surface morph-enter pointer-events-auto fixed z-[2147483645] flex flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md ${
+        isMobileViewport ? 'max-h-[40vh]' : 'max-h-[calc(100vh-88px)]'
+      }`}
     >
       {/* Draggable Studio Header */}
       <div
@@ -764,8 +768,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     const val = getVal(prop);
                     return (
                       <div key={prop} className="flex items-center gap-1.5">
-                        <span className="w-8 text-[10px] text-ink-subtle">{label}</span>
-                        <div className="flex flex-1 items-center gap-1.5 rounded-md bg-surface-input px-1.5 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                        <span className="w-7 shrink-0 text-[10px] text-ink-subtle">{label}</span>
+                        <div className="flex min-w-0 flex-1 items-center gap-1 rounded-md bg-surface-input px-1.5 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
                           <label className="relative h-4 w-4 shrink-0 cursor-pointer overflow-hidden rounded border border-surface-border">
                             <input
                               type="color"
@@ -778,7 +782,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                             type="text"
                             value={val}
                             onChange={(e) => onStyleChange(prop, e.target.value)}
-                            className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                            className="min-w-0 flex-1 bg-transparent font-mono text-[10px] text-ink outline-none"
                           />
                           {hasEyeDropper && (
                             <button
