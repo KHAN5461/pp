@@ -743,18 +743,23 @@ const EditorApp: React.FC = () => {
     if (!active || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') return;
     const port = chrome.runtime.connect({ name: 'morph-studio-channel' });
     studioPortRef.current = port;
-    let token: string | undefined;
-    try {
-      token = localStorage.getItem('morph_mcp_token') || undefined;
-    } catch {
-      token = undefined;
-    }
-    port.postMessage({
-      type: 'WS_CONNECT_STUDIO',
-      wsUrl: 'ws://127.0.0.1:4567',
-      pageKey: getSessionKey(),
-      token,
-    } satisfies ExtensionMessage);
+    const connectStudio = () => {
+      let token: string | undefined;
+      try {
+        token = localStorage.getItem('morph_mcp_token') || undefined;
+      } catch {
+        token = undefined;
+      }
+      if (!token) return;
+      port.postMessage({
+        type: 'WS_CONNECT_STUDIO',
+        wsUrl: 'ws://127.0.0.1:4567',
+        pageKey: getSessionKey(),
+        token,
+      } satisfies ExtensionMessage);
+    };
+    connectStudio();
+    window.addEventListener('morph-mcp-connected', connectStudio);
 
     port.onMessage.addListener((msg: ExtensionMessage) => {
       if (msg.type === 'AGENT_STATUS') {
@@ -815,6 +820,7 @@ const EditorApp: React.FC = () => {
     });
 
     return () => {
+      window.removeEventListener('morph-mcp-connected', connectStudio);
       studioPortRef.current = null;
       port.disconnect();
     };

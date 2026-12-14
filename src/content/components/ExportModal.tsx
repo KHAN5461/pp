@@ -161,6 +161,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
+          window.dispatchEvent(new CustomEvent('morph-mcp-connected'));
           const snapCount = screenshots ? Object.keys(screenshots).length : 0;
           setBridgeStatus({
             state: 'ok',
