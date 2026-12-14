@@ -750,7 +750,6 @@ const EditorApp: React.FC = () => {
       } catch {
         token = undefined;
       }
-      if (!token) return;
       port.postMessage({
         type: 'WS_CONNECT_STUDIO',
         wsUrl: 'ws://127.0.0.1:4567',
@@ -758,7 +757,6 @@ const EditorApp: React.FC = () => {
         token,
       } satisfies ExtensionMessage);
     };
-    connectStudio();
     window.addEventListener('morph-mcp-connected', connectStudio);
 
     port.onMessage.addListener((msg: ExtensionMessage) => {
