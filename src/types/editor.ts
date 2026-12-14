@@ -160,15 +160,18 @@ export interface AgentJsonManifest {
   page_context: {
     url: string;
     viewport: { width: number; height: number };
+    breakpoint: 'desktop' | 'tablet' | 'mobile';
   };
   global_instruction: string;
   screenshots?: Record<string, string>;
   edits: Array<{
     id: string;
+    summary: string;
     action?: 'modify' | 'delete' | 'duplicate';
     viewport_context?: 'full' | 'tablet' | 'mobile';
-    target: EditTarget;
+    target: EditTarget & { current_tailwind?: string };
     user_intent_note: string;
+    design_tokens_used?: string[];
     comments?: Array<{ text: string; created_at: string }>;
     text_delta?: { before: string; after: string } | null;
     style_deltas: Array<{

@@ -844,11 +844,19 @@ const EditorApp: React.FC = () => {
           />
 
           <BottomToolbar
+            theme={theme}
+            compactMode={compactMode}
             activeTool={activeTool}
+            wireframe={wireframe}
+            showLayers={showLayers}
+            viewportMode={viewportMode}
             compareActive={compareActive}
+            snapToScale={snapToScale}
             showTimeline={showTimeline}
             hasSelection={Boolean(selectedNode)}
             activeCount={activeCount}
+            canUndo={canUndo}
+            canRedo={canRedo}
             onSelectTool={(tool) => {
               setActiveTool(tool);
               showToast(tool === 'text' ? 'Text tool (T)' : 'Select tool (V)');
@@ -865,9 +873,37 @@ const EditorApp: React.FC = () => {
               setCompareActive(cmp);
               postToBridge({ source: 'morph-content-script', type: 'SET_COMPARE', active: cmp });
             }}
+            onCycleViewport={() =>
+              setViewportMode((m) => {
+                const next = m === 'full' ? 'tablet' : m === 'tablet' ? 'mobile' : 'full';
+                showToast(`Viewport: ${next === 'full' ? 'Full' : next === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
+                return next;
+              })
+            }
             onToggleTimeline={() => setShowTimeline((s) => !s)}
             onOpenExport={() => setShowExport(true)}
-            onOpenCommandPalette={() => setShowCommandPalette(true)}
+            onToggleWireframe={() =>
+              setWireframe((w) => {
+                showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
+                return !w;
+              })
+            }
+            onToggleLayers={() => setShowLayers((l) => !l)}
+            onToggleSnap={() => setSnapToScale((s) => !s)}
+            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onToggleCompact={() => {
+              compactManualRef.current = true;
+              setCompactMode((c) => {
+                showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
+                return !c;
+              });
+            }}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onMinimize={() => setMinimized(true)}
+            onCloseEditor={() =>
+              chrome.runtime.sendMessage({ type: 'TOGGLE_EDITOR', active: false } satisfies ExtensionMessage)
+            }
           />
 
           {showCommandPalette && (

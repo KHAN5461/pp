@@ -1,161 +1,399 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Command,
+  Check,
+  Expand,
   Eye,
-  MessageSquarePlus,
+  EyeOff,
+  Grid,
+  Layers,
+  Menu,
+  Minimize2,
+  Monitor,
+  Moon,
   MousePointer2,
+  Power,
+  Redo2,
+  Ruler,
   Send,
+  Shrink,
+  Smartphone,
   Sparkles,
+  Sun,
+  Tablet,
   Type,
+  Undo2,
+  MessageSquarePlus,
 } from 'lucide-react';
 
 interface BottomToolbarProps {
+  theme: 'dark' | 'light';
+  compactMode: boolean;
   activeTool: 'select' | 'text';
+  wireframe: boolean;
+  showLayers: boolean;
+  viewportMode: 'full' | 'tablet' | 'mobile';
   compareActive: boolean;
+  snapToScale: boolean;
   showTimeline: boolean;
   hasSelection: boolean;
   activeCount: number;
+  canUndo: boolean;
+  canRedo: boolean;
   onSelectTool: (tool: 'select' | 'text') => void;
   onPinComment: () => void;
   onToggleTimeline: () => void;
   onSetCompare: (active: boolean) => void;
+  onCycleViewport: () => void;
   onOpenExport: () => void;
-  onOpenCommandPalette: () => void;
+  onToggleWireframe: () => void;
+  onToggleLayers: () => void;
+  onToggleSnap: () => void;
+  onToggleTheme: () => void;
+  onToggleCompact: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onMinimize: () => void;
+  onCloseEditor: () => void;
 }
 
 export const BottomToolbar: React.FC<BottomToolbarProps> = ({
+  theme,
+  compactMode,
   activeTool,
+  wireframe,
+  showLayers,
+  viewportMode,
   compareActive,
+  snapToScale,
   showTimeline,
   hasSelection,
   activeCount,
+  canUndo,
+  canRedo,
   onSelectTool,
   onPinComment,
   onToggleTimeline,
   onSetCompare,
+  onCycleViewport,
   onOpenExport,
-  onOpenCommandPalette,
+  onToggleWireframe,
+  onToggleLayers,
+  onToggleSnap,
+  onToggleTheme,
+  onToggleCompact,
+  onUndo,
+  onRedo,
+  onMinimize,
+  onCloseEditor,
 }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const ViewportIcon =
+    viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
+  const viewportLabel =
+    viewportMode === 'mobile' ? '390' : viewportMode === 'tablet' ? '768' : 'Full';
+
   return (
-    <div className="morph-surface morph-enter pointer-events-auto fixed bottom-3 inset-x-0 z-[2147483646] mx-auto flex w-fit max-w-[calc(100vw-16px)] items-center gap-0.5 rounded-2xl border border-surface-border bg-surface/95 p-1 text-ink backdrop-blur-md sm:bottom-4 sm:gap-1 sm:p-1.5">
-      {/* 1. Select */}
-      <button
-        type="button"
-        onClick={() => onSelectTool('select')}
-        aria-label="Select"
-        title="Select & Move (V)"
-        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
-          activeTool === 'select'
-            ? 'bg-figma-blue text-white'
-            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-        }`}
-      >
-        <MousePointer2 className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Select</span>
-      </button>
+    <div className="pointer-events-none fixed bottom-3 inset-x-0 z-[2147483646] mx-auto flex w-fit max-w-[calc(100vw-16px)] flex-col items-center gap-1.5 sm:bottom-4">
+      {compareActive && (
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-400 backdrop-blur-md">
+          <EyeOff className="h-3 w-3" />
+          <span>Original DOM Preview</span>
+          <button
+            type="button"
+            onClick={() => onSetCompare(false)}
+            className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[9px] hover:bg-amber-500/30"
+          >
+            Exit
+          </button>
+        </div>
+      )}
 
-      {/* 2. Text */}
-      <button
-        type="button"
-        onClick={() => onSelectTool('text')}
-        aria-label="Text"
-        title="Text Edit Tool (T)"
-        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
-          activeTool === 'text'
-            ? 'bg-figma-blue text-white'
-            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-        }`}
-      >
-        <Type className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Text</span>
-      </button>
+      <div className="morph-surface morph-enter pointer-events-auto relative flex items-center gap-0.5 rounded-2xl border border-surface-border bg-surface/95 p-1 text-ink backdrop-blur-md">
+        {/* Group 1: Selection & Authoring */}
+        <button
+          type="button"
+          onClick={() => onSelectTool('select')}
+          aria-label="Select"
+          title="Select & Move (V)"
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+            activeTool === 'select'
+              ? 'bg-figma-blue text-white'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <MousePointer2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden md:inline">Select</span>
+        </button>
 
-      {/* 3. Pin Comment */}
-      <button
-        type="button"
-        onClick={onPinComment}
-        disabled={!hasSelection}
-        aria-label="Comment"
-        title={hasSelection ? 'Pin comment on selected element' : 'Select an element to pin a comment'}
-        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
-          hasSelection
-            ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-            : 'cursor-not-allowed text-ink-subtle opacity-45'
-        }`}
-      >
-        <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Comment</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => onSelectTool('text')}
+          aria-label="Text"
+          title="Text Edit Tool (T)"
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+            activeTool === 'text'
+              ? 'bg-figma-blue text-white'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Type className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden md:inline">Text</span>
+        </button>
 
-      {/* 4. Animate */}
-      <button
-        type="button"
-        onClick={onToggleTimeline}
-        disabled={!hasSelection}
-        aria-label="Animate"
-        title={hasSelection ? 'Animation Layer & Keyframes (M)' : 'Select an element to animate'}
-        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
-          showTimeline
-            ? 'bg-figma-violet text-white'
-            : hasSelection
-            ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-            : 'cursor-not-allowed text-ink-subtle opacity-45'
-        }`}
-      >
-        <Sparkles className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Animate</span>
-      </button>
+        <button
+          type="button"
+          onClick={onPinComment}
+          disabled={!hasSelection}
+          aria-label="Comment"
+          title={hasSelection ? 'Pin comment on selected element' : 'Select an element to pin a comment'}
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+            hasSelection
+              ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+              : 'cursor-not-allowed text-ink-subtle opacity-40'
+          }`}
+        >
+          <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden lg:inline">Comment</span>
+        </button>
 
-      {/* 5. Compare (Hold to A/B preview original) */}
-      <button
-        type="button"
-        onPointerDown={() => onSetCompare(true)}
-        onPointerUp={() => onSetCompare(false)}
-        onPointerLeave={() => {
-          if (compareActive) onSetCompare(false);
-        }}
-        aria-label="Compare"
-        title="Hold to compare original DOM"
-        className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors sm:px-2.5 ${
-          compareActive
-            ? 'bg-amber-500 text-white'
-            : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-        }`}
-      >
-        <Eye className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Compare</span>
-      </button>
+        <div className="mx-0.5 h-4 w-px bg-surface-border" />
 
-      <div className="mx-0.5 h-4 w-px bg-surface-border" />
+        {/* Group 2: Motion, Viewport & Compare */}
+        <button
+          type="button"
+          onClick={onToggleTimeline}
+          disabled={!hasSelection}
+          aria-label="Animate"
+          title={hasSelection ? 'Animation Layer & Keyframes (M)' : 'Select an element to animate'}
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+            showTimeline
+              ? 'bg-figma-violet text-white'
+              : hasSelection
+              ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+              : 'cursor-not-allowed text-ink-subtle opacity-40'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden lg:inline">Animate</span>
+        </button>
 
-      {/* 6. Push MCP / Export */}
-      <button
-        type="button"
-        onClick={onOpenExport}
-        aria-label="Push MCP"
-        title="Export JSON & Push to MCP (⌘/Ctrl + E)"
-        className="flex items-center gap-1.5 rounded-xl bg-figma-blue px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-figma-blueHover sm:px-3"
-      >
-        <Send className="h-3.5 w-3.5 shrink-0" />
-        <span>Push</span>
-        <span className="hidden sm:inline">MCP</span>
-        {activeCount > 0 && (
-          <span className="rounded-full bg-white/20 px-1.5 py-0.2 text-[10px] font-bold">
-            {activeCount}
-          </span>
+        <button
+          type="button"
+          onClick={onCycleViewport}
+          aria-label="Viewport Mode"
+          title="Cycle Responsive Viewport (Full → Tablet 768px → Mobile 390px)"
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[10px] font-semibold transition-colors ${
+            viewportMode !== 'full'
+              ? 'bg-figma-blue/15 text-figma-blue'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <ViewportIcon className="h-3.5 w-3.5 shrink-0" />
+          {viewportMode !== 'full' && <span className="font-mono">{viewportLabel}</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSetCompare(!compareActive)}
+          aria-label="Compare"
+          title="Toggle Original vs Edited DOM Compare"
+          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+            compareActive
+              ? 'bg-amber-500 text-white'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Eye className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden lg:inline">Compare</span>
+        </button>
+
+        <div className="mx-0.5 h-4 w-px bg-surface-border" />
+
+        {/* Group 3: Export & Studio Menu */}
+        <button
+          type="button"
+          onClick={onOpenExport}
+          aria-label="Push MCP"
+          title="Export JSON & Push to MCP (⌘/Ctrl + E)"
+          className="flex h-7 items-center gap-1.5 rounded-xl bg-figma-blue px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-figma-blueHover"
+        >
+          <Send className="h-3.5 w-3.5 shrink-0" />
+          <span>Push</span>
+          {activeCount > 0 && (
+            <span className="rounded-full bg-white/20 px-1.5 py-0.2 text-[10px] font-bold">
+              {activeCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-label="Studio Menu"
+          title="Studio Tools & Settings (⌘/Ctrl + K)"
+          className={`flex h-7 w-7 items-center justify-center rounded-xl transition-colors ${
+            menuOpen
+              ? 'bg-surface-hover text-ink'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Menu className="h-3.5 w-3.5" />
+        </button>
+
+        {/* Studio Popover Menu */}
+        {menuOpen && (
+          <div className="morph-surface morph-enter absolute bottom-full right-0 mb-2 w-56 overflow-hidden rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink backdrop-blur-md">
+            <div className="mb-1 flex items-center justify-between px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-ink-subtle">
+              <span>History</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!canUndo}
+                  onClick={() => {
+                    onUndo();
+                    setMenuOpen(false);
+                  }}
+                  title="Undo (⌘Z)"
+                  className="rounded p-1 hover:bg-surface-hover disabled:opacity-35"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={!canRedo}
+                  onClick={() => {
+                    onRedo();
+                    setMenuOpen(false);
+                  }}
+                  title="Redo (⌘⇧Z)"
+                  className="rounded p-1 hover:bg-surface-hover disabled:opacity-35"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleWireframe();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                <Grid className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Layout Outlines</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                {wireframe && <Check className="h-3 w-3 text-figma-blue" />}
+                <kbd className="rounded bg-surface-input px-1 font-mono text-[9px] text-ink-muted">G</kbd>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleLayers();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                <Layers className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Component Layers</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                {showLayers && <Check className="h-3 w-3 text-figma-blue" />}
+                <kbd className="rounded bg-surface-input px-1 font-mono text-[9px] text-ink-muted">L</kbd>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleSnap();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                <Ruler className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Tailwind: {snapToScale ? 'Scale' : 'Exact [px]'}</span>
+              </span>
+              {snapToScale && <Check className="h-3 w-3 text-figma-blue" />}
+            </button>
+
+            <div className="my-1 h-px bg-surface-border" />
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleTheme();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                {theme === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5 text-ink-muted" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-ink-muted" />
+                )}
+                <span>{theme === 'dark' ? 'Light Studio' : 'Dark Studio'}</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onToggleCompact();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                {compactMode ? (
+                  <Expand className="h-3.5 w-3.5 text-ink-muted" />
+                ) : (
+                  <Shrink className="h-3.5 w-3.5 text-ink-muted" />
+                )}
+                <span>{compactMode ? 'Expanded Inspector' : 'Compact Inspector'}</span>
+              </span>
+            </button>
+
+            <div className="my-1 h-px bg-surface-border" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onMinimize();
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                <Minimize2 className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Minimize to Edge</span>
+              </span>
+              <kbd className="rounded bg-surface-input px-1 font-mono text-[9px] text-ink-muted">⌘\</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                onCloseEditor();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-figma-red hover:bg-figma-red/15"
+            >
+              <Power className="h-3.5 w-3.5" />
+              <span>Exit Morph Studio</span>
+            </button>
+          </div>
         )}
-      </button>
-
-      {/* Command Palette Trigger */}
-      <button
-        type="button"
-        onClick={onOpenCommandPalette}
-        title="Command Palette (⌘/Ctrl + K)"
-        className="flex items-center gap-1 rounded-xl border border-surface-border bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
-      >
-        <Command className="h-3 w-3" />
-        <span className="font-mono">K</span>
-      </button>
+      </div>
     </div>
   );
 };

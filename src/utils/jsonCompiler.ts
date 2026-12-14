@@ -1,4 +1,5 @@
 import type { AgentJsonManifest, EditSession, KeyframeStop, MotionSpec } from '../types/editor';
+import { extractComputedTailwind } from './tailwindMapper';
 
 export const EASING_PRESETS: Array<{ label: string; value: string; framerEase: string }> = [
   { label: 'Ease Out (Cubic)', value: 'cubic-bezier(0.22, 1, 0.36, 1)', framerEase: '[0.22, 1, 0.36, 1]' },
@@ -101,11 +102,11 @@ export type TargetStack = 'react-tailwind' | 'nextjs-framer' | 'shadcn';
 
 const STACK_INSTRUCTIONS: Record<TargetStack, string> = {
   'react-tailwind':
-    'Apply these layout, styling, and motion updates to the corresponding React components. Prefer existing Tailwind CSS utility classes.',
+    'Apply each edit to the corresponding React component (use target.source_file:source_line, or fallback_selector). Merge/replace classes using style_deltas[].tailwind_suggestion (respecting md:/max-sm: breakpoint prefixes and design_tokens_used), apply text_delta and layout_reorder if present, wire motion_spec.framer_motion_hint, and follow user_intent_note + comments.',
   'nextjs-framer':
-    'Apply these updates to the Next.js React components using Tailwind CSS and Framer Motion (useScroll/useTransform for scroll-linked specs).',
+    'Apply each edit to the Next.js React component using Tailwind CSS and Framer Motion (useScroll/useTransform for onScroll specs, motion.* props for hover/tap/inView). Respect viewport_context prefixes, design_tokens_used, text_delta, and comments.',
   shadcn:
-    'Apply these updates to the shadcn/ui + Tailwind CSS components, preserving existing design tokens, cn() utilities, and Radix primitives.',
+    'Apply each edit to the shadcn/ui + Tailwind CSS component, preserving design_tokens_used, cn() utilities, and Radix primitives. Use style_deltas[].tailwind_suggestion, text_delta, motion_spec, and comments.',
 };
 
 function prefixTailwindForViewport(cls: string, vp?: 'full' | 'tablet' | 'mobile'): string {
@@ -118,6 +119,28 @@ function prefixTailwindForViewport(cls: string, vp?: 'full' | 'tablet' | 'mobile
     .join(' ');
 }
 
+function buildEditSummary(edit: EditSession): string {
+  const name = `<${edit.target.component_name} />`;
+  if (edit.deleted) return `Remove or hide ${name}`;
+  const parts: string[] = [];
+  if (edit.duplicated) parts.push('duplicate node');
+  if (edit.textDelta) parts.push(`update text to "${edit.textDelta.after.slice(0, 32)}"`);
+  if (edit.styleDeltas.length > 0) {
+    const tw = edit.styleDeltas
+      .slice(0, 4)
+      .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
+      .join(' ');
+    parts.push(`apply ${tw}${edit.styleDeltas.length > 4 ? '…' : ''}`);
+  }
+  if (edit.layoutReorder) {
+    parts.push(edit.layoutReorder.mode === 'flex_grid' ? 'reorder sibling' : 'offset position');
+  }
+  if (edit.motionSpec) parts.push(`add ${edit.motionSpec.trigger} animation`);
+  if (edit.comments && edit.comments.length > 0) parts.push(`${edit.comments.length} comment(s)`);
+  if (parts.length === 0 && edit.userIntentNote) parts.push(edit.userIntentNote);
+  return `${name}: ${parts.join(', ') || 'inspect / update component'}`;
+}
+
 export function compileAgentJson(
   edits: EditSession[],
   url: string,
@@ -125,25 +148,41 @@ export function compileAgentJson(
   stack: TargetStack = 'react-tailwind'
 ): AgentJsonManifest {
   const activeEdits = edits.filter((e) => e.enabled);
+  const breakpoint: 'desktop' | 'tablet' | 'mobile' =
+    viewport.width <= 480 ? 'mobile' : viewport.width <= 900 ? 'tablet' : 'desktop';
 
   return {
     protocol: 'react-visual-intent/v1',
     page_context: {
       url,
       viewport,
+      breakpoint,
     },
     global_instruction: STACK_INSTRUCTIONS[stack],
     edits: activeEdits.map((edit, idx) => {
       const id = `edit_${String(idx + 1).padStart(2, '0')}`;
       const action = edit.deleted ? ('delete' as const) : edit.duplicated ? ('duplicate' as const) : undefined;
+      const currentTailwind = extractComputedTailwind(edit.baselineBox, true);
+      const tokensUsed = Array.from(
+        new Set(
+          Object.values(edit.overrides)
+            .map((v) => v.match(/var\((--[^)]+)\)/)?.[1])
+            .filter((x): x is string => Boolean(x))
+        )
+      );
       return {
         id,
+        summary: buildEditSummary(edit),
         ...(action ? { action } : {}),
         ...(edit.viewportContext && edit.viewportContext !== 'full'
           ? { viewport_context: edit.viewportContext }
           : {}),
-        target: edit.target,
+        target: {
+          ...edit.target,
+          ...(currentTailwind ? { current_tailwind: currentTailwind } : {}),
+        },
         user_intent_note: edit.userIntentNote,
+        ...(tokensUsed.length > 0 ? { design_tokens_used: tokensUsed } : {}),
         ...(edit.comments && edit.comments.length > 0
           ? {
               comments: edit.comments.map((c) => ({

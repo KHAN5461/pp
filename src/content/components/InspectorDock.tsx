@@ -613,6 +613,21 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               </div>
             ) : tab === 'design' ? (
               <>
+                {activeEdit && activeEdit.styleDeltas.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 bg-figma-blue/5 px-3 py-1.5">
+                    <span className="truncate font-mono text-[10px] text-figma-blue">
+                      {activeEdit.styleDeltas.map((d) => d.tailwindSuggestion).join(' ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onCopyTailwind}
+                      title="Copy Tailwind delta classes"
+                      className="shrink-0 rounded p-1 text-figma-blue hover:bg-figma-blue/15"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
                 {/* Inline Text Content */}
                 {selectedNode.textContent !== null && (
                   <div className="space-y-1.5 p-3">
@@ -925,7 +940,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       <select
                         value={getVal('fontWeight', '400')}
                         onChange={(e) => onStyleChange('fontWeight', e.target.value)}
-                        className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                        className="w-full bg-transparent py-0.5 font-mono text-[10px] leading-none text-ink outline-none"
                       >
                         {['300', '400', '500', '600', '700', '800'].map((w) => (
                           <option key={w} value={w} className="bg-surface text-ink">
@@ -934,6 +949,28 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         ))}
                       </select>
                     </label>
+                    <div className="col-span-2 grid grid-cols-4 gap-1">
+                      {[
+                        { val: 'left', Icon: AlignLeft, label: 'Align Left' },
+                        { val: 'center', Icon: AlignCenter, label: 'Align Center' },
+                        { val: 'right', Icon: AlignRight, label: 'Align Right' },
+                        { val: 'justify', Icon: AlignJustify, label: 'Justify' },
+                      ].map(({ val, Icon, label }) => (
+                        <button
+                          key={val}
+                          type="button"
+                          onClick={() => onStyleChange('textAlign', val)}
+                          title={label}
+                          className={`flex items-center justify-center rounded py-1 transition ${
+                            getVal('textAlign') === val
+                              ? 'bg-figma-blue text-white'
+                              : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                          }`}
+                        >
+                          <Icon className="h-3 w-3" />
+                        </button>
+                      ))}
+                    </div>
                     {!compactMode && (
                       <>
                         <label

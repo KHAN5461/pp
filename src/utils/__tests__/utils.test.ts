@@ -121,8 +121,11 @@ describe('jsonCompiler', () => {
       height: 900,
     });
     expect(manifest.protocol).toBe('react-visual-intent/v1');
+    expect(manifest.page_context.breakpoint).toBe('desktop');
     expect(manifest.edits).toHaveLength(1);
     expect(manifest.edits[0].id).toBe('edit_01');
+    expect(manifest.edits[0].summary).toContain('<PricingCard />');
+    expect(manifest.edits[0].target.current_tailwind).toContain('flex');
     expect(manifest.edits[0].motion_spec?.framer_motion_hint).toContain('whileHover={{ y: -6 }}');
   });
 

@@ -294,6 +294,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
           )}
         </div>
 
+        <div className="flex flex-wrap items-center gap-2 border-b border-surface-border bg-surface-elevated/60 px-4 py-1.5 text-[10px] text-ink-muted">
+          <span className="rounded bg-surface-input px-2 py-0.5 font-mono">
+            {manifest.page_context.breakpoint} · {manifest.page_context.viewport.width}×{manifest.page_context.viewport.height}
+          </span>
+          <span>
+            {manifest.edits.reduce((s, e) => s + e.style_deltas.length, 0)} style delta(s)
+          </span>
+          <span>· {manifest.edits.filter((e) => e.text_delta).length} text</span>
+          <span>· {manifest.edits.filter((e) => e.motion_spec).length} motion</span>
+          <span>· {manifest.edits.reduce((s, e) => s + (e.comments?.length ?? 0), 0)} comment(s)</span>
+        </div>
+
         <div className="flex-1 overflow-auto bg-[#161616] p-4">
           <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-200">
             {displayCode}

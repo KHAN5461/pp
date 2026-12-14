@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Circle,
   Clock,
+  Copy,
   Diamond,
   Eye,
   Maximize2,
@@ -13,6 +14,7 @@ import {
   MoveVertical,
   Play,
   Plus,
+  RotateCcw,
   RotateCw,
   ScrollText,
   Sparkles,
@@ -171,8 +173,20 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
   const addKeyframeAtPlayhead = () => {
     const rounded = Number(playhead.toFixed(2));
     if (sortedFrames.some((k) => Math.abs(k.offset - rounded) < 0.02)) return;
-    const base: KeyframeStop = nearestStop
-      ? { ...nearestStop, offset: rounded }
+    const prev = [...sortedFrames].reverse().find((k) => k.offset < rounded) ?? sortedFrames[0];
+    const next = sortedFrames.find((k) => k.offset > rounded) ?? sortedFrames[sortedFrames.length - 1];
+    const span = next && prev && next.offset !== prev.offset ? (rounded - prev.offset) / (next.offset - prev.offset) : 0;
+    const lerp = (a: number, b: number) => Number((a + (b - a) * span).toFixed(2));
+    const base: KeyframeStop = prev && next
+      ? {
+          offset: rounded,
+          translateX: Math.round(lerp(prev.translateX, next.translateX)),
+          translateY: Math.round(lerp(prev.translateY, next.translateY)),
+          scale: lerp(prev.scale, next.scale),
+          rotate: Math.round(lerp(prev.rotate, next.rotate)),
+          opacity: lerp(prev.opacity, next.opacity),
+          blur: Math.round(lerp(prev.blur ?? 0, next.blur ?? 0)),
+        }
       : { offset: rounded, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 };
     const nextFrames = [...spec.keyframes, base].sort((a, b) => a.offset - b.offset);
     const updated = emitUpdate({ ...spec, keyframes: nextFrames });
@@ -338,6 +352,25 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
             </button>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              const hint = spec.framer_motion_hint || buildFramerMotionHint(spec);
+              navigator.clipboard.writeText(`<motion.div ${hint} />`);
+            }}
+            title="Copy Framer Motion JSX props"
+            className="rounded-md bg-surface-input p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+          >
+            <Copy className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => emitUpdate({ ...spec, keyframes: DEFAULT_KEYFRAMES })}
+            title="Reset keyframes to default"
+            className="rounded-md bg-surface-input p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+          >
+            <RotateCcw className="h-3 w-3" />
+          </button>
           <button
             type="button"
             onClick={() => onPreview(spec)}
