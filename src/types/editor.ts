@@ -188,6 +188,12 @@ export interface AgentJsonManifest {
   }>;
 }
 
+export interface DesignToken {
+  name: string;
+  value: string;
+  category: 'color' | 'spacing' | 'radius';
+}
+
 // Strict typed postMessage protocol between page-bridge.ts (MAIN) and content script (ISOLATED)
 export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'BRIDGE_READY'; hasReact: boolean }
@@ -196,12 +202,14 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'CONTEXT_SELECT_NODE'; payload: FiberNodeInfo; x: number; y: number }
   | { source: 'morph-page-bridge'; type: 'REFRESH_BOX'; payload: { vreId: string; computedBox: ComputedBox; siblingGuides: SiblingGuide[] } }
   | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_COMMIT'; vreId: string; text: string }
-  | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_CANCEL'; vreId: string };
+  | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_CANCEL'; vreId: string }
+  | { source: 'morph-page-bridge'; type: 'DESIGN_TOKENS'; tokens: DesignToken[] };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
   | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
+  | { source: 'morph-content-script'; type: 'REQUEST_DESIGN_TOKENS' }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }

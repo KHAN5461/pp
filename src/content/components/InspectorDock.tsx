@@ -41,7 +41,7 @@ import {
   Type,
   Unlink2,
 } from 'lucide-react';
-import type { EditSession, FiberNodeInfo } from '../../types/editor';
+import type { DesignToken, EditSession, FiberNodeInfo } from '../../types/editor';
 import { SHADOW_PRESETS } from '../../utils/tailwindMapper';
 import { getContrastRatio } from '../../utils/contrast';
 
@@ -49,6 +49,7 @@ interface InspectorDockProps {
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
   edits: EditSession[];
+  designTokens?: DesignToken[];
   dockSide: 'left' | 'center' | 'right';
   compactMode: boolean;
   onChangeDockSide: (side: 'left' | 'center' | 'right') => void;
@@ -96,10 +97,48 @@ function cssColorToHex(color: string): string {
   return '#000000';
 }
 
+const ScrubLabel: React.FC<{
+  label: React.ReactNode;
+  value: string;
+  min?: number;
+  unit?: string;
+  onChange: (next: string) => void;
+  title?: string;
+}> = ({ label, value, min = 0, unit = 'px', onChange, title }) => {
+  const startScrub = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const baseVal = value;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const step = ev.shiftKey ? 5 : 1;
+      const delta = Math.round(dx / 3) * step;
+      onChange(stepCssValue(baseVal, delta, min, unit));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <span
+      onPointerDown={startScrub}
+      title={title || 'Drag horizontally to scrub value'}
+      className="cursor-ew-resize select-none text-[10px] text-ink-subtle hover:text-figma-blue"
+    >
+      {label}
+    </span>
+  );
+};
+
 export const InspectorDock: React.FC<InspectorDockProps> = ({
   selectedNode,
   activeEdit,
   edits,
+  designTokens = [],
   dockSide,
   compactMode,
   onChangeDockSide,
@@ -122,6 +161,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 }) => {
   const [tab, setTab] = useState<'design' | 'layout' | 'queue'>('design');
   const [collapsed, setCollapsed] = useState(false);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    frame: true,
+    style: true,
+    effects: true,
+    typography: true,
+  });
+  const toggleSection = (key: string) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -129,7 +176,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [desktopWide, setDesktopWide] = useState(() => window.innerWidth >= 1440);
   const panelWidth = compactMode ? 216 : desktopWide ? 288 : 268;
   const [pos, setPos] = useState(() => ({
-    x: Math.max(8, Math.round((window.innerWidth - panelWidth) / 2)),
+    x:
+      dockSide === 'center'
+        ? Math.max(8, Math.round((window.innerWidth - panelWidth) / 2))
+        : dockSide === 'right'
+        ? Math.max(12, window.innerWidth - panelWidth - 12)
+        : 12,
     y: 12,
   }));
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
@@ -140,9 +192,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       setDesktopWide(wide);
       const w = compactMode ? 216 : wide ? 288 : 268;
       setPos((p) => ({
-        x: dockSide === 'center'
-          ? Math.max(8, Math.round((window.innerWidth - w) / 2))
-          : Math.max(8, Math.min(window.innerWidth - w - 8, p.x)),
+        x:
+          dockSide === 'center'
+            ? Math.max(8, Math.round((window.innerWidth - w) / 2))
+            : dockSide === 'right'
+            ? Math.max(12, window.innerWidth - w - 12)
+            : 12,
         y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
       }));
     };
@@ -612,8 +667,13 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         {Math.round(selectedNode.computedBox.rect.top)}
                       </span>
                     </div>
-                    <label className="flex items-center rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
-                      <span className="w-4 text-[10px] text-ink-subtle">W</span>
+                    <label className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                      <ScrubLabel
+                        label="W"
+                        value={getVal('width')}
+                        onChange={(v) => onStyleChange('width', v)}
+                        title="Drag horizontally to scrub width"
+                      />
                       <input
                         type="text"
                         value={getVal('width')}
@@ -622,8 +682,13 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
                       />
                     </label>
-                    <label className="flex items-center rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
-                      <span className="w-4 text-[10px] text-ink-subtle">H</span>
+                    <label className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+                      <ScrubLabel
+                        label="H"
+                        value={getVal('height')}
+                        onChange={(v) => onStyleChange('height', v)}
+                        title="Drag horizontally to scrub height"
+                      />
                       <input
                         type="text"
                         value={getVal('height')}
@@ -637,10 +702,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   {/* Corner Radius & Opacity */}
                   <div className="grid grid-cols-2 gap-1.5">
                     <label
-                      title="Corner Radius (↑/↓ to adjust)"
+                      title="Corner Radius (Drag icon or ↑/↓ to adjust)"
                       className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
                     >
-                      <Scan className="h-3 w-3 shrink-0 text-ink-subtle" />
+                      <ScrubLabel
+                        label={<Scan className="h-3 w-3 shrink-0" />}
+                        value={getVal('borderRadius', '0px')}
+                        onChange={(v) => onStyleChange('borderRadius', v)}
+                        title="Drag horizontally to scrub border radius"
+                      />
                       <input
                         type="text"
                         value={getVal('borderRadius', '0px')}
@@ -734,40 +804,83 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       className="flex-1 rounded-md bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
                     />
                   </div>
+                  {designTokens.filter((t) => t.category === 'color').length > 0 && (
+                    <div className="space-y-1 pt-1">
+                      <div className="flex items-center justify-between text-[9px] font-semibold uppercase tracking-wider text-ink-subtle">
+                        <span>Page Tokens</span>
+                        <span>Click: Fill · Shift: Text</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {designTokens
+                          .filter((t) => t.category === 'color')
+                          .slice(0, 12)
+                          .map((tok) => (
+                            <button
+                              key={tok.name}
+                              type="button"
+                              title={`${tok.name}: ${tok.value}`}
+                              onClick={(e) =>
+                                onStyleChange(e.shiftKey ? 'color' : 'backgroundColor', `var(${tok.name})`)
+                              }
+                              className="h-4 w-4 rounded border border-surface-border transition hover:scale-110"
+                              style={{ background: tok.value }}
+                            />
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Effects (Drop Shadow) — hidden in Compact Mode */}
                 {!compactMode && (
                   <div className="space-y-1.5 p-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                      <Sparkles className="h-3 w-3 text-ink-subtle" />
-                      <span>Effects</span>
-                    </div>
-                    <div className="grid grid-cols-6 gap-1">
-                      {SHADOW_PRESETS.map((p) => (
-                        <button
-                          key={p.label}
-                          type="button"
-                          onClick={() => onStyleChange('boxShadow', p.css)}
-                          className={`rounded py-1 text-[10px] font-medium transition ${
-                            getVal('boxShadow') === p.css
-                              ? 'bg-figma-blue text-white'
-                              : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
-                          }`}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleSection('effects')}
+                      className="flex w-full items-center justify-between text-[10px] font-semibold text-ink-muted hover:text-ink"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="h-3 w-3 text-ink-subtle" />
+                        <span>Effects</span>
+                      </span>
+                      {openSections.effects ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    </button>
+                    {openSections.effects && (
+                      <div className="grid grid-cols-6 gap-1">
+                        {SHADOW_PRESETS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => onStyleChange('boxShadow', p.css)}
+                            className={`rounded py-1 text-[10px] font-medium transition ${
+                              getVal('boxShadow') === p.css
+                                ? 'bg-figma-blue text-white'
+                                : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Typography + Google Fonts Previewer */}
                 <div className="space-y-1.5 p-3">
-                  <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-                    <Type className="h-3 w-3 text-ink-subtle" />
-                    <span>Typography</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection('typography')}
+                    className="flex w-full items-center justify-between text-[10px] font-semibold text-ink-muted hover:text-ink"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Type className="h-3 w-3 text-ink-subtle" />
+                      <span>Typography</span>
+                    </span>
+                    {openSections.typography ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                  {openSections.typography && (
+                    <>
                   <select
                     value={getVal('fontFamily', '')}
                     onChange={(e) => {
@@ -846,6 +959,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       </>
                     )}
                   </div>
+                    </>
+                  )}
                 </div>
               </>
             ) : (

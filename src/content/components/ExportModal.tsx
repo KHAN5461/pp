@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Copy, Check, Download, Send, Code2, RotateCcw, Upload, X, Wifi } from 'lucide-react';
+import { Camera, Check, ChevronDown, Copy, Download, RotateCcw, Send, Code2, Upload, Wifi, X } from 'lucide-react';
 import type { EditSession, ExtensionMessage } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 
@@ -17,6 +17,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
   const [copied, setCopied] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>(() => {
     try {
       return localStorage.getItem('morph_mcp_token') || '';
@@ -281,7 +282,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
             Revert Live DOM
           </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="relative flex items-center gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -289,57 +290,83 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
               onChange={handleImportFile}
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Import .morph.json session"
-              className="flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              <Upload className="h-3 w-3" />
-              Import
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadSession}
-              title="Download shareable .morph.json"
-              className="flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              <Download className="h-3 w-3" />
-              .morph.json
-            </button>
-            <button
-              type="button"
-              onClick={handleScreenshot}
-              title="Download PNG screenshot for multimodal AI"
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              <Camera className="h-3.5 w-3.5 text-figma-violet" />
-              PNG
-            </button>
-            <button
-              type="button"
-              onClick={handlePushWs}
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              <Wifi className="h-3.5 w-3.5 text-figma-blue" />
-              WS Bridge
-            </button>
-            <button
-              type="button"
-              onClick={handlePushHttp}
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              <Send className="h-3.5 w-3.5 text-figma-blue" />
-              Push MCP
-            </button>
+
             <button
               type="button"
               onClick={handleCopy}
-              className="flex items-center gap-1.5 rounded-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
             >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy Agent JSON' : 'Copy Patch'}
+              {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : 'Copy Patch'}
             </button>
+
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                onClick={handlePushHttp}
+                className="flex items-center gap-1.5 rounded-l-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
+              >
+                <Send className="h-3.5 w-3.5" />
+                Push to MCP
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                title="More export options"
+                className="flex items-center rounded-r-lg border-l border-white/20 bg-figma-blue px-2 py-1.5 text-white hover:bg-figma-blueHover"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+
+              {showMoreMenu && (
+                <div className="morph-surface absolute bottom-full right-0 mb-1.5 w-48 overflow-hidden rounded-lg border border-surface-border bg-surface py-1 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      handlePushWs();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Wifi className="h-3.5 w-3.5 text-figma-blue" />
+                    Push via WebSocket
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      handleScreenshot();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-figma-violet" />
+                    Download PNG Snapshot
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      handleDownloadSession();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Download className="h-3.5 w-3.5 text-ink-muted" />
+                    Export .morph.json
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-ink-muted" />
+                    Import .morph.json
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

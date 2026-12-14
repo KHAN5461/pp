@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import type {
   ContentToPageMessage,
+  DesignToken,
   EditSession,
   ExtensionMessage,
   FiberNodeInfo,
@@ -19,6 +20,9 @@ import { EdgeLauncher } from './components/EdgeLauncher';
 import { BottomToolbar } from './components/BottomToolbar';
 import { ContextMenu } from './components/ContextMenu';
 import { LayersDrawer } from './components/LayersDrawer';
+import { CommandPalette } from './components/CommandPalette';
+import { useEditHistory } from './hooks/useEditHistory';
+import { useShortcuts } from './hooks/useShortcuts';
 
 const HOST_ID = 'visual-react-editor-root';
 
@@ -34,7 +38,7 @@ const EditorApp: React.FC = () => {
   const [active, setActive] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
-  const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('center');
+  const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('right');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [compactMode, setCompactMode] = useState(() => window.innerWidth < 1024);
   const compactManualRef = useRef(false);
@@ -46,12 +50,21 @@ const EditorApp: React.FC = () => {
 
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
   const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(null);
-  const [edits, setEdits] = useState<EditSession[]>([]);
-  const [undoStack, setUndoStack] = useState<EditSession[][]>([]);
-  const [redoStack, setRedoStack] = useState<EditSession[][]>([]);
+  const {
+    edits,
+    setEdits,
+    canUndo,
+    canRedo,
+    commitEdits,
+    pushGestureSnapshot: handleGestureStart,
+    popUndo,
+    popRedo,
+  } = useEditHistory();
+  const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
   const [snapToScale, setSnapToScale] = useState(true);
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [playhead, setPlayhead] = useState(1);
   const [isRecordingKeyframes, setIsRecordingKeyframes] = useState(false);
   const [liveScrollPreview, setLiveScrollPreview] = useState(false);
@@ -68,25 +81,6 @@ const EditorApp: React.FC = () => {
   const selectedVreIdRef = useRef<string | null>(null);
   selectedVreIdRef.current = selectedNode?.vreId ?? null;
   const sessionLoadedRef = useRef(false);
-
-  const commitEdits = useCallback((updater: (prev: EditSession[]) => EditSession[], transient = false) => {
-    setEdits((prev) => {
-      const next = updater(prev);
-      if (!transient) {
-        setUndoStack((u) => [...u.slice(-24), prev]);
-        setRedoStack([]);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleGestureStart = useCallback(() => {
-    setEdits((prev) => {
-      setUndoStack((u) => [...u.slice(-24), prev]);
-      setRedoStack([]);
-      return prev;
-    });
-  }, []);
 
   const rehydrateToBridge = useCallback((list: EditSession[]) => {
     if (list.length === 0) return;
@@ -199,7 +193,11 @@ const EditorApp: React.FC = () => {
             type: 'SET_ACTIVE',
             active: active && !minimized,
           });
+          postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
           rehydrateToBridge(edits);
+          break;
+        case 'DESIGN_TOKENS':
+          setDesignTokens(msg.tokens);
           break;
         case 'HOVER_NODE':
           setHoveredNode(msg.payload);
@@ -592,35 +590,29 @@ const EditorApp: React.FC = () => {
     }
   }, []);
 
-  const handleUndo = () => {
-    if (undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1];
-    syncTextDeltasToBridge(edits, prev);
-    setUndoStack((u) => u.slice(0, -1));
-    setRedoStack((r) => [...r, edits]);
-    setEdits(prev);
+  const handleUndo = useCallback(() => {
+    const res = popUndo();
+    if (!res) return;
+    syncTextDeltasToBridge(res.current, res.prev);
     if (selectedNode) {
       requestAnimationFrame(() => {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
       });
     }
     showToast('Undid last edit');
-  };
+  }, [popUndo, syncTextDeltasToBridge, selectedNode, showToast]);
 
-  const handleRedo = () => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
-    syncTextDeltasToBridge(edits, next);
-    setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((u) => [...u, edits]);
-    setEdits(next);
+  const handleRedo = useCallback(() => {
+    const res = popRedo();
+    if (!res) return;
+    syncTextDeltasToBridge(res.current, res.next);
     if (selectedNode) {
       requestAnimationFrame(() => {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
       });
     }
     showToast('Redid edit');
-  };
+  }, [popRedo, syncTextDeltasToBridge, selectedNode, showToast]);
 
   const handleRevertAll = () => {
     postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
@@ -636,136 +628,37 @@ const EditorApp: React.FC = () => {
     return () => window.removeEventListener('mousedown', closeMenu);
   }, [contextMenu]);
 
-  // Figma-style keyboard shortcuts & direct-type text editing
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.composedPath()[0] as HTMLElement | undefined;
-      const tag = target?.tagName?.toLowerCase();
-      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable;
-      if (isTyping) return;
-
-      // Cmd/Ctrl + \ toggles Studio UI (even when minimized)
-      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
-        e.preventDefault();
-        setMinimized((m) => !m);
-        return;
-      }
-
-      if (minimized) return;
-
-      if (e.key === 'Escape') {
-        if (contextMenu) setContextMenu(null);
-        else if (showExport) setShowExport(false);
-        else if (showTimeline) setShowTimeline(false);
-        else setSelectedNode(null);
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
-        return;
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
-        e.preventDefault();
-        setShowExport((v) => !v);
-        return;
-      }
-
-      // Delete ONLY via Delete key (never Backspace)
-      if (e.key === 'Delete' && selectedNode) {
-        e.preventDefault();
-        handleDeleteSelected();
-        return;
-      }
-
-      // Backspace on a text element enters inline editing & erases last char (never deletes element)
-      if (e.key === 'Backspace') {
-        if (selectedNode && selectedNode.textContent !== null) {
-          e.preventDefault();
-          postToBridge({
-            source: 'morph-content-script',
-            type: 'START_INLINE_EDIT',
-            vreId: selectedNode.vreId,
-            mode: 'backspace',
-          });
-        }
-        return;
-      }
-
-      // Arrow nudging (1px, or 10px with Shift)
-      if (selectedNode && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
-        const curReorder = activeEdit?.layoutReorder;
-        const curX = curReorder?.mode === 'transform' ? (curReorder.translateX ?? 0) : 0;
-        const curY = curReorder?.mode === 'transform' ? (curReorder.translateY ?? 0) : 0;
-        const nextX = curX + (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0);
-        const nextY = curY + (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0);
-        handleMoveOffset(nextX, nextY);
-        return;
-      }
-
-      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        const lower = e.key.toLowerCase();
-        if (lower === 'm' && selectedNode) {
-          e.preventDefault();
-          setShowTimeline((v) => !v);
-          return;
-        }
-        if (lower === 'l') {
-          e.preventDefault();
-          setShowLayers((v) => !v);
-          return;
-        }
-        if (lower === 'g') {
-          e.preventDefault();
-          setWireframe((w) => {
-            showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
-            return !w;
-          });
-          return;
-        }
-        if (lower === 't') {
-          if (selectedNode && selectedNode.textContent !== null) {
-            e.preventDefault();
-            postToBridge({
-              source: 'morph-content-script',
-              type: 'START_INLINE_EDIT',
-              vreId: selectedNode.vreId,
-              mode: 'cursor',
-            });
-            return;
-          }
-          e.preventDefault();
-          setActiveTool('text');
-          showToast('Text tool (T)');
-          return;
-        }
-        if (lower === 'v') {
-          e.preventDefault();
-          setActiveTool('select');
-          showToast('Select tool (V)');
-          return;
-        }
-        // Direct typing on a selected text element overwrites text inline
-        if (selectedNode && selectedNode.textContent !== null && e.key.length === 1) {
-          e.preventDefault();
-          postToBridge({
-            source: 'morph-content-script',
-            type: 'START_INLINE_EDIT',
-            vreId: selectedNode.vreId,
-            mode: 'overwrite',
-            initialChar: e.key,
-          });
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+  useShortcuts({
+    active,
+    minimized,
+    showCommandPalette,
+    showExport,
+    showTimeline,
+    hasContextMenu: Boolean(contextMenu),
+    selectedNode,
+    activeEdit: selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null,
+    postToBridge,
+    onToggleMinimized: () => setMinimized((m) => !m),
+    onToggleCommandPalette: () => setShowCommandPalette((v) => !v),
+    onCloseCommandPalette: () => setShowCommandPalette(false),
+    onCloseContextMenu: () => setContextMenu(null),
+    onCloseExport: () => setShowExport(false),
+    onCloseTimeline: () => setShowTimeline(false),
+    onDeselect: () => setSelectedNode(null),
+    onToggleExport: () => setShowExport((v) => !v),
+    onToggleTimeline: () => setShowTimeline((v) => !v),
+    onToggleLayers: () => setShowLayers((v) => !v),
+    onToggleWireframe: () =>
+      setWireframe((w) => {
+        showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
+        return !w;
+      }),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onDeleteSelected: handleDeleteSelected,
+    onMoveOffset: handleMoveOffset,
+    onSetTool: setActiveTool,
+    onToast: showToast,
   });
 
   if (!active) return null;
@@ -843,6 +736,7 @@ const EditorApp: React.FC = () => {
             selectedNode={selectedNode}
             activeEdit={activeEdit}
             edits={edits}
+            designTokens={designTokens}
             dockSide={dockSide}
             compactMode={compactMode}
             onChangeDockSide={setDockSide}
@@ -899,59 +793,73 @@ const EditorApp: React.FC = () => {
           />
 
           <BottomToolbar
-            theme={theme}
-            compactMode={compactMode}
             activeTool={activeTool}
-            wireframe={wireframe}
-            showLayers={showLayers}
-            viewportMode={viewportMode}
             compareActive={compareActive}
-            snapToScale={snapToScale}
             showTimeline={showTimeline}
             hasSelection={Boolean(selectedNode)}
             activeCount={activeCount}
-            canUndo={undoStack.length > 0}
-            canRedo={redoStack.length > 0}
             onSelectTool={(tool) => {
               setActiveTool(tool);
               showToast(tool === 'text' ? 'Text tool (T)' : 'Select tool (V)');
             }}
-            onToggleCompact={() => {
-              compactManualRef.current = true;
-              setCompactMode((c) => {
-                showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
-                return !c;
-              });
+            onPinComment={() => {
+              if (!selectedNode) return;
+              const note = window.prompt(`Add comment for <${selectedNode.componentName} />:`);
+              if (note && note.trim()) {
+                handleAddComment(note.trim());
+                showToast('Pinned comment');
+              }
             }}
-            onToggleWireframe={() =>
-              setWireframe((w) => {
-                showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
-                return !w;
-              })
-            }
-            onToggleLayers={() => setShowLayers((l) => !l)}
-            onCycleViewport={() =>
-              setViewportMode((m) => {
-                const next = m === 'full' ? 'tablet' : m === 'tablet' ? 'mobile' : 'full';
-                showToast(`Viewport: ${next === 'full' ? 'Full' : next === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
-                return next;
-              })
-            }
             onSetCompare={(cmp) => {
               setCompareActive(cmp);
               postToBridge({ source: 'morph-content-script', type: 'SET_COMPARE', active: cmp });
             }}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            onToggleSnap={() => setSnapToScale((s) => !s)}
             onToggleTimeline={() => setShowTimeline((s) => !s)}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
             onOpenExport={() => setShowExport(true)}
-            onMinimize={() => setMinimized(true)}
-            onCloseEditor={() =>
-              chrome.runtime.sendMessage({ type: 'TOGGLE_EDITOR', active: false } satisfies ExtensionMessage)
-            }
+            onOpenCommandPalette={() => setShowCommandPalette(true)}
           />
+
+          {showCommandPalette && (
+            <CommandPalette
+              theme={theme}
+              compactMode={compactMode}
+              wireframe={wireframe}
+              showLayers={showLayers}
+              viewportMode={viewportMode}
+              snapToScale={snapToScale}
+              dockSide={dockSide}
+              canUndo={canUndo}
+              canRedo={canRedo}
+              onToggleWireframe={() =>
+                setWireframe((w) => {
+                  showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
+                  return !w;
+                })
+              }
+              onToggleLayers={() => setShowLayers((l) => !l)}
+              onSetViewport={(mode) => {
+                setViewportMode(mode);
+                showToast(`Viewport: ${mode === 'full' ? 'Full' : mode === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
+              }}
+              onToggleSnap={() => setSnapToScale((s) => !s)}
+              onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onToggleCompact={() => {
+                compactManualRef.current = true;
+                setCompactMode((c) => {
+                  showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
+                  return !c;
+                });
+              }}
+              onChangeDockSide={setDockSide}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onMinimize={() => setMinimized(true)}
+              onCloseEditor={() =>
+                chrome.runtime.sendMessage({ type: 'TOGGLE_EDITOR', active: false } satisfies ExtensionMessage)
+              }
+              onClose={() => setShowCommandPalette(false)}
+            />
+          )}
 
           {showTimeline && selectedNode && (
             <KeyframeDrawer

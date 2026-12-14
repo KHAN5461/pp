@@ -1,6 +1,7 @@
 import type {
   ComputedBox,
   ContentToPageMessage,
+  DesignToken,
   FiberNodeInfo,
   HierarchyNode,
   KeyframeStop,
@@ -842,6 +843,14 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       }
       break;
     }
+    case 'REQUEST_DESIGN_TOKENS': {
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'DESIGN_TOKENS',
+        tokens: harvestDesignTokens(),
+      });
+      break;
+    }
     case 'APPLY_OVERRIDES':
       applyOverrides(msg.rules);
       break;
@@ -901,6 +910,67 @@ document.addEventListener('mouseover', handleMouseOver, true);
 document.addEventListener('click', handleClick, true);
 document.addEventListener('dblclick', handleDblClick, true);
 document.addEventListener('contextmenu', handleContextMenu, true);
+
+function harvestDesignTokens(): DesignToken[] {
+  const seen = new Set<string>();
+  const tokens: DesignToken[] = [];
+  const rootStyle = getComputedStyle(document.documentElement);
+
+  const classifyAndPush = (prop: string, rawVal: string) => {
+    const name = prop.trim();
+    if (!name.startsWith('--') || seen.has(name)) return;
+    if (name.startsWith('--morph-')) return;
+    const val = (rawVal || rootStyle.getPropertyValue(name)).trim();
+    if (!val) return;
+    seen.add(name);
+    const lower = val.toLowerCase();
+    if (
+      lower.startsWith('#') ||
+      lower.startsWith('rgb') ||
+      lower.startsWith('hsl') ||
+      lower.startsWith('oklch') ||
+      lower.startsWith('color(') ||
+      name.includes('color') ||
+      name.includes('bg') ||
+      name.includes('primary') ||
+      name.includes('accent') ||
+      name.includes('surface')
+    ) {
+      tokens.push({ name, value: val, category: 'color' });
+    } else if (name.includes('radius') || name.includes('rounded')) {
+      tokens.push({ name, value: val, category: 'radius' });
+    } else if (/^-?\d+(?:\.\d+)?(px|rem|em)$/.test(val) && (name.includes('space') || name.includes('spacing') || name.includes('gap'))) {
+      tokens.push({ name, value: val, category: 'spacing' });
+    }
+  };
+
+  try {
+    for (let i = 0; i < document.styleSheets.length; i++) {
+      const sheet = document.styleSheets[i];
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue; // Cross-origin stylesheet
+      }
+      for (let j = 0; j < rules.length; j++) {
+        const rule = rules[j];
+        if (rule instanceof CSSStyleRule && (rule.selectorText === ':root' || rule.selectorText === ':host' || rule.selectorText.includes(':root'))) {
+          for (let k = 0; k < rule.style.length; k++) {
+            const prop = rule.style[k];
+            if (prop.startsWith('--')) {
+              classifyAndPush(prop, rule.style.getPropertyValue(prop));
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore stylesheet traversal errors
+  }
+
+  return tokens.slice(0, 48);
+}
 
 const hasReact =
   Boolean((window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
