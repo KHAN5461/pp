@@ -1,21 +1,29 @@
 import React, { useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, Copy, Download, RotateCcw, Send, Code2, Upload, Wifi, X } from 'lucide-react';
-import type { EditSession, ExtensionMessage } from '../../types/editor';
+import { Camera, Check, ChevronDown, Copy, Download, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
+import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
+import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 
 interface ExportModalProps {
   edits: EditSession[];
+  beforeSnapshots?: Record<string, string>;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
   onClose: () => void;
 }
 
-export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession, onRevertAll, onClose }) => {
+export const ExportModal: React.FC<ExportModalProps> = ({
+  edits,
+  beforeSnapshots = {},
+  onImportSession,
+  onRevertAll,
+  onClose,
+}) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
-  const [viewMode, setViewMode] = useState<'json' | 'patch'>('json');
+  const [viewMode, setViewMode] = useState<'json' | 'patch' | 'setup'>('json');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>(() => {
@@ -88,7 +96,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
   const patchText = generateTailwindCssPatch(edits);
-  const displayCode = viewMode === 'json' ? jsonText : patchText;
+  const mcpSetupConfig = JSON.stringify(
+    {
+      mcpServers: {
+        morph: {
+          command: 'npx',
+          args: ['-y', 'morph-mcp'],
+          env: {
+            MORPH_TOKEN: mcpToken.trim() || '<paste-token-from-morph-mcp-stderr>',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+  const displayCode = viewMode === 'json' ? jsonText : viewMode === 'patch' ? patchText : mcpSetupConfig;
 
   const handleCopy = async () => {
     const payload =
@@ -100,45 +123,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const captureCroppedScreenshots = async (): Promise<Record<string, string> | undefined> => {
+  const captureCroppedScreenshots = async (): Promise<Record<string, ScreenshotPair> | undefined> => {
     const activeEdits = edits.filter((e) => e.enabled);
     if (!chrome.runtime?.id || activeEdits.length === 0) return undefined;
     try {
-      const dataUrl = await new Promise<string | null>((resolve) => {
-        chrome.runtime.sendMessage(
-          { type: 'CAPTURE_TAB' } satisfies ExtensionMessage,
-          (res?: { ok?: boolean; dataUrl?: string }) => resolve(res?.ok && res.dataUrl ? res.dataUrl : null)
-        );
-      });
-      if (!dataUrl) return undefined;
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const el = new Image();
-        el.onload = () => resolve(el);
-        el.onerror = reject;
-        el.src = dataUrl;
-      });
-      const dpr = window.devicePixelRatio || 1;
-      const screenshots: Record<string, string> = {};
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return undefined;
+      const tabCap = await captureHudFreeTab();
+      const screenshots: Record<string, ScreenshotPair> = {};
 
       for (let i = 0; i < Math.min(activeEdits.length, 6); i++) {
         const ed = activeEdits[i];
-        const r = ed.baselineBox.rect;
-        const pad = 12;
-        const sx = Math.max(0, (r.left - pad) * dpr);
-        const sy = Math.max(0, (r.top - pad) * dpr);
-        const sw = Math.min(img.width - sx, (r.width + pad * 2) * dpr);
-        const sh = Math.min(img.height - sy, (r.height + pad * 2) * dpr);
-        if (sw <= 2 || sh <= 2) continue;
-        const scale = Math.min(1, 480 / Math.max(sw, sh));
-        canvas.width = Math.max(1, Math.round(sw * scale));
-        canvas.height = Math.max(1, Math.round(sh * scale));
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
         const id = `edit_${String(i + 1).padStart(2, '0')}`;
-        screenshots[id] = canvas.toDataURL('image/jpeg', 0.75);
+        const before = beforeSnapshots[ed.vreId];
+        const after = tabCap.dataUrl ? await cropDataUrl(tabCap.dataUrl, ed.baselineBox.rect) : null;
+        if (before || after) {
+          screenshots[id] = {
+            ...(before ? { before } : {}),
+            ...(after ? { after } : {}),
+          };
+        }
       }
       return Object.keys(screenshots).length > 0 ? screenshots : undefined;
     } catch {
@@ -241,6 +243,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
             >
               <Code2 className="h-3 w-3" />
               Tailwind / CSS Patch
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('setup')}
+              className={`flex items-center gap-1 rounded px-2.5 py-1 text-[10px] font-medium ${
+                viewMode === 'setup' ? 'bg-figma-violet text-white' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Terminal className="h-3 w-3" />
+              Connect IDE
             </button>
           </div>
 
@@ -364,7 +376,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ edits, onImportSession
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : 'Copy Patch'}
+              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
             </button>
 
             <div className="relative flex items-center">

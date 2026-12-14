@@ -4,6 +4,121 @@ const TAB_STATE_PREFIX = 'morph_tab_active_';
 const SESSION_PREFIX = 'morph_session_';
 const injectedTabs = new Set<number>();
 
+interface StudioChannel {
+  port: chrome.runtime.Port;
+  ws: WebSocket | null;
+  pageKey: string;
+}
+const studioChannels = new Map<number, StudioChannel>();
+
+function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, token?: string) {
+  const existing = studioChannels.get(tabId);
+  if (existing?.ws) {
+    try {
+      existing.ws.close();
+    } catch {
+      // Ignore close error
+    }
+  }
+  const channel = studioChannels.get(tabId);
+  if (!channel) return;
+  channel.pageKey = pageKey;
+  const params = new URLSearchParams({ pageKey });
+  if (token) params.set('token', token);
+  const url = `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}${params.toString()}`;
+  try {
+    const ws = new WebSocket(url);
+    channel.ws = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'REGISTER_STUDIO', pageKey }));
+      channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: true } satisfies ExtensionMessage);
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data));
+        if (msg.type === 'AGENT_STATUS') {
+          channel.port.postMessage({ type: 'AGENT_STATUS', payload: msg.payload } satisfies ExtensionMessage);
+        } else if (msg.type === 'ASK_USER') {
+          channel.port.postMessage({
+            type: 'AGENT_ASK_USER',
+            payload: { requestId: msg.requestId, vreId: msg.vreId, question: msg.question, options: msg.options || [] },
+          } satisfies ExtensionMessage);
+        } else if (msg.type === 'AGENT_VARIANTS') {
+          channel.port.postMessage({
+            type: 'AGENT_PROPOSE_VARIANTS',
+            payload: { requestId: msg.requestId, vreId: msg.vreId, prompt: msg.prompt, variants: msg.variants || [] },
+          } satisfies ExtensionMessage);
+        } else if (msg.type === 'AGENT_HMR_CLEARED') {
+          channel.port.postMessage({ type: 'AGENT_HMR_CLEARED', pageKey: msg.pageKey } satisfies ExtensionMessage);
+        } else if (msg.type === 'INSPECT_ELEMENT') {
+          channel.port.postMessage({ type: 'INSPECT_LIVE_ELEMENT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
+        } else if (msg.type === 'CAPTURE_ELEMENT') {
+          channel.port.postMessage({ type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+    ws.onclose = () => {
+      if (channel.ws === ws) {
+        channel.ws = null;
+        try {
+          channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false } satisfies ExtensionMessage);
+        } catch {
+          // Port already disconnected
+        }
+      }
+    };
+    ws.onerror = () => {
+      try {
+        channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false, error: 'WS disconnected' } satisfies ExtensionMessage);
+      } catch {
+        // Port already disconnected
+      }
+    };
+  } catch {
+    channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false, error: 'WS init failed' } satisfies ExtensionMessage);
+  }
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== 'morph-studio-channel') return;
+  const tabId = port.sender?.tab?.id;
+  if (!tabId) return;
+
+  const entry: StudioChannel = { port, ws: null, pageKey: 'default' };
+  studioChannels.set(tabId, entry);
+
+  port.onMessage.addListener((msg: ExtensionMessage) => {
+    if (msg.type === 'WS_CONNECT_STUDIO') {
+      openStudioWebSocket(tabId, msg.wsUrl, msg.pageKey, msg.token);
+      return;
+    }
+    const ws = entry.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (msg.type === 'USER_REPLY_TO_AGENT') {
+      ws.send(JSON.stringify({ type: 'USER_REPLY', requestId: msg.requestId, answer: msg.answer }));
+    } else if (msg.type === 'USER_ACCEPT_VARIANT') {
+      ws.send(JSON.stringify({ type: 'VARIANT_ACCEPTED', requestId: msg.requestId, variantId: msg.variantId, variant: msg.variant }));
+    } else if (msg.type === 'LIVE_INSPECT_RESULT') {
+      ws.send(JSON.stringify({ type: 'LIVE_INSPECT_RESULT', requestId: msg.requestId, payload: msg.payload }));
+    } else if (msg.type === 'SNAPSHOT_RESULT') {
+      ws.send(JSON.stringify({ type: 'SNAPSHOT_RESULT', requestId: msg.requestId, dataUrl: msg.dataUrl, fallback: msg.fallback, error: msg.error }));
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (entry.ws) {
+      try {
+        entry.ws.close();
+      } catch {
+        // Ignore
+      }
+    }
+    studioChannels.delete(tabId);
+  });
+});
+
 async function getTabActive(tabId: number): Promise<boolean> {
   const key = `${TAB_STATE_PREFIX}${tabId}`;
   const data = await chrome.storage.local.get(key);

@@ -155,6 +155,47 @@ export interface EditSession {
   updatedAt: number;
 }
 
+export interface ScreenshotPair {
+  before?: string;
+  after?: string;
+}
+
+export interface AgentStatusState {
+  vreId: string;
+  state: 'reading' | 'editing' | 'done' | 'error';
+  message?: string;
+  sourceLabel?: string;
+  updatedAt: number;
+}
+
+export interface AgentQuestionState {
+  requestId: string;
+  vreId: string;
+  question: string;
+  options: string[];
+}
+
+export interface AgentVariantOption {
+  id: string;
+  label: string;
+  tailwindClasses?: string;
+  styles: Record<string, string>;
+}
+
+export interface AgentVariantProposal {
+  requestId: string;
+  vreId: string;
+  prompt?: string;
+  variants: AgentVariantOption[];
+}
+
+export interface LiveInspectPayload {
+  vreId: string;
+  computedBox: ComputedBox;
+  overflow: { horizontal: boolean; vertical: boolean };
+  textContent: string | null;
+}
+
 export interface AgentJsonManifest {
   protocol: 'react-visual-intent/v1';
   page_context: {
@@ -163,7 +204,7 @@ export interface AgentJsonManifest {
     breakpoint: 'desktop' | 'tablet' | 'mobile';
   };
   global_instruction: string;
-  screenshots?: Record<string, string>;
+  screenshots?: Record<string, string | ScreenshotPair>;
   edits: Array<{
     id: string;
     summary: string;
@@ -209,12 +250,14 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'REFRESH_BOX'; payload: { vreId: string; computedBox: ComputedBox; siblingGuides: SiblingGuide[] } }
   | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_COMMIT'; vreId: string; text: string }
   | { source: 'morph-page-bridge'; type: 'INLINE_EDIT_CANCEL'; vreId: string }
-  | { source: 'morph-page-bridge'; type: 'DESIGN_TOKENS'; tokens: DesignToken[] };
+  | { source: 'morph-page-bridge'; type: 'DESIGN_TOKENS'; tokens: DesignToken[] }
+  | { source: 'morph-page-bridge'; type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
   | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
+  | { source: 'morph-content-script'; type: 'REQUEST_LIVE_INSPECT'; requestId: string; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_DESIGN_TOKENS' }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
@@ -239,4 +282,16 @@ export type ExtensionMessage =
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
-  | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string };
+  | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string }
+  | { type: 'WS_CONNECT_STUDIO'; wsUrl: string; pageKey: string; token?: string }
+  | { type: 'WS_STUDIO_STATUS'; connected: boolean; error?: string }
+  | { type: 'AGENT_STATUS'; payload: AgentStatusState }
+  | { type: 'AGENT_ASK_USER'; payload: AgentQuestionState }
+  | { type: 'AGENT_PROPOSE_VARIANTS'; payload: AgentVariantProposal }
+  | { type: 'AGENT_HMR_CLEARED'; pageKey: string }
+  | { type: 'INSPECT_LIVE_ELEMENT_REQ'; requestId: string; vreId: string }
+  | { type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ'; requestId: string; vreId: string }
+  | { type: 'USER_REPLY_TO_AGENT'; requestId: string; answer: string }
+  | { type: 'USER_ACCEPT_VARIANT'; requestId: string; variantId: string | null; variant: AgentVariantOption | null }
+  | { type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null }
+  | { type: 'SNAPSHOT_RESULT'; requestId: string; dataUrl: string | null; fallback?: LiveInspectPayload | null; error?: string };

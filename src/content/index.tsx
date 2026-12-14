@@ -2,6 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import type {
+  AgentQuestionState,
+  AgentStatusState,
+  AgentVariantOption,
+  AgentVariantProposal,
   ContentToPageMessage,
   DesignToken,
   EditSession,
@@ -12,7 +16,9 @@ import type {
   PageToContentMessage,
 } from '../types/editor';
 import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMapper';
+import { captureCleanElementSnapshot } from './utils/snapshot';
 import { CanvasOverlay } from './components/CanvasOverlay';
+import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
 import { InspectorDock } from './components/InspectorDock';
 import { KeyframeDrawer } from './components/KeyframeDrawer';
 import { ExportModal } from './components/ExportModal';
@@ -65,6 +71,21 @@ const EditorApp: React.FC = () => {
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
+  const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
+  const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+  const [hmrPrompt, setHmrPrompt] = useState(false);
+  const [autoClearOnHmr, setAutoClearOnHmr] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('morph_auto_clear_hmr') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const studioPortRef = useRef<chrome.runtime.Port | null>(null);
+  const beforeSnapshotsRef = useRef<Record<string, string>>({});
+  const pendingInspectReqRef = useRef<string | null>(null);
   const [playhead, setPlayhead] = useState(1);
   const [isRecordingKeyframes, setIsRecordingKeyframes] = useState(false);
   const [liveScrollPreview, setLiveScrollPreview] = useState(false);
@@ -208,6 +229,15 @@ const EditorApp: React.FC = () => {
         case 'SELECT_NODE':
           setSelectedNode(msg.payload);
           setContextMenu(null);
+          if (msg.payload && !beforeSnapshotsRef.current[msg.payload.vreId] && chrome.runtime?.id) {
+            const targetVreId = msg.payload.vreId;
+            const targetRect = msg.payload.computedBox.rect;
+            captureCleanElementSnapshot(targetRect, { hideOverrides: true }).then((res) => {
+              if (res.dataUrl) {
+                beforeSnapshotsRef.current[targetVreId] = res.dataUrl;
+              }
+            });
+          }
           if (activeTool === 'text' && msg.payload && msg.payload.textContent !== null) {
             postToBridge({
               source: 'morph-content-script',
@@ -216,6 +246,16 @@ const EditorApp: React.FC = () => {
               mode: 'cursor',
             });
           }
+          break;
+        case 'LIVE_INSPECT_RESULT':
+          if (pendingInspectReqRef.current === msg.requestId) {
+            pendingInspectReqRef.current = null;
+          }
+          studioPortRef.current?.postMessage({
+            type: 'LIVE_INSPECT_RESULT',
+            requestId: msg.requestId,
+            payload: msg.payload,
+          } satisfies ExtensionMessage);
           break;
         case 'CONTEXT_SELECT_NODE':
           setSelectedNode(msg.payload);
@@ -671,6 +711,88 @@ const EditorApp: React.FC = () => {
     setSelectedNode(null);
   };
 
+  // Persistent bidirectional WS studio channel
+  useEffect(() => {
+    if (!active || !chrome.runtime?.id) return;
+    const port = chrome.runtime.connect({ name: 'morph-studio-channel' });
+    studioPortRef.current = port;
+    let token: string | undefined;
+    try {
+      token = localStorage.getItem('morph_mcp_token') || undefined;
+    } catch {
+      token = undefined;
+    }
+    port.postMessage({
+      type: 'WS_CONNECT_STUDIO',
+      wsUrl: 'ws://127.0.0.1:4567',
+      pageKey: getSessionKey(),
+      token,
+    } satisfies ExtensionMessage);
+
+    port.onMessage.addListener((msg: ExtensionMessage) => {
+      if (msg.type === 'AGENT_STATUS') {
+        setAgentStatus(msg.payload);
+        if (msg.payload.state === 'done') {
+          window.setTimeout(() => {
+            setAgentStatus((cur) => (cur?.updatedAt === msg.payload.updatedAt ? null : cur));
+          }, 4000);
+        }
+      } else if (msg.type === 'AGENT_ASK_USER') {
+        setAgentQuestion(msg.payload);
+      } else if (msg.type === 'AGENT_PROPOSE_VARIANTS') {
+        setAgentVariants(msg.payload);
+        setActiveVariantId(null);
+      } else if (msg.type === 'AGENT_HMR_CLEARED') {
+        if (autoClearOnHmr) {
+          handleRevertAll();
+          showToast('HMR landed — cleared temporary overrides');
+        } else {
+          setHmrPrompt(true);
+        }
+      } else if (msg.type === 'INSPECT_LIVE_ELEMENT_REQ') {
+        pendingInspectReqRef.current = msg.requestId;
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'REQUEST_LIVE_INSPECT',
+          requestId: msg.requestId,
+          vreId: msg.vreId,
+        });
+      } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+        if (!el) {
+          port.postMessage({
+            type: 'SNAPSHOT_RESULT',
+            requestId: msg.requestId,
+            dataUrl: null,
+            error: 'Element not found',
+          } satisfies ExtensionMessage);
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        captureCleanElementSnapshot({
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          bottom: rect.bottom,
+        }).then((res) => {
+          port.postMessage({
+            type: 'SNAPSHOT_RESULT',
+            requestId: msg.requestId,
+            dataUrl: res.dataUrl,
+            error: res.error,
+          } satisfies ExtensionMessage);
+        });
+      }
+    });
+
+    return () => {
+      studioPortRef.current = null;
+      port.disconnect();
+    };
+  }, [active, autoClearOnHmr]);
+
   // Dismiss context menu on any outside click
   useEffect(() => {
     if (!contextMenu) return;
@@ -734,6 +856,7 @@ const EditorApp: React.FC = () => {
           {showExport && (
             <ExportModal
               edits={edits}
+              beforeSnapshots={beforeSnapshotsRef.current}
               onImportSession={(imported) => {
                 commitEdits(() => imported);
                 rehydrateToBridge(imported);
@@ -742,6 +865,95 @@ const EditorApp: React.FC = () => {
               onRevertAll={handleRevertAll}
               onClose={() => setShowExport(false)}
             />
+          )}
+
+          <AgentCanvasWidgets
+            agentStatus={agentStatus}
+            agentQuestion={agentQuestion}
+            agentVariants={agentVariants}
+            activeVariantId={activeVariantId}
+            onReplyQuestion={(requestId, answer) => {
+              studioPortRef.current?.postMessage({
+                type: 'USER_REPLY_TO_AGENT',
+                requestId,
+                answer,
+              } satisfies ExtensionMessage);
+              setAgentQuestion(null);
+              showToast('Sent reply to agent');
+            }}
+            onPreviewVariant={(variant: AgentVariantOption) => {
+              if (!agentVariants) return;
+              setActiveVariantId(variant.id);
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'APPLY_OVERRIDES',
+                rules: [{ vreId: agentVariants.vreId, styles: variant.styles }],
+              });
+            }}
+            onAcceptVariant={(requestId, variant) => {
+              if (!agentVariants) return;
+              studioPortRef.current?.postMessage({
+                type: 'USER_ACCEPT_VARIANT',
+                requestId,
+                variantId: variant.id,
+                variant,
+              } satisfies ExtensionMessage);
+              setAgentVariants(null);
+              setActiveVariantId(null);
+              showToast(`Applied variant "${variant.label}"`);
+            }}
+            onDismissVariants={(requestId) => {
+              studioPortRef.current?.postMessage({
+                type: 'USER_ACCEPT_VARIANT',
+                requestId,
+                variantId: null,
+                variant: null,
+              } satisfies ExtensionMessage);
+              setAgentVariants(null);
+              setActiveVariantId(null);
+              rehydrateToBridge(edits);
+            }}
+          />
+
+          {hmrPrompt && (
+            <div className="morph-surface morph-enter pointer-events-auto fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-figma-green/50 bg-surface/95 px-3.5 py-1.5 text-[11px] text-ink shadow-2xl backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-figma-green" />
+              <span className="font-medium">Changes landed via HMR — clear temporary overrides?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleRevertAll();
+                  setHmrPrompt(false);
+                }}
+                className="rounded-full bg-figma-green px-2.5 py-0.5 text-[10px] font-semibold text-white hover:opacity-90"
+              >
+                Clear
+              </button>
+              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={autoClearOnHmr}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoClearOnHmr(next);
+                    try {
+                      localStorage.setItem('morph_auto_clear_hmr', next ? '1' : '0');
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  className="accent-figma-green"
+                />
+                Auto
+              </label>
+              <button
+                type="button"
+                onClick={() => setHmrPrompt(false)}
+                className="text-[10px] text-ink-subtle hover:text-ink"
+              >
+                Keep
+              </button>
+            </div>
           )}
         </>
       ) : (
@@ -1034,6 +1246,7 @@ const EditorApp: React.FC = () => {
           {showExport && (
             <ExportModal
               edits={edits}
+              beforeSnapshots={beforeSnapshotsRef.current}
               onImportSession={(imported) => {
                 commitEdits(() => imported);
                 rehydrateToBridge(imported);
@@ -1042,6 +1255,95 @@ const EditorApp: React.FC = () => {
               onRevertAll={handleRevertAll}
               onClose={() => setShowExport(false)}
             />
+          )}
+
+          <AgentCanvasWidgets
+            agentStatus={agentStatus}
+            agentQuestion={agentQuestion}
+            agentVariants={agentVariants}
+            activeVariantId={activeVariantId}
+            onReplyQuestion={(requestId, answer) => {
+              studioPortRef.current?.postMessage({
+                type: 'USER_REPLY_TO_AGENT',
+                requestId,
+                answer,
+              } satisfies ExtensionMessage);
+              setAgentQuestion(null);
+              showToast('Sent reply to agent');
+            }}
+            onPreviewVariant={(variant: AgentVariantOption) => {
+              if (!agentVariants) return;
+              setActiveVariantId(variant.id);
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'APPLY_OVERRIDES',
+                rules: [{ vreId: agentVariants.vreId, styles: variant.styles }],
+              });
+            }}
+            onAcceptVariant={(requestId, variant) => {
+              if (!agentVariants) return;
+              studioPortRef.current?.postMessage({
+                type: 'USER_ACCEPT_VARIANT',
+                requestId,
+                variantId: variant.id,
+                variant,
+              } satisfies ExtensionMessage);
+              setAgentVariants(null);
+              setActiveVariantId(null);
+              showToast(`Applied variant "${variant.label}"`);
+            }}
+            onDismissVariants={(requestId) => {
+              studioPortRef.current?.postMessage({
+                type: 'USER_ACCEPT_VARIANT',
+                requestId,
+                variantId: null,
+                variant: null,
+              } satisfies ExtensionMessage);
+              setAgentVariants(null);
+              setActiveVariantId(null);
+              rehydrateToBridge(edits);
+            }}
+          />
+
+          {hmrPrompt && (
+            <div className="morph-surface morph-enter pointer-events-auto fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-figma-green/50 bg-surface/95 px-3.5 py-1.5 text-[11px] text-ink shadow-2xl backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-figma-green" />
+              <span className="font-medium">Changes landed via HMR — clear temporary overrides?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleRevertAll();
+                  setHmrPrompt(false);
+                }}
+                className="rounded-full bg-figma-green px-2.5 py-0.5 text-[10px] font-semibold text-white hover:opacity-90"
+              >
+                Clear
+              </button>
+              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-ink-muted">
+                <input
+                  type="checkbox"
+                  checked={autoClearOnHmr}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setAutoClearOnHmr(next);
+                    try {
+                      localStorage.setItem('morph_auto_clear_hmr', next ? '1' : '0');
+                    } catch {
+                      // Ignore
+                    }
+                  }}
+                  className="accent-figma-green"
+                />
+                Auto
+              </label>
+              <button
+                type="button"
+                onClick={() => setHmrPrompt(false)}
+                className="text-[10px] text-ink-subtle hover:text-ink"
+              >
+                Keep
+              </button>
+            </div>
           )}
 
           {contextMenu && (

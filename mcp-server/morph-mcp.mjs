@@ -9,8 +9,54 @@ const PORT = Number(process.env.MORPH_PORT || 4567);
 const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
 /** @type {Map<string, any>} */
 const manifestQueue = new Map();
+/** @type {Map<string, import('net').Socket>} */
+const activeSockets = new Map();
+/** @type {Map<string, { resolve: (val: any) => void; timer: NodeJS.Timeout; progressTimer?: NodeJS.Timeout }>} */
+const pendingRpcRequests = new Map();
 let latestPageKey = null;
 let lastClearedAt = 0;
+
+function sendWsJson(pageKey, payload) {
+  const key = pageKey || latestPageKey;
+  const sock = (key && activeSockets.get(key)) || activeSockets.values().next().value;
+  if (!sock || sock.destroyed) return false;
+  sock.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(payload))));
+  return true;
+}
+
+function resolvePendingRpc(requestId, value) {
+  const entry = pendingRpcRequests.get(requestId);
+  if (!entry) return false;
+  clearTimeout(entry.timer);
+  if (entry.progressTimer) clearInterval(entry.progressTimer);
+  pendingRpcRequests.delete(requestId);
+  entry.resolve(value);
+  return true;
+}
+
+function requestFromBrowser(pageKey, msgType, payload, timeoutMs, fallbackValue, onProgress) {
+  const requestId = `rpc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  return new Promise((resolve) => {
+    const sent = sendWsJson(pageKey, { type: msgType, requestId, ...payload });
+    if (!sent) {
+      resolve({ timedOut: false, noSocket: true, data: fallbackValue });
+      return;
+    }
+    const progressTimer = onProgress
+      ? setInterval(() => onProgress(), 15000)
+      : undefined;
+    const timer = setTimeout(() => {
+      if (progressTimer) clearInterval(progressTimer);
+      pendingRpcRequests.delete(requestId);
+      resolve({ timedOut: true, data: fallbackValue });
+    }, timeoutMs);
+    pendingRpcRequests.set(requestId, {
+      resolve: (data) => resolve({ timedOut: false, data }),
+      timer,
+      progressTimer,
+    });
+  });
+}
 
 function getPageKey(manifest) {
   const rawUrl = manifest?.page_context?.url;
@@ -213,6 +259,23 @@ server.on('upgrade', (req, socket) => {
     ].join('\r\n')
   );
 
+  let socketPageKey = 'default';
+  try {
+    const u = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
+    socketPageKey = u.searchParams.get('pageKey') || 'default';
+  } catch {
+    socketPageKey = 'default';
+  }
+  activeSockets.set(socketPageKey, socket);
+
+  const cleanupSocket = () => {
+    if (activeSockets.get(socketPageKey) === socket) {
+      activeSockets.delete(socketPageKey);
+    }
+  };
+  socket.on('close', cleanupSocket);
+  socket.on('error', cleanupSocket);
+
   let buffer = Buffer.alloc(0);
   let fragmentedChunks = [];
   socket.on('data', (chunk) => {
@@ -225,6 +288,7 @@ server.on('upgrade', (req, socket) => {
       if (frame.opcode === 0x8) {
         socket.write(encodeWsFrame(0x8));
         socket.end();
+        cleanupSocket();
         return;
       }
       if (frame.opcode === 0x9) {
@@ -241,8 +305,23 @@ server.on('upgrade', (req, socket) => {
           fragmentedChunks = [];
           try {
             const parsed = JSON.parse(text);
-            const pageKey = storeManifest(parsed);
-            process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${pageKey} via WebSocket\n`);
+            if (parsed?.type === 'REGISTER_STUDIO' && typeof parsed.pageKey === 'string') {
+              cleanupSocket();
+              socketPageKey = parsed.pageKey;
+              activeSockets.set(socketPageKey, socket);
+              if (!latestPageKey) latestPageKey = socketPageKey;
+              process.stderr.write(`[morph-mcp] Studio WS registered for ${socketPageKey}\n`);
+            } else if (
+              parsed?.type === 'USER_REPLY' ||
+              parsed?.type === 'VARIANT_ACCEPTED' ||
+              parsed?.type === 'LIVE_INSPECT_RESULT' ||
+              parsed?.type === 'SNAPSHOT_RESULT'
+            ) {
+              resolvePendingRpc(parsed.requestId, parsed);
+            } else {
+              const pageKey = storeManifest(parsed);
+              process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${pageKey} via WebSocket\n`);
+            }
           } catch {
             // Ignore malformed JSON payload
           }
@@ -263,7 +342,7 @@ function sendRpc(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
 
-rl.on('line', (line) => {
+rl.on('line', async (line) => {
   if (!line.trim()) return;
   let req;
   try {
@@ -325,11 +404,103 @@ rl.on('line', (line) => {
               },
             },
           },
+          {
+            name: 'report_agent_status',
+            description: 'Show a live Ghost Halo and multiplayer status tag on a React component in the user browser while reading or editing it.',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId', 'state'],
+              properties: {
+                vreId: { type: 'string', description: 'Target element data-vre-id (e.g. vre-3).' },
+                state: { type: 'string', enum: ['reading', 'editing', 'done', 'error'] },
+                message: { type: 'string', description: 'Short status label (e.g. "Editing PricingCard.tsx:34").' },
+                pageKey: { type: 'string', description: 'Optional origin + pathname key.' },
+              },
+            },
+          },
+          {
+            name: 'ask_user_on_element',
+            description: 'Drop a spatial clarifying question bubble directly onto a live DOM element in the browser and wait for the user click/text reply.',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId', 'question'],
+              properties: {
+                vreId: { type: 'string' },
+                question: { type: 'string' },
+                options: { type: 'array', items: { type: 'string' }, description: 'Clickable quick-reply chips.' },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'propose_style_variants',
+            description: 'Push 2-3 live CSS/Tailwind A/B variants onto an element in the browser and wait until the user clicks Apply on the winner.',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId', 'variants'],
+              properties: {
+                vreId: { type: 'string' },
+                prompt: { type: 'string' },
+                variants: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['id', 'label', 'styles'],
+                    properties: {
+                      id: { type: 'string' },
+                      label: { type: 'string' },
+                      tailwindClasses: { type: 'string' },
+                      styles: { type: 'object' },
+                    },
+                  },
+                },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'inspect_live_element',
+            description: 'Query fresh computedBox, overflow clipping state, and textContent from the live browser element after HMR.',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId'],
+              properties: {
+                vreId: { type: 'string' },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'capture_element_snapshot',
+            description: 'Capture a fresh HUD-free cropped JPEG snapshot of a live element (falls back to computed telemetry if tab is unfocused).',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId'],
+              properties: {
+                vreId: { type: 'string' },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
         ],
       },
     });
   } else if (method === 'tools/call') {
     const name = params?.name;
+    const pushImageBlock = (content, label, dataUrl) => {
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        const commaIdx = dataUrl.indexOf(',');
+        if (commaIdx > 0) {
+          const mimeMatch = dataUrl.slice(5, commaIdx).split(';')[0];
+          content.push({ type: 'text', text: label });
+          content.push({
+            type: 'image',
+            data: dataUrl.slice(commaIdx + 1),
+            mimeType: mimeMatch || 'image/jpeg',
+          });
+        }
+      }
+    };
     if (name === 'get_ui_edits') {
       const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
       const manifest = requestedKey
@@ -344,23 +515,17 @@ rl.on('line', (line) => {
         const payload = queuedKeys.length > 1 && !requestedKey ? { active: rest, queued_pages: queuedKeys } : rest;
         content.push({ type: 'text', text: JSON.stringify(payload, null, 2) });
         if (screenshots && typeof screenshots === 'object') {
-          for (const [editId, dataUrl] of Object.entries(screenshots)) {
-            if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
-              const commaIdx = dataUrl.indexOf(',');
-              if (commaIdx > 0) {
-                const mimeMatch = dataUrl.slice(5, commaIdx).split(';')[0];
-                content.push({ type: 'text', text: `Element screenshot for ${editId}:` });
-                content.push({
-                  type: 'image',
-                  data: dataUrl.slice(commaIdx + 1),
-                  mimeType: mimeMatch || 'image/jpeg',
-                });
-              }
+          for (const [editId, entry] of Object.entries(screenshots)) {
+            if (typeof entry === 'string') {
+              pushImageBlock(content, `Element screenshot for ${editId}:`, entry);
+            } else if (entry && typeof entry === 'object') {
+              if (entry.before) pushImageBlock(content, `Before edit (${editId}):`, entry.before);
+              if (entry.after) pushImageBlock(content, `After edit (${editId}):`, entry.after);
             }
           }
         }
       } else {
-        content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push MCP" or "WS Bridge" in Morph.' });
+        content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push" in Morph.' });
       }
       sendRpc({ jsonrpc: '2.0', id, result: { content } });
     } else if (name === 'clear_ui_edits') {
@@ -375,6 +540,7 @@ rl.on('line', (line) => {
         latestPageKey = null;
       }
       lastClearedAt = Date.now();
+      sendWsJson(requestedKey, { type: 'AGENT_HMR_CLEARED', pageKey: requestedKey || latestPageKey || 'default' });
       sendRpc({
         jsonrpc: '2.0',
         id,
@@ -387,6 +553,121 @@ rl.on('line', (line) => {
           ],
         },
       });
+    } else if (name === 'report_agent_status') {
+      const args = params?.arguments || {};
+      const ok = sendWsJson(args.pageKey, {
+        type: 'AGENT_STATUS',
+        payload: {
+          vreId: String(args.vreId || ''),
+          state: args.state || 'reading',
+          message: args.message ? String(args.message) : undefined,
+          updatedAt: Date.now(),
+        },
+      });
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: ok ? `Updated Ghost Halo (${args.state}) on ${args.vreId}.` : 'No active Morph browser studio WebSocket connected.' }],
+        },
+      });
+    } else if (name === 'ask_user_on_element') {
+      const args = params?.arguments || {};
+      const progressToken = params?._meta?.progressToken;
+      const res = await requestFromBrowser(
+        args.pageKey,
+        'ASK_USER',
+        {
+          vreId: String(args.vreId || ''),
+          question: String(args.question || ''),
+          options: Array.isArray(args.options) ? args.options.map(String) : [],
+        },
+        90000,
+        { answer: 'No reply yet — ask in chat or retry.' },
+        () => {
+          if (progressToken !== undefined) {
+            sendRpc({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: 1, total: 2 } });
+          }
+        }
+      );
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: res.noSocket ? 'No active Morph studio tab connected — ask in chat.' : String(res.data?.answer ?? 'No reply yet — ask in chat or retry.') }],
+        },
+      });
+    } else if (name === 'propose_style_variants') {
+      const args = params?.arguments || {};
+      const res = await requestFromBrowser(
+        args.pageKey,
+        'AGENT_VARIANTS',
+        {
+          vreId: String(args.vreId || ''),
+          prompt: args.prompt ? String(args.prompt) : undefined,
+          variants: Array.isArray(args.variants) ? args.variants : [],
+        },
+        90000,
+        { variantId: null, variant: null }
+      );
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: res.data?.variant
+                ? `User accepted variant "${res.data.variant.label}": ${JSON.stringify(res.data.variant)}`
+                : 'Variant proposal dismissed or timed out without selection.',
+            },
+          ],
+        },
+      });
+    } else if (name === 'inspect_live_element') {
+      const args = params?.arguments || {};
+      const res = await requestFromBrowser(
+        args.pageKey,
+        'INSPECT_ELEMENT',
+        { vreId: String(args.vreId || '') },
+        10000,
+        null
+      );
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: res.data?.payload
+                ? JSON.stringify(res.data.payload, null, 2)
+                : 'Element not found or no active Morph tab connected.',
+            },
+          ],
+        },
+      });
+    } else if (name === 'capture_element_snapshot') {
+      const args = params?.arguments || {};
+      const res = await requestFromBrowser(
+        args.pageKey,
+        'CAPTURE_ELEMENT',
+        { vreId: String(args.vreId || '') },
+        15000,
+        null
+      );
+      const content = [];
+      if (res.data?.dataUrl) {
+        pushImageBlock(content, `Live HUD-free snapshot for ${args.vreId}:`, res.data.dataUrl);
+      } else {
+        content.push({
+          type: 'text',
+          text: res.data?.fallback
+            ? `Snapshot unavailable (${res.data.error || 'tab unfocused'}). Live computed telemetry:\n${JSON.stringify(res.data.fallback, null, 2)}`
+            : `Snapshot unavailable (${res.data?.error || 'no active studio tab'}).`,
+        });
+      }
+      sendRpc({ jsonrpc: '2.0', id, result: { content } });
     } else if (name === 'apply_simple_patch') {
       const args = params?.arguments || {};
       const cwd = path.resolve(process.cwd());

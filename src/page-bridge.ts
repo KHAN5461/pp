@@ -843,6 +843,28 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       }
       break;
     }
+    case 'REQUEST_LIVE_INSPECT': {
+      const el =
+        vreIdToElement.get(msg.vreId) ||
+        document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'LIVE_INSPECT_RESULT',
+        requestId: msg.requestId,
+        payload: el
+          ? {
+              vreId: msg.vreId,
+              computedBox: computeBox(el),
+              overflow: {
+                horizontal: el.scrollWidth > el.clientWidth + 1,
+                vertical: el.scrollHeight > el.clientHeight + 1,
+              },
+              textContent: el.childElementCount === 0 ? (el.textContent ?? null) : null,
+            }
+          : null,
+      });
+      break;
+    }
     case 'REQUEST_DESIGN_TOKENS': {
       postToContent({
         source: 'morph-page-bridge',
