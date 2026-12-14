@@ -500,7 +500,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
       {!collapsed && (
         <>
-          <div className="flex items-center justify-center border-b border-surface-border px-2 py-1 sm:hidden">
+          <div className="flex items-center justify-center border-b border-surface-border px-2 py-1">
             <ModeSwitcher mode={studioMode} onChangeMode={onChangeStudioMode} compact />
           </div>
           {studioMode === 'dev' ? (

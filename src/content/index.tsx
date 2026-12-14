@@ -29,7 +29,6 @@ import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMa
 import { captureCleanElementSnapshot, captureHudFreeTab } from './utils/snapshot';
 import { CanvasOverlay } from './components/CanvasOverlay';
 import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
-import { ModeSwitcher } from './components/ModeSwitcher';
 import { SketchLayer } from './components/SketchLayer';
 import { InspectorDock } from './components/InspectorDock';
 import { KeyframeDrawer } from './components/KeyframeDrawer';
@@ -1133,16 +1132,6 @@ const EditorApp: React.FC = () => {
         </>
       ) : (
         <>
-          <ModeSwitcher
-            mode={studioMode}
-            onChangeMode={(m) => {
-              setStudioMode(m);
-              if (m !== 'annotate') setSketchMode(false);
-              if (m === 'motion' && selectedNode) setShowTimeline(true);
-              showToast(`${m.toUpperCase()} Mode`);
-            }}
-          />
-
           <SketchLayer
             active={sketchMode}
             strokes={edits.flatMap((e) => e.sketchStrokes ?? [])}
