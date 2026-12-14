@@ -6,7 +6,10 @@ import type {
   HierarchyNode,
   KeyframeStop,
   OverflowCulprit,
+  PageSkeleton,
+  PageSkeletonNode,
   PageToContentMessage,
+  PointerEffect,
   RuntimeErrorEntry,
   SiblingGuide,
   SourceLocation,
@@ -48,6 +51,7 @@ const elementToVreId = new WeakMap<HTMLElement, string>();
 const vreIdToElement = new Map<string, HTMLElement>();
 const originalTextMap = new Map<string, string>();
 const scrubAnimationMap = new Map<string, { anim: Animation; sig: string }>();
+const pointerEffectControllers = new Map<string, AbortController>();
 const recentErrors: RuntimeErrorEntry[] = [];
 let renderFlashObserver: MutationObserver | null = null;
 let renderFlashEnabled = false;
@@ -824,6 +828,12 @@ function revertAll(): void {
   if (wfEl) wfEl.remove();
   const vpEl = document.getElementById(VIEWPORT_STYLE_ID);
   if (vpEl) vpEl.remove();
+  const pushEl = document.getElementById(PUSH_CANVAS_STYLE_ID);
+  if (pushEl) pushEl.remove();
+  for (const ac of pointerEffectControllers.values()) {
+    ac.abort();
+  }
+  pointerEffectControllers.clear();
   document.querySelectorAll('[data-vre-clone="true"]').forEach((node) => node.remove());
   for (const [vreId, origText] of originalTextMap.entries()) {
     const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
@@ -984,6 +994,23 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       postToContent({ source: 'morph-page-bridge', type: 'RUNTIME_ERRORS', errors: recentErrors.slice() });
       break;
     }
+    case 'SET_POINTER_EFFECT': {
+      setPointerEffect(msg.vreId, msg.effect);
+      break;
+    }
+    case 'PREVIEW_STAGGER': {
+      previewStagger(msg.vreId, msg.delayMs, msg.direction, msg.keyframes, msg.duration, msg.easing);
+      break;
+    }
+    case 'EXTRACT_PAGE_SKELETON': {
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'PAGE_SKELETON',
+        requestId: msg.requestId,
+        skeleton: extractPageSkeleton(),
+      });
+      break;
+    }
     case 'APPLY_OVERRIDES':
       applyOverrides(msg.rules);
       break;
@@ -1081,6 +1108,132 @@ function setRenderFlash(enabled: boolean): void {
       characterData: true,
     });
   }
+}
+
+function setPointerEffect(vreId: string, effect: PointerEffect): void {
+  const existing = pointerEffectControllers.get(vreId);
+  if (existing) {
+    existing.abort();
+    pointerEffectControllers.delete(vreId);
+  }
+  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el || effect === 'none') {
+    if (el) {
+      el.style.transform = '';
+      el.style.backgroundImage = '';
+    }
+    return;
+  }
+
+  const ac = new AbortController();
+  pointerEffectControllers.set(vreId, ac);
+  const prevTransition = el.style.transition;
+  el.style.transition = 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)';
+
+  el.addEventListener(
+    'mousemove',
+    (e: MouseEvent) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      const nx = (e.clientX - r.left) / r.width - 0.5;
+      const ny = (e.clientY - r.top) / r.height - 0.5;
+      if (effect === 'tilt-3d') {
+        el.style.transform = `perspective(800px) rotateX(${(-ny * 14).toFixed(2)}deg) rotateY(${(nx * 14).toFixed(2)}deg) scale(1.02)`;
+      } else if (effect === 'magnetic') {
+        el.style.transform = `translate(${(nx * 18).toFixed(1)}px, ${(ny * 18).toFixed(1)}px)`;
+      } else if (effect === 'spotlight') {
+        const px = ((e.clientX - r.left) / r.width) * 100;
+        const py = ((e.clientY - r.top) / r.height) * 100;
+        el.style.backgroundImage = `radial-gradient(240px circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(99, 102, 241, 0.22), transparent 70%)`;
+      }
+    },
+    { signal: ac.signal }
+  );
+
+  el.addEventListener(
+    'mouseleave',
+    () => {
+      el.style.transform = '';
+      if (effect === 'spotlight') el.style.backgroundImage = '';
+    },
+    { signal: ac.signal }
+  );
+
+  ac.signal.addEventListener('abort', () => {
+    el.style.transform = '';
+    el.style.transition = prevTransition;
+    if (effect === 'spotlight') el.style.backgroundImage = '';
+  });
+}
+
+function previewStagger(
+  vreId: string,
+  delayMs: number,
+  direction: 'first-to-last' | 'center-out' | 'random',
+  keyframes: KeyframeStop[],
+  duration: number,
+  easing: string
+): void {
+  const parent = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!parent || keyframes.length < 2) return;
+  const children = Array.from(parent.children).filter(
+    (c): c is HTMLElement => c instanceof HTMLElement && c.id !== HOST_ELEMENT_ID
+  );
+  if (children.length === 0) return;
+
+  const frames = toWaapiFrames(keyframes);
+  const mid = (children.length - 1) / 2;
+  children.forEach((child, idx) => {
+    let order = idx;
+    if (direction === 'center-out') order = Math.abs(idx - mid);
+    else if (direction === 'random') order = Math.random() * children.length;
+    child.animate(frames, {
+      duration,
+      delay: Math.round(order * delayMs),
+      easing,
+      fill: 'none',
+    });
+  });
+}
+
+function extractPageSkeleton(): PageSkeleton {
+  const nodes: PageSkeletonNode[] = [];
+  const candidates = document.querySelectorAll<HTMLElement>(
+    'header, nav, main, section, footer, article, aside, h1, h2, [class*="grid"], [class*="card"]'
+  );
+  let overflowCount = 0;
+  for (let i = 0; i < candidates.length && nodes.length < 50; i++) {
+    const el = candidates[i];
+    if (el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (el.scrollWidth > el.clientWidth + 2) overflowCount += 1;
+    const cs = getComputedStyle(el);
+    const fiber = findFiberFromElement(el);
+    let owner: ReactFiberLike | null = fiber;
+    while (owner && isInternalWrapper(owner.type)) {
+      owner = owner.return ?? null;
+    }
+    nodes.push({
+      vreId: getOrAssignVreId(el),
+      tag: el.tagName.toLowerCase(),
+      componentName: owner ? getComponentName(owner) : el.tagName.toLowerCase(),
+      display: cs.display,
+      childCount: el.childElementCount,
+      fontSize: cs.fontSize,
+      rect: { top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) },
+    });
+  }
+  const h1 = document.querySelector('h1');
+  const h1Size = h1 ? parseFloat(getComputedStyle(h1).fontSize) : 32;
+  const bodySize = parseFloat(getComputedStyle(document.body).fontSize) || 16;
+  return {
+    url: window.location.href,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    h1BodyRatio: Number((h1Size / Math.max(1, bodySize)).toFixed(2)),
+    overflowCount,
+    nodes,
+  };
 }
 
 function harvestDesignTokens(): DesignToken[] {

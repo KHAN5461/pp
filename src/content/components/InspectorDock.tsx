@@ -46,6 +46,8 @@ import type {
   DesignToken,
   EditSession,
   FiberNodeInfo,
+  LayoutProposal,
+  PageSkeleton,
   RuntimeErrorEntry,
   StudioMode,
 } from '../../types/editor';
@@ -84,6 +86,14 @@ interface InspectorDockProps {
   onAddCategorizedComment: (text: string, category: CommentCategory) => void;
   onRemoveAnyComment: (vreId: string, commentId: string) => void;
   onCopyMarkdownBundle: () => void;
+  pageSkeleton: PageSkeleton | null;
+  layoutProposals: LayoutProposal[];
+  activeProposalId: string | null;
+  analyzingLayout: boolean;
+  onAnalyzePage: () => void;
+  onPreviewProposal: (proposal: LayoutProposal) => void;
+  onResetProposalPreview: () => void;
+  onApplyProposal: (proposal: LayoutProposal) => void;
   onOpenExport: () => void;
   onChangeDockSide: (side: 'left' | 'center' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
@@ -194,6 +204,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onAddCategorizedComment,
   onRemoveAnyComment,
   onCopyMarkdownBundle,
+  pageSkeleton,
+  layoutProposals,
+  activeProposalId,
+  analyzingLayout,
+  onAnalyzePage,
+  onPreviewProposal,
+  onResetProposalPreview,
+  onApplyProposal,
   onOpenExport,
   onChangeDockSide,
   onStyleChange,
@@ -525,7 +543,17 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             </div>
           ) : studioMode === 'ai' ? (
             <div className="flex-1 overflow-y-auto">
-              <AiLayoutPanel onOpenExport={onOpenExport} />
+              <AiLayoutPanel
+                skeleton={pageSkeleton}
+                proposals={layoutProposals}
+                activeProposalId={activeProposalId}
+                analyzing={analyzingLayout}
+                onAnalyzePage={onAnalyzePage}
+                onPreviewProposal={onPreviewProposal}
+                onResetPreview={onResetProposalPreview}
+                onApplyProposal={onApplyProposal}
+                onOpenExport={onOpenExport}
+              />
             </div>
           ) : (
           <>

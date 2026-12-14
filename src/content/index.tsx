@@ -12,17 +12,21 @@ import type {
   EditSession,
   ExtensionMessage,
   FiberNodeInfo,
+  LayoutProposal,
   LayoutReorder,
   MotionSpec,
   OverflowCulprit,
+  PageSkeleton,
   PageToContentMessage,
+  PointerEffect,
   RuntimeErrorEntry,
   SketchStroke,
+  StaggerConfig,
   StudioMode,
   ZIndexBadge,
 } from '../types/editor';
 import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMapper';
-import { captureCleanElementSnapshot } from './utils/snapshot';
+import { captureCleanElementSnapshot, captureHudFreeTab } from './utils/snapshot';
 import { CanvasOverlay } from './components/CanvasOverlay';
 import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
 import { ModeSwitcher } from './components/ModeSwitcher';
@@ -88,6 +92,10 @@ const EditorApp: React.FC = () => {
   const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
   const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
+  const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
+  const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
+  const [analyzingLayout, setAnalyzingLayout] = useState(false);
   const [commentPinMode, setCommentPinMode] = useState(false);
   const commentPinModeRef = useRef(false);
   commentPinModeRef.current = commentPinMode;
@@ -284,6 +292,28 @@ const EditorApp: React.FC = () => {
           break;
         case 'RUNTIME_ERRORS':
           setRuntimeErrors(msg.errors);
+          break;
+        case 'PAGE_SKELETON':
+          setPageSkeleton(msg.skeleton);
+          setAnalyzingLayout(false);
+          captureHudFreeTab().then((cap) => {
+            if (msg.requestId) {
+              studioPortRef.current?.postMessage({
+                type: 'PAGE_SKELETON_RESULT',
+                requestId: msg.requestId,
+                skeleton: msg.skeleton,
+                screenshot: cap.dataUrl,
+              } satisfies ExtensionMessage);
+            } else {
+              studioPortRef.current?.postMessage({
+                type: 'PUSH_PAGE_SKELETON',
+                pageKey: getSessionKey(),
+                skeleton: msg.skeleton,
+                screenshot: cap.dataUrl,
+              } satisfies ExtensionMessage);
+            }
+          });
+          showToast(`Extracted ${msg.skeleton.nodes.length} structural landmarks`);
           break;
         case 'ASSET_EXTRACT_RESULT':
           if (msg.content) {
@@ -861,6 +891,12 @@ const EditorApp: React.FC = () => {
             error: res.error,
           } satisfies ExtensionMessage);
         });
+      } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
+        postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
+      } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
+        setLayoutProposals(msg.proposals);
+        setStudioMode('ai');
+        showToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
       }
     });
 
@@ -1232,6 +1268,33 @@ const EditorApp: React.FC = () => {
               navigator.clipboard.writeText(lines.join('\n'));
               showToast('Copied Markdown PR bundle');
             }}
+            pageSkeleton={pageSkeleton}
+            layoutProposals={layoutProposals}
+            activeProposalId={activeProposalId}
+            analyzingLayout={analyzingLayout}
+            onAnalyzePage={() => {
+              setAnalyzingLayout(true);
+              postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON' });
+            }}
+            onPreviewProposal={(proposal) => {
+              setActiveProposalId(proposal.id);
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'APPLY_OVERRIDES',
+                rules: proposal.livePreviewPatches,
+              });
+              showToast(`Previewing "${proposal.title}"`);
+            }}
+            onResetProposalPreview={() => {
+              setActiveProposalId(null);
+              rehydrateToBridge(edits);
+              showToast('Restored original layout');
+            }}
+            onApplyProposal={(proposal) => {
+              setActiveProposalId(null);
+              showToast(`Applied "${proposal.title}" — push to IDE to commit`);
+              setShowExport(true);
+            }}
             onOpenExport={() => setShowExport(true)}
             onChangeDockSide={setDockSide}
             onStyleChange={handleStyleChange}
@@ -1410,6 +1473,26 @@ const EditorApp: React.FC = () => {
                 setIsRecordingKeyframes((r) => !r);
                 showToast(!isRecordingKeyframes ? 'Auto-Key Recording ON' : 'Auto-Key Recording OFF');
               }}
+              onSetPointerEffect={(effect: PointerEffect) =>
+                postToBridge({
+                  source: 'morph-content-script',
+                  type: 'SET_POINTER_EFFECT',
+                  vreId: selectedNode.vreId,
+                  effect,
+                })
+              }
+              onPreviewStagger={(stagger: StaggerConfig, spec: MotionSpec) =>
+                postToBridge({
+                  source: 'morph-content-script',
+                  type: 'PREVIEW_STAGGER',
+                  vreId: selectedNode.vreId,
+                  delayMs: stagger.delayMs,
+                  direction: stagger.direction,
+                  keyframes: spec.keyframes,
+                  duration: spec.duration_ms,
+                  easing: spec.easing,
+                })
+              }
               onToggleLiveScroll={() => {
                 const next = !liveScrollPreview;
                 setLiveScrollPreview(next);

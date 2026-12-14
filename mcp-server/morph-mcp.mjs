@@ -9,6 +9,8 @@ const PORT = Number(process.env.MORPH_PORT || 4567);
 const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
 /** @type {Map<string, any>} */
 const manifestQueue = new Map();
+/** @type {Map<string, any>} */
+const skeletonQueue = new Map();
 /** @type {Map<string, import('net').Socket>} */
 const activeSockets = new Map();
 /** @type {Map<string, { resolve: (val: any) => void; timer: NodeJS.Timeout; progressTimer?: NodeJS.Timeout }>} */
@@ -315,9 +317,17 @@ server.on('upgrade', (req, socket) => {
               parsed?.type === 'USER_REPLY' ||
               parsed?.type === 'VARIANT_ACCEPTED' ||
               parsed?.type === 'LIVE_INSPECT_RESULT' ||
-              parsed?.type === 'SNAPSHOT_RESULT'
+              parsed?.type === 'SNAPSHOT_RESULT' ||
+              parsed?.type === 'PAGE_SKELETON_RESULT'
             ) {
               resolvePendingRpc(parsed.requestId, parsed);
+            } else if (parsed?.type === 'PUSH_PAGE_SKELETON') {
+              skeletonQueue.set(parsed.pageKey || socketPageKey, {
+                skeleton: parsed.skeleton,
+                screenshot: parsed.screenshot || null,
+                received_at: new Date().toISOString(),
+              });
+              process.stderr.write(`[morph-mcp] Received Page Skeleton for ${parsed.pageKey || socketPageKey}\n`);
             } else {
               const pageKey = storeManifest(parsed);
               process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${pageKey} via WebSocket\n`);
@@ -482,6 +492,28 @@ rl.on('line', async (line) => {
               },
             },
           },
+          {
+            name: 'get_page_skeleton',
+            description: 'Fetch the Semantic DOM Skeleton (with pre-assigned vreIds) and HUD-free viewport screenshot for AI layout analysis.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'propose_layout_upgrades',
+            description: 'Push 2-4 structured AI layout upgrade proposals (with livePreviewPatches) to the Morph AI Layout drawer.',
+            inputSchema: {
+              type: 'object',
+              required: ['proposals'],
+              properties: {
+                proposals: { type: 'array', items: { type: 'object' } },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
         ],
       },
     });
@@ -528,6 +560,33 @@ rl.on('line', async (line) => {
         content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push" in Morph.' });
       }
       sendRpc({ jsonrpc: '2.0', id, result: { content } });
+    } else if (name === 'get_page_skeleton') {
+      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : latestPageKey;
+      const res = await requestFromBrowser(requestedKey, 'GET_PAGE_SKELETON', {}, 10000, null);
+      const cached = requestedKey ? skeletonQueue.get(requestedKey) : skeletonQueue.values().next().value;
+      const skeleton = res.data?.skeleton || cached?.skeleton;
+      const screenshot = res.data?.screenshot || cached?.screenshot;
+      const content = [];
+      if (skeleton) {
+        content.push({ type: 'text', text: JSON.stringify(skeleton, null, 2) });
+        if (screenshot) pushImageBlock(content, 'Viewport screenshot:', screenshot);
+      } else {
+        content.push({ type: 'text', text: 'No page skeleton available. Click "Analyze Page" in Morph AI Layout Mode.' });
+      }
+      sendRpc({ jsonrpc: '2.0', id, result: { content } });
+    } else if (name === 'propose_layout_upgrades') {
+      const args = params?.arguments || {};
+      const ok = sendWsJson(args.pageKey, {
+        type: 'PROPOSE_LAYOUT_UPGRADES',
+        proposals: Array.isArray(args.proposals) ? args.proposals : [],
+      });
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: ok ? `Sent ${args.proposals?.length ?? 0} layout proposal(s) to Morph AI Layout panel.` : 'No active Morph studio WebSocket connected.' }],
+        },
+      });
     } else if (name === 'clear_ui_edits') {
       const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
       if (requestedKey) {
@@ -668,6 +727,33 @@ rl.on('line', async (line) => {
         });
       }
       sendRpc({ jsonrpc: '2.0', id, result: { content } });
+    } else if (name === 'get_page_skeleton') {
+      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : latestPageKey;
+      const res = await requestFromBrowser(requestedKey, 'GET_PAGE_SKELETON', {}, 10000, null);
+      const cached = requestedKey ? skeletonQueue.get(requestedKey) : skeletonQueue.values().next().value;
+      const skeleton = res.data?.skeleton || cached?.skeleton;
+      const screenshot = res.data?.screenshot || cached?.screenshot;
+      const content = [];
+      if (skeleton) {
+        content.push({ type: 'text', text: JSON.stringify(skeleton, null, 2) });
+        if (screenshot) pushImageBlock(content, 'Viewport screenshot:', screenshot);
+      } else {
+        content.push({ type: 'text', text: 'No page skeleton available. Click "Analyze Page" in Morph AI Layout Mode.' });
+      }
+      sendRpc({ jsonrpc: '2.0', id, result: { content } });
+    } else if (name === 'propose_layout_upgrades') {
+      const args = params?.arguments || {};
+      const ok = sendWsJson(args.pageKey, {
+        type: 'PROPOSE_LAYOUT_UPGRADES',
+        proposals: Array.isArray(args.proposals) ? args.proposals : [],
+      });
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: ok ? `Sent ${args.proposals?.length ?? 0} layout proposal(s) to Morph AI Layout panel.` : 'No active Morph studio WebSocket connected.' }],
+        },
+      });
     } else if (name === 'apply_simple_patch') {
       const args = params?.arguments || {};
       const cwd = path.resolve(process.cwd());

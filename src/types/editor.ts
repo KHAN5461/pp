@@ -113,15 +113,59 @@ export interface ScrollConfig {
   scrub: boolean;
 }
 
+export interface SpringConfig {
+  enabled: boolean;
+  stiffness: number;
+  damping: number;
+  mass: number;
+}
+
+export interface StaggerConfig {
+  delayMs: number;
+  direction: 'first-to-last' | 'center-out' | 'random';
+}
+
+export type PointerEffect = 'none' | 'tilt-3d' | 'magnetic' | 'spotlight';
+
 export interface MotionSpec {
   trigger: MotionTrigger;
   duration_ms: number;
   delay_ms: number;
   easing: string;
+  spring?: SpringConfig;
+  stagger?: StaggerConfig;
+  pointerEffect?: PointerEffect;
   keyframes: KeyframeStop[];
   scrollConfig?: ScrollConfig;
   framer_motion_hint: string;
   css_scroll_hint?: string;
+}
+
+export interface PageSkeletonNode {
+  vreId: string;
+  tag: string;
+  componentName: string;
+  display: string;
+  childCount: number;
+  fontSize: string;
+  rect: { top: number; left: number; width: number; height: number };
+}
+
+export interface PageSkeleton {
+  url: string;
+  viewport: { width: number; height: number };
+  h1BodyRatio: number;
+  overflowCount: number;
+  nodes: PageSkeletonNode[];
+}
+
+export interface LayoutProposal {
+  id: string;
+  title: string;
+  rationale: string;
+  impactTags: string[];
+  livePreviewPatches: Array<{ vreId: string; styles: Record<string, string> }>;
+  codeIntent: string;
 }
 
 export interface EditTarget {
@@ -292,7 +336,8 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null }
   | { source: 'morph-page-bridge'; type: 'LAYOUT_DEBUG_OVERLAYS'; zIndices: ZIndexBadge[]; overflows: OverflowCulprit[] }
   | { source: 'morph-page-bridge'; type: 'RUNTIME_ERRORS'; errors: RuntimeErrorEntry[] }
-  | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null };
+  | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
+  | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
@@ -304,6 +349,9 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_PUSH_CANVAS'; enabled: boolean; side: 'left' | 'right' | 'center'; widthPx: number }
   | { source: 'morph-content-script'; type: 'EXTRACT_ASSET'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_RUNTIME_ERRORS' }
+  | { source: 'morph-content-script'; type: 'SET_POINTER_EFFECT'; vreId: string; effect: PointerEffect }
+  | { source: 'morph-content-script'; type: 'PREVIEW_STAGGER'; vreId: string; delayMs: number; direction: 'first-to-last' | 'center-out' | 'random'; keyframes: KeyframeStop[]; duration: number; easing: string }
+  | { source: 'morph-content-script'; type: 'EXTRACT_PAGE_SKELETON'; requestId?: string }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
@@ -340,4 +388,8 @@ export type ExtensionMessage =
   | { type: 'USER_REPLY_TO_AGENT'; requestId: string; answer: string }
   | { type: 'USER_ACCEPT_VARIANT'; requestId: string; variantId: string | null; variant: AgentVariantOption | null }
   | { type: 'LIVE_INSPECT_RESULT'; requestId: string; payload: LiveInspectPayload | null }
-  | { type: 'SNAPSHOT_RESULT'; requestId: string; dataUrl: string | null; fallback?: LiveInspectPayload | null; error?: string };
+  | { type: 'SNAPSHOT_RESULT'; requestId: string; dataUrl: string | null; fallback?: LiveInspectPayload | null; error?: string }
+  | { type: 'GET_PAGE_SKELETON_REQ'; requestId: string }
+  | { type: 'PAGE_SKELETON_RESULT'; requestId: string; skeleton: PageSkeleton; screenshot?: string | null }
+  | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
+  | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };

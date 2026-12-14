@@ -3,6 +3,7 @@ import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '.
 import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
 import { getContrastRatio } from '../contrast';
 import { computeAnyToAnyRedlines } from '../geometry';
+import { sampleSpringCurve } from '../spring';
 import type { ComputedBox, EditSession } from '../../types/editor';
 
 const mockBox: ComputedBox = {
@@ -207,5 +208,30 @@ describe('jsonCompiler', () => {
     const nested = computeAnyToAnyRedlines(cardA, innerBtn);
     expect(nested.every((s) => s.kind === 'inset' && s.distance > 0)).toBe(true);
     expect(nested.some((s) => s.distance === 24)).toBe(true);
+  });
+
+  it('samples spring ODE dynamically and emits Framer Motion spring hint', () => {
+    const stiff = sampleSpringCurve(280, 24, 1);
+    const bouncy = sampleSpringCurve(180, 8, 1);
+    expect(stiff.durationMs).toBeGreaterThan(150);
+    expect(bouncy.durationMs).toBeGreaterThan(stiff.durationMs);
+    expect(bouncy.samples[bouncy.samples.length - 1].value).toBe(1);
+
+    const springHint = buildFramerMotionHint({
+      trigger: 'onHover',
+      duration_ms: stiff.durationMs,
+      delay_ms: 0,
+      easing: 'linear',
+      spring: { enabled: true, stiffness: 280, damping: 24, mass: 1 },
+      pointerEffect: 'tilt-3d',
+      keyframes: [
+        { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1 },
+        { offset: 1, translateX: 0, translateY: -6, scale: 1.02, rotate: 0, opacity: 1 },
+      ],
+      framer_motion_hint: '',
+    });
+    expect(springHint).toContain('type: "spring"');
+    expect(springHint).toContain('stiffness: 280');
+    expect(springHint).toContain('Pointer: tilt-3d');
   });
 });

@@ -52,7 +52,17 @@ export function buildFramerMotionHint(motion: MotionSpec): string {
   const easeStr = preset ? preset.framerEase : `"${motion.easing}"`;
   const durationSec = Number((motion.duration_ms / 1000).toFixed(2));
   const delayPart = motion.delay_ms > 0 ? `, delay: ${Number((motion.delay_ms / 1000).toFixed(2))}` : '';
-  const transition = `transition={{ duration: ${durationSec}${delayPart}, ease: ${easeStr} }}`;
+  const transition = motion.spring?.enabled
+    ? `transition={{ type: "spring", stiffness: ${motion.spring.stiffness}, damping: ${motion.spring.damping}, mass: ${motion.spring.mass}${delayPart} }}`
+    : `transition={{ duration: ${durationSec}${delayPart}, ease: ${easeStr} }}`;
+
+  const pointerHint =
+    motion.pointerEffect && motion.pointerEffect !== 'none'
+      ? ` /* Pointer: ${motion.pointerEffect} */`
+      : '';
+  const staggerHint = motion.stagger
+    ? ` /* Stagger: ${motion.stagger.delayMs}ms (${motion.stagger.direction}) */`
+    : '';
 
   if (!start || !end) return transition;
 
@@ -89,14 +99,14 @@ export function buildFramerMotionHint(motion: MotionSpec): string {
 
   switch (motion.trigger) {
     case 'onHover':
-      return `whileHover={${endObj}} ${transition}`;
+      return `whileHover={${endObj}} ${transition}${pointerHint}${staggerHint}`;
     case 'onClick':
-      return `whileTap={${endObj}} ${transition}`;
+      return `whileTap={${endObj}} ${transition}${pointerHint}${staggerHint}`;
     case 'inView':
-      return `initial={${startObj}} whileInView={${endObj}} viewport={{ once: true }} ${transition}`;
+      return `initial={${startObj}} whileInView={${endObj}} viewport={{ once: true }} ${transition}${pointerHint}${staggerHint}`;
     case 'onMount':
     default:
-      return `initial={${startObj}} animate={${endObj}} ${transition}`;
+      return `initial={${startObj}} animate={${endObj}} ${transition}${pointerHint}${staggerHint}`;
   }
 }
 

@@ -96,6 +96,10 @@ function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, toke
           channel.port.postMessage({ type: 'INSPECT_LIVE_ELEMENT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
         } else if (msg.type === 'CAPTURE_ELEMENT') {
           channel.port.postMessage({ type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
+        } else if (msg.type === 'GET_PAGE_SKELETON') {
+          channel.port.postMessage({ type: 'GET_PAGE_SKELETON_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+        } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
+          channel.port.postMessage({ type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] } satisfies ExtensionMessage);
         }
       } catch {
         // Ignore malformed frame
@@ -146,6 +150,10 @@ chrome.runtime.onConnect.addListener((port) => {
       ws.send(JSON.stringify({ type: 'LIVE_INSPECT_RESULT', requestId: msg.requestId, payload: msg.payload }));
     } else if (msg.type === 'SNAPSHOT_RESULT') {
       ws.send(JSON.stringify({ type: 'SNAPSHOT_RESULT', requestId: msg.requestId, dataUrl: msg.dataUrl, fallback: msg.fallback, error: msg.error }));
+    } else if (msg.type === 'PAGE_SKELETON_RESULT') {
+      ws.send(JSON.stringify({ type: 'PAGE_SKELETON_RESULT', requestId: msg.requestId, skeleton: msg.skeleton, screenshot: msg.screenshot }));
+    } else if (msg.type === 'PUSH_PAGE_SKELETON') {
+      ws.send(JSON.stringify({ type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot }));
     }
   });
 

@@ -23,8 +23,9 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
-import type { KeyframeStop, MotionSpec, MotionTrigger, ScrollConfig } from '../../types/editor';
+import type { KeyframeStop, MotionSpec, MotionTrigger, PointerEffect, ScrollConfig, SpringConfig, StaggerConfig } from '../../types/editor';
 import { EASING_PRESETS, buildCssScrollHint, buildFramerMotionHint } from '../../utils/jsonCompiler';
+import { sampleSpringCurve } from '../../utils/spring';
 
 interface KeyframeDrawerProps {
   componentName: string;
@@ -38,6 +39,8 @@ interface KeyframeDrawerProps {
   onPlayheadChange: (offset: number) => void;
   onToggleRecord: () => void;
   onToggleLiveScroll: () => void;
+  onSetPointerEffect?: (effect: PointerEffect) => void;
+  onPreviewStagger?: (stagger: StaggerConfig, spec: MotionSpec) => void;
   onChange: (spec: MotionSpec) => void;
   onPreview: (spec: MotionSpec) => void;
   onScrub: (spec: MotionSpec, progress: number | null) => void;
@@ -85,11 +88,35 @@ const MOTION_PRESETS: Array<{ label: string; trigger: MotionTrigger; keyframes: 
     ],
   },
   {
-    label: 'Hover Lift',
+    label: 'Hover Lift + Glow',
     trigger: 'onHover',
     keyframes: [
       { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-      { offset: 1, translateX: 0, translateY: -6, scale: 1.02, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: 0, translateY: -6, scale: 1.02, rotate: 0, opacity: 1, blur: 0, boxShadow: '0 16px 32px rgba(99, 102, 241, 0.25)' },
+    ],
+  },
+  {
+    label: 'Hero Cascade',
+    trigger: 'onMount',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 28, scale: 0.97, rotate: 0, opacity: 0, blur: 4 },
+      { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Bento Pop-In',
+    trigger: 'inView',
+    keyframes: [
+      { offset: 0, translateX: 0, translateY: 16, scale: 0.88, rotate: 0, opacity: 0, blur: 0 },
+      { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+    ],
+  },
+  {
+    label: 'Smooth Marquee',
+    trigger: 'onMount',
+    keyframes: [
+      { offset: 0, translateX: 40, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
+      { offset: 1, translateX: -40, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
     ],
   },
 ];
@@ -113,6 +140,23 @@ const EasingCurvePreview: React.FC<{ easing: string }> = ({ easing }) => {
   );
 };
 
+const SpringCurvePreview: React.FC<{ spring: SpringConfig }> = ({ spring }) => {
+  const { samples } = sampleSpringCurve(spring.stiffness, spring.damping, spring.mass, 20);
+  const d = samples
+    .map((s, idx) => {
+      const x = 3 + s.offset * 22;
+      const y = 23 - Math.min(1.25, Math.max(-0.2, s.value)) * 16;
+      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" className="shrink-0 rounded-md bg-surface-input p-0.5">
+      <line x1="3" y1="7" x2="25" y2="7" stroke="currentColor" strokeOpacity="0.18" strokeDasharray="2 2" strokeWidth="1" />
+      <path d={d} fill="none" stroke="#8b5cf6" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+};
+
 export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
   componentName,
   dockSide,
@@ -125,6 +169,8 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
   onPlayheadChange,
   onToggleRecord,
   onToggleLiveScroll,
+  onSetPointerEffect,
+  onPreviewStagger,
   onChange,
   onPreview,
   onScrub,
@@ -286,6 +332,22 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
       style={{ left: leftPx, right: rightPx }}
       className="morph-surface morph-enter pointer-events-auto fixed bottom-[64px] z-[2147483645] mx-auto max-h-[54vh] max-w-4xl overflow-y-auto rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md sm:bottom-[68px]"
     >
+      {/* Live Scroll-Range Viewport Threshold Lines */}
+      {isScrollMode && liveScrollPreview && (
+        <div className="pointer-events-none fixed inset-x-0 top-0 z-[2147483639]">
+          <div className="fixed inset-x-0 top-[15%] border-t border-dashed border-figma-green/60">
+            <span className="ml-3 rounded bg-figma-green/80 px-1.5 py-0.5 font-mono text-[9px] text-white">
+              Scroll End ({spec.scrollConfig?.endOffset ?? 'end start'})
+            </span>
+          </div>
+          <div className="fixed inset-x-0 bottom-[18%] border-t border-dashed border-figma-blue/60">
+            <span className="ml-3 rounded bg-figma-blue/80 px-1.5 py-0.5 font-mono text-[9px] text-white">
+              Scroll Start ({spec.scrollConfig?.startOffset ?? 'start end'})
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Header Transport Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border px-3.5 py-2">
         <div className="flex items-center gap-2">
@@ -487,22 +549,150 @@ export const KeyframeDrawer: React.FC<KeyframeDrawerProps> = ({
                     <Activity className="h-2.5 w-2.5" /> Easing
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <EasingCurvePreview easing={spec.easing} />
-                    <select
-                      value={spec.easing}
-                      onChange={(e) => emitUpdate({ ...spec, easing: e.target.value })}
-                      className="w-full rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    {spec.spring?.enabled ? (
+                      <SpringCurvePreview spring={spec.spring} />
+                    ) : (
+                      <EasingCurvePreview easing={spec.easing} />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEnabled = !spec.spring?.enabled;
+                        const springCfg: SpringConfig = spec.spring ?? {
+                          enabled: true,
+                          stiffness: 280,
+                          damping: 24,
+                          mass: 1,
+                        };
+                        const nextSpring = { ...springCfg, enabled: nextEnabled };
+                        const settled = nextEnabled
+                          ? sampleSpringCurve(nextSpring.stiffness, nextSpring.damping, nextSpring.mass).durationMs
+                          : spec.duration_ms;
+                        emitUpdate({ ...spec, spring: nextSpring, duration_ms: settled });
+                      }}
+                      title="Toggle Cubic-Bezier vs Spring Physics"
+                      className={`rounded px-1.5 py-1 text-[9px] font-semibold ${
+                        spec.spring?.enabled ? 'bg-figma-violet text-white' : 'bg-surface-input text-ink-muted'
+                      }`}
                     >
-                      {EASING_PRESETS.map((p) => (
-                        <option key={p.value} value={p.value}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
+                      {spec.spring?.enabled ? 'Spring' : 'Cubic'}
+                    </button>
+                    {!spec.spring?.enabled && (
+                      <select
+                        value={spec.easing}
+                        onChange={(e) => emitUpdate({ ...spec, easing: e.target.value })}
+                        className="min-w-0 flex-1 rounded-md bg-surface-input px-1.5 py-1 text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                      >
+                        {EASING_PRESETS.map((p) => (
+                          <option key={p.value} value={p.value}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </div>
               </>
             )}
+          </div>
+
+          {/* Dynamic Physics, Stagger & Pointer Row */}
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-surface-border bg-surface-elevated/60 px-2.5 py-1.5 text-[10px]">
+            {spec.spring?.enabled && (
+              <div className="flex items-center gap-1.5">
+                <span className="text-[9px] font-semibold text-figma-violet">Spring</span>
+                {(
+                  [
+                    { label: 'K', key: 'stiffness', val: spec.spring.stiffness, step: 20, min: 40 },
+                    { label: 'D', key: 'damping', val: spec.spring.damping, step: 2, min: 4 },
+                    { label: 'M', key: 'mass', val: spec.spring.mass, step: 0.2, min: 0.2 },
+                  ] as const
+                ).map((f) => (
+                  <label key={f.key} className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5">
+                    <span className="text-[9px] text-ink-subtle">{f.label}</span>
+                    <input
+                      type="number"
+                      min={f.min}
+                      step={f.step}
+                      value={f.val}
+                      onChange={(e) => {
+                        const nextSpring: SpringConfig = {
+                          ...(spec.spring as SpringConfig),
+                          [f.key]: Math.max(f.min, Number(e.target.value) || f.min),
+                        };
+                        const settled = sampleSpringCurve(nextSpring.stiffness, nextSpring.damping, nextSpring.mass).durationMs;
+                        emitUpdate({ ...spec, spring: nextSpring, duration_ms: settled });
+                      }}
+                      className="w-10 bg-transparent font-mono text-[10px] text-ink outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[9px] font-semibold text-ink-subtle">Pointer</span>
+              <select
+                value={spec.pointerEffect ?? 'none'}
+                onChange={(e) => {
+                  const eff = e.target.value as PointerEffect;
+                  emitUpdate({ ...spec, pointerEffect: eff });
+                  onSetPointerEffect?.(eff);
+                }}
+                className="rounded bg-surface-input px-1.5 py-0.5 text-[10px] text-ink outline-none"
+              >
+                <option value="none">None</option>
+                <option value="tilt-3d">3D Tilt</option>
+                <option value="magnetic">Magnetic Pull</option>
+                <option value="spotlight">Cursor Spotlight</option>
+              </select>
+            </div>
+
+            <div className="ml-auto flex items-center gap-1.5">
+              <span className="text-[9px] font-semibold text-ink-subtle">Stagger</span>
+              <input
+                type="number"
+                min={0}
+                max={250}
+                step={20}
+                value={spec.stagger?.delayMs ?? 0}
+                onChange={(e) => {
+                  const delayMs = Math.max(0, Number(e.target.value) || 0);
+                  emitUpdate({
+                    ...spec,
+                    stagger: { delayMs, direction: spec.stagger?.direction ?? 'first-to-last' },
+                  });
+                }}
+                className="w-11 rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink outline-none"
+                title="Stagger children delay (ms)"
+              />
+              <select
+                value={spec.stagger?.direction ?? 'first-to-last'}
+                onChange={(e) =>
+                  emitUpdate({
+                    ...spec,
+                    stagger: {
+                      delayMs: spec.stagger?.delayMs ?? 60,
+                      direction: e.target.value as StaggerConfig['direction'],
+                    },
+                  })
+                }
+                className="rounded bg-surface-input px-1.5 py-0.5 text-[10px] text-ink outline-none"
+              >
+                <option value="first-to-last">First → Last</option>
+                <option value="center-out">Center Out</option>
+                <option value="random">Random</option>
+              </select>
+              {onPreviewStagger && (spec.stagger?.delayMs ?? 0) > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onPreviewStagger(spec.stagger as StaggerConfig, spec)}
+                  className="rounded bg-figma-violet px-2 py-0.5 text-[9px] font-semibold text-white hover:opacity-90"
+                >
+                  Wave
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Multi-Track NLE Layer Grid */}
