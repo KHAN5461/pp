@@ -260,6 +260,13 @@ const EditorApp: React.FC = () => {
         } else {
           setHoveredNode(null);
         }
+      } else if (msg.type === 'SET_STUDIO_MODE') {
+        setActive(true);
+        setMinimized(false);
+        setStudioMode(msg.mode);
+        if (msg.action === 'export') setShowExport(true);
+        if (msg.action === 'audit') setOverflowAudit(true);
+        if (msg.action === 'theme' && msg.theme) setTheme(msg.theme);
       }
     };
     chrome.runtime.onMessage.addListener(listener);

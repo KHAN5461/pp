@@ -1,18 +1,83 @@
-import React, { useEffect, useState } from 'react';
-import { Diamond, Power, Trash2 } from 'lucide-react';
-import type { EditSession, ExtensionMessage } from '../types/editor';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  CheckCircle2,
+  Code2,
+  FileCode2,
+  History,
+  Moon,
+  Paintbrush,
+  Pin,
+  Pipette,
+  Radio,
+  Sparkles,
+  Sun,
+  Terminal,
+  Trash2,
+  UploadCloud,
+  Zap,
+} from 'lucide-react';
+import type { EditSession, ExtensionMessage, StudioMode } from '../types/editor';
+
+const MODE_TILES: Array<{
+  id: StudioMode;
+  label: string;
+  Icon: React.FC<{ className?: string }>;
+}> = [
+  { id: 'design', label: 'Design', Icon: Paintbrush },
+  { id: 'dev', label: 'Dev', Icon: Code2 },
+  { id: 'annotate', label: 'Pin', Icon: Pin },
+  { id: 'motion', label: 'Motion', Icon: Sparkles },
+  { id: 'ai', label: 'AI', Icon: Sparkles },
+];
 
 export const Popup: React.FC = () => {
   const [loading, setLoading] = useState(true);
+  const [mutating, setMutating] = useState(false);
   const [active, setActive] = useState(false);
   const [tabId, setTabId] = useState<number | undefined>();
   const [pageUrl, setPageUrl] = useState('');
+  const [hostLabel, setHostLabel] = useState('No active tab');
+  const [pathLabel, setPathLabel] = useState('/');
   const [sessionKey, setSessionKey] = useState('');
   const [editCount, setEditCount] = useState(0);
+  const [pinCount, setPinCount] = useState(0);
+  const [sessionCount, setSessionCount] = useState(0);
+  const [mcpOnline, setMcpOnline] = useState<boolean | null>(null);
+  const [selectedMode, setSelectedMode] = useState<StudioMode>('design');
+  const [autoAttach, setAutoAttach] = useState(true);
+  const [ideProtocol, setIdeProtocol] = useState<'cursor' | 'vscode'>('cursor');
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const checkMcpStatus = useCallback(async () => {
+    try {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 1200);
+      const res = await fetch('http://127.0.0.1:4567/api/ui-edits/status', { signal: ctrl.signal });
+      window.clearTimeout(timer);
+      setMcpOnline(res.status === 200 || res.status === 401);
+    } catch {
+      setMcpOnline(false);
+    }
+  }, []);
 
   useEffect(() => {
     (async () => {
       try {
+        if (chrome.storage?.local) {
+          const stored = await chrome.storage.local.get(null);
+          const sessKeys = Object.keys(stored).filter(
+            (k) => k.startsWith('morph_session_') && Array.isArray(stored[k]) && stored[k].length > 0
+          );
+          setSessionCount(sessKeys.length);
+          if (typeof stored.morph_auto_attach === 'boolean') setAutoAttach(stored.morph_auto_attach);
+          if (stored.morph_ide_protocol === 'vscode') setIdeProtocol('vscode');
+          if (stored.morph_studio_theme === 'light') setTheme('light');
+        }
+
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab?.id) return;
         setTabId(tab.id);
@@ -20,18 +85,23 @@ export const Popup: React.FC = () => {
           setPageUrl(tab.url);
           try {
             const u = new URL(tab.url);
+            setHostLabel(u.host || u.protocol.replace(':', ''));
+            setPathLabel(u.pathname || '/');
             const key = `${u.origin}${u.pathname}`;
             setSessionKey(key);
             if (chrome.runtime?.id) {
               chrome.runtime.sendMessage(
                 { type: 'LOAD_SESSION', sessionKey: key } satisfies ExtensionMessage,
                 (res?: { edits?: EditSession[] }) => {
-                  setEditCount(res?.edits?.filter((e) => e.enabled).length ?? 0);
+                  const list = res?.edits ?? [];
+                  setEditCount(list.filter((e) => e.enabled).length);
+                  setPinCount(list.reduce((sum, e) => sum + (e.comments?.length ?? 0), 0));
                 }
               );
             }
           } catch {
-            // Ignore non-http URLs like chrome://
+            setHostLabel('Restricted page');
+            setPathLabel(tab.url.slice(0, 28));
           }
         }
         if (chrome.runtime?.id) {
@@ -42,20 +112,51 @@ export const Popup: React.FC = () => {
             }
           );
         }
+        void checkMcpStatus();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Could not read active tab');
       } finally {
         setLoading(false);
       }
     })();
-  }, []);
+  }, [checkMcpStatus]);
+
+  const isRestricted = pageUrl.startsWith('chrome://') || pageUrl.startsWith('edge://') || !pageUrl;
 
   const handleToggle = () => {
-    if (!tabId) return;
+    if (!tabId || isRestricted) return;
+    setMutating(true);
+    setErrorMsg(null);
     chrome.runtime.sendMessage(
       { type: 'TOGGLE_EDITOR', tabId } satisfies ExtensionMessage,
       (res?: { active?: boolean }) => {
         setActive(Boolean(res?.active));
+        setMutating(false);
       }
     );
+  };
+
+  const handleLaunchMode = (mode: StudioMode, action?: 'export' | 'audit' | 'theme', nextTheme?: 'dark' | 'light') => {
+    setSelectedMode(mode);
+    if (!tabId || isRestricted) return;
+    const sendMode = () => {
+      chrome.tabs.sendMessage(
+        tabId,
+        { type: 'SET_STUDIO_MODE', mode, action, theme: nextTheme } satisfies ExtensionMessage,
+        () => void chrome.runtime.lastError
+      );
+    };
+    if (!active) {
+      chrome.runtime.sendMessage(
+        { type: 'TOGGLE_EDITOR', tabId, active: true } satisfies ExtensionMessage,
+        () => {
+          setActive(true);
+          window.setTimeout(sendMode, 120);
+        }
+      );
+    } else {
+      sendMode();
+    }
   };
 
   const handleClearSession = () => {
@@ -64,72 +165,434 @@ export const Popup: React.FC = () => {
       { type: 'SAVE_SESSION', sessionKey, edits: [] } satisfies ExtensionMessage,
       () => {
         setEditCount(0);
+        setPinCount(0);
       }
     );
   };
 
-  const isRestricted = pageUrl.startsWith('chrome://') || pageUrl.startsWith('edge://') || !pageUrl;
+  const toggleAutoAttach = () => {
+    const next = !autoAttach;
+    setAutoAttach(next);
+    chrome.storage?.local?.set({ morph_auto_attach: next });
+  };
+
+  const toggleIdeProtocol = () => {
+    const next = ideProtocol === 'cursor' ? 'vscode' : 'cursor';
+    setIdeProtocol(next);
+    chrome.storage?.local?.set({ morph_ide_protocol: next });
+  };
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    chrome.storage?.local?.set({ morph_studio_theme: next });
+    if (tabId && active) {
+      handleLaunchMode(selectedMode, 'theme', next);
+    }
+  };
+
+  const isDark = theme === 'dark';
 
   return (
-    <div className="w-72 bg-[#16181d] p-4 text-[#fafaf9]">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0d99ff] text-white shadow">
-            <Diamond className="h-3.5 w-3.5 fill-current" />
+    <section
+      aria-label="Morph Studio Compact Extension Popup"
+      className={`w-[336px] p-3.5 flex flex-col gap-2.5 font-sans select-none ${
+        isDark ? 'bg-[#16181d] text-[#f4f4f5]' : 'bg-[#fafaf9] text-[#141518]'
+      }`}
+    >
+      {/* 1. HEADER BAR */}
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <div
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+              isDark ? 'border-[#2e323d] bg-[#0e0f12]' : 'border-[#d6d4cd] bg-white'
+            }`}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2L4.5 9.5L12 17L14.5 14.5L9.5 9.5L14.5 4.5L12 2Z" fill="#2563EB" />
+              <path d="M12 22L19.5 14.5L12 7L9.5 9.5L14.5 14.5L9.5 19.5L12 22Z" fill="#10B981" />
+            </svg>
           </div>
-          <div>
-            <h1 className="text-xs font-semibold leading-tight tracking-[-0.015em] text-[#fafaf9]">Morph Studio</h1>
-            <p className="text-[10px] text-[#a8aeba]">Visual React Editor</p>
+          <div className="min-w-0 flex flex-col">
+            <h1 className="truncate text-[14px] font-semibold leading-[18px] tracking-[-0.15px]">
+              Morph Studio
+            </h1>
+            <p className={`truncate text-[11px] leading-[15px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+              Visual React Editor
+            </p>
           </div>
         </div>
-        <span
-          className={`rounded-full px-2 py-0.5 text-[9px] font-semibold tracking-wide ${
-            active ? 'bg-[#14ae5c]/20 text-[#14ae5c]' : 'bg-[#20232a] text-[#a8aeba]'
+
+        {/* Single M3 Assist Chip */}
+        <button
+          type="button"
+          onClick={checkMcpStatus}
+          title="Click to ping local morph-mcp server (127.0.0.1:4567)"
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[10px] font-semibold transition-colors ${
+            mcpOnline
+              ? 'border-[#10b981]/35 bg-[#10b981]/15 text-[#6ee7b7]'
+              : 'border-[#f59e0b]/35 bg-[#f59e0b]/10 text-[#fcd34d]'
           }`}
         >
-          {active ? 'ACTIVE' : 'IDLE'}
-        </span>
-      </div>
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${mcpOnline ? 'bg-[#10b981]' : 'bg-[#f59e0b]'}`}
+            aria-hidden="true"
+          />
+          <Radio className="h-3 w-3" />
+          <span>{mcpOnline === null ? 'Checking...' : mcpOnline ? 'MCP Online' : 'MCP Offline'}</span>
+        </button>
+      </header>
 
-      <div className="mt-3.5 rounded-lg border border-[#2e323d] bg-[#0e0f12] p-2.5">
+      {/* Error / Restricted Alert */}
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-xl border border-[#f43f5e]/35 bg-[#f43f5e]/10 px-2.5 py-1.5 text-[11px] text-[#fda4af]"
+        >
+          <span className="min-w-0 truncate">{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 font-semibold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* 2. ACTIVE TAB CARD */}
+      <article
+        className={`flex flex-col gap-2 rounded-2xl border p-3 ${
+          isDark ? 'border-[#2e323d] bg-[#1e2128]' : 'border-[#d6d4cd] bg-white'
+        }`}
+      >
         {loading ? (
-          <div className="space-y-1.5 animate-pulse">
-            <div className="h-3 w-4/5 rounded bg-[#20232a]" />
-            <div className="h-2.5 w-1/2 rounded bg-[#20232a]" />
+          <div className="space-y-2 animate-pulse">
+            <div className="h-4 w-3/4 rounded bg-[#2e323d]" />
+            <div className="h-3 w-1/2 rounded bg-[#2e323d]" />
           </div>
         ) : (
           <>
-            <div className="truncate font-mono text-[10px] text-[#e2e8f0]">{pageUrl || 'No active page'}</div>
-            <div className="mt-1.5 flex items-center justify-between text-[10px] text-[#a8aeba]">
-              <span>Saved edits: {editCount}</span>
-              {editCount > 0 && (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <div
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
+                    isDark ? 'border-[#2e323d] bg-[#0e0f12]' : 'border-[#d6d4cd] bg-[#f4f3ef]'
+                  }`}
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="2.2" fill="#10B981" />
+                    <ellipse cx="12" cy="12" rx="9.5" ry="3.8" stroke="#2563EB" strokeWidth="1.5" />
+                    <ellipse
+                      cx="12"
+                      cy="12"
+                      rx="9.5"
+                      ry="3.8"
+                      transform="rotate(60 12 12)"
+                      stroke="#2563EB"
+                      strokeWidth="1.5"
+                    />
+                    <ellipse
+                      cx="12"
+                      cy="12"
+                      rx="9.5"
+                      ry="3.8"
+                      transform="rotate(120 12 12)"
+                      stroke="#10B981"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                </div>
+                <div className="min-w-0 flex flex-col">
+                  <span className="truncate text-[13px] font-semibold leading-[18px] tracking-[-0.1px]">
+                    {hostLabel}
+                  </span>
+                  <span
+                    className={`truncate font-mono text-[11px] leading-[15px] ${
+                      isDark ? 'text-[#9ca3af]' : 'text-[#525660]'
+                    }`}
+                  >
+                    {pathLabel}
+                  </span>
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                  active
+                    ? 'border-[#10b981]/30 bg-[#10b981]/15 text-[#6ee7b7]'
+                    : 'border-[#2e323d] bg-[#0e0f12]/50 text-[#9ca3af]'
+                }`}
+              >
+                {active ? 'Active' : 'React'}
+              </span>
+            </div>
+
+            <div
+              className={`flex items-center justify-between gap-2 border-t pt-2 ${
+                isDark ? 'border-[#2e323d]' : 'border-[#e4e2dc]'
+              }`}
+            >
+              <span className={`font-mono text-[11px] tabular-nums ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+                {editCount} edit{editCount === 1 ? '' : 's'} · {pinCount} pin{pinCount === 1 ? '' : 's'}
+              </span>
+
+              <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleClearSession}
-                  className="flex items-center gap-1 text-[#f24822] hover:underline"
+                  disabled={isRestricted}
+                  onClick={() => handleLaunchMode('design', 'export')}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#10b981]/30 bg-[#10b981]/15 px-2 py-0.5 text-[11px] font-medium text-[#6ee7b7] transition-colors hover:bg-[#10b981]/25 disabled:opacity-40"
                 >
-                  <Trash2 className="h-3 w-3" />
-                  Clear
+                  <UploadCloud className="h-3 w-3" />
+                  <span>Push</span>
                 </button>
-              )}
+
+                {editCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearSession}
+                    aria-label="Clear edits and pins"
+                    title="Clear saved edits and pins for this page"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#f43f5e]/25 bg-[#f43f5e]/10 text-[#fda4af] transition-colors hover:bg-[#f43f5e]/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}
-      </div>
+      </article>
 
+      {/* 3. PRIMARY CTA */}
       <button
         type="button"
-        disabled={isRestricted}
+        disabled={isRestricted || mutating}
         onClick={handleToggle}
-        className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg py-2 text-xs font-semibold transition ${
-          active
-            ? 'bg-[#f24822] text-white hover:opacity-90'
-            : 'bg-[#0d99ff] text-white hover:bg-[#007be5]'
-        } disabled:cursor-not-allowed disabled:opacity-40`}
+        className={`flex w-full items-center justify-between rounded-[14px] border px-3 py-2.5 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
+          active ? 'border-[#f43f5e] bg-[#f43f5e] hover:opacity-95' : 'border-[#2563eb] bg-[#2563eb] hover:opacity-95'
+        }`}
       >
-        <Power className="h-3.5 w-3.5" />
-        {isRestricted ? 'Unavailable on Browser Pages' : active ? 'Disable Studio' : 'Launch Morph Studio'}
+        <span className="w-6" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold">
+          <Zap className="h-4 w-4" />
+          <span>
+            {isRestricted
+              ? 'Unavailable on Browser Pages'
+              : mutating
+              ? 'Syncing...'
+              : active
+              ? 'Disable Morph Studio'
+              : 'Launch Morph Studio'}
+          </span>
+        </span>
+        <kbd className="rounded-md border border-white/20 bg-black/20 px-1.5 py-0.5 font-mono text-[10px]">
+          ⌘\
+        </kbd>
       </button>
-    </div>
+
+      {/* 4. 5-MODE QUICK-LAUNCH ROW */}
+      <section aria-label="Open in mode" className="flex flex-col gap-1.5">
+        <h2 className={`text-[10px] font-semibold uppercase tracking-[0.6px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+          OPEN IN MODE
+        </h2>
+        <div className="grid grid-cols-5 gap-1.5">
+          {MODE_TILES.map(({ id, label, Icon }) => {
+            const pressed = selectedMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                disabled={isRestricted}
+                aria-pressed={pressed}
+                onClick={() => handleLaunchMode(id)}
+                className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 transition-colors disabled:opacity-40 ${
+                  pressed
+                    ? 'border-[#2563eb] bg-[#2563eb]/15 text-[#dbeafe]'
+                    : isDark
+                    ? 'border-[#2e323d] bg-[#1e2128] text-[#9ca3af] hover:text-[#f4f4f5]'
+                    : 'border-[#d6d4cd] bg-white text-[#525660] hover:text-[#141518]'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                <span className="text-[11px] font-medium">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. QUICK EXTRACT & AI — 2x2 M3 TONAL GRID */}
+      <section aria-label="Quick extract and AI tools" className="flex flex-col gap-1.5">
+        <h2 className={`text-[10px] font-semibold uppercase tracking-[0.6px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+          QUICK EXTRACT &amp; AI
+        </h2>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={isRestricted}
+            onClick={() => handleLaunchMode('design', 'export')}
+            className={`flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-colors disabled:opacity-40 ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] hover:border-[#2563eb]/50'
+                : 'border-[#d6d4cd] bg-white hover:border-[#2563eb]/50'
+            }`}
+          >
+            <div className="flex items-start justify-between">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2563eb]/15 text-[#93c5fd]">
+                <FileCode2 className="h-4 w-4" />
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#9ca3af]" />
+            </div>
+            <div className="min-w-0 flex flex-col">
+              <span className="truncate font-mono text-[12px] font-semibold">design.md</span>
+              <span className={`truncate text-[11px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+                Extract tokens &amp; spec
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isRestricted}
+            onClick={() => handleLaunchMode('design')}
+            className={`flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-colors disabled:opacity-40 ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] hover:border-[#8b5cf6]/50'
+                : 'border-[#d6d4cd] bg-white hover:border-[#8b5cf6]/50'
+            }`}
+          >
+            <div className="flex items-start justify-between">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#8b5cf6]/15 text-[#a78bfa]">
+                <Pipette className="h-4 w-4" />
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#9ca3af]" />
+            </div>
+            <div className="min-w-0 flex flex-col">
+              <span className="truncate text-[12px] font-semibold">Grab Component</span>
+              <span className={`truncate text-[11px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+                Pick UI &amp; Vibe DNA
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isRestricted}
+            onClick={() => handleLaunchMode('ai')}
+            className={`flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-colors disabled:opacity-40 ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] hover:border-[#10b981]/50'
+                : 'border-[#d6d4cd] bg-white hover:border-[#10b981]/50'
+            }`}
+          >
+            <div className="flex items-start justify-between">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#10b981]/15 text-[#34d399]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#9ca3af]" />
+            </div>
+            <div className="min-w-0 flex flex-col">
+              <span className="truncate text-[12px] font-semibold">AI Layout</span>
+              <span className={`truncate text-[11px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+                Suggest grid upgrades
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            disabled={isRestricted}
+            onClick={() => handleLaunchMode('dev', 'audit')}
+            className={`flex flex-col gap-2 rounded-[14px] border p-2.5 text-left transition-colors disabled:opacity-40 ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] hover:border-[#f59e0b]/50'
+                : 'border-[#d6d4cd] bg-white hover:border-[#f59e0b]/50'
+            }`}
+          >
+            <div className="flex items-start justify-between">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#f59e0b]/15 text-[#fbbf24]">
+                {isRestricted ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
+              </span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-[#9ca3af]" />
+            </div>
+            <div className="min-w-0 flex flex-col">
+              <span className="truncate text-[12px] font-semibold">Page Audit</span>
+              <span className={`truncate text-[11px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+                Overflow &amp; a11y check
+              </span>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      {/* 6. MINIMAL FOOTER BAR */}
+      <footer
+        className={`flex items-center justify-between gap-1 border-t pt-2 ${
+          isDark ? 'border-[#2e323d]' : 'border-[#d6d4cd]'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className={`whitespace-nowrap text-[11px] ${isDark ? 'text-[#9ca3af]' : 'text-[#525660]'}`}>
+            Auto-attach
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoAttach}
+            aria-label="Auto-attach"
+            onClick={toggleAutoAttach}
+            className={`relative inline-flex h-4 w-8 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+              autoAttach ? 'bg-[#2563eb]' : 'bg-[#2e323d]'
+            }`}
+          >
+            <span
+              className={`flex h-3 w-3 items-center justify-center rounded-full bg-white text-[#2563eb] transition-transform ${
+                autoAttach ? 'translate-x-4' : 'translate-x-0'
+              }`}
+            >
+              {autoAttach && <Check className="h-2.5 w-2.5" />}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <span
+            title="Saved page sessions in chrome.storage.local"
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[10px] tabular-nums ${
+              isDark ? 'border-[#2e323d] bg-[#1e2128]' : 'border-[#d6d4cd] bg-white'
+            }`}
+          >
+            <History className="h-3 w-3 text-[#9ca3af]" />
+            <span>Sessions · {sessionCount}</span>
+          </span>
+
+          <button
+            type="button"
+            onClick={toggleIdeProtocol}
+            title="Switch IDE deep-link protocol (Cursor / VS Code)"
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] hover:border-[#9ca3af]/40'
+                : 'border-[#d6d4cd] bg-white hover:border-[#525660]/40'
+            }`}
+          >
+            <Terminal className="h-3 w-3 text-[#9ca3af]" />
+            <span>{ideProtocol === 'cursor' ? 'Cursor' : 'VS Code'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Switch theme"
+            title="Switch theme"
+            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
+              isDark
+                ? 'border-[#2e323d] bg-[#1e2128] text-[#9ca3af] hover:text-[#f4f4f5]'
+                : 'border-[#d6d4cd] bg-white text-[#525660] hover:text-[#141518]'
+            }`}
+          >
+            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </footer>
+    </section>
   );
 };
