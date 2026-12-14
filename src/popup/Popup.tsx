@@ -151,7 +151,7 @@ export const Popup: React.FC = () => {
         { type: 'TOGGLE_EDITOR', tabId, active: true } satisfies ExtensionMessage,
         () => {
           setActive(true);
-          window.setTimeout(sendMode, 120);
+          window.setTimeout(sendMode, 250);
         }
       );
     } else {

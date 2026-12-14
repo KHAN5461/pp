@@ -209,6 +209,7 @@ async function sendTabState(tabId: number, active: boolean): Promise<void> {
         target: { tabId },
         files: ['content.js'],
       });
+      await new Promise((r) => setTimeout(r, 80));
       await chrome.tabs.sendMessage(tabId, msg);
     } catch (err) {
       console.warn('Morph: failed to inject/notify content script:', err);
@@ -254,15 +255,21 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   if (changeInfo.status === 'loading') {
     injectedTabs.delete(tabId);
   }
+  if (changeInfo.url) {
+    const active = await getTabActive(tabId);
+    if (active) {
+      try {
+        await chrome.tabs.sendMessage(tabId, { type: 'ROUTE_CHANGED', url: changeInfo.url } satisfies ExtensionMessage);
+      } catch {
+        // Content script may not be mounted yet
+      }
+    }
+  }
   if (changeInfo.status === 'complete') {
     const active = await getTabActive(tabId);
     if (active) {
       await ensurePageBridge(tabId);
-      try {
-        await chrome.tabs.sendMessage(tabId, { type: 'EDITOR_STATE_CHANGED', active: true } satisfies ExtensionMessage);
-      } catch {
-        // Content script may not be ready on restricted URLs
-      }
+      await sendTabState(tabId, true);
     }
   }
 });

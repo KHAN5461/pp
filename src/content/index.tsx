@@ -260,6 +260,19 @@ const EditorApp: React.FC = () => {
         } else {
           setHoveredNode(null);
         }
+      } else if (msg.type === 'ROUTE_CHANGED') {
+        setHoveredNode(null);
+        setSelectedNode(null);
+        setContextMenu(null);
+        chrome.runtime.sendMessage(
+          { type: 'LOAD_SESSION', sessionKey: getSessionKey() } satisfies ExtensionMessage,
+          (res?: { edits?: EditSession[] }) => {
+            const loaded = res?.edits ?? [];
+            setEdits(loaded);
+            rehydrateToBridge(loaded);
+            postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
+          }
+        );
       } else if (msg.type === 'SET_STUDIO_MODE') {
         setActive(true);
         setMinimized(false);
@@ -1702,8 +1715,7 @@ const EditorApp: React.FC = () => {
               onStealVibe={() => handleStealVibe(contextMenu.node)}
               onApplyVibe={handleApplyVibe}
               onFocusComment={() => {
-                const text = window.prompt(`Add comment for <${contextMenu.node.componentName} />:`);
-                if (text?.trim()) handleAddComment(text.trim());
+                setOpenCommentTrigger((c) => c + 1);
               }}
               onCopyTailwindDeltas={handleCopyTailwind}
               onCopyComputedTailwind={() => handleCopyComputedTailwind(contextMenu.node)}
@@ -1729,13 +1741,16 @@ const EditorApp: React.FC = () => {
 
 function mountShadowEditor(): void {
   if (document.getElementById(HOST_ID)) return;
+  const rootTarget = document.documentElement || document.body;
+  if (!rootTarget) return;
+
   const host = document.createElement('div');
   host.id = HOST_ID;
   host.style.position = 'fixed';
   host.style.inset = '0';
   host.style.zIndex = '2147483647';
   host.style.pointerEvents = 'none';
-  document.documentElement.appendChild(host);
+  rootTarget.appendChild(host);
 
   const shadowRoot = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');
@@ -1750,6 +1765,15 @@ function mountShadowEditor(): void {
       <EditorApp />
     </React.StrictMode>
   );
+
+  // Guard against React/Next.js hydration or SPA frameworks removing #visual-react-editor-root
+  const guardObserver = new MutationObserver(() => {
+    const target = document.documentElement || document.body;
+    if (target && !document.getElementById(HOST_ID)) {
+      target.appendChild(host);
+    }
+  });
+  guardObserver.observe(rootTarget, { childList: true });
 }
 
 mountShadowEditor();

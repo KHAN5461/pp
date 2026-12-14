@@ -371,6 +371,7 @@ export type ExtensionMessage =
   | { type: 'GET_TAB_STATE'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
+  | { type: 'ROUTE_CHANGED'; url: string }
   | { type: 'SET_STUDIO_MODE'; mode: StudioMode; action?: 'export' | 'audit' | 'theme'; theme?: 'dark' | 'light' }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
