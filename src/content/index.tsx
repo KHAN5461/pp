@@ -75,6 +75,65 @@ function getSessionKey(): string {
   return `${window.location.origin}${window.location.pathname}`;
 }
 
+function sanitizeNodePayload(node: FiberNodeInfo | null): FiberNodeInfo | null {
+  if (!node || !node.computedBox || !node.computedBox.rect) return null;
+  return {
+    ...node,
+    hierarchy: Array.isArray(node.hierarchy) ? node.hierarchy : [],
+    siblingGuides: Array.isArray(node.siblingGuides) ? node.siblingGuides : [],
+    propsSnapshot: node.propsSnapshot && typeof node.propsSnapshot === 'object' ? node.propsSnapshot : {},
+    computedBox: {
+      ...node.computedBox,
+      margin: node.computedBox.margin ?? { top: '0px', right: '0px', bottom: '0px', left: '0px' },
+      padding: node.computedBox.padding ?? { top: '0px', right: '0px', bottom: '0px', left: '0px' },
+    },
+  };
+}
+
+class StudioErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { error: Error | null; resetKey: number }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null, resetKey: 0 };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[Morph Studio] Caught render error:', error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-xs items-center gap-2 rounded-xl border border-figma-red/40 bg-surface px-3 py-2 text-[11px] text-ink shadow-2xl">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-figma-red">Morph Studio recovered from an error</p>
+            <p className="truncate text-[10px] text-ink-muted" title={this.state.error.message}>
+              {this.state.error.message}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              window.postMessage({ source: 'morph-content-script', type: 'SET_ACTIVE', active: true }, '*');
+              this.setState((s) => ({ error: null, resetKey: s.resetKey + 1 }));
+            }}
+            className="shrink-0 rounded-md bg-figma-blue px-2 py-1 text-[10px] font-semibold text-white hover:bg-figma-blueHover"
+          >
+            Recover
+          </button>
+        </div>
+      );
+    }
+    return <React.Fragment key={this.state.resetKey}>{this.props.children}</React.Fragment>;
+  }
+}
+
 const EditorApp: React.FC = () => {
   const [active, setActive] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -453,31 +512,33 @@ const EditorApp: React.FC = () => {
         case 'HOVER_NODE':
           setHoveredNode(msg.payload);
           break;
-        case 'SELECT_NODE':
-          setSelectedNode(msg.payload);
+        case 'SELECT_NODE': {
+          const safeNode = sanitizeNodePayload(msg.payload);
+          setSelectedNode(safeNode);
           setContextMenu(null);
-          if (msg.payload && commentPinModeRef.current) {
+          if (safeNode && commentPinModeRef.current) {
             setCommentPinMode(false);
             setOpenCommentTrigger((c) => c + 1);
           }
-          if (msg.payload && !beforeSnapshotsRef.current[msg.payload.vreId] && chrome.runtime?.id) {
-            const targetVreId = msg.payload.vreId;
-            const targetRect = msg.payload.computedBox.rect;
+          if (safeNode && !beforeSnapshotsRef.current[safeNode.vreId] && chrome.runtime?.id) {
+            const targetVreId = safeNode.vreId;
+            const targetRect = safeNode.computedBox.rect;
             captureCleanElementSnapshot(targetRect, { hideOverrides: true }).then((res) => {
               if (res.dataUrl) {
                 beforeSnapshotsRef.current[targetVreId] = res.dataUrl;
               }
             });
           }
-          if (activeTool === 'text' && msg.payload && msg.payload.textContent !== null) {
+          if (activeTool === 'text' && safeNode && safeNode.textContent !== null) {
             postToBridge({
               source: 'morph-content-script',
               type: 'START_INLINE_EDIT',
-              vreId: msg.payload.vreId,
+              vreId: safeNode.vreId,
               mode: 'cursor',
             });
           }
           break;
+        }
         case 'LIVE_INSPECT_RESULT':
           if (pendingInspectReqRef.current === msg.requestId) {
             pendingInspectReqRef.current = null;
@@ -488,10 +549,14 @@ const EditorApp: React.FC = () => {
             payload: msg.payload,
           } satisfies ExtensionMessage);
           break;
-        case 'CONTEXT_SELECT_NODE':
-          setSelectedNode(msg.payload);
-          setContextMenu({ x: msg.x, y: msg.y, node: msg.payload });
+        case 'CONTEXT_SELECT_NODE': {
+          const safeNode = sanitizeNodePayload(msg.payload);
+          setSelectedNode(safeNode);
+          if (safeNode) {
+            setContextMenu({ x: msg.x, y: msg.y, node: safeNode });
+          }
           break;
+        }
         case 'REFRESH_BOX':
           setSelectedNode((prev) =>
             prev && prev.vreId === msg.payload.vreId
@@ -1875,9 +1940,9 @@ function mountShadowEditor(): void {
   shadowRoot.appendChild(mountPoint);
 
   createRoot(mountPoint).render(
-    <React.StrictMode>
+    <StudioErrorBoundary>
       <EditorApp />
-    </React.StrictMode>
+    </StudioErrorBoundary>
   );
 
   // Guard against React/Next.js hydration or SPA frameworks removing #visual-react-editor-root

@@ -372,7 +372,7 @@ export type ExtensionMessage =
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }
-  | { type: 'SET_STUDIO_MODE'; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' }
+  | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }

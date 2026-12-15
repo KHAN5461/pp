@@ -229,23 +229,48 @@ async function ensurePageBridge(tabId: number): Promise<void> {
   }
 }
 
-async function sendTabState(tabId: number, active: boolean): Promise<void> {
-  const msg: ExtensionMessage = { type: 'EDITOR_STATE_CHANGED', active };
+async function sendMessageWithRetry(tabId: number, msg: ExtensionMessage): Promise<{ ok: boolean; error?: string }> {
   try {
     await chrome.tabs.sendMessage(tabId, msg);
+    return { ok: true };
   } catch {
-    // Tab was likely already open before extension load/reload; inject content.js dynamically
+    // Tab may not have content.js injected yet; inject and retry with backoff
     try {
       await chrome.scripting.executeScript({
         target: { tabId },
         files: ['content.js'],
       });
-      await new Promise((r) => setTimeout(r, 80));
-      await chrome.tabs.sendMessage(tabId, msg);
     } catch (err) {
-      console.warn('Morph: failed to inject/notify content script:', err);
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Cannot inject Morph into this page',
+      };
     }
+    const delays = [50, 100, 150, 250, 350, 500];
+    for (const ms of delays) {
+      await new Promise((r) => setTimeout(r, ms));
+      try {
+        await chrome.tabs.sendMessage(tabId, msg);
+        return { ok: true };
+      } catch {
+        // Content script still mounting
+      }
+    }
+    return { ok: false, error: 'Studio did not respond — refresh the tab and try again' };
   }
+}
+
+async function sendTabState(tabId: number, active: boolean): Promise<{ ok: boolean; error?: string }> {
+  const msg: ExtensionMessage = { type: 'EDITOR_STATE_CHANGED', active };
+  if (!active) {
+    try {
+      await chrome.tabs.sendMessage(tabId, msg);
+    } catch {
+      // Ignore if content script isn't mounted when disabling
+    }
+    return { ok: true };
+  }
+  return sendMessageWithRetry(tabId, msg);
 }
 
 async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token?: string): Promise<{ ok: boolean; error?: string }> {
@@ -345,17 +370,51 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           tabId = tab?.id;
         }
         if (!tabId) {
-          sendResponse({ active: false });
+          sendResponse({ active: false, error: 'No active tab found' });
           return;
         }
         const current = await getTabActive(tabId);
         const next = message.active !== undefined ? message.active : !current;
-        await setTabActive(tabId, next);
         if (next) {
           await ensurePageBridge(tabId);
         }
-        await sendTabState(tabId, next);
+        const sent = await sendTabState(tabId, next);
+        if (!sent.ok && next) {
+          await setTabActive(tabId, false);
+          sendResponse({ active: false, tabId, error: sent.error });
+          return;
+        }
+        await setTabActive(tabId, next);
         sendResponse({ active: next, tabId });
+        break;
+      }
+
+      case 'SET_STUDIO_MODE': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        if (!tabId) {
+          sendResponse({ ok: false, error: 'No active tab found' });
+          return;
+        }
+        await setTabActive(tabId, true);
+        await ensurePageBridge(tabId);
+        const stateRes = await sendTabState(tabId, true);
+        if (!stateRes.ok) {
+          await setTabActive(tabId, false);
+          sendResponse({ ok: false, error: stateRes.error });
+          return;
+        }
+        const modeRes = await sendMessageWithRetry(tabId, {
+          type: 'SET_STUDIO_MODE',
+          mode: message.mode,
+          action: message.action,
+          theme: message.theme,
+          ideProtocol: message.ideProtocol,
+        });
+        sendResponse(modeRes);
         break;
       }
 

@@ -53,9 +53,31 @@ export async function captureHudFreeTab(options?: { hideOverrides?: boolean }): 
     await nextFrame();
 
     const res = await new Promise<{ ok?: boolean; dataUrl?: string; error?: string }>((resolve) => {
-      chrome.runtime.sendMessage({ type: 'CAPTURE_TAB' } satisfies ExtensionMessage, (r) => {
-        resolve(r || { ok: false, error: 'No response from background' });
-      });
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve({ ok: false, error: 'Tab capture timed out' });
+        }
+      }, 1500);
+      try {
+        chrome.runtime.sendMessage({ type: 'CAPTURE_TAB' } satisfies ExtensionMessage, (r) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          if (chrome.runtime.lastError) {
+            resolve({ ok: false, error: chrome.runtime.lastError.message || 'Runtime error' });
+            return;
+          }
+          resolve(r || { ok: false, error: 'No response from background' });
+        });
+      } catch {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve({ ok: false, error: 'Extension context invalidated' });
+        }
+      }
     });
 
     if (!res.ok || !res.dataUrl) {

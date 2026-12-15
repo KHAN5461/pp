@@ -143,7 +143,15 @@ export const Popup: React.FC = () => {
     setErrorMsg(null);
     chrome.runtime.sendMessage(
       { type: 'TOGGLE_EDITOR', tabId } satisfies ExtensionMessage,
-      (res?: { active?: boolean }) => {
+      (res?: { active?: boolean; error?: string }) => {
+        if (chrome.runtime.lastError) {
+          setErrorMsg(chrome.runtime.lastError.message || 'Failed to reach background worker');
+          setMutating(false);
+          return;
+        }
+        if (res?.error) {
+          setErrorMsg(res.error);
+        }
         setActive(Boolean(res?.active));
         setMutating(false);
       }
@@ -158,30 +166,28 @@ export const Popup: React.FC = () => {
   ) => {
     setSelectedMode(mode);
     if (!tabId || isRestricted) return;
-    const sendMode = () => {
-      chrome.tabs.sendMessage(
+    setErrorMsg(null);
+    chrome.runtime.sendMessage(
+      {
+        type: 'SET_STUDIO_MODE',
         tabId,
-        {
-          type: 'SET_STUDIO_MODE',
-          mode,
-          action,
-          theme: nextTheme,
-          ideProtocol: nextIde ?? ideProtocol,
-        } satisfies ExtensionMessage,
-        () => void chrome.runtime.lastError
-      );
-    };
-    if (!active) {
-      chrome.runtime.sendMessage(
-        { type: 'TOGGLE_EDITOR', tabId, active: true } satisfies ExtensionMessage,
-        () => {
-          setActive(true);
-          window.setTimeout(sendMode, 250);
+        mode,
+        action,
+        theme: nextTheme,
+        ideProtocol: nextIde ?? ideProtocol,
+      } satisfies ExtensionMessage,
+      (res?: { ok?: boolean; error?: string }) => {
+        if (chrome.runtime.lastError) {
+          setErrorMsg(chrome.runtime.lastError.message || 'Failed to launch studio');
+          return;
         }
-      );
-    } else {
-      sendMode();
-    }
+        if (res && !res.ok && res.error) {
+          setErrorMsg(res.error);
+          return;
+        }
+        setActive(true);
+      }
+    );
   };
 
   const handleClearSession = () => {
