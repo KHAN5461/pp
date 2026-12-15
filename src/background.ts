@@ -53,7 +53,20 @@ interface StudioChannel {
 }
 const studioChannels = new Map<number, StudioChannel>();
 
-function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, token?: string) {
+async function isMcpServerReachable(wsUrl: string): Promise<boolean> {
+  try {
+    const httpUrl = wsUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/$/, '') + '/health';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 800);
+    const res = await fetch(httpUrl, { method: 'GET', signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, token?: string) {
   const existing = studioChannels.get(tabId);
   if (existing?.ws) {
     try {
@@ -64,6 +77,16 @@ function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, toke
   }
   const channel = studioChannels.get(tabId);
   if (!channel) return;
+  const reachable = await isMcpServerReachable(wsUrl);
+  if (!reachable) {
+    channel.ws = null;
+    try {
+      channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false } satisfies ExtensionMessage);
+    } catch {
+      // Port already disconnected
+    }
+    return;
+  }
   channel.pageKey = pageKey;
   const params = new URLSearchParams({ pageKey });
   if (token) params.set('token', token);
@@ -98,6 +121,10 @@ function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, toke
           channel.port.postMessage({ type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
         } else if (msg.type === 'GET_PAGE_SKELETON') {
           channel.port.postMessage({ type: 'GET_PAGE_SKELETON_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+        } else if (msg.type === 'GET_DESIGN_TOKENS') {
+          channel.port.postMessage({ type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+        } else if (msg.type === 'GET_RUNTIME_ERRORS') {
+          channel.port.postMessage({ type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
           channel.port.postMessage({ type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] } satisfies ExtensionMessage);
         }
@@ -152,6 +179,10 @@ chrome.runtime.onConnect.addListener((port) => {
       ws.send(JSON.stringify({ type: 'SNAPSHOT_RESULT', requestId: msg.requestId, dataUrl: msg.dataUrl, fallback: msg.fallback, error: msg.error }));
     } else if (msg.type === 'PAGE_SKELETON_RESULT') {
       ws.send(JSON.stringify({ type: 'PAGE_SKELETON_RESULT', requestId: msg.requestId, skeleton: msg.skeleton, screenshot: msg.screenshot }));
+    } else if (msg.type === 'DESIGN_TOKENS_RESULT') {
+      ws.send(JSON.stringify({ type: 'DESIGN_TOKENS_RESULT', requestId: msg.requestId, tokens: msg.tokens }));
+    } else if (msg.type === 'RUNTIME_ERRORS_RESULT') {
+      ws.send(JSON.stringify({ type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors }));
     } else if (msg.type === 'PUSH_PAGE_SKELETON') {
       ws.send(JSON.stringify({ type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot }));
     }

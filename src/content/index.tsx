@@ -84,6 +84,8 @@ const EditorApp: React.FC = () => {
     popRedo,
   } = useEditHistory();
   const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
+  const designTokensRef = useRef<DesignToken[]>([]);
+  designTokensRef.current = designTokens;
   const [snapToScale, setSnapToScale] = useState(true);
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
@@ -97,6 +99,8 @@ const EditorApp: React.FC = () => {
   const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
   const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
+  const runtimeErrorsRef = useRef<RuntimeErrorEntry[]>([]);
+  runtimeErrorsRef.current = runtimeErrors;
   const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
   const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
@@ -989,6 +993,18 @@ const EditorApp: React.FC = () => {
         });
       } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
         postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
+      } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
+        port.postMessage({
+          type: 'DESIGN_TOKENS_RESULT',
+          requestId: msg.requestId,
+          tokens: designTokensRef.current,
+        } satisfies ExtensionMessage);
+      } else if (msg.type === 'GET_RUNTIME_ERRORS_REQ') {
+        port.postMessage({
+          type: 'RUNTIME_ERRORS_RESULT',
+          requestId: msg.requestId,
+          errors: runtimeErrorsRef.current,
+        } satisfies ExtensionMessage);
       } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
         setLayoutProposals(msg.proposals);
         setStudioMode('ai');

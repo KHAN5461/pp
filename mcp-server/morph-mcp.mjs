@@ -6,7 +6,9 @@ import fs from 'fs';
 import path from 'path';
 
 const PORT = Number(process.env.MORPH_PORT || 4567);
+const NO_AUTH = process.env.MORPH_NO_AUTH === '1' || process.env.MORPH_NO_AUTH === 'true';
 const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
+let isProxyMode = false;
 /** @type {Map<string, any>} */
 const manifestQueue = new Map();
 /** @type {Map<string, any>} */
@@ -87,12 +89,14 @@ function isAllowedOrigin(origin) {
 }
 
 function isAuthorizedHttp(req) {
+  if (NO_AUTH) return true;
   const token = req.headers['x-morph-token'];
   if (typeof token !== 'string' || token.length !== SESSION_TOKEN.length) return false;
   return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(SESSION_TOKEN));
 }
 
 function isAuthorizedWs(req) {
+  if (NO_AUTH) return true;
   try {
     const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
     const queryToken = url.searchParams.get('token') || '';
@@ -181,6 +185,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        server: 'morph-mcp',
+        port: PORT,
+        connectedTabs: activeSockets.size,
+      })
+    );
+    return;
+  }
+
   if (!isAuthorizedHttp(req)) {
     res.writeHead(401, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'Unauthorized: invalid or missing X-Morph-Token' }));
@@ -226,6 +243,28 @@ const server = http.createServer((req, res) => {
         lastClearedAt,
       })
     );
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/api/mcp-call') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', async () => {
+      try {
+        const parsed = JSON.parse(body);
+        const result = await executeTool(parsed.name, parsed.arguments || {});
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+            isError: true,
+          })
+        );
+      }
+    });
     return;
   }
 
@@ -318,7 +357,9 @@ server.on('upgrade', (req, socket) => {
               parsed?.type === 'VARIANT_ACCEPTED' ||
               parsed?.type === 'LIVE_INSPECT_RESULT' ||
               parsed?.type === 'SNAPSHOT_RESULT' ||
-              parsed?.type === 'PAGE_SKELETON_RESULT'
+              parsed?.type === 'PAGE_SKELETON_RESULT' ||
+              parsed?.type === 'DESIGN_TOKENS_RESULT' ||
+              parsed?.type === 'RUNTIME_ERRORS_RESULT'
             ) {
               resolvePendingRpc(parsed.requestId, parsed);
             } else if (parsed?.type === 'PUSH_PAGE_SKELETON') {
@@ -341,15 +382,354 @@ server.on('upgrade', (req, socket) => {
   });
 });
 
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    isProxyMode = true;
+    process.stderr.write(`[morph-mcp] Port ${PORT} already active — running in multi-window proxy mode\n`);
+    return;
+  }
+  process.stderr.write(`[morph-mcp] Server error: ${err instanceof Error ? err.message : String(err)}\n`);
+});
+
 server.listen(PORT, '127.0.0.1', () => {
   process.stderr.write(`[morph-mcp] Listening on http://127.0.0.1:${PORT} and ws://127.0.0.1:${PORT}\n`);
-  process.stderr.write(`[morph-mcp] Session token: ${SESSION_TOKEN}\n`);
+  process.stderr.write(`[morph-mcp] Auth mode: ${NO_AUTH ? 'disabled (MORPH_NO_AUTH=1)' : `token (${SESSION_TOKEN})`}\n`);
 });
 
 // Minimal MCP stdio JSON-RPC 2.0 server
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 function sendRpc(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+function forwardProxyToolCall(name, args) {
+  return new Promise((resolve) => {
+    const payload = JSON.stringify({ name, arguments: args || {} });
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: PORT,
+        path: '/api/mcp-call',
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          'X-Morph-Token': SESSION_TOKEN,
+        },
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch {
+            resolve({ content: [{ type: 'text', text: `Proxy parse error (HTTP ${res.statusCode})` }], isError: true });
+          }
+        });
+      }
+    );
+    req.on('error', (err) => {
+      resolve({ content: [{ type: 'text', text: `Proxy error: ${err.message}` }], isError: true });
+    });
+    req.write(payload);
+    req.end();
+  });
+}
+
+async function executeTool(name, args = {}) {
+  const pushImageBlock = (content, label, dataUrl) => {
+    if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+      const commaIdx = dataUrl.indexOf(',');
+      if (commaIdx > 0) {
+        const mimeMatch = dataUrl.slice(5, commaIdx).split(';')[0];
+        content.push({ type: 'text', text: label });
+        content.push({
+          type: 'image',
+          data: dataUrl.slice(commaIdx + 1),
+          mimeType: mimeMatch || 'image/jpeg',
+        });
+      }
+    }
+  };
+
+  if (name === 'get_connection_status') {
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              port: PORT,
+              httpUrl: `http://127.0.0.1:${PORT}`,
+              wsUrl: `ws://127.0.0.1:${PORT}`,
+              authMode: NO_AUTH ? 'disabled' : 'token',
+              token: NO_AUTH ? null : SESSION_TOKEN,
+              connectedTabs: Array.from(activeSockets.keys()),
+              queuedPages: Array.from(manifestQueue.keys()),
+              lastClearedAt,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
+  if (name === 'get_design_tokens') {
+    const requestedKey = typeof args.pageKey === 'string' ? args.pageKey : latestPageKey;
+    const res = await requestFromBrowser(requestedKey, 'GET_DESIGN_TOKENS', {}, 6000, null);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: res.data?.tokens
+            ? JSON.stringify(res.data.tokens, null, 2)
+            : 'No active Morph tab connected or no :root CSS tokens harvested.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'get_runtime_errors') {
+    const requestedKey = typeof args.pageKey === 'string' ? args.pageKey : latestPageKey;
+    const res = await requestFromBrowser(requestedKey, 'GET_RUNTIME_ERRORS', {}, 6000, null);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: res.data?.errors
+            ? JSON.stringify(res.data.errors, null, 2)
+            : 'No active Morph tab connected.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'get_ui_edits') {
+    const requestedKey = typeof args.pageKey === 'string' ? args.pageKey : null;
+    const manifest = requestedKey
+      ? manifestQueue.get(requestedKey)
+      : latestPageKey
+      ? manifestQueue.get(latestPageKey)
+      : null;
+    const queuedKeys = Array.from(manifestQueue.keys());
+    const content = [];
+    if (manifest) {
+      const { screenshots, ...rest } = manifest;
+      const payload = queuedKeys.length > 1 && !requestedKey ? { active: rest, queued_pages: queuedKeys } : rest;
+      content.push({ type: 'text', text: JSON.stringify(payload, null, 2) });
+      if (screenshots && typeof screenshots === 'object') {
+        for (const [editId, entry] of Object.entries(screenshots)) {
+          if (typeof entry === 'string') {
+            pushImageBlock(content, `Element screenshot for ${editId}:`, entry);
+          } else if (entry && typeof entry === 'object') {
+            if (entry.before) pushImageBlock(content, `Before edit (${editId}):`, entry.before);
+            if (entry.after) pushImageBlock(content, `After edit (${editId}):`, entry.after);
+          }
+        }
+      }
+    } else {
+      content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push" in Morph.' });
+    }
+    return { content };
+  }
+
+  if (name === 'get_page_skeleton') {
+    const requestedKey = typeof args.pageKey === 'string' ? args.pageKey : latestPageKey;
+    const res = await requestFromBrowser(requestedKey, 'GET_PAGE_SKELETON', {}, 10000, null);
+    const cached = requestedKey ? skeletonQueue.get(requestedKey) : skeletonQueue.values().next().value;
+    const skeleton = res.data?.skeleton || cached?.skeleton;
+    const screenshot = res.data?.screenshot || cached?.screenshot;
+    const content = [];
+    if (skeleton) {
+      content.push({ type: 'text', text: JSON.stringify(skeleton, null, 2) });
+      if (screenshot) pushImageBlock(content, 'Viewport screenshot:', screenshot);
+    } else {
+      content.push({ type: 'text', text: 'No page skeleton available. Click "Analyze Page" in Morph AI Layout Mode.' });
+    }
+    return { content };
+  }
+
+  if (name === 'propose_layout_upgrades') {
+    const ok = sendWsJson(args.pageKey, {
+      type: 'PROPOSE_LAYOUT_UPGRADES',
+      proposals: Array.isArray(args.proposals) ? args.proposals : [],
+    });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: ok
+            ? `Sent ${args.proposals?.length ?? 0} layout proposal(s) to Morph AI Layout panel.`
+            : 'No active Morph studio WebSocket connected.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'clear_ui_edits') {
+    const requestedKey = typeof args.pageKey === 'string' ? args.pageKey : null;
+    if (requestedKey) {
+      manifestQueue.delete(requestedKey);
+      if (latestPageKey === requestedKey) {
+        latestPageKey = Array.from(manifestQueue.keys()).pop() ?? null;
+      }
+    } else {
+      manifestQueue.clear();
+      latestPageKey = null;
+    }
+    lastClearedAt = Date.now();
+    sendWsJson(requestedKey, { type: 'AGENT_HMR_CLEARED', pageKey: requestedKey || latestPageKey || 'default' });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: requestedKey ? `Cleared Morph UI edits for ${requestedKey}.` : 'Cleared all pending Morph UI edits.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'report_agent_status') {
+    const ok = sendWsJson(args.pageKey, {
+      type: 'AGENT_STATUS',
+      payload: {
+        vreId: String(args.vreId || ''),
+        state: args.state || 'reading',
+        message: typeof args.message === 'string' ? args.message : undefined,
+        sourceFile: typeof args.sourceFile === 'string' ? args.sourceFile : undefined,
+        sourceLine: typeof args.sourceLine === 'number' ? args.sourceLine : undefined,
+      },
+    });
+    return {
+      content: [{ type: 'text', text: ok ? `Updated Ghost Halo (${args.state}) on ${args.vreId}.` : 'No active Morph studio WebSocket connected.' }],
+    };
+  }
+
+  if (name === 'ask_user_on_element') {
+    const res = await requestFromBrowser(
+      args.pageKey,
+      'ASK_USER',
+      {
+        vreId: String(args.vreId || ''),
+        question: String(args.question || ''),
+        options: Array.isArray(args.options) ? args.options.map(String) : [],
+      },
+      90000,
+      { timedOut: true }
+    );
+    const answerText = res.data?.timedOut
+      ? 'No reply yet—ask in chat or retry.'
+      : `User replied on ${args.vreId}: ${res.data?.answer ?? ''}`;
+    return { content: [{ type: 'text', text: answerText }] };
+  }
+
+  if (name === 'propose_style_variants') {
+    const res = await requestFromBrowser(
+      args.pageKey,
+      'AGENT_VARIANTS',
+      {
+        vreId: String(args.vreId || ''),
+        prompt: typeof args.prompt === 'string' ? args.prompt : '',
+        variants: Array.isArray(args.variants) ? args.variants : [],
+      },
+      120000,
+      { timedOut: true }
+    );
+    const resultText = res.data?.timedOut
+      ? 'No variant accepted yet—user may still be comparing in browser.'
+      : res.data?.variantId
+      ? `User accepted variant "${res.data.variantId}": ${JSON.stringify(res.data.variant)}`
+      : 'User dismissed proposed variants.';
+    return { content: [{ type: 'text', text: resultText }] };
+  }
+
+  if (name === 'inspect_live_element') {
+    const res = await requestFromBrowser(args.pageKey, 'INSPECT_ELEMENT', { vreId: String(args.vreId || '') }, 10000, null);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: res.data?.payload
+            ? JSON.stringify(res.data.payload, null, 2)
+            : 'Element not found or no active Morph tab connected.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'capture_element_snapshot') {
+    const res = await requestFromBrowser(args.pageKey, 'CAPTURE_ELEMENT', { vreId: String(args.vreId || '') }, 15000, null);
+    const content = [];
+    if (res.data?.dataUrl) {
+      pushImageBlock(content, `Live HUD-free snapshot for ${args.vreId}:`, res.data.dataUrl);
+    } else {
+      content.push({
+        type: 'text',
+        text: res.data?.fallback
+          ? `Snapshot unavailable (${res.data.error || 'tab unfocused'}). Live computed telemetry:\n${JSON.stringify(res.data.fallback, null, 2)}`
+          : `Snapshot unavailable (${res.data?.error || 'no active studio tab'}).`,
+      });
+    }
+    return { content };
+  }
+
+  if (name === 'apply_simple_patch') {
+    const cwd = path.resolve(process.cwd());
+    const targetPath = path.resolve(cwd, String(args.filePath || ''));
+    if (!targetPath.startsWith(cwd + path.sep) && targetPath !== cwd) {
+      return { content: [{ type: 'text', text: `Refused path outside workspace: ${args.filePath}` }], isError: true };
+    }
+    try {
+      let src = fs.readFileSync(targetPath, 'utf8');
+      let changed = false;
+      if (typeof args.oldText === 'string' && typeof args.newText === 'string' && src.includes(args.oldText)) {
+        src = src.replace(args.oldText, args.newText);
+        changed = true;
+      }
+      const addCls = Array.isArray(args.addTailwindClasses) ? args.addTailwindClasses : [];
+      const remCls = Array.isArray(args.removeTailwindClasses) ? args.removeTailwindClasses : [];
+      if (addCls.length > 0 || remCls.length > 0) {
+        const lines = src.split('\n');
+        const anchor = Math.max(0, Math.min(lines.length - 1, (Number(args.lineNumber) || 1) - 1));
+        for (let offset = 0; offset <= 12; offset++) {
+          const candidates = offset === 0 ? [anchor] : [anchor - offset, anchor + offset];
+          let patchedLine = false;
+          for (const idx of candidates) {
+            if (idx < 0 || idx >= lines.length) continue;
+            const m = lines[idx].match(/className=(["'`])([^"'`]*)\1/);
+            if (m) {
+              const quote = m[1];
+              let tokens = m[2].split(/\s+/).filter(Boolean).filter((t) => !remCls.includes(t));
+              for (const c of addCls) {
+                if (!tokens.includes(c)) tokens.push(c);
+              }
+              lines[idx] = lines[idx].replace(m[0], `className=${quote}${tokens.join(' ')}${quote}`);
+              changed = true;
+              patchedLine = true;
+              break;
+            }
+          }
+          if (patchedLine) break;
+        }
+        src = lines.join('\n');
+      }
+      if (!changed) {
+        return { content: [{ type: 'text', text: `No matching target found in ${args.filePath}.` }], isError: true };
+      }
+      fs.writeFileSync(targetPath, src, 'utf8');
+      return { content: [{ type: 'text', text: `Patched ${path.relative(cwd, targetPath)} cleanly.` }] };
+    } catch (err) {
+      return {
+        content: [{ type: 'text', text: `Patch failed: ${err instanceof Error ? err.message : String(err)}` }],
+        isError: true,
+      };
+    }
+  }
+
+  return null;
 }
 
 rl.on('line', async (line) => {
@@ -367,7 +747,7 @@ rl.on('line', async (line) => {
       id,
       result: {
         protocolVersion: '2024-11-05',
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, prompts: {} },
         serverInfo: { name: 'morph-mcp', version: '1.0.0' },
       },
     });
@@ -514,315 +894,68 @@ rl.on('line', async (line) => {
               },
             },
           },
+          {
+            name: 'get_connection_status',
+            description: 'Return Morph MCP server port, auth status/token, connected browser tabs, and pending edit queues.',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            name: 'get_design_tokens',
+            description: 'Fetch harvested :root / @theme CSS custom properties from the active Morph browser tab.',
+            inputSchema: { type: 'object', properties: { pageKey: { type: 'string' } } },
+          },
+          {
+            name: 'get_runtime_errors',
+            description: 'Fetch recent console.error and React hydration warnings captured on the active Morph browser tab.',
+            inputSchema: { type: 'object', properties: { pageKey: { type: 'string' } } },
+          },
         ],
       },
     });
+  } else if (method === 'prompts/list') {
+    sendRpc({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        prompts: [
+          {
+            name: 'morph-apply',
+            description: 'Pull pending Morph visual edits, apply them to React/Tailwind source files, verify live DOM via inspect_live_element, and clear queue.',
+          },
+        ],
+      },
+    });
+  } else if (method === 'prompts/get') {
+    if (params?.name === 'morph-apply') {
+      sendRpc({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          description: 'Apply pending Morph visual edits with live verification.',
+          messages: [
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: '1. Call get_ui_edits (and get_design_tokens if needed).\n2. For each edit, call report_agent_status(state="reading"), inspect the target source file, and apply the style/motion/comment updates using existing Tailwind classes.\n3. Call report_agent_status(state="done") and inspect_live_element to verify layout/contrast after HMR.\n4. Call clear_ui_edits.',
+              },
+            },
+          ],
+        },
+      });
+    } else {
+      sendRpc({ jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown prompt: ${params?.name}` } });
+    }
   } else if (method === 'tools/call') {
     const name = params?.name;
-    const pushImageBlock = (content, label, dataUrl) => {
-      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
-        const commaIdx = dataUrl.indexOf(',');
-        if (commaIdx > 0) {
-          const mimeMatch = dataUrl.slice(5, commaIdx).split(';')[0];
-          content.push({ type: 'text', text: label });
-          content.push({
-            type: 'image',
-            data: dataUrl.slice(commaIdx + 1),
-            mimeType: mimeMatch || 'image/jpeg',
-          });
-        }
-      }
-    };
-    if (name === 'get_ui_edits') {
-      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
-      const manifest = requestedKey
-        ? manifestQueue.get(requestedKey)
-        : latestPageKey
-        ? manifestQueue.get(latestPageKey)
-        : null;
-      const queuedKeys = Array.from(manifestQueue.keys());
-      const content = [];
-      if (manifest) {
-        const { screenshots, ...rest } = manifest;
-        const payload = queuedKeys.length > 1 && !requestedKey ? { active: rest, queued_pages: queuedKeys } : rest;
-        content.push({ type: 'text', text: JSON.stringify(payload, null, 2) });
-        if (screenshots && typeof screenshots === 'object') {
-          for (const [editId, entry] of Object.entries(screenshots)) {
-            if (typeof entry === 'string') {
-              pushImageBlock(content, `Element screenshot for ${editId}:`, entry);
-            } else if (entry && typeof entry === 'object') {
-              if (entry.before) pushImageBlock(content, `Before edit (${editId}):`, entry.before);
-              if (entry.after) pushImageBlock(content, `After edit (${editId}):`, entry.after);
-            }
-          }
-        }
-      } else {
-        content.push({ type: 'text', text: 'No UI edits pushed yet. Click "Push" in Morph.' });
-      }
-      sendRpc({ jsonrpc: '2.0', id, result: { content } });
-    } else if (name === 'get_page_skeleton') {
-      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : latestPageKey;
-      const res = await requestFromBrowser(requestedKey, 'GET_PAGE_SKELETON', {}, 10000, null);
-      const cached = requestedKey ? skeletonQueue.get(requestedKey) : skeletonQueue.values().next().value;
-      const skeleton = res.data?.skeleton || cached?.skeleton;
-      const screenshot = res.data?.screenshot || cached?.screenshot;
-      const content = [];
-      if (skeleton) {
-        content.push({ type: 'text', text: JSON.stringify(skeleton, null, 2) });
-        if (screenshot) pushImageBlock(content, 'Viewport screenshot:', screenshot);
-      } else {
-        content.push({ type: 'text', text: 'No page skeleton available. Click "Analyze Page" in Morph AI Layout Mode.' });
-      }
-      sendRpc({ jsonrpc: '2.0', id, result: { content } });
-    } else if (name === 'propose_layout_upgrades') {
-      const args = params?.arguments || {};
-      const ok = sendWsJson(args.pageKey, {
-        type: 'PROPOSE_LAYOUT_UPGRADES',
-        proposals: Array.isArray(args.proposals) ? args.proposals : [],
-      });
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: ok ? `Sent ${args.proposals?.length ?? 0} layout proposal(s) to Morph AI Layout panel.` : 'No active Morph studio WebSocket connected.' }],
-        },
-      });
-    } else if (name === 'clear_ui_edits') {
-      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : null;
-      if (requestedKey) {
-        manifestQueue.delete(requestedKey);
-        if (latestPageKey === requestedKey) {
-          latestPageKey = Array.from(manifestQueue.keys()).pop() ?? null;
-        }
-      } else {
-        manifestQueue.clear();
-        latestPageKey = null;
-      }
-      lastClearedAt = Date.now();
-      sendWsJson(requestedKey, { type: 'AGENT_HMR_CLEARED', pageKey: requestedKey || latestPageKey || 'default' });
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: requestedKey ? `Cleared Morph UI edits for ${requestedKey}.` : 'Cleared all pending Morph UI edits.',
-            },
-          ],
-        },
-      });
-    } else if (name === 'report_agent_status') {
-      const args = params?.arguments || {};
-      const ok = sendWsJson(args.pageKey, {
-        type: 'AGENT_STATUS',
-        payload: {
-          vreId: String(args.vreId || ''),
-          state: args.state || 'reading',
-          message: args.message ? String(args.message) : undefined,
-          updatedAt: Date.now(),
-        },
-      });
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: ok ? `Updated Ghost Halo (${args.state}) on ${args.vreId}.` : 'No active Morph browser studio WebSocket connected.' }],
-        },
-      });
-    } else if (name === 'ask_user_on_element') {
-      const args = params?.arguments || {};
-      const progressToken = params?._meta?.progressToken;
-      const res = await requestFromBrowser(
-        args.pageKey,
-        'ASK_USER',
-        {
-          vreId: String(args.vreId || ''),
-          question: String(args.question || ''),
-          options: Array.isArray(args.options) ? args.options.map(String) : [],
-        },
-        90000,
-        { answer: 'No reply yet — ask in chat or retry.' },
-        () => {
-          if (progressToken !== undefined) {
-            sendRpc({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken, progress: 1, total: 2 } });
-          }
-        }
-      );
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: res.noSocket ? 'No active Morph studio tab connected — ask in chat.' : String(res.data?.answer ?? 'No reply yet — ask in chat or retry.') }],
-        },
-      });
-    } else if (name === 'propose_style_variants') {
-      const args = params?.arguments || {};
-      const res = await requestFromBrowser(
-        args.pageKey,
-        'AGENT_VARIANTS',
-        {
-          vreId: String(args.vreId || ''),
-          prompt: args.prompt ? String(args.prompt) : undefined,
-          variants: Array.isArray(args.variants) ? args.variants : [],
-        },
-        90000,
-        { variantId: null, variant: null }
-      );
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: res.data?.variant
-                ? `User accepted variant "${res.data.variant.label}": ${JSON.stringify(res.data.variant)}`
-                : 'Variant proposal dismissed or timed out without selection.',
-            },
-          ],
-        },
-      });
-    } else if (name === 'inspect_live_element') {
-      const args = params?.arguments || {};
-      const res = await requestFromBrowser(
-        args.pageKey,
-        'INSPECT_ELEMENT',
-        { vreId: String(args.vreId || '') },
-        10000,
-        null
-      );
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [
-            {
-              type: 'text',
-              text: res.data?.payload
-                ? JSON.stringify(res.data.payload, null, 2)
-                : 'Element not found or no active Morph tab connected.',
-            },
-          ],
-        },
-      });
-    } else if (name === 'capture_element_snapshot') {
-      const args = params?.arguments || {};
-      const res = await requestFromBrowser(
-        args.pageKey,
-        'CAPTURE_ELEMENT',
-        { vreId: String(args.vreId || '') },
-        15000,
-        null
-      );
-      const content = [];
-      if (res.data?.dataUrl) {
-        pushImageBlock(content, `Live HUD-free snapshot for ${args.vreId}:`, res.data.dataUrl);
-      } else {
-        content.push({
-          type: 'text',
-          text: res.data?.fallback
-            ? `Snapshot unavailable (${res.data.error || 'tab unfocused'}). Live computed telemetry:\n${JSON.stringify(res.data.fallback, null, 2)}`
-            : `Snapshot unavailable (${res.data?.error || 'no active studio tab'}).`,
-        });
-      }
-      sendRpc({ jsonrpc: '2.0', id, result: { content } });
-    } else if (name === 'get_page_skeleton') {
-      const requestedKey = typeof params?.arguments?.pageKey === 'string' ? params.arguments.pageKey : latestPageKey;
-      const res = await requestFromBrowser(requestedKey, 'GET_PAGE_SKELETON', {}, 10000, null);
-      const cached = requestedKey ? skeletonQueue.get(requestedKey) : skeletonQueue.values().next().value;
-      const skeleton = res.data?.skeleton || cached?.skeleton;
-      const screenshot = res.data?.screenshot || cached?.screenshot;
-      const content = [];
-      if (skeleton) {
-        content.push({ type: 'text', text: JSON.stringify(skeleton, null, 2) });
-        if (screenshot) pushImageBlock(content, 'Viewport screenshot:', screenshot);
-      } else {
-        content.push({ type: 'text', text: 'No page skeleton available. Click "Analyze Page" in Morph AI Layout Mode.' });
-      }
-      sendRpc({ jsonrpc: '2.0', id, result: { content } });
-    } else if (name === 'propose_layout_upgrades') {
-      const args = params?.arguments || {};
-      const ok = sendWsJson(args.pageKey, {
-        type: 'PROPOSE_LAYOUT_UPGRADES',
-        proposals: Array.isArray(args.proposals) ? args.proposals : [],
-      });
-      sendRpc({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: ok ? `Sent ${args.proposals?.length ?? 0} layout proposal(s) to Morph AI Layout panel.` : 'No active Morph studio WebSocket connected.' }],
-        },
-      });
-    } else if (name === 'apply_simple_patch') {
-      const args = params?.arguments || {};
-      const cwd = path.resolve(process.cwd());
-      const targetPath = path.resolve(cwd, String(args.filePath || ''));
-      if (!targetPath.startsWith(cwd + path.sep) && targetPath !== cwd) {
-        sendRpc({
-          jsonrpc: '2.0',
-          id,
-          result: { content: [{ type: 'text', text: `Refused path outside workspace: ${args.filePath}` }], isError: true },
-        });
-        return;
-      }
-      try {
-        let src = fs.readFileSync(targetPath, 'utf8');
-        let changed = false;
-        if (typeof args.oldText === 'string' && typeof args.newText === 'string' && src.includes(args.oldText)) {
-          src = src.replace(args.oldText, args.newText);
-          changed = true;
-        }
-        const addCls = Array.isArray(args.addTailwindClasses) ? args.addTailwindClasses : [];
-        const remCls = Array.isArray(args.removeTailwindClasses) ? args.removeTailwindClasses : [];
-        if (addCls.length > 0 || remCls.length > 0) {
-          const lines = src.split('\n');
-          const anchor = Math.max(0, Math.min(lines.length - 1, (Number(args.lineNumber) || 1) - 1));
-          for (let offset = 0; offset <= 12; offset++) {
-            const candidates = offset === 0 ? [anchor] : [anchor - offset, anchor + offset];
-            let patchedLine = false;
-            for (const idx of candidates) {
-              if (idx < 0 || idx >= lines.length) continue;
-              const m = lines[idx].match(/className=(["'`])([^"'`]*)\1/);
-              if (m) {
-                const quote = m[1];
-                let tokens = m[2].split(/\s+/).filter(Boolean).filter((t) => !remCls.includes(t));
-                for (const c of addCls) {
-                  if (!tokens.includes(c)) tokens.push(c);
-                }
-                lines[idx] = lines[idx].replace(m[0], `className=${quote}${tokens.join(' ')}${quote}`);
-                changed = true;
-                patchedLine = true;
-                break;
-              }
-            }
-            if (patchedLine) break;
-          }
-          src = lines.join('\n');
-        }
-        if (!changed) {
-          sendRpc({
-            jsonrpc: '2.0',
-            id,
-            result: { content: [{ type: 'text', text: `No matching target found in ${args.filePath}.` }], isError: true },
-          });
-          return;
-        }
-        fs.writeFileSync(targetPath, src, 'utf8');
-        sendRpc({
-          jsonrpc: '2.0',
-          id,
-          result: { content: [{ type: 'text', text: `Patched ${path.relative(cwd, targetPath)} cleanly.` }] },
-        });
-      } catch (err) {
-        sendRpc({
-          jsonrpc: '2.0',
-          id,
-          result: { content: [{ type: 'text', text: `Patch failed: ${err instanceof Error ? err.message : String(err)}` }], isError: true },
-        });
-      }
-    } else {
+    const args = params?.arguments || {};
+    const result = isProxyMode
+      ? await forwardProxyToolCall(name, args)
+      : await executeTool(name, args);
+    if (!result) {
       sendRpc({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } });
+    } else {
+      sendRpc({ jsonrpc: '2.0', id, result });
     }
   } else if (id !== undefined) {
     sendRpc({ jsonrpc: '2.0', id, result: {} });

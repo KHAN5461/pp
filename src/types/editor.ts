@@ -393,5 +393,9 @@ export type ExtensionMessage =
   | { type: 'SNAPSHOT_RESULT'; requestId: string; dataUrl: string | null; fallback?: LiveInspectPayload | null; error?: string }
   | { type: 'GET_PAGE_SKELETON_REQ'; requestId: string }
   | { type: 'PAGE_SKELETON_RESULT'; requestId: string; skeleton: PageSkeleton; screenshot?: string | null }
+  | { type: 'GET_DESIGN_TOKENS_REQ'; requestId: string }
+  | { type: 'DESIGN_TOKENS_RESULT'; requestId: string; tokens: DesignToken[] }
+  | { type: 'GET_RUNTIME_ERRORS_REQ'; requestId: string }
+  | { type: 'RUNTIME_ERRORS_RESULT'; requestId: string; errors: RuntimeErrorEntry[] }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };
