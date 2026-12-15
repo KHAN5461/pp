@@ -81,7 +81,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const handleScreenshot = () => {
     if (!chrome.runtime?.id) return;
-    chrome.runtime.sendMessage(
+    if (!chrome.runtime?.id) {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
       { type: 'CAPTURE_TAB' } satisfies ExtensionMessage,
       (res?: { ok?: boolean; dataUrl?: string; error?: string }) => {
         if (res?.ok && res.dataUrl) {
@@ -95,6 +100,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         }
       }
     );
+    } catch {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+    }
   };
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
@@ -155,7 +163,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setBridgeStatus({ state: 'sending', msg: 'Capturing element snapshots & sending to localhost:4567...', lastTransport: 'http' });
     const screenshots = await captureCroppedScreenshots();
     const payload = screenshots ? { ...manifest, screenshots } : manifest;
-    chrome.runtime.sendMessage(
+    if (!chrome.runtime?.id) {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
       {
         type: 'PUSH_TO_MCP',
         endpoint: 'http://localhost:4567/api/ui-edits',
@@ -180,13 +193,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         }
       }
     );
+    } catch {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+    }
   };
 
   const handlePushWs = async () => {
     setBridgeStatus({ state: 'sending', msg: 'Capturing snapshots & connecting ws://localhost:4567...', lastTransport: 'ws' });
     const screenshots = await captureCroppedScreenshots();
     const payload = screenshots ? { ...manifest, screenshots } : manifest;
-    chrome.runtime.sendMessage(
+    if (!chrome.runtime?.id) {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage(
       {
         type: 'PUSH_WS_MCP',
         wsUrl: 'ws://localhost:4567',
@@ -205,6 +226,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         }
       }
     );
+    } catch {
+      setBridgeStatus({ state: 'error', msg: 'Extension reloaded — refresh page to reconnect.', lastTransport: 'http' });
+    }
   };
 
   return (

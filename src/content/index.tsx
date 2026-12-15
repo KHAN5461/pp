@@ -53,6 +53,24 @@ function postToBridge(msg: ContentToPageMessage): void {
   window.postMessage(msg, '*');
 }
 
+function safeSendMessage<T = unknown>(msg: ExtensionMessage, cb?: (res: T) => void): void {
+  try {
+    if (!chrome.runtime?.id) return;
+    if (cb) {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError) return;
+        cb(res as T);
+      });
+    } else {
+      chrome.runtime.sendMessage(msg, () => {
+        void chrome.runtime?.lastError;
+      });
+    }
+  } catch {
+    // Extension context invalidated after reload
+  }
+}
+
 function getSessionKey(): string {
   return `${window.location.origin}${window.location.pathname}`;
 }
@@ -193,12 +211,12 @@ const EditorApp: React.FC = () => {
       .map((e) => ({ vreId: e.vreId, styles: e.overrides }));
     postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules });
 
-    if (sessionLoadedRef.current && chrome.runtime?.id) {
-      chrome.runtime.sendMessage({
+    if (sessionLoadedRef.current) {
+      safeSendMessage({
         type: 'SAVE_SESSION',
         sessionKey: getSessionKey(),
         edits,
-      } satisfies ExtensionMessage);
+      });
     }
   }, [edits, active]);
 
@@ -216,14 +234,14 @@ const EditorApp: React.FC = () => {
     });
     const vpWidth = !active || minimized ? null : viewportMode === 'mobile' ? 390 : viewportMode === 'tablet' ? 768 : null;
     if (chrome.runtime?.id) {
-      chrome.runtime.sendMessage(
+      safeSendMessage<{ ok?: boolean }>(
         {
           type: 'SET_DEVICE_VIEWPORT',
           width: vpWidth,
           height: viewportMode === 'mobile' ? 844 : 1024,
           mobile: viewportMode === 'mobile',
-        } satisfies ExtensionMessage,
-        (res?: { ok?: boolean }) => {
+        },
+        (res) => {
           // Fall back to CSS viewport constraint if debugger emulation is unavailable
           postToBridge({
             source: 'morph-content-script',
@@ -274,16 +292,15 @@ const EditorApp: React.FC = () => {
 
   // Listen to background state & initial tab state
   useEffect(() => {
-    if (!chrome.runtime?.id) return;
-    chrome.runtime.sendMessage({ type: 'GET_TAB_STATE' } satisfies ExtensionMessage, (res?: { active?: boolean }) => {
+    safeSendMessage<{ active?: boolean }>({ type: 'GET_TAB_STATE' }, (res) => {
       if (res?.active) {
         setActive(true);
       }
     });
 
-    chrome.runtime.sendMessage(
-      { type: 'LOAD_SESSION', sessionKey: getSessionKey() } satisfies ExtensionMessage,
-      (res?: { edits?: EditSession[] }) => {
+    safeSendMessage<{ edits?: EditSession[] }>(
+      { type: 'LOAD_SESSION', sessionKey: getSessionKey() },
+      (res) => {
         sessionLoadedRef.current = true;
         if (res?.edits && res.edits.length > 0) {
           setEdits(res.edits);
@@ -304,9 +321,9 @@ const EditorApp: React.FC = () => {
         setHoveredNode(null);
         setSelectedNode(null);
         setContextMenu(null);
-        chrome.runtime.sendMessage(
-          { type: 'LOAD_SESSION', sessionKey: getSessionKey() } satisfies ExtensionMessage,
-          (res?: { edits?: EditSession[] }) => {
+        safeSendMessage<{ edits?: EditSession[] }>(
+          { type: 'LOAD_SESSION', sessionKey: getSessionKey() },
+          (res) => {
             const loaded = res?.edits ?? [];
             setEdits(loaded);
             rehydrateToBridge(loaded);
@@ -349,8 +366,18 @@ const EditorApp: React.FC = () => {
         }
       }
     };
-    chrome.runtime.onMessage.addListener(listener);
-    return () => chrome.runtime.onMessage.removeListener(listener);
+    try {
+      chrome.runtime.onMessage.addListener(listener);
+    } catch {
+      return;
+    }
+    return () => {
+      try {
+        chrome.runtime?.onMessage?.removeListener(listener);
+      } catch {
+        // Extension context invalidated
+      }
+    };
   }, []);
 
   // Listen to MAIN world page-bridge messages
@@ -1518,7 +1545,7 @@ const EditorApp: React.FC = () => {
             onRedo={handleRedo}
             onMinimize={() => setMinimized(true)}
             onCloseEditor={() =>
-              chrome.runtime.sendMessage({ type: 'TOGGLE_EDITOR', active: false } satisfies ExtensionMessage)
+              safeSendMessage({ type: 'TOGGLE_EDITOR', active: false })
             }
           />
 
@@ -1558,7 +1585,7 @@ const EditorApp: React.FC = () => {
               onRedo={handleRedo}
               onMinimize={() => setMinimized(true)}
               onCloseEditor={() =>
-                chrome.runtime.sendMessage({ type: 'TOGGLE_EDITOR', active: false } satisfies ExtensionMessage)
+                safeSendMessage({ type: 'TOGGLE_EDITOR', active: false })
               }
               onClose={() => setShowCommandPalette(false)}
             />
