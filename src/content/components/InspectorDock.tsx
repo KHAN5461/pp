@@ -58,6 +58,7 @@ import { DevPanel } from './panels/DevPanel';
 import { AnnotatePanel } from './panels/AnnotatePanel';
 import { MotionPanel } from './panels/MotionPanel';
 import { AiLayoutPanel } from './panels/AiLayoutPanel';
+import type { AiTasteProfile } from '../../utils/antiSlop';
 
 interface InspectorDockProps {
   studioMode: StudioMode;
@@ -90,7 +91,9 @@ interface InspectorDockProps {
   layoutProposals: LayoutProposal[];
   activeProposalId: string | null;
   analyzingLayout: boolean;
-  onAnalyzePage: () => void;
+  tasteProfile: AiTasteProfile;
+  onChangeTaste: (next: AiTasteProfile) => void;
+  onAnalyzePage: (intent?: 'analyze' | 'remove-slop' | 'relayout') => void;
   onPreviewProposal: (proposal: LayoutProposal) => void;
   onResetProposalPreview: () => void;
   onApplyProposal: (proposal: LayoutProposal) => void;
@@ -208,6 +211,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   layoutProposals,
   activeProposalId,
   analyzingLayout,
+  tasteProfile,
+  onChangeTaste,
   onAnalyzePage,
   onPreviewProposal,
   onResetProposalPreview,
@@ -548,6 +553,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 proposals={layoutProposals}
                 activeProposalId={activeProposalId}
                 analyzing={analyzingLayout}
+                tasteProfile={tasteProfile}
+                onChangeTaste={onChangeTaste}
                 onAnalyzePage={onAnalyzePage}
                 onPreviewProposal={onPreviewProposal}
                 onResetPreview={onResetProposalPreview}

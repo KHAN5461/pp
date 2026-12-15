@@ -4,7 +4,12 @@ import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTa
 import { getContrastRatio } from '../contrast';
 import { computeAnyToAnyRedlines } from '../geometry';
 import { sampleSpringCurve } from '../spring';
-import type { ComputedBox, EditSession } from '../../types/editor';
+import {
+  DEFAULT_ANTI_SLOP_RULES,
+  buildTrainedAiInstruction,
+  generateLocalProposals,
+} from '../antiSlop';
+import type { ComputedBox, EditSession, PageSkeleton } from '../../types/editor';
 
 const mockBox: ComputedBox = {
   rect: { top: 0, left: 0, width: 320, height: 180, right: 320, bottom: 180 },
@@ -233,5 +238,55 @@ describe('jsonCompiler', () => {
     expect(springHint).toContain('type: "spring"');
     expect(springHint).toContain('stiffness: 280');
     expect(springHint).toContain('Pointer: tilt-3d');
+  });
+
+  it('builds trained AI taste instruction and generates remove-slop & relayout proposals', () => {
+    const taste = {
+      preset: 'linear-craft' as const,
+      antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 2),
+      customPrompt: 'Use 8px spacing grid and hairline borders.',
+    };
+    const instruction = buildTrainedAiInstruction(taste);
+    expect(instruction).toContain('linear-craft');
+    expect(instruction).toContain(DEFAULT_ANTI_SLOP_RULES[0]);
+    expect(instruction).toContain('Use 8px spacing grid');
+
+    const manifest = compileAgentJson([sampleEdit], 'http://localhost:3000', { width: 1280, height: 800 }, 'react-tailwind', instruction);
+    expect(manifest.global_instruction).toContain('linear-craft');
+
+    const skeleton: PageSkeleton = {
+      url: 'http://localhost:3000',
+      viewport: { width: 1280, height: 800 },
+      h1BodyRatio: 1.8,
+      overflowCount: 0,
+      nodes: [
+        {
+          vreId: 'vre_sec_1',
+          tag: 'section',
+          componentName: 'HeroSection',
+          rect: { top: 0, left: 0, width: 1280, height: 600 },
+          display: 'grid',
+          childCount: 4,
+          fontSize: '18px',
+        },
+        {
+          vreId: 'vre_card_1',
+          tag: 'div',
+          componentName: 'FeatureCard',
+          rect: { top: 100, left: 40, width: 280, height: 220 },
+          display: 'flex',
+          childCount: 3,
+          fontSize: '14px',
+        },
+      ],
+    };
+
+    const slopProposals = generateLocalProposals(skeleton, 'remove-slop', taste);
+    expect(slopProposals.length).toBeGreaterThan(0);
+    expect(slopProposals[0].livePreviewPatches.length).toBeGreaterThan(0);
+
+    const relayoutProposals = generateLocalProposals(skeleton, 'relayout', taste);
+    expect(relayoutProposals.length).toBeGreaterThan(0);
+    expect(relayoutProposals[0].codeIntent).toContain('Design Taste & Anti-Slop Training Profile');
   });
 });

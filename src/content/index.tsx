@@ -26,6 +26,12 @@ import type {
   ZIndexBadge,
 } from '../types/editor';
 import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMapper';
+import {
+  DEFAULT_ANTI_SLOP_RULES,
+  buildTrainedAiInstruction,
+  generateLocalProposals,
+  type AiTasteProfile,
+} from '../utils/antiSlop';
 import { captureCleanElementSnapshot, captureHudFreeTab } from './utils/snapshot';
 import { CanvasOverlay } from './components/CanvasOverlay';
 import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
@@ -95,6 +101,37 @@ const EditorApp: React.FC = () => {
   const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
+  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() => {
+    try {
+      const raw = localStorage.getItem('morph_ai_taste_profile');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
+        return {
+          preset: parsed.preset || 'linear-craft',
+          antiSlopRules: Array.isArray(parsed.antiSlopRules) ? parsed.antiSlopRules : DEFAULT_ANTI_SLOP_RULES,
+          customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      preset: 'linear-craft',
+      antiSlopRules: DEFAULT_ANTI_SLOP_RULES,
+      customPrompt: '',
+    };
+  });
+  const tasteProfileRef = useRef<AiTasteProfile>(tasteProfile);
+  tasteProfileRef.current = tasteProfile;
+  const pendingAiIntentRef = useRef<'analyze' | 'remove-slop' | 'relayout'>('analyze');
+  const handleChangeTaste = useCallback((next: AiTasteProfile) => {
+    setTasteProfile(next);
+    try {
+      localStorage.setItem('morph_ai_taste_profile', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
   const [commentPinMode, setCommentPinMode] = useState(false);
   const commentPinModeRef = useRef(false);
   commentPinModeRef.current = commentPinMode;
@@ -339,9 +376,22 @@ const EditorApp: React.FC = () => {
         case 'RUNTIME_ERRORS':
           setRuntimeErrors(msg.errors);
           break;
-        case 'PAGE_SKELETON':
+        case 'PAGE_SKELETON': {
           setPageSkeleton(msg.skeleton);
           setAnalyzingLayout(false);
+          const intent = pendingAiIntentRef.current;
+          pendingAiIntentRef.current = 'analyze';
+          if (intent === 'remove-slop' || intent === 'relayout') {
+            const generated = generateLocalProposals(msg.skeleton, intent, tasteProfileRef.current);
+            setLayoutProposals(generated);
+            showToast(
+              intent === 'remove-slop'
+                ? `Found ${generated.length} anti-slop polish suggestion(s)`
+                : `Generated ${generated.length} relayout proposal(s)`
+            );
+          } else {
+            showToast(`Extracted ${msg.skeleton.nodes.length} structural landmarks`);
+          }
           captureHudFreeTab().then((cap) => {
             if (msg.requestId) {
               studioPortRef.current?.postMessage({
@@ -359,8 +409,8 @@ const EditorApp: React.FC = () => {
               } satisfies ExtensionMessage);
             }
           });
-          showToast(`Extracted ${msg.skeleton.nodes.length} structural landmarks`);
           break;
+        }
         case 'ASSET_EXTRACT_RESULT':
           if (msg.content) {
             navigator.clipboard.writeText(msg.content);
@@ -1031,6 +1081,7 @@ const EditorApp: React.FC = () => {
             <ExportModal
               edits={edits}
               beforeSnapshots={beforeSnapshotsRef.current}
+              extraInstruction={buildTrainedAiInstruction(tasteProfile)}
               onImportSession={(imported) => {
                 commitEdits(() => imported);
                 rehydrateToBridge(imported);
@@ -1308,7 +1359,10 @@ const EditorApp: React.FC = () => {
             layoutProposals={layoutProposals}
             activeProposalId={activeProposalId}
             analyzingLayout={analyzingLayout}
-            onAnalyzePage={() => {
+            tasteProfile={tasteProfile}
+            onChangeTaste={handleChangeTaste}
+            onAnalyzePage={(intent = 'analyze') => {
+              pendingAiIntentRef.current = intent;
               setAnalyzingLayout(true);
               postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON' });
             }}
@@ -1601,6 +1655,7 @@ const EditorApp: React.FC = () => {
             <ExportModal
               edits={edits}
               beforeSnapshots={beforeSnapshotsRef.current}
+              extraInstruction={buildTrainedAiInstruction(tasteProfile)}
               onImportSession={(imported) => {
                 commitEdits(() => imported);
                 rehydrateToBridge(imported);

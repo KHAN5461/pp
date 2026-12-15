@@ -7,6 +7,7 @@ import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 interface ExportModalProps {
   edits: EditSession[];
   beforeSnapshots?: Record<string, string>;
+  extraInstruction?: string;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
   onClose: () => void;
@@ -15,6 +16,7 @@ interface ExportModalProps {
 export const ExportModal: React.FC<ExportModalProps> = ({
   edits,
   beforeSnapshots = {},
+  extraInstruction,
   onImportSession,
   onRevertAll,
   onClose,
@@ -48,7 +50,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       width: window.innerWidth,
       height: window.innerHeight,
     },
-    stack
+    stack,
+    extraInstruction
   );
 
   const handleDownloadSession = () => {

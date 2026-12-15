@@ -157,7 +157,8 @@ export function compileAgentJson(
   edits: EditSession[],
   url: string,
   viewport: { width: number; height: number },
-  stack: TargetStack = 'react-tailwind'
+  stack: TargetStack = 'react-tailwind',
+  extraInstruction?: string
 ): AgentJsonManifest {
   const activeEdits = edits.filter((e) => e.enabled);
   const breakpoint: 'desktop' | 'tablet' | 'mobile' =
@@ -170,7 +171,9 @@ export function compileAgentJson(
       viewport,
       breakpoint,
     },
-    global_instruction: STACK_INSTRUCTIONS[stack],
+    global_instruction: extraInstruction?.trim()
+      ? `${STACK_INSTRUCTIONS[stack]} ${extraInstruction.trim()}`
+      : STACK_INSTRUCTIONS[stack],
     edits: activeEdits.map((edit, idx) => {
       const id = `edit_${String(idx + 1).padStart(2, '0')}`;
       const action = edit.deleted ? ('delete' as const) : edit.duplicated ? ('duplicate' as const) : undefined;
