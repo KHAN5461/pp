@@ -369,7 +369,7 @@ const EditorApp: React.FC = () => {
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
   const [showTabOrder, setShowTabOrder] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
-  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('lens');
+  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
   const [motionPlaybackBanner, setMotionPlaybackBanner] = useState(false);
@@ -1201,6 +1201,41 @@ const EditorApp: React.FC = () => {
     showToast('Opened Morph Editor Studio');
   }, [clearScanTimers, showToast]);
 
+  const handleEditInStudio = useCallback(
+    (vreId: string, quickFix?: Record<string, string>, label?: string) => {
+      clearScanTimers();
+      setScanning(false);
+      setPickMode(false);
+      setSpotlightOpen(false);
+      setMotionPlaybackBanner(false);
+      if (quickFix && Object.keys(quickFix).length > 0) {
+        setPreviewOverrides((prev) => {
+          const idx = prev.findIndex((r) => r.vreId === vreId);
+          if (idx >= 0) {
+            const copy = [...prev];
+            copy[idx] = { vreId, styles: { ...copy[idx].styles, ...quickFix } };
+            return copy;
+          }
+          return [...prev, { vreId, styles: quickFix }];
+        });
+      }
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const node = inspectElementFallback(el);
+        setGrabbedNode(node);
+      }
+      if (bridgeConnectedRef.current) {
+        postToBridge({ source: 'morph-content-script', type: 'SCROLL_TO_VRE_ID', vreId });
+        postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
+      }
+      setStudioInitialMode('design');
+      setWorkspaceMode('studio');
+      showToast(label ? `Editing "${label}" in Studio` : 'Selected in Studio');
+    },
+    [clearScanTimers, setPreviewOverrides, showToast]
+  );
+
   const handleToggleTheme = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
@@ -1413,6 +1448,7 @@ const EditorApp: React.FC = () => {
               onSelectVisionFilter={handleSelectVisionFilter}
               onRescan={() => startVisualScan(activeAction)}
               onOpenStudio={handleOpenEditorStudio}
+              onEditInStudio={handleEditInStudio}
               onCopyText={handleCopyText}
               onClose={() => setSpotlightOpen(false)}
             />

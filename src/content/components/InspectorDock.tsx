@@ -262,6 +262,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
         : 12,
     y: 12,
   }));
+  const [autoPeek, setAutoPeek] = useState(true);
+  const [isScrolling, setIsScrolling] = useState(false);
+
+  useEffect(() => {
+    if (!autoPeek) {
+      setIsScrolling(false);
+      return;
+    }
+    let timer: number | null = null;
+    const onScroll = () => {
+      setIsScrolling(true);
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIsScrolling(false), 200);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [autoPeek]);
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
 
   useEffect(() => {
@@ -436,7 +456,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   return (
     <div
       style={isMobileViewport ? { left: 8, right: 8, bottom: 64 } : { left: pos.x, top: pos.y, width: panelWidth }}
-      className={`morph-surface morph-enter pointer-events-auto fixed z-[2147483645] flex flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md ${
+      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md transition-opacity duration-150 ${
+        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
+      } ${
         isMobileViewport ? 'max-h-[40vh]' : 'max-h-[calc(100vh-88px)]'
       }`}
     >
@@ -464,6 +486,17 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               <span>Visual Lens</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setAutoPeek((p) => !p)}
+            aria-label="Auto-Peek on scroll"
+            title={autoPeek ? 'Auto-Peek ON (dims dock while scrolling)' : 'Auto-Peek OFF'}
+            className={`hidden rounded-md p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
+              autoPeek ? 'text-sky-400' : 'text-ink-subtle'
+            }`}
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={onTogglePushCanvas}

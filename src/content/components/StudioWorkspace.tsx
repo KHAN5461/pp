@@ -139,11 +139,63 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
-  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>({
-    preset: 'linear-craft',
-    antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
-    customPrompt: '',
+  const [mcpConnected, setMcpConnected] = useState(false);
+  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() => {
+    try {
+      const raw = localStorage.getItem('morph_ai_taste_profile');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
+        return {
+          preset: parsed.preset || 'linear-craft',
+          antiSlopRules: Array.isArray(parsed.antiSlopRules)
+            ? parsed.antiSlopRules
+            : DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+          customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      preset: 'linear-craft',
+      antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+      customPrompt: '',
+    };
   });
+
+  const handleChangeTaste = useCallback((next: AiTasteProfile) => {
+    setTasteProfile(next);
+    try {
+      localStorage.setItem('morph_ai_taste_profile', JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    if (initialNode) {
+      setSelectedNode(initialNode);
+    }
+  }, [active, initialNode]);
+
+  useEffect(() => {
+    if (!active) return;
+    const probe = () => {
+      try {
+        if (!chrome.runtime?.id) return;
+        chrome.runtime.sendMessage({ type: 'CHECK_MCP_HEALTH' }, (res?: { ok?: boolean }) => {
+          if (chrome.runtime.lastError) return;
+          setMcpConnected(Boolean(res?.ok));
+        });
+      } catch {
+        // ignore
+      }
+    };
+    probe();
+    const timer = window.setInterval(probe, 10000);
+    return () => window.clearInterval(timer);
+  }, [active]);
 
   // Agent collaboration overlays (optional when MCP WebSocket active)
   const [agentStatus] = useState<AgentStatusState | null>(null);
@@ -850,7 +902,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           activeProposalId={activeProposalId}
           analyzingLayout={analyzingLayout}
           tasteProfile={tasteProfile}
-          onChangeTaste={setTasteProfile}
+          onChangeTaste={handleChangeTaste}
           onAnalyzePage={handleAnalyzePage}
           onPreviewProposal={(p) => {
             setActiveProposalId(p.id);
@@ -1083,6 +1135,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           activeCount={edits.filter((e) => e.enabled).length}
           canUndo={canUndo}
           canRedo={canRedo}
+          mcpConnected={mcpConnected}
+          onOpenLens={onSwitchToLens}
           onSelectTool={setActiveTool}
           onPinComment={() => {
             setCommentPinMode((m) => !m);

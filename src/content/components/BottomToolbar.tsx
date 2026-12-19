@@ -15,6 +15,7 @@ import {
   Power,
   Redo2,
   Ruler,
+  ScanEye,
   Send,
   Shrink,
   Smartphone,
@@ -40,6 +41,8 @@ interface BottomToolbarProps {
   activeCount: number;
   canUndo: boolean;
   canRedo: boolean;
+  mcpConnected?: boolean;
+  onOpenLens?: () => void;
   onSelectTool: (tool: 'select' | 'text') => void;
   onPinComment: () => void;
   onToggleTimeline: () => void;
@@ -72,6 +75,8 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   activeCount,
   canUndo,
   canRedo,
+  mcpConnected = false,
+  onOpenLens,
   onSelectTool,
   onPinComment,
   onToggleTimeline,
@@ -230,6 +235,19 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           <span className="hidden lg:inline">Compare</span>
         </button>
 
+        {onOpenLens && (
+          <button
+            type="button"
+            onClick={onOpenLens}
+            aria-label="Visual Lens"
+            title="Open Visual Lens (Page Scan, Audit, CVD, Token Drift, ZIP)"
+            className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-sky-400 whitespace-nowrap transition-colors hover:bg-surface-hover"
+          >
+            <ScanEye className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden lg:inline">Lens</span>
+          </button>
+        )}
+
         <div className="mx-1 hidden h-4 w-px bg-surface-border sm:block" />
 
         {/* Group 3: Undo/Redo, Export CTA & Studio Menu */}
@@ -258,9 +276,18 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           type="button"
           onClick={onOpenExport}
           aria-label="Push MCP"
-          title="Export JSON & Push to MCP (⌘/Ctrl + E)"
+          title={
+            mcpConnected
+              ? 'MCP Connected (127.0.0.1:4567) — Export JSON & Push (⌘/Ctrl + E)'
+              : 'MCP Offline — Click to Export JSON or Copy Setup (⌘/Ctrl + E)'
+          }
           className="ml-0.5 flex h-7 items-center gap-1.5 rounded-lg bg-[#2563eb] px-3 text-[11px] font-semibold text-white whitespace-nowrap shadow-sm transition-colors hover:bg-[#1d4ed8]"
         >
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+              mcpConnected ? 'bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]' : 'bg-white/45'
+            }`}
+          />
           <Send className="h-3 w-3 shrink-0" />
           <span>{activeCount > 0 ? `Export · ${activeCount}` : 'Export'}</span>
         </button>

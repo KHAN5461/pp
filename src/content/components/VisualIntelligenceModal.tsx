@@ -101,6 +101,7 @@ interface VisualIntelligenceModalProps {
   onSelectVisionFilter: (visionId: VisionFilterOption['id']) => void;
   onRescan: () => void;
   onOpenStudio: () => void;
+  onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   onCopyText: (text: string, label: string) => void;
   onClose: () => void;
 }
@@ -191,6 +192,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onSelectVisionFilter,
   onRescan,
   onOpenStudio,
+  onEditInStudio,
   onCopyText,
   onClose,
 }) => {
@@ -1274,6 +1276,16 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                           >
                             <Check className="h-3 w-3" />
                             <span>{isFixed ? 'Fixed Live' : 'Preview Fix'}</span>
+                          </button>
+                        )}
+                        {issue.vreId && onEditInStudio && (
+                          <button
+                            type="button"
+                            onClick={() => onEditInStudio(issue.vreId!, issue.quickFix, issue.title)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap hover:bg-violet-500/25"
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                            <span>Edit in Studio</span>
                           </button>
                         )}
                       </div>
