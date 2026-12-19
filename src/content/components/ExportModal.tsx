@@ -136,11 +136,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     {
       mcpServers: {
         morph: {
-          command: 'npx',
-          args: ['-y', 'morph-mcp'],
-          env: {
-            MORPH_TOKEN: mcpToken.trim() || '<paste-token-from-morph-mcp-stderr>',
-          },
+          command: 'node',
+          args: ['<path-to-morph>/mcp-server/morph-mcp.mjs'],
+          env: mcpToken.trim()
+            ? { MORPH_TOKEN: mcpToken.trim() }
+            : { MORPH_NO_AUTH: '1' },
         },
       },
     },

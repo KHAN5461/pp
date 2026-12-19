@@ -7,6 +7,7 @@ import type {
   CommentCategory,
   ContentToPageMessage,
   DesignToken,
+  ExtensionMessage,
   FiberNodeInfo,
   KeyframeStop,
   LayoutProposal,
@@ -40,6 +41,7 @@ import {
 } from '../../utils/studioBridge';
 import { useEditHistory } from '../hooks/useEditHistory';
 import { useShortcuts } from '../hooks/useShortcuts';
+import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
 import { BottomToolbar } from './BottomToolbar';
@@ -197,11 +199,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     return () => window.clearInterval(timer);
   }, [active]);
 
-  // Agent collaboration overlays (optional when MCP WebSocket active)
-  const [agentStatus] = useState<AgentStatusState | null>(null);
-  const [agentQuestion] = useState<AgentQuestionState | null>(null);
-  const [agentVariants] = useState<AgentVariantProposal | null>(null);
+  // Agent collaboration overlays & bidirectional MCP WebSocket channel
+  const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
+  const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
+  const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+  const [hmrPrompt, setHmrPrompt] = useState(false);
+  const studioPortRef = useRef<chrome.runtime.Port | null>(null);
+  const designTokensRef = useRef(designTokens);
+  designTokensRef.current = designTokens;
+  const runtimeErrorsRef = useRef<RuntimeErrorEntry[]>([]);
+  const pageSkeletonRef = useRef<PageSkeleton | null>(null);
+  pageSkeletonRef.current = pageSkeleton;
 
   const {
     edits,
@@ -213,6 +222,157 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     popUndo,
     popRedo,
   } = useEditHistory();
+
+  runtimeErrorsRef.current = runtimeErrors;
+
+  // Connect bidirectional MCP studio channel (Agent Ghost Halo, Spatial Questions, Variants, HMR Sync)
+  useEffect(() => {
+    if (!active || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') return;
+    let port: chrome.runtime.Port | null = null;
+    try {
+      port = chrome.runtime.connect({ name: 'morph-studio-channel' });
+    } catch {
+      return;
+    }
+    studioPortRef.current = port;
+
+    const connectStudio = () => {
+      if (!port) return;
+      let token: string | undefined;
+      try {
+        token = localStorage.getItem('morph_mcp_token') || undefined;
+      } catch {
+        token = undefined;
+      }
+      try {
+        port.postMessage({
+          type: 'WS_CONNECT_STUDIO',
+          wsUrl: 'ws://127.0.0.1:4567',
+          pageKey: `${window.location.origin}${window.location.pathname}`,
+          token,
+        } satisfies ExtensionMessage);
+      } catch {
+        // Port disconnected
+      }
+    };
+
+    connectStudio();
+    window.addEventListener('morph-mcp-connected', connectStudio);
+
+    port.onMessage.addListener((msg: ExtensionMessage) => {
+      if (msg.type === 'WS_STUDIO_STATUS') {
+        setMcpConnected(msg.connected);
+      } else if (msg.type === 'AGENT_STATUS') {
+        setAgentStatus(msg.payload);
+        if (msg.payload.state === 'done') {
+          window.setTimeout(() => {
+            setAgentStatus((cur) => (cur?.updatedAt === msg.payload.updatedAt ? null : cur));
+          }, 4000);
+        }
+      } else if (msg.type === 'AGENT_ASK_USER') {
+        setAgentQuestion(msg.payload);
+      } else if (msg.type === 'AGENT_PROPOSE_VARIANTS') {
+        setAgentVariants(msg.payload);
+        setActiveVariantId(null);
+      } else if (msg.type === 'AGENT_HMR_CLEARED') {
+        setHmrPrompt(true);
+      } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
+        setLayoutProposals(msg.proposals);
+        setStudioMode('ai');
+        onToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
+      } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
+        try {
+          port?.postMessage({
+            type: 'DESIGN_TOKENS_RESULT',
+            requestId: msg.requestId,
+            tokens: designTokensRef.current,
+          } satisfies ExtensionMessage);
+        } catch {
+          // ignore
+        }
+      } else if (msg.type === 'GET_RUNTIME_ERRORS_REQ') {
+        try {
+          port?.postMessage({
+            type: 'RUNTIME_ERRORS_RESULT',
+            requestId: msg.requestId,
+            errors: runtimeErrorsRef.current,
+          } satisfies ExtensionMessage);
+        } catch {
+          // ignore
+        }
+      } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
+        const existingSkeleton = pageSkeletonRef.current;
+        if (existingSkeleton) {
+          captureHudFreeTab().then((cap) => {
+            try {
+              port?.postMessage({
+                type: 'PAGE_SKELETON_RESULT',
+                requestId: msg.requestId,
+                skeleton: existingSkeleton,
+                screenshot: cap.dataUrl,
+              } satisfies ExtensionMessage);
+            } catch {
+              // ignore
+            }
+          });
+        } else {
+          postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
+        }
+      } else if (msg.type === 'INSPECT_LIVE_ELEMENT_REQ') {
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'REQUEST_LIVE_INSPECT',
+          requestId: msg.requestId,
+          vreId: msg.vreId,
+        });
+      } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+        if (!el) {
+          try {
+            port?.postMessage({
+              type: 'SNAPSHOT_RESULT',
+              requestId: msg.requestId,
+              dataUrl: null,
+              error: 'Element not found',
+            } satisfies ExtensionMessage);
+          } catch {
+            // ignore
+          }
+          return;
+        }
+        const rect = el.getBoundingClientRect();
+        captureCleanElementSnapshot({
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          bottom: rect.bottom,
+        }).then((res) => {
+          try {
+            port?.postMessage({
+              type: 'SNAPSHOT_RESULT',
+              requestId: msg.requestId,
+              dataUrl: res.dataUrl,
+              error: res.error,
+            } satisfies ExtensionMessage);
+          } catch {
+            // ignore
+          }
+        });
+      }
+    });
+
+    return () => {
+      window.removeEventListener('morph-mcp-connected', connectStudio);
+      studioPortRef.current = null;
+      try {
+        port?.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+  }, [active, onToast, postToBridge]);
 
   const editsRef = useRef(edits);
   editsRef.current = edits;
@@ -1288,26 +1448,85 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         />
       )}
 
+      {hmrPrompt && (
+        <div className="pointer-events-auto morph-surface fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-xl backdrop-blur-md">
+          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          <span>Agent edits cleared — clear temporary overrides?</span>
+          <button
+            type="button"
+            onClick={() => {
+              commitEdits(() => []);
+              onSyncOverrideRules([]);
+              setHmrPrompt(false);
+              onToast('Cleared temporary overrides');
+            }}
+            className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={() => setHmrPrompt(false)}
+            className="text-[10px] text-ink-muted hover:text-ink"
+          >
+            Keep
+          </button>
+        </div>
+      )}
+
       <AgentCanvasWidgets
         agentStatus={agentStatus}
         agentQuestion={agentQuestion}
         agentVariants={agentVariants}
         activeVariantId={activeVariantId}
         onReplyQuestion={(requestId, answer) => {
-          chrome.runtime?.sendMessage?.({ type: 'USER_REPLY_TO_AGENT', requestId, answer });
+          try {
+            studioPortRef.current?.postMessage({
+              type: 'USER_REPLY_TO_AGENT',
+              requestId,
+              answer,
+            } satisfies ExtensionMessage);
+          } catch {
+            // ignore
+          }
+          setAgentQuestion(null);
+          onToast('Sent reply to agent');
         }}
         onPreviewVariant={(variant: AgentVariantOption) => {
           setActiveVariantId(variant.id);
-          if (selectedNode) {
+          if (agentVariants) {
+            onSyncOverrideRules([{ vreId: agentVariants.vreId, styles: variant.styles }]);
+          } else if (selectedNode) {
             onSyncOverrideRules([{ vreId: selectedNode.vreId, styles: variant.styles }]);
           }
         }}
         onAcceptVariant={(requestId, variant) => {
           setActiveVariantId(variant.id);
-          chrome.runtime?.sendMessage?.({ type: 'USER_ACCEPT_VARIANT', requestId, variantId: variant.id, variant });
+          try {
+            studioPortRef.current?.postMessage({
+              type: 'USER_ACCEPT_VARIANT',
+              requestId,
+              variantId: variant.id,
+              variant,
+            } satisfies ExtensionMessage);
+          } catch {
+            // ignore
+          }
+          setAgentVariants(null);
+          onToast(`Accepted variant "${variant.label}"`);
         }}
         onDismissVariants={(requestId) => {
-          chrome.runtime?.sendMessage?.({ type: 'USER_ACCEPT_VARIANT', requestId, variantId: null, variant: null });
+          try {
+            studioPortRef.current?.postMessage({
+              type: 'USER_ACCEPT_VARIANT',
+              requestId,
+              variantId: null,
+              variant: null,
+            } satisfies ExtensionMessage);
+          } catch {
+            // ignore
+          }
+          setAgentVariants(null);
         }}
       />
     </div>

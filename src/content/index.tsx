@@ -375,6 +375,7 @@ const EditorApp: React.FC = () => {
   const [motionPlaybackBanner, setMotionPlaybackBanner] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [bridgeConnected, setBridgeConnected] = useState(false);
   const bridgeConnectedRef = useRef(false);
   const scanResolvedRef = useRef(false);
   const scanTimersRef = useRef<number[]>([]);
@@ -801,6 +802,7 @@ const EditorApp: React.FC = () => {
         return;
       }
       bridgeConnectedRef.current = true;
+      setBridgeConnected(true);
       const msg = event.data;
       switch (msg.type) {
         case 'BRIDGE_READY':
@@ -1260,7 +1262,7 @@ const EditorApp: React.FC = () => {
         <StudioWorkspace
           active={active && workspaceMode === 'studio'}
           theme={theme}
-          bridgeConnected={bridgeConnectedRef.current}
+          bridgeConnected={bridgeConnected}
           designTokens={designTokens}
           initialNode={grabbedNode}
           initialOverrideRules={previewOverrides}
