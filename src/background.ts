@@ -321,43 +321,52 @@ async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  await chrome.storage.local.remove(`${TAB_STATE_PREFIX}${tabId}`);
+  try {
+    await chrome.storage.local.remove(`${TAB_STATE_PREFIX}${tabId}`);
+  } catch {
+    // Ignore SW teardown / storage errors
+  }
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  if (changeInfo.url) {
-    const active = await getTabActive(tabId);
-    if (active) {
-      try {
-        await chrome.tabs.sendMessage(tabId, { type: 'ROUTE_CHANGED', url: changeInfo.url } satisfies ExtensionMessage);
-      } catch {
-        // Content script may not be mounted yet
-      }
-    }
-  }
-  if (changeInfo.status === 'complete') {
-    let active = await getTabActive(tabId);
-    if (!active) {
-      const stateKey = `${TAB_STATE_PREFIX}${tabId}`;
-      const stored = await chrome.storage.local.get([stateKey, 'morph_auto_attach']);
-      const explicitlyDisabled = stored[stateKey] === false;
-      if (stored.morph_auto_attach === true && !explicitlyDisabled) {
-        const tab = await chrome.tabs.get(tabId).catch(() => null);
-        if (tab?.url && (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1'))) {
-          active = true;
-          await setTabActive(tabId, true);
+  try {
+    if (changeInfo.url) {
+      const active = await getTabActive(tabId);
+      if (active) {
+        try {
+          await chrome.tabs.sendMessage(tabId, { type: 'ROUTE_CHANGED', url: changeInfo.url } satisfies ExtensionMessage);
+        } catch {
+          // Content script may not be mounted yet
         }
       }
     }
-    if (active) {
-      await ensurePageBridge(tabId);
-      await sendTabState(tabId, true);
+    if (changeInfo.status === 'complete') {
+      let active = await getTabActive(tabId);
+      if (!active) {
+        const stateKey = `${TAB_STATE_PREFIX}${tabId}`;
+        const stored = await chrome.storage.local.get([stateKey, 'morph_auto_attach']);
+        const explicitlyDisabled = stored[stateKey] === false;
+        if (stored.morph_auto_attach === true && !explicitlyDisabled) {
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          if (tab?.url && (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1'))) {
+            active = true;
+            await setTabActive(tabId, true);
+          }
+        }
+      }
+      if (active) {
+        await ensurePageBridge(tabId);
+        await sendTabState(tabId, true);
+      }
     }
+  } catch {
+    // Ignore SW lifecycle / closed-tab rejections (e.g. Error: No SW)
   }
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
   (async () => {
+    try {
     switch (message.type) {
       case 'GET_TAB_STATE': {
         let tabId = message.tabId ?? sender.tab?.id;
@@ -539,6 +548,13 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
       default:
         sendResponse({ ok: false });
+    }
+    } catch {
+      try {
+        sendResponse({ ok: false });
+      } catch {
+        // Response channel already closed
+      }
     }
   })();
   return true;
