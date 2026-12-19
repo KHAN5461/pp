@@ -681,6 +681,48 @@ import {
 import { buildPlaywrightSpec } from '../playwrightExporter';
 import { areOverrideRulesEqual } from '../overrideDiff';
 import { buildAgentPrompt, frameworkLabel } from '../promptBuilder';
+import { computeScanScore, type DeepScanReport } from '../deepScan';
+
+describe('deepScan scoring', () => {
+  const cleanDeep: DeepScanReport = {
+    domNodeCount: 120,
+    fonts: { loaded: ['Inter'], loading: 0, failed: 0 },
+    images: { total: 4, broken: 0, missingAlt: 0, unsized: 0 },
+    links: { total: 8, deadHash: 0 },
+    duplicateIds: [],
+    seo: {
+      lang: 'en',
+      title: 'Morph Test',
+      titleLength: 10,
+      hasDescription: true,
+      hasCanonical: true,
+      hasOgTitle: true,
+      hasOgImage: true,
+    },
+    vitals: { ttfbMs: 40, fcpMs: 180, lcpMs: 320, resourceCount: 12, jsKb: 140, cssKb: 22 },
+  };
+
+  it('scores a clean page at 100 and penalizes real contrast, overflow, and media issues', () => {
+    const perfect = computeScanScore(
+      { contrastPassCount: 10, contrastTotalCount: 10, overflowCount: 0, auditIssues: [] },
+      cleanDeep
+    );
+    expect(perfect).toBe(100);
+
+    const degraded = computeScanScore(
+      { contrastPassCount: 5, contrastTotalCount: 10, overflowCount: 2, auditIssues: [] },
+      {
+        ...cleanDeep,
+        images: { total: 4, broken: 1, missingAlt: 2, unsized: 1 },
+        links: { total: 8, deadHash: 2 },
+        duplicateIds: ['dup-id'],
+        seo: { ...cleanDeep.seo, lang: null, hasDescription: false },
+      }
+    );
+    expect(degraded).toBeLessThan(70);
+    expect(degraded).toBeGreaterThanOrEqual(0);
+  });
+});
 
 describe('overrideDiff & promptBuilder', () => {
   it('compares override rule lists structurally without JSON.stringify', () => {

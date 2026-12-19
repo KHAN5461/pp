@@ -42,14 +42,9 @@ import {
   rgbTupleToHex,
   runUniversalVisualScan,
 } from '../utils/domScanner';
-import {
-  SCAN_DURATION_MS,
-  SCAN_REDUCED_DURATION_MS,
-  getRevealedRegionCount,
-  getScanProgress,
-  getScanStageIndex,
-} from '../utils/scanTiming';
+
 import { areOverrideRulesEqual } from '../utils/overrideDiff';
+import { collectDeepScanReport, computeScanScore } from '../utils/deepScan';
 import { MorphLensBar } from './components/MorphLensBar';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { VisualScanOverlay } from './components/VisualScanOverlay';
@@ -393,11 +388,14 @@ const EditorApp: React.FC = () => {
   }, []);
 
   const persistScanSummary = useCallback((snap: VisualScanSnapshot) => {
+    const deep = collectDeepScanReport(document, window);
+    const score = computeScanScore(snap, deep);
     try {
       chrome.storage?.local?.set({
         morph_last_scan: {
           url: snap.url,
           title: snap.title,
+          score,
           componentsCount: snap.componentsCount,
           colorCount: snap.palette.length,
           contrastPassCount: snap.contrastPassCount,
@@ -405,13 +403,65 @@ const EditorApp: React.FC = () => {
           h1BodyRatio: snap.h1BodyRatio,
           auditCount: snap.auditIssues.length,
           paletteHexes: snap.palette.slice(0, 6).map((p) => p.hex),
+          deep,
           scannedAt: snap.scannedAt,
         },
       });
     } catch {
       // Ignore storage error
     }
+    return { deep, score };
   }, []);
+
+  const syncScanToBackend = useCallback(
+    async (snap: VisualScanSnapshot) => {
+      const { deep, score } = persistScanSummary(snap);
+      setScanProgress(90);
+      setScanStageIndex(2);
+      setRevealedCount(snap.regions.length);
+
+      let statusMsg = `Local scan · Score ${score}/100`;
+      try {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 900);
+        const res = await fetch('http://127.0.0.1:4567/api/scan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            url: snap.url,
+            title: snap.title,
+            score,
+            componentsCount: snap.componentsCount,
+            contrastPassCount: snap.contrastPassCount,
+            contrastTotalCount: snap.contrastTotalCount,
+            overflowCount: snap.overflowCount,
+            h1BodyRatio: snap.h1BodyRatio,
+            auditIssues: snap.auditIssues,
+            deep,
+            scannedAt: snap.scannedAt,
+          }),
+        });
+        window.clearTimeout(timer);
+        if (res.ok) {
+          const data = (await res.json()) as {
+            diff?: { scoreDelta?: number } | null;
+          };
+          const delta = data?.diff?.scoreDelta;
+          statusMsg =
+            typeof delta === 'number' && delta !== 0
+              ? `Saved to MCP · Score ${score}/100 (${delta > 0 ? '+' : ''}${delta})`
+              : `Saved to MCP · Score ${score}/100`;
+        } else {
+          statusMsg = `Local scan · Score ${score}/100 (MCP ${res.status})`;
+        }
+      } catch {
+        statusMsg = `Local scan · Score ${score}/100 (MCP offline)`;
+      }
+      return statusMsg;
+    },
+    [persistScanSummary]
+  );
 
   const clearScanTimers = useCallback(() => {
     for (const id of scanTimersRef.current) {
@@ -437,6 +487,20 @@ const EditorApp: React.FC = () => {
     }
   }, [clearScanTimers, showToast]);
 
+  const completeRealScan = useCallback(
+    (snap: VisualScanSnapshot) => {
+      setSnapshot(snap);
+      setScanProgress(75);
+      setScanStageIndex(1);
+      setRevealedCount(snap.regions.length);
+      void syncScanToBackend(snap).then((statusMsg) => {
+        finishScanSequence();
+        showToast(statusMsg);
+      });
+    },
+    [finishScanSequence, showToast, syncScanToBackend]
+  );
+
   const startVisualScan = useCallback(
     (targetAction: QuickActionKind) => {
       clearScanTimers();
@@ -449,49 +513,35 @@ const EditorApp: React.FC = () => {
       setMotionPlaybackBanner(false);
       setRevealedCount(0);
       setScanStageIndex(0);
-      setScanProgress(4);
+      setScanProgress(12);
       setScanning(true);
 
       postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
+      setScanProgress(38);
       postToBridge({ source: 'morph-content-script', type: 'RUN_VISUAL_SCAN' });
 
-      // Strict-CSP Isolated World Fallback if MAIN bridge cannot execute on this origin
+      // Isolated-world fallback if MAIN bridge cannot execute on strict-CSP origins
       const cspFallbackTimer = window.setTimeout(() => {
         if (!scanResolvedRef.current) {
           scanResolvedRef.current = true;
           const fallbackTokens = harvestTokensFallback();
           const fallbackSnapshot = runUniversalVisualScan({ getOrAssignVreId: assignFallbackVreId });
           setDesignTokens(fallbackTokens);
-          setSnapshot(fallbackSnapshot);
-          persistScanSummary(fallbackSnapshot);
+          completeRealScan(fallbackSnapshot);
         }
       }, 240);
 
-      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (reduced) {
-        setScanProgress(100);
-        const t = window.setTimeout(() => finishScanSequence(), SCAN_REDUCED_DURATION_MS);
-        scanTimersRef.current.push(cspFallbackTimer, t);
-        return;
-      }
+      // Hard safety ceiling so scan UI never hangs if a tab/script is throttled
+      const safetyTimer = window.setTimeout(() => {
+        if (!scanResolvedRef.current) {
+          scanResolvedRef.current = true;
+          finishScanSequence();
+        }
+      }, 2500);
 
-      const startedAt = performance.now();
-      const tickIv = window.setInterval(() => {
-        const elapsed = performance.now() - startedAt;
-        setScanProgress(getScanProgress(elapsed, SCAN_DURATION_MS));
-        setScanStageIndex(getScanStageIndex(elapsed));
-        const maxLen = snapshotRef.current?.regions.length ?? 20;
-        setRevealedCount(getRevealedRegionCount(elapsed, maxLen, SCAN_DURATION_MS));
-      }, 60);
-
-      const doneTimer = window.setTimeout(() => {
-        window.clearInterval(tickIv);
-        finishScanSequence();
-      }, SCAN_DURATION_MS);
-
-      scanTimersRef.current.push(cspFallbackTimer, tickIv, doneTimer);
+      scanTimersRef.current.push(cspFallbackTimer, safetyTimer);
     },
-    [clearScanTimers, finishScanSequence, persistScanSummary]
+    [clearScanTimers, completeRealScan, finishScanSequence]
   );
 
   const handleSelectAction = useCallback(
@@ -842,8 +892,7 @@ const EditorApp: React.FC = () => {
           break;
         case 'VISUAL_SCAN_RESULT':
           scanResolvedRef.current = true;
-          setSnapshot(msg.snapshot);
-          persistScanSummary(msg.snapshot);
+          completeRealScan(msg.snapshot);
           break;
         case 'HOVER_NODE':
           setHoveredNode(msg.payload);
@@ -870,7 +919,7 @@ const EditorApp: React.FC = () => {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, persistScanSummary, pickMode, showToast]);
+  }, [active, completeRealScan, pickMode, showToast]);
 
   const handleUndo = useCallback(() => {
     setOverrideStack((prev) => {

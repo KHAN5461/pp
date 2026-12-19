@@ -13,6 +13,43 @@ let isProxyMode = false;
 const manifestQueue = new Map();
 /** @type {Map<string, any>} */
 const skeletonQueue = new Map();
+/** @type {Map<string, any[]>} */
+const scanHistory = new Map();
+const SCANS_FILE = path.join(process.cwd(), '.morph', 'scans.json');
+
+try {
+  if (fs.existsSync(SCANS_FILE)) {
+    const raw = JSON.parse(fs.readFileSync(SCANS_FILE, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      for (const [k, list] of Object.entries(raw)) {
+        if (Array.isArray(list)) scanHistory.set(k, list.slice(-10));
+      }
+    }
+  }
+} catch {
+  // Start with empty scan history if file unreadable
+}
+
+function persistScanHistory() {
+  try {
+    fs.mkdirSync(path.dirname(SCANS_FILE), { recursive: true });
+    const obj = Object.fromEntries(scanHistory.entries());
+    fs.writeFileSync(SCANS_FILE, JSON.stringify(obj, null, 2), 'utf8');
+  } catch {
+    // Non-fatal in read-only directories
+  }
+}
+
+function computeScanDiff(prev, curr) {
+  if (!prev) return null;
+  return {
+    scoreDelta: (curr.score ?? 0) - (prev.score ?? 0),
+    contrastPassDelta: (curr.contrastPassCount ?? 0) - (prev.contrastPassCount ?? 0),
+    overflowDelta: (curr.overflowCount ?? 0) - (prev.overflowCount ?? 0),
+    issueCountDelta: (curr.auditIssues?.length ?? 0) - (prev.auditIssues?.length ?? 0),
+    previousScannedAt: prev.scannedAt ?? null,
+  };
+}
 /** @type {Map<string, import('net').Socket>} */
 const activeSockets = new Map();
 /** @type {Map<string, { resolve: (val: any) => void; timer: NodeJS.Timeout; progressTimer?: NodeJS.Timeout }>} */
@@ -62,8 +99,7 @@ function requestFromBrowser(pageKey, msgType, payload, timeoutMs, fallbackValue,
   });
 }
 
-function getPageKey(manifest) {
-  const rawUrl = manifest?.page_context?.url;
+function normalizePageKey(rawUrl) {
   if (!rawUrl) return 'default';
   try {
     const u = new URL(rawUrl);
@@ -71,6 +107,10 @@ function getPageKey(manifest) {
   } catch {
     return String(rawUrl);
   }
+}
+
+function getPageKey(manifest) {
+  return normalizePageKey(manifest?.page_context?.url);
 }
 
 function storeManifest(manifest) {
@@ -247,6 +287,73 @@ const server = http.createServer((req, res) => {
         pages,
         connectedTabs: Array.from(activeSockets.keys()),
         lastClearedAt,
+      })
+    );
+    return;
+  }
+
+  if (req.method === 'POST' && req.url === '/api/scan') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      try {
+        const parsed = JSON.parse(body);
+        const key = normalizePageKey(parsed?.url || parsed?.pageKey || 'default');
+        const list = scanHistory.get(key) || [];
+        const prev = list.length > 0 ? list[list.length - 1] : null;
+        const entry = {
+          ...parsed,
+          pageKey: key,
+          scannedAt: parsed?.scannedAt || Date.now(),
+        };
+        const diff = computeScanDiff(prev, entry);
+        list.push(entry);
+        if (list.length > 10) list.splice(0, list.length - 10);
+        scanHistory.set(key, list);
+        latestPageKey = key;
+        persistScanHistory();
+        process.stderr.write(
+          `[morph-mcp] Saved real scan for ${key} (score=${entry.score ?? 'n/a'}, issues=${entry.auditIssues?.length ?? 0})\n`
+        );
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            pageKey: key,
+            score: entry.score ?? null,
+            diff,
+            historyCount: list.length,
+          })
+        );
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'Invalid scan JSON' }));
+      }
+    });
+    return;
+  }
+
+  if (req.method === 'GET' && req.url?.startsWith('/api/scan')) {
+    const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
+    const requestedKey = u.searchParams.get('pageKey')
+      ? normalizePageKey(u.searchParams.get('pageKey'))
+      : latestPageKey;
+    const list = (requestedKey && scanHistory.get(requestedKey)) || [];
+    const latest = list.length > 0 ? list[list.length - 1] : null;
+    const prev = list.length > 1 ? list[list.length - 2] : null;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        pageKey: requestedKey,
+        latest,
+        diff: computeScanDiff(prev, latest),
+        history: list.map((s) => ({
+          scannedAt: s.scannedAt,
+          score: s.score ?? null,
+          overflowCount: s.overflowCount ?? 0,
+          issueCount: s.auditIssues?.length ?? 0,
+        })),
       })
     );
     return;
@@ -493,6 +600,40 @@ async function executeTool(name, args = {}) {
           text: res.data?.tokens
             ? JSON.stringify(res.data.tokens, null, 2)
             : 'No active Morph tab connected or no :root CSS tokens harvested.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'get_latest_scan') {
+    const requestedKey = typeof args.pageKey === 'string' ? normalizePageKey(args.pageKey) : latestPageKey;
+    const list = (requestedKey && scanHistory.get(requestedKey)) || [];
+    if (list.length === 0) {
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `No scans saved yet${requestedKey ? ` for ${requestedKey}` : ''}. Trigger a scan in Morph Lens to populate /api/scan.`,
+          },
+        ],
+      };
+    }
+    const latest = list[list.length - 1];
+    const prev = list.length > 1 ? list[list.length - 2] : null;
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              pageKey: requestedKey,
+              diff: computeScanDiff(prev, latest),
+              historyCount: list.length,
+              latest,
+            },
+            null,
+            2
+          ),
         },
       ],
     };
@@ -867,6 +1008,16 @@ rl.on('line', async (line) => {
                 newText: { type: 'string', description: 'Replacement text snippet.' },
                 addTailwindClasses: { type: 'array', items: { type: 'string' }, description: 'Tailwind classes to add near lineNumber.' },
                 removeTailwindClasses: { type: 'array', items: { type: 'string' }, description: 'Tailwind classes to remove near lineNumber.' },
+              },
+            },
+          },
+          {
+            name: 'get_latest_scan',
+            description: 'Return the latest real website scan saved via POST /api/scan, including score, delta vs previous scan, WCAG audit issues, and deep telemetry (Web Vitals, SEO, fonts, broken/unsized images, dead links).',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                pageKey: { type: 'string', description: 'Optional origin + pathname key.' },
               },
             },
           },
