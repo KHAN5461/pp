@@ -290,3 +290,415 @@ describe('jsonCompiler', () => {
     expect(relayoutProposals[0].codeIntent).toContain('Design Taste & Anti-Slop Training Profile');
   });
 });
+
+import {
+  CVD_SVG_MATRICES,
+  THEME_REMIX_OPTIONS,
+  VISION_FILTERS,
+  buildAuditMarkdown,
+  buildGrabbedComponentSpec,
+  buildLayoutCssPatch,
+  compileLiveOverridesCss,
+  generateIdeatedLayouts,
+  generateMotionChoreography,
+  hexToHslString,
+  isLightColorHex,
+  synthesizeCssVariables,
+  synthesizeDesignMd,
+} from '../visualAnalyzer';
+import {
+  buildLayoutBadgeText,
+  computeSiblingGuidesFromRects,
+  createUndoStack,
+  pushUndoState,
+  stepRedo,
+  stepUndo,
+} from '../domHelpers';
+import type { FiberNodeInfo, VisualScanSnapshot } from '../../types/editor';
+
+describe('visualAnalyzer', () => {
+  const sampleSnapshot: VisualScanSnapshot = {
+    url: 'http://localhost:3000/',
+    title: 'Acme Studio Target',
+    frameworkHint: 'React',
+    viewport: { width: 1440, height: 900 },
+    h1BodyRatio: 2.57,
+    overflowCount: 0,
+    componentsCount: 6,
+    contrastPassCount: 14,
+    contrastTotalCount: 15,
+    palette: [
+      { hex: '#0e0f12', rgb: 'rgb(14, 15, 18)', role: 'Canvas', usageCount: 22 },
+      { hex: '#2563eb', rgb: 'rgb(37, 99, 235)', role: 'Primary Accent', usageCount: 4 },
+    ],
+    typography: [
+      { role: 'Display H1', fontFamily: 'Plus Jakarta Sans', fontSize: '36px', fontWeight: '700', lineHeight: '40px' },
+      { role: 'Body Copy', fontFamily: 'Plus Jakarta Sans', fontSize: '14px', fontWeight: '400', lineHeight: '22px' },
+    ],
+    spacingScale: ['8px', '16px', '24px'],
+    radiiScale: ['8px', '12px'],
+    assets: { svgCount: 5, imgCount: 1, fonts: ['Plus Jakarta Sans'] },
+    extractedAssets: [
+      {
+        id: 'svg-1',
+        vreId: 'vre-1',
+        kind: 'svg',
+        label: 'Grid Diagram',
+        width: 240,
+        height: 120,
+        content: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"></svg>',
+      },
+    ],
+    headingOutline: [
+      { level: 1, text: 'Acme Studio Target', fontSize: '36px', vreId: 'vre-1' },
+      { level: 2, text: 'Telemetry', fontSize: '20px', vreId: 'vre-2' },
+    ],
+    regions: [
+      {
+        vreId: 'vre-1',
+        componentName: 'HeroBanner',
+        tag: 'section',
+        role: 'hero',
+        rect: { top: 80, left: 40, width: 1100, height: 260, right: 1140, bottom: 340 },
+      },
+      {
+        vreId: 'vre-2',
+        componentName: 'MetricCard',
+        tag: 'div',
+        role: 'metric',
+        rect: { top: 380, left: 40, width: 340, height: 110, right: 380, bottom: 490 },
+      },
+      {
+        vreId: 'vre-3',
+        componentName: 'PlanCard',
+        tag: 'article',
+        role: 'card',
+        rect: { top: 540, left: 40, width: 520, height: 320, right: 560, bottom: 860 },
+      },
+      {
+        vreId: 'vre-4',
+        componentName: 'PrimaryButton',
+        tag: 'button',
+        role: 'cta',
+        rect: { top: 260, left: 72, width: 180, height: 42, right: 252, bottom: 302 },
+      },
+    ],
+    auditIssues: [
+      {
+        id: 'audit-contrast-1',
+        severity: 'high',
+        category: 'contrast',
+        title: 'Low text contrast (3.2:1 vs 4.5:1 AA)',
+        detail: 'Muted caption text falls below AA.',
+        vreId: 'vre-2',
+        componentName: 'MetricCard',
+        quickFix: { color: '#f4f4f5' },
+      },
+    ],
+    scannedAt: 1700000000000,
+  };
+
+  it('synthesizes grounded DESIGN.md and :root CSS variables', () => {
+    const md = synthesizeDesignMd(sampleSnapshot, [{ name: '--accent', value: '#2563eb', category: 'color' }]);
+    expect(md).toContain('# DESIGN.md — Acme Studio Target');
+    expect(md).toContain('#0e0f12');
+    expect(md).toContain('2.57×');
+    expect(md).toContain('<HeroBanner />');
+    expect(md).toContain('--accent');
+    expect(md).toContain('Stack Detected');
+
+    const vars = synthesizeCssVariables(sampleSnapshot, [{ name: '--accent', value: '#2563eb', category: 'color' }]);
+    expect(vars).toContain(':root {');
+    expect(vars).toContain('--color-canvas: #0e0f12;');
+    expect(vars).toContain('--font-display: "Plus Jakarta Sans"');
+    expect(hexToHslString('#2563eb')).toMatch(/^hsl\(\d+ \d+% \d+%\)$/);
+  });
+
+  it('builds TSX, Clean HTML, CSS styles, and AI prompt when grabbing a component', () => {
+    const node: FiberNodeInfo = {
+      vreId: 'vre-3',
+      componentName: 'PlanCard',
+      sourceLocation: { fileName: '/app/src/web/DemoSandbox.tsx', lineNumber: 45 },
+      fallbackSelector: 'article.plan',
+      propsSnapshot: {
+        name: 'Studio Pro',
+        highlighted: true,
+        __cleanHtml: '<article class="plan">Studio Pro</article>',
+        __effectiveBg: '#18181b',
+      },
+      textContent: 'Studio Pro',
+      computedBox: mockBox,
+      hierarchy: [],
+      siblingGuides: [],
+    };
+    const spec = buildGrabbedComponentSpec(node);
+    expect(spec.componentName).toBe('PlanCard');
+    expect(spec.sourceLabel).toBe('web/DemoSandbox.tsx:45');
+    expect(spec.jsxSnippet).toContain('<PlanCard name={"Studio Pro"} highlighted={true}');
+    expect(spec.htmlSnippet).toBe('<article class="plan">Studio Pro</article>');
+    expect(spec.cssSnippet).toContain('.plancard {');
+    expect(spec.aiPrompt).toContain('<PlanCard />');
+  });
+
+  it('generates grounded AI Layout concepts, Motion Flow sequence with CSS hints, global Theme Remix, Vision filters, and Audit Markdown', () => {
+    const layouts = generateIdeatedLayouts(sampleSnapshot);
+    expect(layouts).toHaveLength(3);
+    expect(layouts[0].livePreviewPatches.length).toBeGreaterThan(0);
+
+    const motions = generateMotionChoreography(sampleSnapshot);
+    expect(motions.map((m) => m.roleLabel)).toEqual([
+      'Hero Entrance',
+      'Telemetry Pulse',
+      'Card Tactile Lift',
+      'Primary CTA Feedback',
+    ]);
+    expect(motions[0].cssHint).toContain('@keyframes heroEnter');
+
+    const paperPatches = THEME_REMIX_OPTIONS[1].buildPatches(sampleSnapshot);
+    expect(paperPatches.length).toBeGreaterThanOrEqual(4);
+    expect(THEME_REMIX_OPTIONS[1].globalCss).toContain('#faf9f6');
+    expect(VISION_FILTERS.some((v) => v.id === 'grayscale' && v.bodyFilterCss.includes('grayscale(100%)'))).toBe(true);
+
+    const report = buildAuditMarkdown(sampleSnapshot);
+    expect(report).toContain('# Morph Visual Page Audit');
+    expect(report).toContain('<MetricCard />');
+  });
+
+  it('adapts layout patches to light vs dark canvas luminance and compiles CSS diffs cleanly', () => {
+    expect(isLightColorHex('#faf9f6')).toBe(true);
+    expect(isLightColorHex('#0e0f12')).toBe(false);
+
+    const lightSnapshot: VisualScanSnapshot = {
+      ...sampleSnapshot,
+      palette: [{ hex: '#faf9f6', rgb: 'rgb(250, 249, 246)', role: 'Canvas', usageCount: 20 }],
+    };
+    const lightLayouts = generateIdeatedLayouts(lightSnapshot);
+    expect(lightLayouts[0].livePreviewPatches[0].styles.backgroundColor).toContain('239, 246, 255');
+
+    const layoutCss = buildLayoutCssPatch(lightLayouts[0]);
+    expect(layoutCss).toContain('Spotlight Bento Elevation');
+    expect(layoutCss).toContain('border-radius: 14px;');
+
+    const mergedDiff = compileLiveOverridesCss(
+      [
+        { vreId: 'vre-2', styles: { borderRadius: '8px', padding: '12px' } },
+        { vreId: 'vre-2', styles: { borderRadius: '14px' } },
+      ],
+      'body { color: #18181b; }'
+    );
+    expect(mergedDiff).toContain('border-radius: 14px;');
+    expect(mergedDiff).toContain('padding: 12px;');
+    expect(mergedDiff).not.toContain('border-radius: 8px;');
+    expect(mergedDiff).toContain('/* Global Remix Rules */');
+  });
+
+  it('provides clinical SVG feColorMatrix CVD filters, sibling redlines, layout badges, and undo/redo', () => {
+    expect(VISION_FILTERS.map((v) => v.id)).toEqual([
+      'none',
+      'grayscale',
+      'deuteranopia',
+      'protanopia',
+      'tritanopia',
+    ]);
+    expect(VISION_FILTERS.find((v) => v.id === 'tritanopia')?.bodyFilterCss).toContain('url(#morph-cvd-tritanopia)');
+    expect(CVD_SVG_MATRICES.protanopia.split(/\s+/)).toHaveLength(20);
+    expect(CVD_SVG_MATRICES.deuteranopia.split(/\s+/)).toHaveLength(20);
+    expect(CVD_SVG_MATRICES.tritanopia.split(/\s+/)).toHaveLength(20);
+
+    const guides = computeSiblingGuidesFromRects(
+      { top: 100, left: 200, right: 320, bottom: 180, width: 120, height: 80 },
+      [
+        { top: 100, left: 40, right: 176, bottom: 180, width: 136, height: 80 },
+        { top: 204, left: 200, right: 320, bottom: 284, width: 120, height: 80 },
+      ]
+    );
+    expect(guides).toHaveLength(2);
+    expect(guides.some((g) => g.direction === 'left' && g.distance === 24)).toBe(true);
+    expect(guides.some((g) => g.direction === 'bottom' && g.distance === 24)).toBe(true);
+
+    expect(buildLayoutBadgeText(mockBox)).toBe('flex col · gap 12px');
+    expect(buildLayoutBadgeText({ ...mockBox, display: 'grid', gap: '24px' })).toBe('grid · gap 24px');
+    expect(buildLayoutBadgeText({ ...mockBox, display: 'block' })).toBeNull();
+
+    const s0 = createUndoStack<string[]>(['a']);
+    const s1 = pushUndoState(s0, ['a', 'b']);
+    const s2 = pushUndoState(s1, ['a', 'b', 'c']);
+    expect(s2.present).toEqual(['a', 'b', 'c']);
+    const u1 = stepUndo(s2);
+    expect(u1.present).toEqual(['a', 'b']);
+    const r1 = stepRedo(u1);
+    expect(r1.present).toEqual(['a', 'b', 'c']);
+  });
+});
+
+import { DEFAULT_BRAND_BASELINE, analyzeTokenDrift, parseBrandTokensInput } from '../tokenDrift';
+import { buildZipBytes, crc32 } from '../zipPackager';
+
+describe('tokenDrift & zipPackager', () => {
+  it('parses CSS/Markdown brand token baselines and flags off-token colors and radii', () => {
+    const baseline = parseBrandTokensInput(DEFAULT_BRAND_BASELINE);
+    expect(baseline.colors).toContain('#2563eb');
+    expect(baseline.radii).toEqual([6, 12, 16]);
+
+    const driftedSnapshot: VisualScanSnapshot = {
+      url: 'http://localhost:3000/',
+      title: 'Drift Check',
+      frameworkHint: 'React',
+      viewport: { width: 1440, height: 900 },
+      h1BodyRatio: 2.2,
+      overflowCount: 0,
+      componentsCount: 3,
+      contrastPassCount: 5,
+      contrastTotalCount: 5,
+      palette: [
+        { hex: '#0e0f12', rgb: 'rgb(14, 15, 18)', role: 'Canvas', usageCount: 10 },
+        { hex: '#f97316', rgb: 'rgb(249, 115, 22)', role: 'Primary Accent', usageCount: 3 },
+      ],
+      typography: [],
+      spacingScale: ['8px'],
+      radiiScale: ['10px', '12px'],
+      assets: { svgCount: 0, imgCount: 0, fonts: [] },
+      extractedAssets: [],
+      headingOutline: [],
+      regions: [
+        {
+          vreId: 'vre-card-1',
+          componentName: 'FeatureCard',
+          tag: 'article',
+          role: 'card',
+          borderRadius: '10px',
+          rect: { top: 0, left: 0, width: 320, height: 180, right: 320, bottom: 180 },
+        },
+      ],
+      auditIssues: [],
+      scannedAt: 1700000000000,
+    };
+
+    const findings = analyzeTokenDrift(driftedSnapshot, baseline);
+    expect(findings.some((f) => f.kind === 'color' && f.foundValue === '#f97316')).toBe(true);
+    const radiusFinding = findings.find((f) => f.kind === 'radius' && f.foundValue === '10px');
+    expect(radiusFinding).toBeDefined();
+    expect(radiusFinding?.nearestToken).toBe('12px');
+    expect(radiusFinding?.quickFix).toEqual({ borderRadius: '12px' });
+  });
+
+  it('builds valid ZIP archive bytes with CRC32, local file headers, and EOCD signature', () => {
+    const helloCrc = crc32(new TextEncoder().encode('hello'));
+    expect(helloCrc).toBe(0x3610a686);
+
+    const zipBytes = buildZipBytes([
+      { name: 'DESIGN.md', content: '# DESIGN.md\nTokens' },
+      { name: 'assets/icon.svg', content: '<svg></svg>' },
+    ]);
+
+    const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+    // Local file header signature PK\x03\x04
+    expect(view.getUint32(0, true)).toBe(0x04034b50);
+    // EOCD signature PK\x05\x06 at tail (22 bytes)
+    expect(view.getUint32(zipBytes.length - 22, true)).toBe(0x06054b50);
+    expect(view.getUint16(zipBytes.length - 12, true)).toBe(2);
+
+    const ascii = new TextDecoder().decode(zipBytes);
+    expect(ascii).toContain('DESIGN.md');
+    expect(ascii).toContain('assets/icon.svg');
+    expect(ascii).toContain('<svg></svg>');
+  });
+});
+
+import {
+  buildOverrideRulesFromSessions,
+  buildStudioCommentsMarkdown,
+  compileResponsiveSummary,
+  convertOverridesToEditSessions,
+  upsertSessionStyle,
+} from '../studioBridge';
+
+describe('studioBridge', () => {
+  const sampleNode: FiberNodeInfo = {
+    vreId: 'vre-hero-1',
+    componentName: 'HeroCard',
+    sourceLocation: { fileName: 'src/HeroCard.tsx', lineNumber: 12 },
+    fallbackSelector: 'section > div.hero',
+    propsSnapshot: { variant: 'elevated' },
+    textContent: 'Ship faster',
+    computedBox: mockBox,
+    hierarchy: [],
+    siblingGuides: [],
+  };
+
+  it('converts Lens live override rules into full EditSessions and preserves deltas across Studio switches', () => {
+    const sessions = convertOverridesToEditSessions(
+      [{ vreId: 'vre-hero-1', styles: { borderRadius: '16px', gap: '24px' } }],
+      (id) => (id === 'vre-hero-1' ? sampleNode : null),
+      [],
+      'tablet',
+      true
+    );
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0].target.component_name).toBe('HeroCard');
+    expect(sessions[0].viewportContext).toBe('tablet');
+    expect(sessions[0].styleDeltas.some((d) => d.tailwindSuggestion === 'rounded-2xl')).toBe(true);
+
+    const updated = upsertSessionStyle(sessions, sampleNode, 'paddingTop', '32px', 'mobile', true);
+    expect(updated[0].overrides.paddingTop).toBe('32px');
+
+    const rules = buildOverrideRulesFromSessions(updated);
+    expect(rules[0].styles.borderRadius).toBe('16px');
+    expect(rules[0].styles.paddingTop).toBe('32px');
+
+    const summary = compileResponsiveSummary(updated);
+    expect(summary.mobile).toBe(1);
+    expect(summary.tailwindClasses.some((c) => c.startsWith('max-sm:'))).toBe(true);
+  });
+
+  it('formats pinned Studio comments and intent notes cleanly into Markdown', () => {
+    const sessions = convertOverridesToEditSessions(
+      [{ vreId: 'vre-hero-1', styles: { borderRadius: '16px' } }],
+      () => sampleNode,
+      [],
+      'full',
+      true
+    );
+    sessions[0].userIntentNote = 'Keep subtle hairline border';
+    sessions[0].comments = [{ id: 'c1', text: 'Increase contrast on subtitle', category: 'Polish', pinNumber: 1, createdAt: 1700000000000 }];
+
+    const md = buildStudioCommentsMarkdown(sessions, 'http://localhost:3000/');
+    expect(md).toContain('# Morph Review & Annotation Bundle');
+    expect(md).toContain('<HeroCard />');
+    expect(md).toContain('#1 [Polish]');
+    expect(md).toContain('Keep subtle hairline border');
+  });
+});
+
+import {
+  SCAN_DURATION_MS,
+  SCAN_STAGES,
+  getRevealedRegionCount,
+  getScanProgress,
+  getScanStageIndex,
+} from '../scanTiming';
+
+describe('scanTiming', () => {
+  it('syncs progress percentage monotonically across the 2.0s scanner.lottie cycle', () => {
+    expect(SCAN_DURATION_MS).toBe(2000);
+    expect(SCAN_STAGES).toHaveLength(3);
+    expect(getScanProgress(-100)).toBe(0);
+    expect(getScanProgress(0)).toBe(0);
+    expect(getScanProgress(1000)).toBe(50);
+    expect(getScanProgress(2500)).toBe(100);
+  });
+
+  it('transitions scan stages and reveals landmarks smoothly before completion', () => {
+    expect(getScanStageIndex(0)).toBe(0);
+    expect(getScanStageIndex(700)).toBe(1);
+    expect(getScanStageIndex(1400)).toBe(2);
+
+    expect(getRevealedRegionCount(0, 12)).toBe(0);
+    expect(getRevealedRegionCount(400, 12)).toBeGreaterThan(0);
+    expect(getRevealedRegionCount(400, 12)).toBeLessThan(12);
+    expect(getRevealedRegionCount(1900, 12)).toBe(12);
+    expect(getRevealedRegionCount(1000, 0)).toBe(0);
+  });
+});
+
+

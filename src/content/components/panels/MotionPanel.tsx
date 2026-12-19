@@ -15,8 +15,8 @@ export const MotionPanel: React.FC<MotionPanelProps> = ({
 }) => {
   return (
     <div className="space-y-3 p-3">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-        <Sparkles className="h-3 w-3 text-figma-violet" />
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+        <Sparkles className="h-3.5 w-3.5 text-figma-blue" />
         <span>Motion &amp; Choreography</span>
       </div>
       {!selectedNode ? (
@@ -26,8 +26,8 @@ export const MotionPanel: React.FC<MotionPanelProps> = ({
       ) : (
         <>
           <div className="rounded-lg border border-surface-border bg-surface-elevated p-2.5 text-[10px]">
-            <div className="font-mono font-semibold text-figma-violet">&lt;{selectedNode.componentName} /&gt;</div>
-            <div className="mt-1 text-ink-muted">
+            <div className="font-mono font-semibold text-figma-blue">&lt;{selectedNode.componentName} /&gt;</div>
+            <div className="mt-1 text-ink-muted tabular-nums">
               {motionSpec
                 ? `Trigger: ${motionSpec.trigger} · ${motionSpec.keyframes.length} keyframe(s)`
                 : 'No motion spec yet — open Animation Layer to author A → B motion.'}
@@ -36,7 +36,7 @@ export const MotionPanel: React.FC<MotionPanelProps> = ({
           <button
             type="button"
             onClick={onOpenTimeline}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-figma-violet py-2 text-[11px] font-semibold text-white hover:opacity-90"
+            className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-figma-blue py-2 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
           >
             <Play className="h-3.5 w-3.5 fill-current" />
             <span>Open Animation Layer</span>

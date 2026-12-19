@@ -67,17 +67,17 @@ export const DevPanel: React.FC<DevPanelProps> = ({
       {/* Layout Debugger Overlays */}
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+          <span className="text-[11px] font-semibold text-ink">
             Layout Debuggers
           </span>
-          <div className="flex items-center rounded bg-surface-input p-0.5 text-[9px]">
+          <div className="flex items-center rounded-md bg-surface-input p-0.5 text-[10px]">
             {(['cursor', 'vscode'] as const).map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => toggleIde(p)}
-                className={`rounded px-1.5 py-0.5 font-medium capitalize ${
-                  ideProtocol === p ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink'
+                className={`whitespace-nowrap rounded px-2 py-0.5 font-medium transition ${
+                  ideProtocol === p ? 'bg-surface-hover text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
                 }`}
               >
                 {p === 'cursor' ? 'Cursor' : 'VS Code'}
@@ -151,27 +151,27 @@ export const DevPanel: React.FC<DevPanelProps> = ({
 
           {/* Interactive 4-Layer Box Model */}
           <div className="space-y-1.5 p-3">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-              <Box className="h-3 w-3" />
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+              <Box className="h-3 w-3 text-ink-muted" />
               <span>Computed Box Model</span>
             </div>
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-center font-mono text-[9px]">
-              <div className="mb-1 flex justify-between text-amber-400">
+            <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-2 text-center font-mono text-[9px] tabular-nums">
+              <div className="mb-1 flex justify-between text-ink-muted">
                 <span>margin</span>
                 <span>
                   {selectedNode.computedBox.margin.top} {selectedNode.computedBox.margin.right}{' '}
                   {selectedNode.computedBox.margin.bottom} {selectedNode.computedBox.margin.left}
                 </span>
               </div>
-              <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-2">
-                <div className="mb-1 flex justify-between text-emerald-400">
+              <div className="rounded border border-emerald-500/25 bg-emerald-500/5 p-2">
+                <div className="mb-1 flex justify-between text-ink-muted">
                   <span>padding</span>
                   <span>
                     {selectedNode.computedBox.padding.top} {selectedNode.computedBox.padding.right}{' '}
                     {selectedNode.computedBox.padding.bottom} {selectedNode.computedBox.padding.left}
                   </span>
                 </div>
-                <div className="rounded border border-figma-blue/40 bg-figma-blue/15 px-2 py-1.5 text-[10px] font-semibold text-ink">
+                <div className="rounded border border-figma-blue/35 bg-figma-blue/10 px-2 py-1.5 text-[10px] font-semibold text-ink">
                   {Math.round(selectedNode.computedBox.rect.width)} ×{' '}
                   {Math.round(selectedNode.computedBox.rect.height)}
                 </div>
@@ -201,7 +201,7 @@ export const DevPanel: React.FC<DevPanelProps> = ({
                 <span>Copy</span>
               </button>
             </div>
-            <div className="max-h-20 overflow-y-auto rounded-md bg-surface-input p-2 font-mono text-[10px] text-emerald-300">
+            <div className="max-h-20 overflow-y-auto rounded-md bg-surface-input p-2 font-mono text-[10px] text-ink">
               {extractComputedTailwind(selectedNode.computedBox, snapToScale) || 'block'}
             </div>
             <div className="flex gap-1.5 pt-1">

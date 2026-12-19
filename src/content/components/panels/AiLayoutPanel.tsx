@@ -64,8 +64,8 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
       {/* Header + 1-Click AI Playbooks */}
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
-            <Wand2 className="h-3 w-3 text-figma-violet" />
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+            <Wand2 className="h-3.5 w-3.5 text-figma-blue" />
             <span>AI Design &amp; Relayout</span>
           </span>
           <div className="flex items-center gap-1">
@@ -73,7 +73,7 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
               <button
                 type="button"
                 onClick={onResetPreview}
-                className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-ink-muted hover:text-ink"
+                className="flex items-center gap-1 whitespace-nowrap rounded-md bg-surface-input px-2 py-0.5 text-[10px] text-ink-muted hover:text-ink"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
                 <span>Original</span>
@@ -83,9 +83,9 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
               type="button"
               onClick={() => setShowTrain((v) => !v)}
               title="Train AI taste & anti-slop rules"
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-semibold transition ${
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
                 showTrain
-                  ? 'bg-figma-violet text-white'
+                  ? 'bg-surface-hover text-ink ring-1 ring-surface-border'
                   : 'bg-surface-input text-ink-muted hover:text-ink'
               }`}
             >
@@ -101,18 +101,18 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
             type="button"
             disabled={analyzing}
             onClick={() => onAnalyzePage('remove-slop')}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-figma-red/15 py-1.5 text-[10px] font-semibold text-figma-red transition hover:bg-figma-red/25 disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-surface-input py-1.5 text-[10px] font-medium text-ink transition hover:bg-surface-hover disabled:opacity-50"
           >
-            <Eraser className="h-3.5 w-3.5" />
+            <Eraser className="h-3.5 w-3.5 text-ink-muted" />
             <span>Remove AI Slop</span>
           </button>
           <button
             type="button"
             disabled={analyzing}
             onClick={() => onAnalyzePage('relayout')}
-            className="flex items-center justify-center gap-1.5 rounded-lg bg-figma-blue/15 py-1.5 text-[10px] font-semibold text-figma-blue transition hover:bg-figma-blue/25 disabled:opacity-50"
+            className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-surface-input py-1.5 text-[10px] font-medium text-ink transition hover:bg-surface-hover disabled:opacity-50"
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
+            <LayoutGrid className="h-3.5 w-3.5 text-ink-muted" />
             <span>Relayout Grid</span>
           </button>
         </div>
@@ -121,7 +121,7 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
           type="button"
           onClick={() => onAnalyzePage('analyze')}
           disabled={analyzing}
-          className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-figma-violet py-2 text-[11px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-figma-blue py-2 text-[11px] font-semibold text-white transition hover:bg-figma-blueHover disabled:opacity-50"
         >
           <ScanSearch className="h-3.5 w-3.5" />
           <span>{analyzing ? 'Extracting Skeleton...' : 'Analyze Page for IDE Agent'}</span>
@@ -219,7 +219,7 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
 
       {/* Layout Proposals */}
       <div className="space-y-2 p-3">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+        <div className="text-[11px] font-semibold text-ink tabular-nums">
           Proposals ({proposals.length})
         </div>
         {proposals.length === 0 ? (
@@ -244,22 +244,15 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
               <div
                 key={p.id}
                 className={`space-y-2 rounded-lg border p-2.5 transition ${
-                  isActive ? 'border-figma-violet bg-figma-violet/10' : 'border-surface-border bg-surface-elevated'
+                  isActive ? 'border-figma-blue/60 bg-figma-blue/10' : 'border-surface-border bg-surface-elevated'
                 }`}
               >
                 <div className="text-[11px] font-semibold text-ink">{p.title}</div>
                 <p className="text-[10px] leading-snug text-ink-muted">{p.rationale}</p>
                 {p.impactTags.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {p.impactTags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded bg-surface-input px-1.5 py-0.5 text-[8px] font-medium text-ink-muted"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="text-[10px] text-ink-subtle">
+                    {p.impactTags.join(' · ')}
+                  </p>
                 )}
                 <div className="flex gap-1.5 pt-0.5">
                   <button

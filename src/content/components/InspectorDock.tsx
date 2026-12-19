@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlignCenter,
-  AlignCenterHorizontal,
   AlignJustify,
   AlignLeft,
   AlignRight,
@@ -98,6 +97,7 @@ interface InspectorDockProps {
   onResetProposalPreview: () => void;
   onApplyProposal: (proposal: LayoutProposal) => void;
   onOpenExport: () => void;
+  onSwitchToLens?: () => void;
   onChangeDockSide: (side: 'left' | 'center' | 'right') => void;
   onStyleChange: (property: string, value: string) => void;
   onLoadFont: (fontFamily: string) => void;
@@ -218,6 +218,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onResetProposalPreview,
   onApplyProposal,
   onOpenExport,
+  onSwitchToLens,
   onChangeDockSide,
   onStyleChange,
   onLoadFont,
@@ -442,61 +443,53 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       {/* Draggable Studio Header */}
       <div
         onMouseDown={startDrag}
-        className="flex cursor-grab items-center justify-between border-b border-surface-border px-2.5 py-2 active:cursor-grabbing"
+        className="flex cursor-grab items-center justify-between border-b border-surface-border px-3 py-2.5 active:cursor-grabbing"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-2">
           <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
           <Diamond className="h-3 w-3 shrink-0 fill-figma-violet text-figma-violet" />
-          <span className="truncate text-[11px] font-semibold text-ink">
+          <span className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
             {selectedNode ? selectedNode.componentName : 'Morph Studio'}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
+          {onSwitchToLens && (
+            <button
+              type="button"
+              onClick={onSwitchToLens}
+              title="Switch to Visual Lens & Spotlight (design.md, Grab, Audit)"
+              className="inline-flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 whitespace-nowrap transition hover:bg-blue-500/20"
+            >
+              <Sparkles className="h-2.5 w-2.5" />
+              <span>Visual Lens</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onTogglePushCanvas}
+            aria-label="Push Canvas"
             title="Push Canvas (compresses page width so panel never overlaps content)"
-            className={`hidden rounded p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
-              pushCanvas ? 'text-figma-green' : 'text-ink-subtle'
+            className={`hidden rounded-md p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
+              pushCanvas ? 'bg-surface-input text-figma-green' : 'text-ink-subtle'
             }`}
           >
             <Columns2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => snapDock('left')}
-            title="Dock Left"
-            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
-              dockSide === 'left' ? 'text-figma-blue' : 'text-ink-subtle'
-            }`}
+            onClick={() => snapDock(dockSide === 'right' ? 'left' : 'right')}
+            aria-label={dockSide === 'right' ? 'Dock Inspector Left' : 'Dock Inspector Right'}
+            title={dockSide === 'right' ? 'Move Inspector to Left Edge' : 'Move Inspector to Right Edge'}
+            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
           >
-            <PanelLeft className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => snapDock('center')}
-            title="Dock Middle"
-            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
-              dockSide === 'center' ? 'text-figma-blue' : 'text-ink-subtle'
-            }`}
-          >
-            <AlignCenterHorizontal className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => snapDock('right')}
-            title="Dock Right"
-            className={`rounded p-1 transition hover:bg-surface-hover hover:text-ink ${
-              dockSide === 'right' ? 'text-figma-blue' : 'text-ink-subtle'
-            }`}
-          >
-            <PanelRight className="h-3.5 w-3.5" />
+            {dockSide === 'right' ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelRight className="h-3.5 w-3.5" />}
           </button>
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}
             title={collapsed ? 'Expand panel' : 'Collapse panel'}
-            className="rounded p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
           >
             {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           </button>
@@ -564,9 +557,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             </div>
           ) : (
           <>
-          {/* Source Path Subheader + Quick Action & Shortcut Strip */}
+          {/* Source Path Subheader + Quick Action Strip */}
           {selectedNode && (
-            <div className="border-b border-surface-border bg-surface-elevated/60 px-2.5 py-1.5">
+            <div className="border-b border-surface-border bg-surface-elevated/60 px-3 py-2">
               <p
                 className="truncate font-mono text-[10px] text-ink-muted"
                 title={
@@ -576,7 +569,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 }
               >
                 {selectedNode.sourceLocation
-                  ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
+                  ? `${selectedNode.sourceLocation.fileName.split('/').slice(-2).join('/')}:${selectedNode.sourceLocation.lineNumber}`
                   : selectedNode.fallbackSelector}
               </p>
               <div className="mt-1.5 flex items-center gap-1">
@@ -585,9 +578,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     type="button"
                     onClick={onSelectParent}
                     title="Select Parent Component"
-                    className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
                   >
-                    <ArrowUpCircle className="h-2.5 w-2.5" />
+                    <ArrowUpCircle className="h-3 w-3" />
                     <span>Parent</span>
                   </button>
                 )}
@@ -596,28 +589,29 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     type="button"
                     onClick={onStartInlineEdit}
                     title="Edit Text Inline (T)"
-                    className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-figma-blue hover:text-white"
+                    className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
                   >
-                    <Type className="h-2.5 w-2.5" />
-                    <span>T</span>
+                    <Type className="h-3 w-3" />
+                    <span>Edit Text</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onOpenMotion}
                   title="Animation Layer (M)"
-                  className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] font-medium text-ink-muted hover:bg-figma-violet hover:text-white"
+                  className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
                 >
-                  <Sparkles className="h-2.5 w-2.5" />
-                  <span>M</span>
+                  <Sparkles className="h-3 w-3" />
+                  <span>Motion</span>
                 </button>
                 <div className="ml-auto flex items-center gap-0.5">
                   {activeEdit && (
                     <button
                       type="button"
                       onClick={onResetSelected}
+                      aria-label="Reset element overrides"
                       title="Reset this element's overrides"
-                      className="rounded p-1 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                      className="rounded-md p-1 text-ink-muted transition hover:bg-surface-hover hover:text-ink"
                     >
                       <RotateCcw className="h-3 w-3" />
                     </button>
@@ -625,8 +619,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   <button
                     type="button"
                     onClick={onDeleteSelected}
-                    title="Delete / Hide element (Del)"
-                    className="rounded p-1 text-figma-red transition hover:bg-figma-red/15"
+                    aria-label="Hide element"
+                    title="Hide element (Del)"
+                    className="rounded-md p-1 text-figma-red transition hover:bg-figma-red/15"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -660,16 +655,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             <button
               type="button"
               onClick={() => setTab('queue')}
-              className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition ${
+              className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium whitespace-nowrap transition ${
                 tab === 'queue' ? 'bg-surface-input text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
               }`}
             >
-              <span>Edits</span>
-              {activeCount > 0 && (
-                <span className="rounded-full bg-figma-blue px-1.5 text-[9px] font-bold text-white">
-                  {activeCount}
-                </span>
-              )}
+              <span>{activeCount > 0 ? `Edits · ${activeCount}` : 'Edits'}</span>
             </button>
           </div>
 
@@ -746,15 +736,47 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 )}
               </div>
             ) : !selectedNode ? (
-              <div className="space-y-2.5 px-3.5 py-6 text-center">
-                <div className="mx-auto flex h-8 w-8 items-center justify-center rounded-xl bg-figma-blue/15 text-figma-blue">
-                  <Diamond className="h-4 w-4 fill-current" />
+              <div className="space-y-3 px-3.5 py-6">
+                <div className="space-y-1 text-center">
+                  <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl border border-surface-border bg-surface-elevated text-figma-blue">
+                    <Diamond className="h-4 w-4 fill-current" />
+                  </div>
+                  <p className="pt-1 text-[12px] font-semibold text-ink">Select any element on canvas</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Hover to inspect React hierarchy, click to edit styles, or double-click text.
+                  </p>
                 </div>
-                <p className="text-[11px] font-medium text-ink">Select any React element</p>
-                <div className="space-y-1 rounded-lg border border-surface-border bg-surface-elevated p-2.5 text-left text-[10px] text-ink-muted">
-                  <div>• Click to inspect &amp; style</div>
-                  <div>• Type or ⌫ to edit text inline</div>
-                  <div>• Right-click for AI Design Prompt</div>
+
+                <div className="space-y-1.5 border-t border-surface-border pt-3 text-[11px] text-ink-muted">
+                  <div className="flex items-center justify-between">
+                    <span>Inline text edit</span>
+                    <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">T</kbd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Layout outlines</span>
+                    <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">G</kbd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Command palette</span>
+                    <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">⌘K</kbd>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onChangeStudioMode('dev')}
+                    className="rounded-lg border border-surface-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:bg-surface-hover"
+                  >
+                    Dev Inspector
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onAnalyzePage('analyze')}
+                    className="rounded-lg border border-surface-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:bg-surface-hover"
+                  >
+                    Page Audit
+                  </button>
                 </div>
               </div>
             ) : tab === 'design' ? (
@@ -912,10 +934,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     {contrast && (
                       <span
                         title={`WCAG contrast ratio: ${contrast.ratio}:1`}
-                        className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                          contrast.label === 'Fail'
-                            ? 'bg-figma-red/15 text-figma-red'
-                            : 'bg-figma-green/15 text-figma-green'
+                        className={`font-mono text-[10px] font-semibold tabular-nums ${
+                          contrast.label === 'Fail' ? 'text-figma-red' : 'text-figma-green'
                         }`}
                       >
                         {contrast.ratio}:1 · {contrast.label}
@@ -1058,7 +1078,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     className="w-full rounded-md bg-surface-input px-2 py-1 text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
                   >
                     <option value="">Font Family (Current)</option>
-                    {['Inter', 'Geist', 'Plus Jakarta Sans', 'Space Grotesk', 'JetBrains Mono'].map((f) => (
+                    {['Plus Jakarta Sans', 'Manrope', 'DM Sans', 'JetBrains Mono', 'Inter'].map((f) => (
                       <option key={f} value={f} className="bg-surface text-ink">
                         {f}
                       </option>
@@ -1491,9 +1511,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
           {/* Shortcut Tip Footer (hidden in Compact Mode) */}
           {!compactMode && (
-            <div className="flex items-center justify-between border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[9px] text-ink-subtle">
-              <span>Type or ⌫ to edit text</span>
-              <span>Arrows: 1px · Del: hide</span>
+            <div className="flex items-center justify-between border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[10px] text-ink-subtle">
+              <span>Double-click text to edit</span>
+              <span>↑↓ 1px · Del hide</span>
             </div>
           )}
           </>

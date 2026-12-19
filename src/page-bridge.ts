@@ -13,8 +13,16 @@ import type {
   RuntimeErrorEntry,
   SiblingGuide,
   SourceLocation,
+  VisualScanSnapshot,
   ZIndexBadge,
 } from './types/editor';
+import {
+  extractCleanElementHtml,
+  inferSemanticComponentName,
+  resolveEffectiveBackground,
+  rgbTupleToHex,
+  runUniversalVisualScan,
+} from './utils/domScanner';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
 
@@ -39,11 +47,15 @@ interface ReactFiberLike {
 
 const HOST_ELEMENT_ID = 'visual-react-editor-root';
 const OVERRIDE_STYLE_ID = 'vre-live-overrides';
+const GLOBAL_PREVIEW_STYLE_ID = 'vre-global-preview';
 const WIREFRAME_STYLE_ID = 'vre-wireframe';
 const VIEWPORT_STYLE_ID = 'vre-viewport';
 const PUSH_CANVAS_STYLE_ID = 'vre-push-canvas';
+const BRIDGE_LOADED_FLAG = '__morphPageBridgeLoaded';
 
+function bootstrapMorphPageBridge(): void {
 let isActive = false;
+let isPickMode = false;
 let idCounter = 0;
 let lastHoveredEl: HTMLElement | null = null;
 let inlineEditingEl: HTMLElement | null = null;
@@ -436,9 +448,13 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
     }
   }
 
-  const componentName = compositeFiber
-    ? getComponentName(compositeFiber)
-    : el.tagName.toLowerCase();
+  const rawReactName = compositeFiber ? getComponentName(compositeFiber) : null;
+  const componentName = inferSemanticComponentName(el, rawReactName);
+  const propsSnapshot = compositeFiber
+    ? serializeProps(compositeFiber.memoizedProps || compositeFiber.pendingProps)
+    : {};
+  propsSnapshot.__cleanHtml = extractCleanElementHtml(el);
+  propsSnapshot.__effectiveBg = rgbTupleToHex(resolveEffectiveBackground(el));
 
   // Extract direct/leaf text content if the element has no complex child elements
   const hasOnlyTextOrInline = el.children.length === 0;
@@ -450,7 +466,7 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
     componentName,
     sourceLocation: compositeFiber ? extractSourceLocation(compositeFiber) : null,
     fallbackSelector: buildFallbackSelector(el),
-    propsSnapshot: compositeFiber ? serializeProps(compositeFiber.memoizedProps || compositeFiber.pendingProps) : {},
+    propsSnapshot,
     textContent,
     computedBox: computeBox(el),
     hierarchy: compactHierarchy.slice(-6),
@@ -461,11 +477,13 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
 function isEditorElement(target: EventTarget | null): boolean {
   if (!(target instanceof Node)) return false;
   const host = document.getElementById(HOST_ELEMENT_ID);
-  return Boolean(host && (target === host || host.contains(target)));
+  if (host && (target === host || host.contains(target))) return true;
+  const el = target instanceof Element ? target : target.parentElement;
+  return Boolean(el?.closest('[data-morph-ignore="true"]'));
 }
 
 function handleMouseOver(e: MouseEvent): void {
-  if (!isActive) return;
+  if (!isActive || !isPickMode) return;
   if (isEditorElement(e.target)) return;
   const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el === document.body || el === document.documentElement) {
@@ -483,7 +501,7 @@ function handleMouseOver(e: MouseEvent): void {
 }
 
 function handleClick(e: MouseEvent): void {
-  if (!isActive) return;
+  if (!isActive || !isPickMode) return;
   if (isEditorElement(e.target)) return;
   if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
     return;
@@ -500,7 +518,7 @@ function handleClick(e: MouseEvent): void {
 }
 
 function handleDblClick(e: MouseEvent): void {
-  if (!isActive) return;
+  if (!isActive || !isPickMode) return;
   if (isEditorElement(e.target)) return;
   const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el.children.length > 0) return;
@@ -511,7 +529,7 @@ function handleDblClick(e: MouseEvent): void {
 }
 
 function handleContextMenu(e: MouseEvent): void {
-  if (!isActive) return;
+  if (!isActive || !isPickMode) return;
   if (isEditorElement(e.target)) return;
   if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
     return;
@@ -549,6 +567,18 @@ function applyOverrides(rules: Array<{ vreId: string; styles: Record<string, str
     cssBlocks.push(`[data-vre-id="${rule.vreId}"] {\n${decls}\n}`);
   }
   styleEl.textContent = cssBlocks.join('\n');
+}
+
+function applyGlobalCss(css: string): void {
+  const existing = document.getElementById(GLOBAL_PREVIEW_STYLE_ID) as HTMLStyleElement | null;
+  if (!css.trim()) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = GLOBAL_PREVIEW_STYLE_ID;
+  styleEl.textContent = css;
+  if (!existing) document.head.appendChild(styleEl);
 }
 
 function toWaapiFrames(keyframes: KeyframeStop[]): Keyframe[] {
@@ -824,6 +854,8 @@ function loadFont(fontFamily: string): void {
 function revertAll(): void {
   const styleEl = document.getElementById(OVERRIDE_STYLE_ID);
   if (styleEl) styleEl.remove();
+  const globalEl = document.getElementById(GLOBAL_PREVIEW_STYLE_ID);
+  if (globalEl) globalEl.remove();
   const wfEl = document.getElementById(WIREFRAME_STYLE_ID);
   if (wfEl) wfEl.remove();
   const vpEl = document.getElementById(VIEWPORT_STYLE_ID);
@@ -851,9 +883,42 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     case 'SET_ACTIVE':
       isActive = msg.active;
       if (!isActive) {
+        isPickMode = false;
         lastHoveredEl = null;
       }
       break;
+    case 'SET_PICK_MODE':
+      isPickMode = msg.enabled;
+      if (!isPickMode) {
+        lastHoveredEl = null;
+        postToContent({ source: 'morph-page-bridge', type: 'HOVER_NODE', payload: null });
+      }
+      break;
+    case 'RUN_VISUAL_SCAN': {
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'VISUAL_SCAN_RESULT',
+        snapshot: extractVisualScanSnapshot(),
+      });
+      break;
+    }
+    case 'SCROLL_TO_VRE_ID': {
+      const el =
+        vreIdToElement.get(msg.vreId) ||
+        document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        const prevOutline = el.style.outline;
+        const prevOffset = el.style.outlineOffset;
+        el.style.outline = '2px solid #3b82f6';
+        el.style.outlineOffset = '3px';
+        window.setTimeout(() => {
+          el.style.outline = prevOutline;
+          el.style.outlineOffset = prevOffset;
+        }, 1600);
+      }
+      break;
+    }
     case 'SELECT_BY_VRE_ID': {
       const el =
         vreIdToElement.get(msg.vreId) ||
@@ -1014,6 +1079,9 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     case 'APPLY_OVERRIDES':
       applyOverrides(msg.rules);
       break;
+    case 'APPLY_GLOBAL_CSS':
+      applyGlobalCss(msg.css);
+      break;
     case 'APPLY_TEXT':
       applyText(msg.vreId, msg.text);
       break;
@@ -1066,10 +1134,29 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
   }
 });
 
+function handlePickKeyDown(e: KeyboardEvent): void {
+  if (!isActive || !isPickMode || !lastHoveredEl) return;
+  if (e.key === 'ArrowUp') {
+    const parent = lastHoveredEl.parentElement;
+    if (!parent || parent === document.body || parent === document.documentElement || isEditorElement(parent)) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    lastHoveredEl = parent;
+    postToContent({
+      source: 'morph-page-bridge',
+      type: 'HOVER_NODE',
+      payload: inspectElement(parent),
+    });
+  }
+}
+
 document.addEventListener('mouseover', handleMouseOver, true);
 document.addEventListener('click', handleClick, true);
 document.addEventListener('dblclick', handleDblClick, true);
 document.addEventListener('contextmenu', handleContextMenu, true);
+document.addEventListener('keydown', handlePickKeyDown, true);
 
 function flashElement(el: HTMLElement): void {
   if (!renderFlashEnabled || el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) return;
@@ -1297,8 +1384,45 @@ function harvestDesignTokens(): DesignToken[] {
   return tokens.slice(0, 48);
 }
 
+function extractVisualScanSnapshot(): VisualScanSnapshot {
+  return runUniversalVisualScan({
+    getOrAssignVreId,
+    getFiberComponent: (el) => {
+      const fiber = findFiberFromElement(el);
+      let owner: ReactFiberLike | null = fiber;
+      while (owner && isInternalWrapper(owner.type)) {
+        owner = owner.return ?? null;
+      }
+      const parentFiber = el.parentElement ? findFiberFromElement(el.parentElement) : null;
+      let parentOwner: ReactFiberLike | null = parentFiber;
+      while (parentOwner && isInternalWrapper(parentOwner.type)) {
+        parentOwner = parentOwner.return ?? null;
+      }
+      return {
+        reactName: owner ? getComponentName(owner) : null,
+        isComponentRoot: Boolean(owner && owner !== parentOwner),
+      };
+    },
+  });
+}
+
 const hasReact =
   Boolean((window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
   Boolean(document.querySelector('[data-reactroot], #root, #__next'));
 
 postToContent({ source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact });
+}
+
+if (!(window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG]) {
+  (window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG] = true;
+  bootstrapMorphPageBridge();
+} else {
+  const hasReact =
+    Boolean((window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
+    Boolean(document.querySelector('[data-reactroot], #root, #__next'));
+  window.postMessage(
+    { source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact } satisfies PageToContentMessage,
+    '*'
+  );
+}
+

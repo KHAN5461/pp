@@ -45,11 +45,11 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
       {/* Sketch & Bundle Controls */}
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+          <span className="text-[11px] font-semibold text-ink">
             Annotate &amp; Sketch
           </span>
           {runtimeErrors.length > 0 && (
-            <span className="flex items-center gap-1 rounded bg-figma-red/15 px-1.5 py-0.5 text-[9px] font-semibold text-figma-red">
+            <span className="flex items-center gap-1 rounded bg-figma-red/15 px-1.5 py-0.5 text-[9px] font-semibold text-figma-red tabular-nums">
               <AlertCircle className="h-2.5 w-2.5" />
               {runtimeErrors.length} error(s)
             </span>
@@ -69,6 +69,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
           <button
             type="button"
             onClick={onClearSketches}
+            aria-label="Clear sketches on selected element"
             title="Clear sketches on selected element"
             className="rounded-md bg-surface-input p-1.5 text-ink-muted hover:text-ink"
           >
@@ -98,16 +99,16 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
             {selectedNode ? `Pin on <${selectedNode.componentName} />` : 'Select an element to pin'}
           </span>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="grid grid-cols-4 gap-0.5 rounded-lg bg-surface-input p-0.5">
           {CATEGORIES.map((cat) => (
             <button
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`rounded-full px-2 py-0.5 text-[9px] font-semibold transition ${
+              className={`whitespace-nowrap rounded-md py-1 text-[10px] font-medium transition ${
                 category === cat
-                  ? 'bg-amber-500 text-white'
-                  : 'bg-surface-input text-ink-muted hover:text-ink'
+                  ? 'bg-surface-hover text-ink ring-1 ring-surface-border'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
               {cat}
@@ -137,7 +138,8 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
               onAddComment(draft.trim(), category);
               setDraft('');
             }}
-            className="rounded-md bg-amber-500 p-1.5 text-white hover:opacity-90 disabled:opacity-40"
+            aria-label="Add pin comment"
+            className="rounded-md bg-figma-blue p-1.5 text-white hover:bg-figma-blueHover disabled:opacity-40"
           >
             <Send className="h-3 w-3" />
           </button>
@@ -146,7 +148,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
 
       {/* All Spatial Pins */}
       <div className="space-y-1.5 p-3">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-subtle">
+        <div className="text-[11px] font-semibold text-ink tabular-nums">
           Pins ({allPins.length})
         </div>
         {allPins.length === 0 ? (
@@ -181,7 +183,8 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onRemoveComment(edit.vreId, comment.id)}
-                  className="text-[10px] text-ink-subtle hover:text-figma-red"
+                  aria-label="Remove pin comment"
+                  className="text-[11px] text-ink-subtle hover:text-figma-red"
                 >
                   ×
                 </button>

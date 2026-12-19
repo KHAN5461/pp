@@ -1,0 +1,264 @@
+import type { EditSession, ExtensionMessage } from '../types/editor';
+
+type MessageListener = (
+  message: ExtensionMessage,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response?: unknown) => void
+) => boolean | void;
+
+const STORAGE_PREFIX = 'morph_web_ext_';
+const TAB_ID = 1;
+const TAB_ACTIVE_KEY = `morph_tab_active_${TAB_ID}`;
+const SESSION_PREFIX = 'morph_session_';
+
+function readStorage(keys?: string | string[] | Record<string, unknown> | null): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  try {
+    if (keys === null || keys === undefined) {
+      for (let i = 0; i < localStorage.length; i++) {
+        const rawKey = localStorage.key(i);
+        if (!rawKey || !rawKey.startsWith(STORAGE_PREFIX)) continue;
+        const k = rawKey.slice(STORAGE_PREFIX.length);
+        const val = localStorage.getItem(rawKey);
+        if (val !== null) {
+          try {
+            out[k] = JSON.parse(val);
+          } catch {
+            out[k] = val;
+          }
+        }
+      }
+      return out;
+    }
+
+    const keyList =
+      typeof keys === 'string'
+        ? [keys]
+        : Array.isArray(keys)
+          ? keys
+          : Object.keys(keys);
+
+    for (const k of keyList) {
+      const raw = localStorage.getItem(`${STORAGE_PREFIX}${k}`);
+      if (raw !== null) {
+        try {
+          out[k] = JSON.parse(raw);
+        } catch {
+          out[k] = raw;
+        }
+      } else if (typeof keys === 'object' && !Array.isArray(keys) && keys !== null && k in keys) {
+        out[k] = keys[k];
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return out;
+}
+
+function writeStorage(items: Record<string, unknown>): void {
+  try {
+    for (const [k, v] of Object.entries(items)) {
+      localStorage.setItem(`${STORAGE_PREFIX}${k}`, JSON.stringify(v));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function removeStorage(keys: string | string[]): void {
+  const keyList = typeof keys === 'string' ? [keys] : keys;
+  try {
+    for (const k of keyList) {
+      localStorage.removeItem(`${STORAGE_PREFIX}${k}`);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function installChromeWebShim(): void {
+  const g = globalThis as unknown as { chrome?: Record<string, unknown> };
+  if (g.chrome && (g.chrome.runtime as { id?: string } | undefined)?.id) {
+    return;
+  }
+
+  // Default Morph Studio active on first load in web mode unless user explicitly toggled it off
+  const existingState = readStorage(TAB_ACTIVE_KEY);
+  if (existingState[TAB_ACTIVE_KEY] === undefined) {
+    writeStorage({ [TAB_ACTIVE_KEY]: true });
+  }
+
+  const listeners = new Set<MessageListener>();
+
+  const dispatchToContent = (msg: ExtensionMessage) => {
+    for (const fn of Array.from(listeners)) {
+      try {
+        fn(msg, { tab: { id: TAB_ID } as chrome.tabs.Tab }, () => undefined);
+      } catch {
+        // Ignore listener errors
+      }
+    }
+  };
+
+  const storageLocal = {
+    get: (
+      keys?: string | string[] | Record<string, unknown> | null,
+      cb?: (items: Record<string, unknown>) => void
+    ) => {
+      const data = readStorage(keys);
+      if (cb) cb(data);
+      return Promise.resolve(data);
+    },
+    set: (items: Record<string, unknown>, cb?: () => void) => {
+      writeStorage(items);
+      if (cb) cb();
+      return Promise.resolve();
+    },
+    remove: (keys: string | string[], cb?: () => void) => {
+      removeStorage(keys);
+      if (cb) cb();
+      return Promise.resolve();
+    },
+  };
+
+  const handleRuntimeMessage = (
+    message: ExtensionMessage,
+    cb?: (response?: unknown) => void
+  ) => {
+    const respond = (payload?: unknown) => {
+      if (cb) {
+        queueMicrotask(() => cb(payload));
+      }
+    };
+
+    switch (message.type) {
+      case 'GET_TAB_STATE': {
+        const stored = readStorage(TAB_ACTIVE_KEY);
+        respond({ active: Boolean(stored[TAB_ACTIVE_KEY]), tabId: TAB_ID });
+        break;
+      }
+      case 'TOGGLE_EDITOR': {
+        const stored = readStorage(TAB_ACTIVE_KEY);
+        const current = Boolean(stored[TAB_ACTIVE_KEY]);
+        const next = message.active !== undefined ? message.active : !current;
+        writeStorage({ [TAB_ACTIVE_KEY]: next });
+        dispatchToContent({ type: 'EDITOR_STATE_CHANGED', active: next });
+        respond({ active: next, tabId: TAB_ID });
+        break;
+      }
+      case 'SET_STUDIO_MODE': {
+        writeStorage({ [TAB_ACTIVE_KEY]: true });
+        dispatchToContent({ type: 'EDITOR_STATE_CHANGED', active: true });
+        dispatchToContent({
+          type: 'SET_STUDIO_MODE',
+          mode: message.mode,
+          action: message.action,
+          theme: message.theme,
+          ideProtocol: message.ideProtocol,
+        });
+        respond({ ok: true });
+        break;
+      }
+      case 'RUN_QUICK_ACTION': {
+        writeStorage({ [TAB_ACTIVE_KEY]: true });
+        dispatchToContent({ type: 'EDITOR_STATE_CHANGED', active: true });
+        dispatchToContent({
+          type: 'RUN_QUICK_ACTION',
+          quickAction: message.quickAction,
+          theme: message.theme,
+        });
+        respond({ ok: true });
+        break;
+      }
+      case 'SAVE_SESSION': {
+        writeStorage({ [`${SESSION_PREFIX}${message.sessionKey}`]: message.edits });
+        respond({ ok: true });
+        break;
+      }
+      case 'LOAD_SESSION': {
+        const key = `${SESSION_PREFIX}${message.sessionKey}`;
+        const data = readStorage(key);
+        respond({ edits: (data[key] as EditSession[] | undefined) ?? [] });
+        break;
+      }
+      case 'SET_DEVICE_VIEWPORT': {
+        // Return ok: false so Morph falls back to its built-in CSS viewport emulator
+        respond({ ok: false, error: 'Using in-page viewport emulator' });
+        break;
+      }
+      case 'CAPTURE_TAB': {
+        respond({
+          ok: false,
+          error: 'Tab pixel capture requires the Chrome Extension API; JSON & CSS patches still export cleanly.',
+        });
+        break;
+      }
+      case 'PUSH_TO_MCP': {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (message.token) headers['X-Morph-Token'] = message.token;
+        fetch(message.endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(message.payload),
+        })
+          .then((res) => {
+            respond(res.ok ? { ok: true } : { ok: false, error: `HTTP ${res.status} ${res.statusText}` });
+          })
+          .catch((err) => {
+            respond({ ok: false, error: err instanceof Error ? err.message : 'Local MCP server offline' });
+          });
+        break;
+      }
+      case 'PUSH_WS_MCP': {
+        respond({ ok: false, error: 'Local MCP WebSocket bridge is offline in browser preview' });
+        break;
+      }
+      case 'CHECK_MCP_HEALTH': {
+        const endpoint = message.endpoint || 'http://127.0.0.1:4567/health';
+        fetch(endpoint, { method: 'GET' })
+          .then((res) => respond({ ok: res.ok }))
+          .catch(() => respond({ ok: false }));
+        break;
+      }
+      default:
+        respond({ ok: false });
+    }
+  };
+
+  g.chrome = {
+    runtime: {
+      id: 'morph-web-studio',
+      lastError: undefined,
+      sendMessage: (
+        message: ExtensionMessage,
+        callback?: (response?: unknown) => void
+      ) => {
+        handleRuntimeMessage(message, callback);
+      },
+      onMessage: {
+        addListener: (fn: MessageListener) => {
+          listeners.add(fn);
+        },
+        removeListener: (fn: MessageListener) => {
+          listeners.delete(fn);
+        },
+      },
+    },
+    storage: {
+      local: storageLocal,
+    },
+    tabs: {
+      query: async () => [
+        {
+          id: TAB_ID,
+          url: window.location.href,
+          title: document.title,
+          active: true,
+        },
+      ],
+    },
+  };
+}
+
+installChromeWebShim();

@@ -2,8 +2,18 @@ import type { AgentJsonManifest, EditSession, ExtensionMessage } from './types/e
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
 const SESSION_PREFIX = 'morph_session_';
-const injectedTabs = new Set<number>();
 const debuggedTabs = new Set<number>();
+
+async function ensureDebuggerPermission(): Promise<boolean> {
+  if (!chrome.permissions) return Boolean(chrome.debugger);
+  try {
+    const already = await chrome.permissions.contains({ permissions: ['debugger'] });
+    if (already) return true;
+    return await chrome.permissions.request({ permissions: ['debugger'] });
+  } catch {
+    return false;
+  }
+}
 
 async function setDeviceViewport(
   tabId: number,
@@ -11,18 +21,28 @@ async function setDeviceViewport(
   height = 844,
   mobile = false
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!chrome.debugger) {
-    return { ok: false, error: 'chrome.debugger unavailable' };
-  }
-  try {
-    if (width === null) {
-      if (debuggedTabs.has(tabId)) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
-        await chrome.debugger.detach({ tabId });
-        debuggedTabs.delete(tabId);
-      }
+  if (width === null) {
+    if (!chrome.debugger || !debuggedTabs.has(tabId)) {
+      debuggedTabs.delete(tabId);
       return { ok: true };
     }
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
+      await chrome.debugger.detach({ tabId });
+      debuggedTabs.delete(tabId);
+      return { ok: true };
+    } catch (err) {
+      debuggedTabs.delete(tabId);
+      return { ok: false, error: err instanceof Error ? err.message : 'Viewport reset failed' };
+    }
+  }
+
+  const permitted = await ensureDebuggerPermission();
+  if (!permitted || !chrome.debugger) {
+    return { ok: false, error: 'Optional debugger permission not granted — using CSS viewport emulation' };
+  }
+
+  try {
     if (!debuggedTabs.has(tabId)) {
       await chrome.debugger.attach({ tabId }, '1.3');
       debuggedTabs.add(tabId);
@@ -216,16 +236,14 @@ async function setTabActive(tabId: number, active: boolean): Promise<void> {
 }
 
 async function ensurePageBridge(tabId: number): Promise<void> {
-  if (injectedTabs.has(tabId)) return;
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
       files: ['page-bridge.js'],
       world: 'MAIN',
     });
-    injectedTabs.add(tabId);
   } catch (err) {
-    console.warn('Morph: failed to inject page-bridge into MAIN world:', err);
+    console.warn('Morph: MAIN-world bridge blocked or unavailable (isolated fallback active):', err);
   }
 }
 
@@ -303,14 +321,10 @@ async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  injectedTabs.delete(tabId);
   await chrome.storage.local.remove(`${TAB_STATE_PREFIX}${tabId}`);
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
-  if (changeInfo.status === 'loading') {
-    injectedTabs.delete(tabId);
-  }
   if (changeInfo.url) {
     const active = await getTabActive(tabId);
     if (active) {
@@ -418,6 +432,33 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         break;
       }
 
+      case 'RUN_QUICK_ACTION': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        if (!tabId) {
+          sendResponse({ ok: false, error: 'No active tab found' });
+          return;
+        }
+        await setTabActive(tabId, true);
+        await ensurePageBridge(tabId);
+        const stateRes = await sendTabState(tabId, true);
+        if (!stateRes.ok) {
+          await setTabActive(tabId, false);
+          sendResponse({ ok: false, error: stateRes.error });
+          return;
+        }
+        const actionRes = await sendMessageWithRetry(tabId, {
+          type: 'RUN_QUICK_ACTION',
+          quickAction: message.quickAction,
+          theme: message.theme,
+        });
+        sendResponse(actionRes);
+        break;
+      }
+
       case 'SAVE_SESSION': {
         const key = `${SESSION_PREFIX}${message.sessionKey}`;
         await chrome.storage.local.set({ [key]: message.edits });
@@ -479,6 +520,20 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       case 'PUSH_WS_MCP': {
         const result = await pushViaWebSocket(message.wsUrl, message.payload, message.token);
         sendResponse(result);
+        break;
+      }
+
+      case 'CHECK_MCP_HEALTH': {
+        const endpoint = message.endpoint || 'http://127.0.0.1:4567/health';
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1000);
+          const res = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+          clearTimeout(timer);
+          sendResponse({ ok: res.ok });
+        } catch {
+          sendResponse({ ok: false });
+        }
         break;
       }
 

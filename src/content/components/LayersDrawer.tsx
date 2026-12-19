@@ -19,13 +19,14 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
     <div className="morph-surface morph-enter pointer-events-auto fixed left-3 top-3 z-[2147483645] flex max-h-[calc(100vh-88px)] w-56 flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md">
       <div className="flex items-center justify-between border-b border-surface-border px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <Layers className="h-3.5 w-3.5 text-figma-violet" />
+          <Layers className="h-3.5 w-3.5 text-figma-blue" />
           <span className="text-[11px] font-semibold text-ink">Component Tree</span>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded p-0.5 text-ink-subtle hover:bg-surface-hover hover:text-ink"
+          aria-label="Close component tree"
+          className="rounded p-1 text-ink-subtle hover:bg-surface-hover hover:text-ink"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -34,7 +35,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
       <div className="flex-1 space-y-3 overflow-y-auto p-2.5">
         {/* Selected Element Ancestor Hierarchy */}
         <div className="space-y-1">
-          <div className="text-[9px] font-semibold uppercase tracking-wider text-ink-subtle">
+          <div className="text-[10px] font-semibold text-ink-muted">
             Active Hierarchy
           </div>
           {!selectedNode ? (
@@ -51,7 +52,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                     style={{ paddingLeft: `${8 + idx * 10}px` }}
                     className={`flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left font-mono text-[10px] transition ${
                       isCurrent
-                        ? 'bg-figma-violet text-white font-semibold'
+                        ? 'bg-figma-blue text-white font-semibold'
                         : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
                     }`}
                   >
@@ -67,7 +68,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
         {/* Modified Components */}
         {edits.length > 0 && (
           <div className="space-y-1 border-t border-surface-border pt-2">
-            <div className="text-[9px] font-semibold uppercase tracking-wider text-ink-subtle">
+            <div className="text-[10px] font-semibold text-ink-muted tabular-nums">
               Edited Layers ({edits.length})
             </div>
             <div className="space-y-0.5">

@@ -2,52 +2,268 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import type {
-  AgentQuestionState,
-  AgentStatusState,
-  AgentVariantOption,
-  AgentVariantProposal,
-  CommentCategory,
+  ComputedBox,
   ContentToPageMessage,
   DesignToken,
-  EditSession,
   ExtensionMessage,
   FiberNodeInfo,
-  LayoutProposal,
-  LayoutReorder,
-  MotionSpec,
-  OverflowCulprit,
-  PageSkeleton,
+  KeyframeStop,
   PageToContentMessage,
-  PointerEffect,
-  RuntimeErrorEntry,
-  SketchStroke,
-  StaggerConfig,
+  QuickActionKind,
   StudioMode,
-  ZIndexBadge,
+  VisualAuditIssue,
+  VisualScanSnapshot,
 } from '../types/editor';
-import { computeStyleDeltas, extractComputedTailwind } from '../utils/tailwindMapper';
 import {
-  DEFAULT_ANTI_SLOP_RULES,
-  buildTrainedAiInstruction,
-  generateLocalProposals,
-  type AiTasteProfile,
-} from '../utils/antiSlop';
-import { captureCleanElementSnapshot, captureHudFreeTab } from './utils/snapshot';
-import { CanvasOverlay } from './components/CanvasOverlay';
-import { AgentCanvasWidgets } from './components/AgentCanvasWidgets';
-import { SketchLayer } from './components/SketchLayer';
-import { InspectorDock } from './components/InspectorDock';
-import { KeyframeDrawer } from './components/KeyframeDrawer';
-import { ExportModal } from './components/ExportModal';
-import { EdgeLauncher } from './components/EdgeLauncher';
-import { BottomToolbar } from './components/BottomToolbar';
-import { ContextMenu } from './components/ContextMenu';
-import { LayersDrawer } from './components/LayersDrawer';
-import { CommandPalette } from './components/CommandPalette';
-import { useEditHistory } from './hooks/useEditHistory';
-import { useShortcuts } from './hooks/useShortcuts';
+  CVD_SVG_MATRICES,
+  THEME_REMIX_OPTIONS,
+  VISION_FILTERS,
+  compileLiveOverridesCss,
+  type IdeatedLayoutConcept,
+  type MotionChoreographyItem,
+  type ThemeRemixOption,
+  type VisionFilterOption,
+} from '../utils/visualAnalyzer';
+import {
+  buildDeterministicSelector,
+  buildFallbackHierarchy,
+  computeElementSiblingGuides,
+  createUndoStack,
+  pushUndoState,
+  stepRedo,
+  stepUndo,
+  type PersistedStyleEntry,
+  type UndoRedoStack,
+} from '../utils/domHelpers';
+import {
+  extractCleanElementHtml,
+  inferSemanticComponentName,
+  resolveEffectiveBackground,
+  rgbTupleToHex,
+  runUniversalVisualScan,
+} from '../utils/domScanner';
+import {
+  SCAN_DURATION_MS,
+  SCAN_REDUCED_DURATION_MS,
+  getRevealedRegionCount,
+  getScanProgress,
+  getScanStageIndex,
+} from '../utils/scanTiming';
+import { MorphLensBar } from './components/MorphLensBar';
+import { StudioWorkspace } from './components/StudioWorkspace';
+import { VisualScanOverlay } from './components/VisualScanOverlay';
+import { VisualIntelligenceModal } from './components/VisualIntelligenceModal';
+import { Code2, Eye, GitCompare, RotateCcw, Sparkles } from 'lucide-react';
 
 const HOST_ID = 'visual-react-editor-root';
+const OVERRIDE_STYLE_ID = 'vre-live-overrides';
+const GLOBAL_PREVIEW_STYLE_ID = 'vre-global-preview';
+const VIEWPORT_STYLE_ID = 'vre-viewport';
+const CVD_SVG_ID = 'morph-cvd-svg-defs';
+const ROUTE_OVERRIDE_PREFIX = 'morph_route_overrides:';
+
+let fallbackIdCounter = 0;
+
+function assignFallbackVreId(el: HTMLElement): string {
+  const existing = el.getAttribute('data-vre-id');
+  if (existing) return existing;
+  fallbackIdCounter += 1;
+  const id = `vre-c-${fallbackIdCounter}`;
+  el.setAttribute('data-vre-id', id);
+  return id;
+}
+
+function buildFallbackComputedBox(el: HTMLElement): ComputedBox {
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const parent = el.parentElement;
+  const parentCs = parent ? getComputedStyle(parent) : null;
+  const siblings = parent ? Array.from(parent.children) : [el];
+  return {
+    rect: {
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+      right: rect.right,
+      bottom: rect.bottom,
+    },
+    margin: { top: cs.marginTop, right: cs.marginRight, bottom: cs.marginBottom, left: cs.marginLeft },
+    padding: { top: cs.paddingTop, right: cs.paddingRight, bottom: cs.paddingBottom, left: cs.paddingLeft },
+    display: cs.display,
+    flexDirection: cs.flexDirection,
+    justifyContent: cs.justifyContent,
+    alignItems: cs.alignItems,
+    gap: cs.gap === 'normal' ? '0px' : cs.gap,
+    backgroundColor: cs.backgroundColor,
+    color: cs.color,
+    borderRadius: cs.borderRadius,
+    borderWidth: cs.borderWidth,
+    borderColor: cs.borderColor,
+    boxShadow: cs.boxShadow,
+    opacity: cs.opacity,
+    fontSize: cs.fontSize,
+    fontWeight: cs.fontWeight,
+    lineHeight: cs.lineHeight,
+    letterSpacing: cs.letterSpacing,
+    width: `${Math.round(rect.width)}px`,
+    height: `${Math.round(rect.height)}px`,
+    parentDisplay: parentCs?.display || 'block',
+    parentFlexDirection: parentCs?.flexDirection || 'row',
+    siblingIndex: Math.max(0, siblings.indexOf(el)),
+    siblingCount: siblings.length,
+  };
+}
+
+function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
+  const vreId = assignFallbackVreId(el);
+  const componentName = inferSemanticComponentName(el, null);
+  const rawText = el.children.length === 0 ? (el.textContent ?? '').trim() : null;
+  const fallbackSelector = buildDeterministicSelector(el);
+  const hierarchy = buildFallbackHierarchy(el, inferSemanticComponentName, assignFallbackVreId);
+  const siblingGuides = computeElementSiblingGuides(el);
+  return {
+    vreId,
+    componentName,
+    sourceLocation: null,
+    fallbackSelector,
+    propsSnapshot: {
+      __cleanHtml: extractCleanElementHtml(el),
+      __effectiveBg: rgbTupleToHex(resolveEffectiveBackground(el)),
+    },
+    textContent: rawText && rawText.length <= 300 ? rawText : null,
+    computedBox: buildFallbackComputedBox(el),
+    hierarchy,
+    siblingGuides,
+  };
+}
+
+function getRouteStorageKey(): string {
+  return `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}${window.location.pathname}`;
+}
+
+function syncCvdSvgFilter(visionId: VisionFilterOption['id']): void {
+  const existing = document.getElementById(CVD_SVG_ID);
+  if (visionId !== 'protanopia' && visionId !== 'deuteranopia' && visionId !== 'tritanopia') {
+    existing?.remove();
+    return;
+  }
+  const matrix = CVD_SVG_MATRICES[visionId];
+  const filterId = `morph-cvd-${visionId}`;
+  const svg = existing || document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.id = CVD_SVG_ID;
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.position = 'absolute';
+  svg.style.width = '0';
+  svg.style.height = '0';
+  svg.style.pointerEvents = 'none';
+  svg.innerHTML = `<defs><filter id="${filterId}" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="${matrix}" /></filter></defs>`;
+  if (!existing) {
+    document.documentElement.appendChild(svg);
+  }
+}
+
+function harvestTokensFallback(): DesignToken[] {
+  const seen = new Set<string>();
+  const tokens: DesignToken[] = [];
+  try {
+    for (let i = 0; i < document.styleSheets.length; i++) {
+      let rules: CSSRuleList;
+      try {
+        rules = document.styleSheets[i].cssRules;
+      } catch {
+        continue;
+      }
+      for (let j = 0; j < rules.length; j++) {
+        const rule = rules[j];
+        if (rule instanceof CSSStyleRule && rule.selectorText.includes(':root')) {
+          for (let k = 0; k < rule.style.length; k++) {
+            const name = rule.style[k];
+            if (!name.startsWith('--') || name.startsWith('--morph-') || seen.has(name)) continue;
+            const value = rule.style.getPropertyValue(name).trim();
+            if (!value) continue;
+            seen.add(name);
+            tokens.push({
+              name,
+              value,
+              category: name.includes('radius') ? 'radius' : name.includes('space') ? 'spacing' : 'color',
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore cross-origin styles
+  }
+  return tokens.slice(0, 48);
+}
+
+function applyOverridesDirect(rules: Array<{ vreId: string; styles: Record<string, string> }>): void {
+  let styleEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = OVERRIDE_STYLE_ID;
+    document.head.appendChild(styleEl);
+  }
+  const cssBlocks: string[] = [];
+  for (const rule of rules) {
+    const entries = Object.entries(rule.styles).filter(([, v]) => v !== '');
+    if (entries.length === 0) continue;
+    const decls = entries
+      .map(([prop, val]) => `  ${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${val} !important;`)
+      .join('\n');
+    cssBlocks.push(`[data-vre-id="${rule.vreId}"] {\n${decls}\n}`);
+  }
+  styleEl.textContent = cssBlocks.join('\n');
+}
+
+function applyGlobalCssDirect(css: string): void {
+  const existing = document.getElementById(GLOBAL_PREVIEW_STYLE_ID) as HTMLStyleElement | null;
+  if (!css.trim()) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = GLOBAL_PREVIEW_STYLE_ID;
+  styleEl.textContent = css;
+  if (!existing) document.head.appendChild(styleEl);
+}
+
+function applyViewportDirect(width: number | null): void {
+  const existing = document.getElementById(VIEWPORT_STYLE_ID);
+  if (!width) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = VIEWPORT_STYLE_ID;
+  styleEl.textContent = `body { max-width: ${width}px !important; margin-left: auto !important; margin-right: auto !important; box-shadow: 0 0 0 1px rgba(13, 153, 255, 0.45) !important; min-height: 100vh !important; }`;
+  if (!existing) document.head.appendChild(styleEl);
+}
+
+function playAnimationDirect(
+  vreId: string,
+  keyframes: KeyframeStop[],
+  duration: number,
+  delay: number,
+  easing: string
+): void {
+  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el || keyframes.length < 2) return;
+  el.animate(
+    keyframes
+      .slice()
+      .sort((a, b) => a.offset - b.offset)
+      .map((kf) => ({
+        offset: kf.offset,
+        transform: `translate(${kf.translateX}px, ${kf.translateY}px) scale(${kf.scale}) rotate(${kf.rotate}deg)`,
+        opacity: kf.opacity,
+      })),
+    { duration, delay, easing, fill: 'none' }
+  );
+}
 
 function postToBridge(msg: ContentToPageMessage): void {
   window.postMessage(msg, '*');
@@ -67,27 +283,8 @@ function safeSendMessage<T = unknown>(msg: ExtensionMessage, cb?: (res: T) => vo
       });
     }
   } catch {
-    // Extension context invalidated after reload
+    // Ignore extension reload context
   }
-}
-
-function getSessionKey(): string {
-  return `${window.location.origin}${window.location.pathname}`;
-}
-
-function sanitizeNodePayload(node: FiberNodeInfo | null): FiberNodeInfo | null {
-  if (!node || !node.computedBox || !node.computedBox.rect) return null;
-  return {
-    ...node,
-    hierarchy: Array.isArray(node.hierarchy) ? node.hierarchy : [],
-    siblingGuides: Array.isArray(node.siblingGuides) ? node.siblingGuides : [],
-    propsSnapshot: node.propsSnapshot && typeof node.propsSnapshot === 'object' ? node.propsSnapshot : {},
-    computedBox: {
-      ...node.computedBox,
-      margin: node.computedBox.margin ?? { top: '0px', right: '0px', bottom: '0px', left: '0px' },
-      padding: node.computedBox.padding ?? { top: '0px', right: '0px', bottom: '0px', left: '0px' },
-    },
-  };
 }
 
 class StudioErrorBoundary extends React.Component<
@@ -104,28 +301,23 @@ class StudioErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('[Morph Studio] Caught render error:', error, info.componentStack);
+    console.error('[Morph Lens] Caught render error:', error, info.componentStack);
   }
 
   render() {
     if (this.state.error) {
       return (
-        <div className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-xs items-center gap-2 rounded-xl border border-figma-red/40 bg-surface px-3 py-2 text-[11px] text-ink shadow-2xl">
+        <div className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-xs items-center gap-2 rounded-xl border border-rose-500/40 bg-surface px-3 py-2 text-[11px] text-ink shadow-2xl">
           <div className="min-w-0 flex-1">
-            <p className="font-semibold text-figma-red">Morph Studio recovered from an error</p>
-            <p className="truncate text-[10px] text-ink-muted" title={this.state.error.message}>
-              {this.state.error.message}
-            </p>
+            <p className="font-semibold text-rose-400">Morph Lens recovered</p>
+            <p className="truncate text-[10px] text-ink-muted">{this.state.error.message}</p>
           </div>
           <button
             type="button"
-            onClick={() => {
-              window.postMessage({ source: 'morph-content-script', type: 'SET_ACTIVE', active: true }, '*');
-              this.setState((s) => ({ error: null, resetKey: s.resetKey + 1 }));
-            }}
-            className="shrink-0 rounded-md bg-figma-blue px-2 py-1 text-[10px] font-semibold text-white hover:bg-figma-blueHover"
+            onClick={() => this.setState((s) => ({ error: null, resetKey: s.resetKey + 1 }))}
+            className="shrink-0 rounded-md bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white"
           >
-            Recover
+            Reset
           </button>
         </div>
       );
@@ -136,295 +328,458 @@ class StudioErrorBoundary extends React.Component<
 
 const EditorApp: React.FC = () => {
   const [active, setActive] = useState(false);
-  const [minimized, setMinimized] = useState(false);
-  const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
-  const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('right');
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [compactMode, setCompactMode] = useState(() => window.innerWidth < 1024);
-  const compactManualRef = useRef(false);
-  const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
-  const [wireframe, setWireframe] = useState(false);
-  const [showLayers, setShowLayers] = useState(false);
-  const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
-  const [compareActive, setCompareActive] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('morph_studio_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
 
-  const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
-  const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(null);
-  const {
-    edits,
-    setEdits,
-    canUndo,
-    canRedo,
-    commitEdits,
-    pushGestureSnapshot: handleGestureStart,
-    popUndo,
-    popRedo,
-  } = useEditHistory();
+  const [snapshot, setSnapshot] = useState<VisualScanSnapshot | null>(null);
+  const snapshotRef = useRef<VisualScanSnapshot | null>(null);
+  snapshotRef.current = snapshot;
+
   const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
-  const designTokensRef = useRef<DesignToken[]>([]);
-  designTokensRef.current = designTokens;
-  const [snapToScale, setSnapToScale] = useState(true);
-  const [showTimeline, setShowTimeline] = useState(false);
-  const [showExport, setShowExport] = useState(false);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
-  const [studioMode, setStudioMode] = useState<StudioMode>('design');
-  const [pushCanvas, setPushCanvas] = useState(false);
-  const [zIndexMap, setZIndexMap] = useState(false);
-  const [overflowAudit, setOverflowAudit] = useState(false);
-  const [renderFlash, setRenderFlash] = useState(false);
-  const [sketchMode, setSketchMode] = useState(false);
-  const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
-  const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
-  const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
-  const runtimeErrorsRef = useRef<RuntimeErrorEntry[]>([]);
-  runtimeErrorsRef.current = runtimeErrors;
-  const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
-  const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
-  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
-  const [analyzingLayout, setAnalyzingLayout] = useState(false);
-  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() => {
-    try {
-      const raw = localStorage.getItem('morph_ai_taste_profile');
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
-        return {
-          preset: parsed.preset || 'linear-craft',
-          antiSlopRules: Array.isArray(parsed.antiSlopRules) ? parsed.antiSlopRules : DEFAULT_ANTI_SLOP_RULES,
-          customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
-        };
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return {
-      preset: 'linear-craft',
-      antiSlopRules: DEFAULT_ANTI_SLOP_RULES,
-      customPrompt: '',
-    };
-  });
-  const tasteProfileRef = useRef<AiTasteProfile>(tasteProfile);
-  tasteProfileRef.current = tasteProfile;
-  const pendingAiIntentRef = useRef<'analyze' | 'remove-slop' | 'relayout'>('analyze');
-  const handleChangeTaste = useCallback((next: AiTasteProfile) => {
-    setTasteProfile(next);
-    try {
-      localStorage.setItem('morph_ai_taste_profile', JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
-  const [commentPinMode, setCommentPinMode] = useState(false);
-  const commentPinModeRef = useRef(false);
-  commentPinModeRef.current = commentPinMode;
-  const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
-  const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
-  const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
-  const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
-  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
-  const [hmrPrompt, setHmrPrompt] = useState(false);
-  const [autoClearOnHmr, setAutoClearOnHmr] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('morph_auto_clear_hmr') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const studioPortRef = useRef<chrome.runtime.Port | null>(null);
-  const beforeSnapshotsRef = useRef<Record<string, string>>({});
-  const pendingInspectReqRef = useRef<string | null>(null);
-  const [playhead, setPlayhead] = useState(1);
-  const [isRecordingKeyframes, setIsRecordingKeyframes] = useState(false);
-  const [liveScrollPreview, setLiveScrollPreview] = useState(false);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [scanStageIndex, setScanStageIndex] = useState(0);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [revealedCount, setRevealedCount] = useState(0);
+
+  const [activeAction, setActiveAction] = useState<QuickActionKind>('design-md');
+  const activeActionRef = useRef<QuickActionKind>('design-md');
+  activeActionRef.current = activeAction;
+
+  const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [pickMode, setPickMode] = useState(false);
+  const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
+  const [grabbedNode, setGrabbedNode] = useState<FiberNodeInfo | null>(null);
+
+  const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
+  const [activePreviewTitle, setActivePreviewTitle] = useState<string | null>(null);
+  const [activeThemeRemixId, setActiveThemeRemixId] = useState<string | null>(null);
+  const [activeVisionFilterId, setActiveVisionFilterId] = useState<VisionFilterOption['id']>('none');
+  const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
+  const [overrideStack, setOverrideStack] = useState<
+    UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
+  >(() => createUndoStack([]));
+  const previewOverrides = overrideStack.present;
+  const canUndo = overrideStack.past.length > 0;
+  const [appliedFixIds, setAppliedFixIds] = useState<string[]>([]);
+  const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
+  const [showTabOrder, setShowTabOrder] = useState(false);
+  const [compareOriginal, setCompareOriginal] = useState(false);
+  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('lens');
+  const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
+  const [studioExportTrigger, setStudioExportTrigger] = useState(0);
+  const [motionPlaybackBanner, setMotionPlaybackBanner] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  const bridgeConnectedRef = useRef(false);
+  const scanResolvedRef = useRef(false);
+  const scanTimersRef = useRef<number[]>([]);
+  const pendingActionAfterScanRef = useRef<QuickActionKind>('design-md');
   const toastTimerRef = useRef<number | null>(null);
+  const textOriginalsRef = useRef<Map<string, string>>(new Map());
+  const lastFallbackHoverElRef = useRef<HTMLElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2000);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
 
-  const selectedVreIdRef = useRef<string | null>(null);
-  selectedVreIdRef.current = selectedNode?.vreId ?? null;
-  const sessionLoadedRef = useRef(false);
-
-  const rehydrateToBridge = useCallback((list: EditSession[]) => {
-    if (list.length === 0) return;
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'REHYDRATE_TARGETS',
-      targets: list.map((e) => ({
-        vreId: e.vreId,
-        selector: e.target.fallback_selector,
-        ...(e.enabled && e.textDelta ? { text: e.textDelta.after } : {}),
-      })),
-    });
-  }, []);
-
-  // Sync live CSS overrides & persist session whenever edits change
-  useEffect(() => {
-    if (!active) return;
-    const rules = edits
-      .filter((e) => e.enabled)
-      .map((e) => ({ vreId: e.vreId, styles: e.overrides }));
-    postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules });
-
-    if (sessionLoadedRef.current) {
-      safeSendMessage({
-        type: 'SAVE_SESSION',
-        sessionKey: getSessionKey(),
-        edits,
-      });
-    }
-  }, [edits, active]);
-
-  // Pause page hover/click interception while minimized to edge pill
-  useEffect(() => {
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'SET_ACTIVE',
-      active: active && !minimized,
-    });
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'SET_WIREFRAME',
-      enabled: active && !minimized && wireframe,
-    });
-    const vpWidth = !active || minimized ? null : viewportMode === 'mobile' ? 390 : viewportMode === 'tablet' ? 768 : null;
-    if (chrome.runtime?.id) {
-      safeSendMessage<{ ok?: boolean }>(
-        {
-          type: 'SET_DEVICE_VIEWPORT',
-          width: vpWidth,
-          height: viewportMode === 'mobile' ? 844 : 1024,
-          mobile: viewportMode === 'mobile',
+  const persistScanSummary = useCallback((snap: VisualScanSnapshot) => {
+    try {
+      chrome.storage?.local?.set({
+        morph_last_scan: {
+          url: snap.url,
+          title: snap.title,
+          componentsCount: snap.componentsCount,
+          colorCount: snap.palette.length,
+          contrastPassCount: snap.contrastPassCount,
+          contrastTotalCount: snap.contrastTotalCount,
+          h1BodyRatio: snap.h1BodyRatio,
+          auditCount: snap.auditIssues.length,
+          paletteHexes: snap.palette.slice(0, 6).map((p) => p.hex),
+          scannedAt: snap.scannedAt,
         },
-        (res) => {
-          // Fall back to CSS viewport constraint if debugger emulation is unavailable
-          postToBridge({
-            source: 'morph-content-script',
-            type: 'SET_VIEWPORT',
-            width: res?.ok ? null : vpWidth,
-          });
-        }
-      );
-    } else {
-      postToBridge({
-        source: 'morph-content-script',
-        type: 'SET_VIEWPORT',
-        width: vpWidth,
       });
+    } catch {
+      // Ignore storage error
     }
-    if (active && !minimized) {
+  }, []);
+
+  const clearScanTimers = useCallback(() => {
+    for (const id of scanTimersRef.current) {
+      window.clearTimeout(id);
+      window.clearInterval(id);
+    }
+    scanTimersRef.current = [];
+  }, []);
+
+  const finishScanSequence = useCallback(() => {
+    clearScanTimers();
+    setScanProgress(100);
+    setScanning(false);
+    const target = pendingActionAfterScanRef.current;
+    setActiveAction(target);
+    if (target === 'grab-component') {
+      setSpotlightOpen(false);
+      setPickMode(true);
+      showToast('Target Lens ready — click any element on the page');
+    } else {
+      setPickMode(false);
+      setSpotlightOpen(true);
+    }
+  }, [clearScanTimers, showToast]);
+
+  const startVisualScan = useCallback(
+    (targetAction: QuickActionKind) => {
+      clearScanTimers();
+      scanResolvedRef.current = false;
+      pendingActionAfterScanRef.current = targetAction;
+      setActiveAction(targetAction);
+      setActive(true);
+      setPickMode(false);
+      setSpotlightOpen(false);
+      setMotionPlaybackBanner(false);
+      setRevealedCount(0);
+      setScanStageIndex(0);
+      setScanProgress(4);
+      setScanning(true);
+
       postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
-      postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
-    }
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'SET_PUSH_CANVAS',
-      enabled: active && !minimized && pushCanvas && window.innerWidth >= 640,
-      side: dockSide,
-      widthPx: compactMode ? 228 : window.innerWidth >= 1440 ? 300 : 280,
-    });
-    postToBridge({
-      source: 'morph-content-script',
-      type: 'SET_LAYOUT_DEBUG',
-      zIndexMap: active && !minimized && zIndexMap,
-      overflowAudit: active && !minimized && overflowAudit,
-      renderFlash: active && !minimized && renderFlash,
-    });
-    if (minimized) {
+      postToBridge({ source: 'morph-content-script', type: 'RUN_VISUAL_SCAN' });
+
+      // Strict-CSP Isolated World Fallback if MAIN bridge cannot execute on this origin
+      const cspFallbackTimer = window.setTimeout(() => {
+        if (!scanResolvedRef.current) {
+          scanResolvedRef.current = true;
+          const fallbackTokens = harvestTokensFallback();
+          const fallbackSnapshot = runUniversalVisualScan({ getOrAssignVreId: assignFallbackVreId });
+          setDesignTokens(fallbackTokens);
+          setSnapshot(fallbackSnapshot);
+          persistScanSummary(fallbackSnapshot);
+        }
+      }, 240);
+
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced) {
+        setScanProgress(100);
+        const t = window.setTimeout(() => finishScanSequence(), SCAN_REDUCED_DURATION_MS);
+        scanTimersRef.current.push(cspFallbackTimer, t);
+        return;
+      }
+
+      const startedAt = performance.now();
+      const tickIv = window.setInterval(() => {
+        const elapsed = performance.now() - startedAt;
+        setScanProgress(getScanProgress(elapsed, SCAN_DURATION_MS));
+        setScanStageIndex(getScanStageIndex(elapsed));
+        const maxLen = snapshotRef.current?.regions.length ?? 20;
+        setRevealedCount(getRevealedRegionCount(elapsed, maxLen, SCAN_DURATION_MS));
+      }, 60);
+
+      const doneTimer = window.setTimeout(() => {
+        window.clearInterval(tickIv);
+        finishScanSequence();
+      }, SCAN_DURATION_MS);
+
+      scanTimersRef.current.push(cspFallbackTimer, tickIv, doneTimer);
+    },
+    [clearScanTimers, finishScanSequence, persistScanSummary]
+  );
+
+  const handleSelectAction = useCallback(
+    (action: QuickActionKind, forceRescan = false) => {
+      setActive(true);
+      setMotionPlaybackBanner(false);
+
+      if (forceRescan || !snapshotRef.current) {
+        startVisualScan(action);
+        return;
+      }
+
+      setActiveAction(action);
+      if (action === 'grab-component') {
+        if (grabbedNode && spotlightOpen && activeActionRef.current !== 'grab-component') {
+          setPickMode(false);
+          setSpotlightOpen(true);
+        } else {
+          setSpotlightOpen(false);
+          setPickMode(true);
+        }
+        return;
+      }
+
+      setPickMode(false);
+      setSpotlightOpen(true);
+    },
+    [grabbedNode, spotlightOpen, startVisualScan]
+  );
+
+  // Sync active, pick mode, live overrides, global CSS, and responsive viewport
+  useEffect(() => {
+    postToBridge({ source: 'morph-content-script', type: 'SET_ACTIVE', active });
+  }, [active]);
+
+  useEffect(() => {
+    if (workspaceMode !== 'lens') return;
+    postToBridge({ source: 'morph-content-script', type: 'SET_PICK_MODE', enabled: active && pickMode });
+    if (!pickMode) {
       setHoveredNode(null);
     }
-  }, [active, minimized, wireframe, viewportMode, pushCanvas, dockSide, compactMode, zIndexMap, overflowAudit, renderFlash]);
+  }, [active, pickMode, workspaceMode]);
 
-  // Recompute style deltas when snapToScale toggles
+  const setPreviewOverrides = useCallback(
+    (
+      updater:
+        | Array<{ vreId: string; styles: Record<string, string> }>
+        | ((
+            prev: Array<{ vreId: string; styles: Record<string, string> }>
+          ) => Array<{ vreId: string; styles: Record<string, string> }>)
+    ) => {
+      setOverrideStack((prev) => {
+        const next = typeof updater === 'function' ? updater(prev.present) : updater;
+        return pushUndoState(prev, next);
+      });
+    },
+    []
+  );
+
+  // Restore route-persisted live overrides on mount (if any saved for this route)
   useEffect(() => {
-    setEdits((prev) =>
-      prev.map((ed) => ({
-        ...ed,
-        styleDeltas: computeStyleDeltas(ed.baselineBox, ed.overrides, snapToScale),
-      }))
-    );
-  }, [snapToScale]);
-
-  // Listen to background state & initial tab state
-  useEffect(() => {
-    safeSendMessage<{ active?: boolean }>({ type: 'GET_TAB_STATE' }, (res) => {
-      if (res?.active) {
-        setActive(true);
-      }
-    });
-
-    safeSendMessage<{ edits?: EditSession[] }>(
-      { type: 'LOAD_SESSION', sessionKey: getSessionKey() },
-      (res) => {
-        sessionLoadedRef.current = true;
-        if (res?.edits && res.edits.length > 0) {
-          setEdits(res.edits);
-          rehydrateToBridge(res.edits);
+    const key = getRouteStorageKey();
+    const hydrateEntries = (entries: PersistedStyleEntry[] | undefined) => {
+      if (!Array.isArray(entries) || entries.length === 0) return;
+      const restored: Array<{ vreId: string; styles: Record<string, string> }> = [];
+      for (const entry of entries) {
+        try {
+          const el = document.querySelector<HTMLElement>(entry.selector);
+          if (!el) continue;
+          const vreId = assignFallbackVreId(el);
+          if (entry.styles && Object.keys(entry.styles).length > 0) {
+            restored.push({ vreId, styles: entry.styles });
+          }
+        } catch {
+          // Ignore malformed selector
         }
       }
-    );
+      if (restored.length > 0) {
+        setOverrideStack(createUndoStack(restored));
+        setActivePreviewTitle('Saved Route Edits');
+      }
+    };
+
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        hydrateEntries(JSON.parse(raw) as PersistedStyleEntry[]);
+      } else if (chrome.storage?.local) {
+        chrome.storage.local.get(key, (data) => {
+          hydrateEntries(data?.[key] as PersistedStyleEntry[] | undefined);
+        });
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    const activeRules = compareOriginal ? [] : previewOverrides;
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules: activeRules });
+    if (!bridgeConnectedRef.current) {
+      applyOverridesDirect(activeRules);
+    }
+
+    // Persist deterministic selector map for route-reload resilience
+    try {
+      const key = getRouteStorageKey();
+      const persisted: PersistedStyleEntry[] = [];
+      for (const rule of previewOverrides) {
+        if (!rule.styles || Object.keys(rule.styles).length === 0) continue;
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${rule.vreId}"]`);
+        if (!el) continue;
+        persisted.push({
+          selector: buildDeterministicSelector(el),
+          styles: rule.styles,
+        });
+      }
+      if (persisted.length > 0) {
+        localStorage.setItem(key, JSON.stringify(persisted));
+        chrome.storage?.local?.set({ [key]: persisted });
+      } else {
+        localStorage.removeItem(key);
+        chrome.storage?.local?.remove(key);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [compareOriginal, previewOverrides]);
+
+  useEffect(() => {
+    syncCvdSvgFilter(compareOriginal ? 'none' : activeVisionFilterId);
+    const themeCss = THEME_REMIX_OPTIONS.find((o) => o.id === activeThemeRemixId)?.globalCss ?? '';
+    const visionCss = VISION_FILTERS.find((v) => v.id === activeVisionFilterId)?.bodyFilterCss ?? '';
+    const combinedCss = compareOriginal ? '' : [themeCss.trim(), visionCss.trim()].filter(Boolean).join('\n');
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: combinedCss });
+    if (!bridgeConnectedRef.current) {
+      applyGlobalCssDirect(combinedCss);
+    }
+  }, [activeThemeRemixId, activeVisionFilterId, compareOriginal]);
+
+  useEffect(() => {
+    const width = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
+    postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
+    if (!bridgeConnectedRef.current) {
+      applyViewportDirect(width);
+    }
+  }, [viewportMode]);
+
+  // Isolated-world Target Lens fallback listener for strict-CSP sites where MAIN bridge couldn't inject
+  useEffect(() => {
+    if (!active || workspaceMode !== 'lens' || !pickMode || bridgeConnectedRef.current) return;
+
+    const isIgnored = (target: EventTarget | null) => {
+      if (!(target instanceof Node)) return true;
+      const host = document.getElementById(HOST_ID);
+      if (host && (target === host || host.contains(target))) return true;
+      const el = target instanceof Element ? target : target.parentElement;
+      return Boolean(el?.closest('[data-morph-ignore="true"]'));
+    };
+
+    const onHover = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      lastFallbackHoverElRef.current = el;
+      setHoveredNode(inspectElementFallback(el));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowUp' && lastFallbackHoverElRef.current) {
+        const parent = lastFallbackHoverElRef.current.parentElement;
+        if (!parent || parent === document.body || parent === document.documentElement || isIgnored(parent)) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        lastFallbackHoverElRef.current = parent;
+        setHoveredNode(inspectElementFallback(parent));
+      }
+    };
+
+    const onClick = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const node = inspectElementFallback(el);
+      setGrabbedNode(node);
+      setPickMode(false);
+      setActiveAction('grab-component');
+      setSpotlightOpen(true);
+      showToast(`Grabbed <${node.componentName} />`);
+    };
+
+    document.addEventListener('mouseover', onHover, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      lastFallbackHoverElRef.current = null;
+      document.removeEventListener('mouseover', onHover, true);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [active, pickMode, showToast]);
+
+  // Listen to background / extension popup messages
+  useEffect(() => {
+    safeSendMessage<{ active?: boolean }>({ type: 'GET_TAB_STATE' }, (res) => {
+      if (res?.active) setActive(true);
+    });
 
     const listener = (msg: ExtensionMessage) => {
       if (msg.type === 'EDITOR_STATE_CHANGED') {
         setActive(msg.active);
-        if (msg.active) {
-          setMinimized(false);
-        } else {
-          setHoveredNode(null);
+        if (!msg.active) {
+          clearScanTimers();
+          setScanning(false);
+          setPickMode(false);
+          setSpotlightOpen(false);
+          setMotionPlaybackBanner(false);
+          setViewportMode('full');
         }
       } else if (msg.type === 'ROUTE_CHANGED') {
-        setHoveredNode(null);
-        setSelectedNode(null);
-        setContextMenu(null);
-        safeSendMessage<{ edits?: EditSession[] }>(
-          { type: 'LOAD_SESSION', sessionKey: getSessionKey() },
-          (res) => {
-            const loaded = res?.edits ?? [];
-            setEdits(loaded);
-            rehydrateToBridge(loaded);
-            postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
-          }
-        );
+        setSnapshot(null);
+        setGrabbedNode(null);
+        setActivePreviewId(null);
+        setActivePreviewTitle(null);
+        setActiveThemeRemixId(null);
+        setActiveVisionFilterId('none');
+        setViewportMode('full');
+        setPreviewOverrides([]);
+        setAppliedFixIds([]);
+        setCompareOriginal(false);
+        setSpotlightOpen(false);
+        setPickMode(false);
+      } else if (msg.type === 'RUN_QUICK_ACTION') {
+        if (msg.theme) setTheme(msg.theme);
+        setWorkspaceMode('lens');
+        if (!snapshotRef.current) {
+          startVisualScan(msg.quickAction);
+        } else if (msg.quickAction === 'grab-component') {
+          setActive(true);
+          setActiveAction('grab-component');
+          setSpotlightOpen(false);
+          setPickMode(true);
+        } else {
+          startVisualScan(msg.quickAction);
+        }
       } else if (msg.type === 'SET_STUDIO_MODE') {
-        setActive(true);
-        setMinimized(false);
-        setStudioMode(msg.mode);
-        if (msg.ideProtocol) {
-          try {
-            localStorage.setItem('morph_ide_protocol', msg.ideProtocol);
-          } catch {
-            // Ignore
-          }
-        }
-        if (msg.action === 'export') setShowExport(true);
-        if (msg.action === 'audit') setOverflowAudit(true);
-        if (msg.action === 'theme' && msg.theme) setTheme(msg.theme);
+        if (msg.theme) setTheme(msg.theme);
         if (msg.action === 'revert') {
-          handleRevertAll();
-          showToast('Cleared session & reverted DOM');
+          setPreviewOverrides([]);
+          setActivePreviewId(null);
+          setActivePreviewTitle(null);
+          setActiveThemeRemixId(null);
+          setActiveVisionFilterId('none');
+          setViewportMode('full');
+          setAppliedFixIds([]);
+          setCompareOriginal(false);
+          postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
+          if (!bridgeConnectedRef.current) {
+            document.getElementById(OVERRIDE_STYLE_ID)?.remove();
+            document.getElementById(GLOBAL_PREVIEW_STYLE_ID)?.remove();
+            document.getElementById(VIEWPORT_STYLE_ID)?.remove();
+          }
+          showToast('Restored original page styles');
+          return;
         }
-        if (msg.action === 'design-md') {
-          const lines = [
-            `# DESIGN.md (${window.location.origin})`,
-            '',
-            '## Harvested CSS Tokens',
-            ...designTokens.map((t) => `- \`${t.name}\`: \`${t.value}\` (${t.category})`),
-            '',
-            `## Active Visual Edits (${edits.length})`,
-            ...edits.map(
-              (ed) =>
-                `- **<${ed.target.component_name} />**: ${ed.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') || ed.userIntentNote || 'Inspected'}`
-            ),
-          ];
-          navigator.clipboard.writeText(lines.join('\n'));
-          showToast('Copied DESIGN.md spec to clipboard');
+        if (msg.action === 'theme') {
+          return;
+        }
+        if (msg.action === 'design-md' || msg.action === 'audit') {
+          setWorkspaceMode('lens');
+          startVisualScan(msg.action === 'audit' ? 'page-audit' : 'design-md');
+          return;
+        }
+        // Open full Editor Studio workspace
+        clearScanTimers();
+        setScanning(false);
+        setPickMode(false);
+        setSpotlightOpen(false);
+        setActive(true);
+        setStudioInitialMode(msg.mode || 'design');
+        setWorkspaceMode('studio');
+        if (msg.action === 'export') {
+          setStudioExportTrigger((t) => t + 1);
         }
       }
     };
+
     try {
       chrome.runtime.onMessage.addListener(listener);
     } catch {
@@ -434,10 +789,10 @@ const EditorApp: React.FC = () => {
       try {
         chrome.runtime?.onMessage?.removeListener(listener);
       } catch {
-        // Extension context invalidated
+        // Ignore
       }
     };
-  }, []);
+  }, [clearScanTimers, showToast, startVisualScan]);
 
   // Listen to MAIN world page-bridge messages
   useEffect(() => {
@@ -445,1483 +800,662 @@ const EditorApp: React.FC = () => {
       if (event.source !== window || !event.data || event.data.source !== 'morph-page-bridge') {
         return;
       }
+      bridgeConnectedRef.current = true;
       const msg = event.data;
       switch (msg.type) {
         case 'BRIDGE_READY':
-          postToBridge({
-            source: 'morph-content-script',
-            type: 'SET_ACTIVE',
-            active: active && !minimized,
-          });
+          postToBridge({ source: 'morph-content-script', type: 'SET_ACTIVE', active });
+          postToBridge({ source: 'morph-content-script', type: 'SET_PICK_MODE', enabled: active && pickMode });
           postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
-          rehydrateToBridge(edits);
           break;
         case 'DESIGN_TOKENS':
           setDesignTokens(msg.tokens);
           break;
-        case 'LAYOUT_DEBUG_OVERLAYS':
-          setZIndices(msg.zIndices);
-          setOverflows(msg.overflows);
+        case 'VISUAL_SCAN_RESULT':
+          scanResolvedRef.current = true;
+          setSnapshot(msg.snapshot);
+          persistScanSummary(msg.snapshot);
           break;
-        case 'RUNTIME_ERRORS':
-          setRuntimeErrors(msg.errors);
+        case 'HOVER_NODE':
+          setHoveredNode(msg.payload);
           break;
-        case 'PAGE_SKELETON': {
-          setPageSkeleton(msg.skeleton);
-          setAnalyzingLayout(false);
-          const intent = pendingAiIntentRef.current;
-          pendingAiIntentRef.current = 'analyze';
-          if (intent === 'remove-slop' || intent === 'relayout') {
-            const generated = generateLocalProposals(msg.skeleton, intent, tasteProfileRef.current);
-            setLayoutProposals(generated);
-            showToast(
-              intent === 'remove-slop'
-                ? `Found ${generated.length} anti-slop polish suggestion(s)`
-                : `Generated ${generated.length} relayout proposal(s)`
-            );
-          } else {
-            showToast(`Extracted ${msg.skeleton.nodes.length} structural landmarks`);
+        case 'SELECT_NODE':
+          if (msg.payload) {
+            setGrabbedNode(msg.payload);
+            setPickMode(false);
+            setActiveAction('grab-component');
+            setSpotlightOpen(true);
+            showToast(`Grabbed <${msg.payload.componentName} />`);
           }
-          captureHudFreeTab().then((cap) => {
-            if (msg.requestId) {
-              studioPortRef.current?.postMessage({
-                type: 'PAGE_SKELETON_RESULT',
-                requestId: msg.requestId,
-                skeleton: msg.skeleton,
-                screenshot: cap.dataUrl,
-              } satisfies ExtensionMessage);
-            } else {
-              studioPortRef.current?.postMessage({
-                type: 'PUSH_PAGE_SKELETON',
-                pageKey: getSessionKey(),
-                skeleton: msg.skeleton,
-                screenshot: cap.dataUrl,
-              } satisfies ExtensionMessage);
-            }
-          });
           break;
-        }
         case 'ASSET_EXTRACT_RESULT':
           if (msg.content) {
             navigator.clipboard.writeText(msg.content);
             showToast(msg.kind === 'svg' ? 'Copied inline <svg> markup' : 'Copied image URL');
           } else {
-            showToast('No SVG or image found in selection');
+            showToast('No inline SVG or image found inside component');
           }
-          break;
-        case 'HOVER_NODE':
-          setHoveredNode(msg.payload);
-          break;
-        case 'SELECT_NODE': {
-          const safeNode = sanitizeNodePayload(msg.payload);
-          setSelectedNode(safeNode);
-          setContextMenu(null);
-          if (safeNode && commentPinModeRef.current) {
-            setCommentPinMode(false);
-            setOpenCommentTrigger((c) => c + 1);
-          }
-          if (safeNode && !beforeSnapshotsRef.current[safeNode.vreId] && chrome.runtime?.id) {
-            const targetVreId = safeNode.vreId;
-            const targetRect = safeNode.computedBox.rect;
-            captureCleanElementSnapshot(targetRect, { hideOverrides: true }).then((res) => {
-              if (res.dataUrl) {
-                beforeSnapshotsRef.current[targetVreId] = res.dataUrl;
-              }
-            });
-          }
-          if (activeTool === 'text' && safeNode && safeNode.textContent !== null) {
-            postToBridge({
-              source: 'morph-content-script',
-              type: 'START_INLINE_EDIT',
-              vreId: safeNode.vreId,
-              mode: 'cursor',
-            });
-          }
-          break;
-        }
-        case 'LIVE_INSPECT_RESULT':
-          if (pendingInspectReqRef.current === msg.requestId) {
-            pendingInspectReqRef.current = null;
-          }
-          studioPortRef.current?.postMessage({
-            type: 'LIVE_INSPECT_RESULT',
-            requestId: msg.requestId,
-            payload: msg.payload,
-          } satisfies ExtensionMessage);
-          break;
-        case 'CONTEXT_SELECT_NODE': {
-          const safeNode = sanitizeNodePayload(msg.payload);
-          setSelectedNode(safeNode);
-          if (safeNode) {
-            setContextMenu({ x: msg.x, y: msg.y, node: safeNode });
-          }
-          break;
-        }
-        case 'REFRESH_BOX':
-          setSelectedNode((prev) =>
-            prev && prev.vreId === msg.payload.vreId
-              ? { ...prev, computedBox: msg.payload.computedBox, siblingGuides: msg.payload.siblingGuides }
-              : prev
-          );
-          break;
-        case 'INLINE_EDIT_COMMIT':
-          commitEdits((prev) => {
-            const idx = prev.findIndex((e) => e.vreId === msg.vreId);
-            if (idx >= 0) {
-              const cur = prev[idx];
-              const before = cur.textDelta?.before ?? selectedNode?.textContent ?? msg.text;
-              if (before === msg.text && !cur.textDelta) return prev;
-              const copy = [...prev];
-              copy[idx] = { ...cur, textDelta: { before, after: msg.text }, updatedAt: Date.now() };
-              return copy;
-            }
-            if (!selectedNode || selectedNode.vreId !== msg.vreId) return prev;
-            const before = selectedNode.textContent ?? '';
-            if (before === msg.text) return prev;
-            return [
-              ...prev,
-              {
-                id: `session_${Date.now()}_${msg.vreId}`,
-                vreId: msg.vreId,
-                enabled: true,
-                target: {
-                  component_name: selectedNode.componentName,
-                  source_file: selectedNode.sourceLocation?.fileName ?? null,
-                  source_line: selectedNode.sourceLocation?.lineNumber ?? null,
-                  fallback_selector: selectedNode.fallbackSelector,
-                  props_context: selectedNode.propsSnapshot,
-                },
-                userIntentNote: '',
-                textDelta: { before, after: msg.text },
-                styleDeltas: [],
-                layoutReorder: null,
-                motionSpec: null,
-                overrides: {},
-                baselineBox: selectedNode.computedBox,
-                updatedAt: Date.now(),
-              },
-            ];
-          });
-          setSelectedNode((prev) =>
-            prev && prev.vreId === msg.vreId ? { ...prev, textContent: msg.text } : prev
-          );
-          postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: msg.vreId });
-          showToast('Updated text');
-          break;
-        case 'INLINE_EDIT_CANCEL':
-          postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: msg.vreId });
           break;
       }
     };
+
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, minimized, activeTool, selectedNode, showToast]);
+  }, [active, persistScanSummary, pickMode, showToast]);
 
-  // Sync bounding box on scroll/resize via requestAnimationFrame
+  const handleUndo = useCallback(() => {
+    setOverrideStack((prev) => {
+      if (prev.past.length === 0) return prev;
+      return stepUndo(prev);
+    });
+    showToast('Undid last live edit');
+  }, [showToast]);
+
+  const handleRedo = useCallback(() => {
+    setOverrideStack((prev) => {
+      if (prev.future.length === 0) return prev;
+      return stepRedo(prev);
+    });
+    showToast('Redid live edit');
+  }, [showToast]);
+
+  // Global Escape, Cmd/Ctrl+Z (Undo/Redo), & Alt+M shortcuts + target-preset reset listener
   useEffect(() => {
-    if (!active || minimized) return;
-    let rafId = 0;
-    const scheduleRefresh = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        if (selectedVreIdRef.current) {
-          postToBridge({
-            source: 'morph-content-script',
-            type: 'REQUEST_REFRESH',
-            vreId: selectedVreIdRef.current,
-          });
-        }
-      });
-    };
-    const onResize = () => {
-      scheduleRefresh();
-      if (!compactManualRef.current) {
-        setCompactMode(window.innerWidth < 1024);
-      }
-    };
-    window.addEventListener('scroll', scheduleRefresh, true);
-    window.addEventListener('resize', onResize);
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      window.removeEventListener('scroll', scheduleRefresh, true);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [active, minimized]);
-
-  const upsertEditForSelected = useCallback(
-    (mutate: (current: EditSession) => EditSession, transient = false) => {
-      if (!selectedNode) return;
-      commitEdits((prev) => {
-        const existingIdx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
-        const base: EditSession =
-          existingIdx >= 0
-            ? prev[existingIdx]
-            : {
-                id: `session_${Date.now()}_${selectedNode.vreId}`,
-                vreId: selectedNode.vreId,
-                enabled: true,
-                viewportContext: viewportMode,
-                target: {
-                  component_name: selectedNode.componentName,
-                  source_file: selectedNode.sourceLocation?.fileName ?? null,
-                  source_line: selectedNode.sourceLocation?.lineNumber ?? null,
-                  fallback_selector: selectedNode.fallbackSelector,
-                  props_context: selectedNode.propsSnapshot,
-                },
-                userIntentNote: '',
-                styleDeltas: [],
-                layoutReorder: null,
-                motionSpec: null,
-                overrides: {},
-                baselineBox: selectedNode.computedBox,
-                updatedAt: Date.now(),
-              };
-        const updated = mutate({ ...base, viewportContext: viewportMode, updatedAt: Date.now() });
-        updated.styleDeltas = computeStyleDeltas(updated.baselineBox, updated.overrides, snapToScale);
-
-        if (existingIdx >= 0) {
-          const copy = [...prev];
-          copy[existingIdx] = updated;
-          return copy;
-        }
-        return [...prev, updated];
-      }, transient);
-      requestAnimationFrame(() => {
-        postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
-      });
-    },
-    [selectedNode, snapToScale, viewportMode, commitEdits]
-  );
-
-  const [hasSavedVibe, setHasSavedVibe] = useState<boolean>(() => {
-    try {
-      return Boolean(localStorage.getItem('morph_saved_vibe'));
-    } catch {
-      return false;
-    }
-  });
-
-  const handleStealVibe = useCallback(
-    (node: FiberNodeInfo) => {
-      const b = node.computedBox;
-      const recipe: Record<string, string> = {
-        backgroundColor: b.backgroundColor,
-        color: b.color,
-        borderRadius: b.borderRadius,
-        borderWidth: b.borderWidth,
-        borderColor: b.borderColor,
-        boxShadow: b.boxShadow,
-        fontSize: b.fontSize,
-        fontWeight: b.fontWeight,
-      };
+    const onTargetChanged = () => {
+      setSnapshot(null);
+      setGrabbedNode(null);
+      setOverrideStack(createUndoStack([]));
+      setActivePreviewId(null);
+      setActivePreviewTitle(null);
+      setActiveThemeRemixId(null);
+      setActiveVisionFilterId('none');
+      setViewportMode('full');
+      setAppliedFixIds([]);
+      setActiveAuditIssueId(null);
+      setShowTabOrder(false);
+      setCompareOriginal(false);
+      setSpotlightOpen(false);
+      setPickMode(false);
+      textOriginalsRef.current.clear();
       try {
-        localStorage.setItem('morph_saved_vibe', JSON.stringify(recipe));
-        setHasSavedVibe(true);
-        showToast(`Stole vibe from <${node.componentName} />`);
+        localStorage.removeItem(getRouteStorageKey());
+        chrome.storage?.local?.remove(getRouteStorageKey());
       } catch {
-        showToast('Could not save vibe');
+        // Ignore
       }
-    },
-    [showToast]
-  );
+      postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
+      if (!bridgeConnectedRef.current) {
+        document.getElementById(OVERRIDE_STYLE_ID)?.remove();
+        document.getElementById(GLOBAL_PREVIEW_STYLE_ID)?.remove();
+        document.getElementById(VIEWPORT_STYLE_ID)?.remove();
+        document.getElementById(CVD_SVG_ID)?.remove();
+      }
+    };
 
-  const handleApplyVibe = useCallback(() => {
-    try {
-      const raw = localStorage.getItem('morph_saved_vibe');
-      if (!raw) return;
-      const recipe = JSON.parse(raw) as Record<string, string>;
-      upsertEditForSelected((cur) => ({
-        ...cur,
-        overrides: { ...cur.overrides, ...recipe },
-      }));
-      showToast('Applied saved vibe');
-    } catch {
-      showToast('Invalid saved vibe');
-    }
-  }, [upsertEditForSelected, showToast]);
-
-  const handleStyleChange = (property: string, value: string) => {
-    upsertEditForSelected((cur) => ({
-      ...cur,
-      overrides: { ...cur.overrides, [property]: value },
-    }));
-  };
-
-  const handleTextChange = useCallback(
-    (text: string) => {
-      if (!selectedNode) return;
-      const before = selectedNode.textContent ?? '';
-      postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: selectedNode.vreId, text });
-      upsertEditForSelected((cur) => ({
-        ...cur,
-        textDelta: { before, after: text },
-      }));
-    },
-    [selectedNode, upsertEditForSelected]
-  );
-
-  const handleAddComment = useCallback(
-    (text: string) => {
-      if (!selectedNode) return;
-      upsertEditForSelected((cur) => ({
-        ...cur,
-        comments: [
-          ...(cur.comments ?? []),
-          { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, createdAt: Date.now() },
-        ],
-      }));
-      showToast('Comment attached for AI agent');
-    },
-    [selectedNode, upsertEditForSelected, showToast]
-  );
-
-  const handleRemoveComment = useCallback(
-    (commentId: string) => {
-      if (!selectedNode) return;
-      upsertEditForSelected((cur) => ({
-        ...cur,
-        comments: (cur.comments ?? []).filter((c) => c.id !== commentId),
-      }));
-    },
-    [selectedNode, upsertEditForSelected]
-  );
-
-  const handleDuplicate = useCallback(
-    (node: FiberNodeInfo) => {
-      postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: node.vreId });
-      upsertEditForSelected((cur) => ({
-        ...cur,
-        duplicated: true,
-      }));
-      showToast(`Duplicated <${node.componentName} />`);
-    },
-    [upsertEditForSelected, showToast]
-  );
-
-  const handleDeleteSelected = useCallback(() => {
-    if (!selectedNode) return;
-    upsertEditForSelected((cur) => ({
-      ...cur,
-      deleted: true,
-      overrides: { ...cur.overrides, display: 'none' },
-    }));
-    setSelectedNode(null);
-    showToast('Element hidden · Ctrl/Cmd+Z to undo');
-  }, [selectedNode, upsertEditForSelected, showToast]);
-
-  const handleResetSelected = useCallback(() => {
-    if (!selectedNode) return;
-    if (selectedNode.textContent !== null) {
-      postToBridge({
-        source: 'morph-content-script',
-        type: 'APPLY_TEXT',
-        vreId: selectedNode.vreId,
-        text: selectedNode.textContent,
-      });
-    }
-    commitEdits((prev) => prev.filter((e) => e.vreId !== selectedNode.vreId));
-    showToast(`Reset <${selectedNode.componentName} /> overrides`);
-  }, [selectedNode, commitEdits, showToast]);
-
-  const handleCopyTailwind = useCallback(async () => {
-    if (!selectedNode) return;
-    const ed = edits.find((e) => e.vreId === selectedNode.vreId);
-    const classes = ed?.styleDeltas.map((d) => d.tailwindSuggestion).filter(Boolean) ?? [];
-    if (classes.length === 0) {
-      showToast('No Tailwind deltas to copy yet');
-      return;
-    }
-    await navigator.clipboard.writeText(classes.join(' '));
-    showToast(`Copied ${classes.length} Tailwind class${classes.length === 1 ? '' : 'es'}`);
-  }, [selectedNode, edits, showToast]);
-
-  const handleCopyComputedTailwind = useCallback(
-    async (node: FiberNodeInfo) => {
-      const classes = extractComputedTailwind(node.computedBox, snapToScale);
-      if (!classes) {
-        showToast('No computed Tailwind utilities');
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        if (!active) {
+          startVisualScan(activeActionRef.current);
+        } else {
+          clearScanTimers();
+          setScanning(false);
+          setPickMode(false);
+          setSpotlightOpen(false);
+          setActive(false);
+          safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
+        }
         return;
       }
-      await navigator.clipboard.writeText(classes);
-      showToast('Copied computed Tailwind classes');
-    },
-    [snapToScale, showToast]
-  );
-
-  const handleCopySelector = useCallback(
-    async (node: FiberNodeInfo) => {
-      await navigator.clipboard.writeText(node.fallbackSelector);
-      showToast('Copied CSS selector');
-    },
-    [showToast]
-  );
-
-  const handleCopyComponentInfo = useCallback(
-    async (node: FiberNodeInfo) => {
-      const loc = node.sourceLocation
-        ? `${node.sourceLocation.fileName}:${node.sourceLocation.lineNumber}`
-        : node.fallbackSelector;
-      const info = `<${node.componentName} />\nSource: ${loc}\nProps: ${JSON.stringify(node.propsSnapshot, null, 2)}`;
-      await navigator.clipboard.writeText(info);
-      showToast(`Copied <${node.componentName} /> info`);
-    },
-    [showToast]
-  );
-
-  const handleCopyDesignPrompt = useCallback(
-    async (node: FiberNodeInfo) => {
-      const tw = extractComputedTailwind(node.computedBox, snapToScale);
-      const b = node.computedBox;
-      const prompt = [
-        `Recreate this React + Tailwind component (<${node.componentName} />):`,
-        `- Size: ${Math.round(b.rect.width)}x${Math.round(b.rect.height)}px`,
-        tw ? `- Tailwind utilities: \`${tw}\`` : null,
-        `- Colors: bg \`${b.backgroundColor}\`, text \`${b.color}\``,
-        node.textContent ? `- Sample text: "${node.textContent}"` : null,
-      ]
-        .filter(Boolean)
-        .join('\n');
-      await navigator.clipboard.writeText(prompt);
-      showToast('Copied AI Design Prompt');
-    },
-    [snapToScale, showToast]
-  );
-
-  const handleResize = (width: string, height: string, transient = false) => {
-    upsertEditForSelected(
-      (cur) => ({
-        ...cur,
-        overrides: { ...cur.overrides, width, height },
-      }),
-      transient
-    );
-  };
-
-  const handleMoveOffset = (translateX: number, translateY: number, transient = false) => {
-    if (showTimeline && isRecordingKeyframes && selectedNode) {
-      upsertEditForSelected(
-        (cur) => {
-          const existingSpec = cur.motionSpec ?? {
-            trigger: 'onScroll' as const,
-            duration_ms: 450,
-            delay_ms: 0,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            keyframes: [
-              { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-              { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-            ],
-            framer_motion_hint: '',
-          };
-          const rounded = Number(playhead.toFixed(2));
-          const hasStop = existingSpec.keyframes.some((k) => Math.abs(k.offset - rounded) < 0.02);
-          const nextFrames = hasStop
-            ? existingSpec.keyframes.map((k) =>
-                Math.abs(k.offset - rounded) < 0.02 ? { ...k, translateX, translateY } : k
-              )
-            : [
-                ...existingSpec.keyframes,
-                { offset: rounded, translateX, translateY, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-              ].sort((a, b) => a.offset - b.offset);
-          return {
-            ...cur,
-            motionSpec: { ...existingSpec, keyframes: nextFrames },
-          };
-        },
-        transient
-      );
-      return;
-    }
-
-    upsertEditForSelected(
-      (cur) => ({
-        ...cur,
-        overrides: { ...cur.overrides, transform: `translate(${translateX}px, ${translateY}px)` },
-        layoutReorder: { mode: 'transform', translateX, translateY },
-      }),
-      transient
-    );
-  };
-
-  const handleFlexReorder = (reorder: LayoutReorder, orderCss: string) => {
-    upsertEditForSelected((cur) => ({
-      ...cur,
-      overrides: { ...cur.overrides, order: orderCss },
-      layoutReorder: reorder,
-    }));
-  };
-
-  const syncTextDeltasToBridge = useCallback((current: EditSession[], next: EditSession[]) => {
-    // Restore text for any edit that was removed or had its textDelta undone
-    for (const prevEd of current) {
-      if (!prevEd.textDelta) continue;
-      const nextEd = next.find((e) => e.vreId === prevEd.vreId);
-      if (!nextEd || !nextEd.textDelta || !nextEd.enabled) {
-        postToBridge({
-          source: 'morph-content-script',
-          type: 'APPLY_TEXT',
-          vreId: prevEd.vreId,
-          text: prevEd.textDelta.before,
-        });
+      if (workspaceMode !== 'lens') return;
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && active) {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+          return;
+        }
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
       }
-    }
-    // Apply text for any active edit in next
-    for (const nextEd of next) {
-      if (nextEd.enabled && nextEd.textDelta) {
-        postToBridge({
-          source: 'morph-content-script',
-          type: 'APPLY_TEXT',
-          vreId: nextEd.vreId,
-          text: nextEd.textDelta.after,
-        });
+      if (e.key !== 'Escape' || !active) return;
+      if (scanning) {
+        finishScanSequence();
+      } else if (pickMode) {
+        setPickMode(false);
+        setSpotlightOpen(true);
+      } else if (spotlightOpen) {
+        setSpotlightOpen(false);
+      }
+    };
+
+    window.addEventListener('morph-target-changed', onTargetChanged);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('morph-target-changed', onTargetChanged);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [active, clearScanTimers, finishScanSequence, handleRedo, handleUndo, pickMode, scanning, spotlightOpen, startVisualScan, workspaceMode]);
+
+  const handleCopyText = useCallback(
+    async (text: string, label: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(label);
+      } catch {
+        showToast('Clipboard permission unavailable');
+      }
+    },
+    [showToast]
+  );
+
+  const handleLocateElement = useCallback((vreId: string) => {
+    if (!vreId) return;
+    if (bridgeConnectedRef.current) {
+      postToBridge({ source: 'morph-content-script', type: 'SCROLL_TO_VRE_ID', vreId });
+    } else {
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        const prev = el.style.outline;
+        el.style.outline = '2px solid #3b82f6';
+        window.setTimeout(() => {
+          el.style.outline = prev;
+        }, 1600);
       }
     }
   }, []);
 
-  const handleUndo = useCallback(() => {
-    const res = popUndo();
-    if (!res) return;
-    syncTextDeltasToBridge(res.current, res.prev);
-    if (selectedNode) {
-      requestAnimationFrame(() => {
-        postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
-      });
-    }
-    showToast('Undid last edit');
-  }, [popUndo, syncTextDeltasToBridge, selectedNode, showToast]);
-
-  const handleRedo = useCallback(() => {
-    const res = popRedo();
-    if (!res) return;
-    syncTextDeltasToBridge(res.current, res.next);
-    if (selectedNode) {
-      requestAnimationFrame(() => {
-        postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: selectedNode.vreId });
-      });
-    }
-    showToast('Redid edit');
-  }, [popRedo, syncTextDeltasToBridge, selectedNode, showToast]);
-
-  const handleRevertAll = () => {
-    postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
-    commitEdits(() => []);
-    setSelectedNode(null);
-  };
-
-  // Persistent bidirectional WS studio channel
-  useEffect(() => {
-    if (!active || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') return;
-    const port = chrome.runtime.connect({ name: 'morph-studio-channel' });
-    studioPortRef.current = port;
-    const connectStudio = () => {
-      let token: string | undefined;
-      try {
-        token = localStorage.getItem('morph_mcp_token') || undefined;
-      } catch {
-        token = undefined;
-      }
-      port.postMessage({
-        type: 'WS_CONNECT_STUDIO',
-        wsUrl: 'ws://127.0.0.1:4567',
-        pageKey: getSessionKey(),
-        token,
-      } satisfies ExtensionMessage);
-    };
-    window.addEventListener('morph-mcp-connected', connectStudio);
-
-    port.onMessage.addListener((msg: ExtensionMessage) => {
-      if (msg.type === 'AGENT_STATUS') {
-        setAgentStatus(msg.payload);
-        if (msg.payload.state === 'done') {
-          window.setTimeout(() => {
-            setAgentStatus((cur) => (cur?.updatedAt === msg.payload.updatedAt ? null : cur));
-          }, 4000);
+  const handleTweakElementStyle = useCallback(
+    (vreId: string, styles: Record<string, string>) => {
+      setCompareOriginal(false);
+      setPreviewOverrides((prev) => {
+        const idx = prev.findIndex((r) => r.vreId === vreId);
+        if (idx >= 0) {
+          const next = prev.slice();
+          next[idx] = { vreId, styles: { ...next[idx].styles, ...styles } };
+          return next;
         }
-      } else if (msg.type === 'AGENT_ASK_USER') {
-        setAgentQuestion(msg.payload);
-      } else if (msg.type === 'AGENT_PROPOSE_VARIANTS') {
-        setAgentVariants(msg.payload);
-        setActiveVariantId(null);
-      } else if (msg.type === 'AGENT_HMR_CLEARED') {
-        if (autoClearOnHmr) {
-          handleRevertAll();
-          showToast('HMR landed — cleared temporary overrides');
+        return [...prev, { vreId, styles }];
+      });
+      if (!activePreviewTitle) {
+        setActivePreviewTitle('Custom Element Tweaks');
+      }
+      showToast('Updated style live');
+    },
+    [activePreviewTitle, setPreviewOverrides, showToast]
+  );
+
+  const handleApplyElementText = useCallback(
+    (vreId: string, nextText: string) => {
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (el && !textOriginalsRef.current.has(vreId)) {
+        textOriginalsRef.current.set(vreId, el.textContent ?? '');
+      }
+      if (bridgeConnectedRef.current) {
+        postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: nextText });
+      } else if (el) {
+        el.textContent = nextText;
+      }
+      setGrabbedNode((prev) => (prev && prev.vreId === vreId ? { ...prev, textContent: nextText } : prev));
+      showToast('Updated element copy live');
+    },
+    [showToast]
+  );
+
+  const handleResetElement = useCallback(
+    (vreId: string) => {
+      setPreviewOverrides((prev) => prev.filter((r) => r.vreId !== vreId));
+      const orig = textOriginalsRef.current.get(vreId);
+      if (orig !== undefined) {
+        if (bridgeConnectedRef.current) {
+          postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: orig });
         } else {
-          setHmrPrompt(true);
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          if (el) el.textContent = orig;
         }
-      } else if (msg.type === 'INSPECT_LIVE_ELEMENT_REQ') {
-        pendingInspectReqRef.current = msg.requestId;
-        postToBridge({
-          source: 'morph-content-script',
-          type: 'REQUEST_LIVE_INSPECT',
-          requestId: msg.requestId,
-          vreId: msg.vreId,
-        });
-      } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
-        if (!el) {
-          port.postMessage({
-            type: 'SNAPSHOT_RESULT',
-            requestId: msg.requestId,
-            dataUrl: null,
-            error: 'Element not found',
-          } satisfies ExtensionMessage);
-          return;
-        }
-        const rect = el.getBoundingClientRect();
-        captureCleanElementSnapshot({
-          top: rect.top,
-          left: rect.left,
-          width: rect.width,
-          height: rect.height,
-          right: rect.right,
-          bottom: rect.bottom,
-        }).then((res) => {
-          port.postMessage({
-            type: 'SNAPSHOT_RESULT',
-            requestId: msg.requestId,
-            dataUrl: res.dataUrl,
-            error: res.error,
-          } satisfies ExtensionMessage);
-        });
-      } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
-        postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
-      } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
-        port.postMessage({
-          type: 'DESIGN_TOKENS_RESULT',
-          requestId: msg.requestId,
-          tokens: designTokensRef.current,
-        } satisfies ExtensionMessage);
-      } else if (msg.type === 'GET_RUNTIME_ERRORS_REQ') {
-        port.postMessage({
-          type: 'RUNTIME_ERRORS_RESULT',
-          requestId: msg.requestId,
-          errors: runtimeErrorsRef.current,
-        } satisfies ExtensionMessage);
-      } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
-        setLayoutProposals(msg.proposals);
-        setStudioMode('ai');
-        showToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
+        setGrabbedNode((prev) => (prev && prev.vreId === vreId ? { ...prev, textContent: orig } : prev));
+        textOriginalsRef.current.delete(vreId);
       }
-    });
-
-    return () => {
-      window.removeEventListener('morph-mcp-connected', connectStudio);
-      studioPortRef.current = null;
-      port.disconnect();
-    };
-  }, [active, autoClearOnHmr]);
-
-  // Dismiss context menu on any outside click
-  useEffect(() => {
-    if (!contextMenu) return;
-    const closeMenu = () => setContextMenu(null);
-    window.addEventListener('mousedown', closeMenu);
-    return () => window.removeEventListener('mousedown', closeMenu);
-  }, [contextMenu]);
-
-  useShortcuts({
-    active,
-    minimized,
-    showCommandPalette,
-    showExport,
-    showTimeline,
-    hasContextMenu: Boolean(contextMenu),
-    selectedNode,
-    activeEdit: selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null,
-    postToBridge,
-    onToggleMinimized: () => setMinimized((m) => !m),
-    onToggleCommandPalette: () => setShowCommandPalette((v) => !v),
-    onCloseCommandPalette: () => setShowCommandPalette(false),
-    onCloseContextMenu: () => setContextMenu(null),
-    onCloseExport: () => setShowExport(false),
-    onCloseTimeline: () => setShowTimeline(false),
-    onDeselect: () => setSelectedNode(null),
-    onToggleExport: () => setShowExport((v) => !v),
-    onToggleTimeline: () => setShowTimeline((v) => !v),
-    onToggleLayers: () => setShowLayers((v) => !v),
-    onToggleWireframe: () =>
-      setWireframe((w) => {
-        showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
-        return !w;
-      }),
-    onUndo: handleUndo,
-    onRedo: handleRedo,
-    onDeleteSelected: handleDeleteSelected,
-    onMoveOffset: handleMoveOffset,
-    onSetTool: setActiveTool,
-    onToggleDevMode: () => {
-      setStudioMode((m) => {
-        const next = m === 'dev' ? 'design' : 'dev';
-        showToast(next === 'dev' ? 'Dev Mode (Shift+D)' : 'Design Mode');
-        return next;
-      });
+      showToast('Restored element styles & copy');
     },
-    onToggleSketch: () => {
-      setStudioMode('annotate');
-      setSketchMode((s) => {
-        showToast(!s ? 'Sketch Tool ON (D)' : 'Sketch Tool OFF');
-        return !s;
-      });
+    [showToast]
+  );
+
+  const handleClearPreview = useCallback(() => {
+    setOverrideStack(createUndoStack([]));
+    setActivePreviewId(null);
+    setActivePreviewTitle(null);
+    setActiveThemeRemixId(null);
+    setActiveVisionFilterId('none');
+    setViewportMode('full');
+    setAppliedFixIds([]);
+    setShowTabOrder(false);
+    setCompareOriginal(false);
+    try {
+      localStorage.removeItem(getRouteStorageKey());
+      chrome.storage?.local?.remove(getRouteStorageKey());
+    } catch {
+      // Ignore
+    }
+    for (const [vreId, orig] of textOriginalsRef.current.entries()) {
+      if (bridgeConnectedRef.current) {
+        postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: orig });
+      } else {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        if (el) el.textContent = orig;
+      }
+    }
+    textOriginalsRef.current.clear();
+    showToast('Restored original page appearance');
+  }, [showToast]);
+
+  const handlePreviewLayout = useCallback(
+    (concept: IdeatedLayoutConcept) => {
+      setCompareOriginal(false);
+      setActivePreviewId(concept.id);
+      setActiveThemeRemixId(null);
+      setActivePreviewTitle(concept.title);
+      setPreviewOverrides(concept.livePreviewPatches);
+      setSpotlightOpen(false);
+      showToast(`Previewing "${concept.title}" live on page`);
     },
-    onToast: showToast,
-  });
+    [setPreviewOverrides, showToast]
+  );
+
+  const handleApplyThemeRemix = useCallback(
+    (option: ThemeRemixOption) => {
+      if (!snapshot) return;
+      if (option.id === 'remix-original') {
+        handleClearPreview();
+        setActiveThemeRemixId('remix-original');
+        return;
+      }
+      const patches = option.buildPatches(snapshot);
+      setCompareOriginal(false);
+      setActiveThemeRemixId(option.id);
+      setActivePreviewId(null);
+      setActivePreviewTitle(`${option.name} Theme`);
+      setPreviewOverrides(patches);
+      setSpotlightOpen(false);
+      showToast(`Previewing ${option.name}`);
+    },
+    [handleClearPreview, setPreviewOverrides, snapshot, showToast]
+  );
+
+  const handleSelectVisionFilter = useCallback(
+    (visionId: VisionFilterOption['id']) => {
+      setCompareOriginal(false);
+      setActiveVisionFilterId(visionId);
+      const found = VISION_FILTERS.find((v) => v.id === visionId);
+      if (visionId === 'none') {
+        if (!activeThemeRemixId && !activePreviewId) {
+          setActivePreviewTitle(null);
+        }
+        showToast('Vision Filter: Normal');
+      } else {
+        setActivePreviewTitle(found?.label || 'Vision Simulation');
+        showToast(`Simulating ${found?.label}`);
+      }
+    },
+    [activePreviewId, activeThemeRemixId, showToast]
+  );
+
+  const handleLocateIssue = useCallback(
+    (issue: VisualAuditIssue) => {
+      setActiveAuditIssueId(issue.id);
+      if (issue.vreId) {
+        handleLocateElement(issue.vreId);
+      }
+    },
+    [handleLocateElement]
+  );
+
+  const handleApplyAuditFix = useCallback(
+    (issue: VisualAuditIssue) => {
+      if (!issue.vreId || !issue.quickFix) return;
+      setCompareOriginal(false);
+      setAppliedFixIds((prev) => (prev.includes(issue.id) ? prev : [...prev, issue.id]));
+      setPreviewOverrides((prev) => [...prev, { vreId: issue.vreId!, styles: issue.quickFix! }]);
+      setActivePreviewTitle('Audit Live Fixes');
+      showToast(`Applied live fix to <${issue.componentName || 'element'} />`);
+    },
+    [setPreviewOverrides, showToast]
+  );
+
+  const handleFixAllAuditIssues = useCallback(
+    (issues: VisualAuditIssue[]) => {
+      const fixable = issues.filter((i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id));
+      if (fixable.length === 0) return;
+      setCompareOriginal(false);
+      setAppliedFixIds((prev) => [...prev, ...fixable.map((i) => i.id)]);
+      setPreviewOverrides((prev) => [
+        ...prev,
+        ...fixable.map((i) => ({ vreId: i.vreId!, styles: i.quickFix! })),
+      ]);
+      setActivePreviewTitle(`Audit Auto-Fix (${fixable.length})`);
+      showToast(`Fixed ${fixable.length} audit issues live`);
+    },
+    [appliedFixIds, setPreviewOverrides, showToast]
+  );
+
+  const handlePlayMotion = useCallback(
+    (item: MotionChoreographyItem) => {
+      setSpotlightOpen(false);
+      setMotionPlaybackBanner(true);
+      postToBridge({ source: 'morph-content-script', type: 'SCROLL_TO_VRE_ID', vreId: item.vreId });
+      window.setTimeout(() => {
+        if (bridgeConnectedRef.current) {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'PREVIEW_ANIMATION',
+            vreId: item.vreId,
+            keyframes: item.keyframes,
+            duration: item.durationMs,
+            delay: 0,
+            easing: item.easing,
+          });
+        } else {
+          playAnimationDirect(item.vreId, item.keyframes, item.durationMs, 0, item.easing);
+        }
+      }, 120);
+      showToast(`Playing ${item.roleLabel}`);
+    },
+    [showToast]
+  );
+
+  const handlePlayAllMotion = useCallback(
+    (items: MotionChoreographyItem[]) => {
+      setSpotlightOpen(false);
+      setMotionPlaybackBanner(true);
+      items.forEach((item, idx) => {
+        if (bridgeConnectedRef.current) {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'PREVIEW_ANIMATION',
+            vreId: item.vreId,
+            keyframes: item.keyframes,
+            duration: item.durationMs,
+            delay: idx * 140,
+            easing: item.easing,
+          });
+        } else {
+          playAnimationDirect(item.vreId, item.keyframes, item.durationMs, idx * 140, item.easing);
+        }
+      });
+      showToast(`Playing ${items.length}-part Motion Flow choreography`);
+    },
+    [showToast]
+  );
+
+  const handleOpenEditorStudio = useCallback(() => {
+    clearScanTimers();
+    setScanning(false);
+    setPickMode(false);
+    setSpotlightOpen(false);
+    setMotionPlaybackBanner(false);
+    setWorkspaceMode('studio');
+    showToast('Opened Morph Editor Studio');
+  }, [clearScanTimers, showToast]);
+
+  const handleToggleTheme = useCallback(() => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    chrome.storage?.local?.set({ morph_studio_theme: next });
+  }, [theme]);
+
+  const handleSyncStudioOverrides = useCallback(
+    (rules: Array<{ vreId: string; styles: Record<string, string> }>) => {
+      setOverrideStack(createUndoStack(rules));
+    },
+    []
+  );
 
   if (!active) return null;
 
-  const activeCount = edits.filter((e) => e.enabled).length;
-  const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
+  const activeThemeGlobalCss = THEME_REMIX_OPTIONS.find((o) => o.id === activeThemeRemixId)?.globalCss ?? '';
+  const liveCssDiff = compileLiveOverridesCss(previewOverrides, activeThemeGlobalCss);
 
   return (
     <div data-theme={theme}>
-      {minimized ? (
-        <>
-          <EdgeLauncher
-            side={edgeSide}
-            theme={theme}
-            editCount={activeCount}
-            onExpand={() => setMinimized(false)}
-            onQuickExport={() => setShowExport(true)}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            onRevertAll={handleRevertAll}
-            onChangeSide={setEdgeSide}
-          />
-          {showExport && (
-            <ExportModal
-              edits={edits}
-              beforeSnapshots={beforeSnapshotsRef.current}
-              extraInstruction={buildTrainedAiInstruction(tasteProfile)}
-              onImportSession={(imported) => {
-                commitEdits(() => imported);
-                rehydrateToBridge(imported);
-                showToast(`Imported ${imported.length} edit(s)`);
-              }}
-              onRevertAll={handleRevertAll}
-              onClose={() => setShowExport(false)}
-            />
-          )}
-
-          <AgentCanvasWidgets
-            agentStatus={agentStatus}
-            agentQuestion={agentQuestion}
-            agentVariants={agentVariants}
-            activeVariantId={activeVariantId}
-            onReplyQuestion={(requestId, answer) => {
-              studioPortRef.current?.postMessage({
-                type: 'USER_REPLY_TO_AGENT',
-                requestId,
-                answer,
-              } satisfies ExtensionMessage);
-              setAgentQuestion(null);
-              showToast('Sent reply to agent');
-            }}
-            onPreviewVariant={(variant: AgentVariantOption) => {
-              if (!agentVariants) return;
-              setActiveVariantId(variant.id);
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'APPLY_OVERRIDES',
-                rules: [{ vreId: agentVariants.vreId, styles: variant.styles }],
-              });
-            }}
-            onAcceptVariant={(requestId, variant) => {
-              if (!agentVariants) return;
-              studioPortRef.current?.postMessage({
-                type: 'USER_ACCEPT_VARIANT',
-                requestId,
-                variantId: variant.id,
-                variant,
-              } satisfies ExtensionMessage);
-              setAgentVariants(null);
-              setActiveVariantId(null);
-              showToast(`Applied variant "${variant.label}"`);
-            }}
-            onDismissVariants={(requestId) => {
-              studioPortRef.current?.postMessage({
-                type: 'USER_ACCEPT_VARIANT',
-                requestId,
-                variantId: null,
-                variant: null,
-              } satisfies ExtensionMessage);
-              setAgentVariants(null);
-              setActiveVariantId(null);
-              rehydrateToBridge(edits);
-            }}
-          />
-
-          {hmrPrompt && (
-            <div className="morph-surface morph-enter pointer-events-auto fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-figma-green/50 bg-surface/95 px-3.5 py-1.5 text-[11px] text-ink shadow-2xl backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-figma-green" />
-              <span className="font-medium">Changes landed via HMR — clear temporary overrides?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  handleRevertAll();
-                  setHmrPrompt(false);
-                }}
-                className="rounded-full bg-figma-green px-2.5 py-0.5 text-[10px] font-semibold text-white hover:opacity-90"
-              >
-                Clear
-              </button>
-              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-ink-muted">
-                <input
-                  type="checkbox"
-                  checked={autoClearOnHmr}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setAutoClearOnHmr(next);
-                    try {
-                      localStorage.setItem('morph_auto_clear_hmr', next ? '1' : '0');
-                    } catch {
-                      // Ignore
-                    }
-                  }}
-                  className="accent-figma-green"
-                />
-                Auto
-              </label>
-              <button
-                type="button"
-                onClick={() => setHmrPrompt(false)}
-                className="text-[10px] text-ink-subtle hover:text-ink"
-              >
-                Keep
-              </button>
-            </div>
-          )}
-        </>
+      {workspaceMode === 'studio' ? (
+        <StudioWorkspace
+          active={active && workspaceMode === 'studio'}
+          theme={theme}
+          bridgeConnected={bridgeConnectedRef.current}
+          designTokens={designTokens}
+          initialNode={grabbedNode}
+          initialOverrideRules={previewOverrides}
+          viewportMode={viewportMode}
+          compareActive={compareOriginal}
+          initialMode={studioInitialMode}
+          openExportTrigger={studioExportTrigger}
+          inspectElementFallback={inspectElementFallback}
+          postToBridge={postToBridge}
+          onSyncOverrideRules={handleSyncStudioOverrides}
+          onSetViewportMode={setViewportMode}
+          onSetCompare={setCompareOriginal}
+          onToggleTheme={handleToggleTheme}
+          onCopyText={handleCopyText}
+          onSwitchToLens={() => {
+            setWorkspaceMode('lens');
+            showToast('Switched to Visual Lens');
+          }}
+          onCloseWorkspace={() => {
+            setWorkspaceMode('lens');
+            setActive(false);
+            safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
+          }}
+          onToast={showToast}
+        />
       ) : (
         <>
-          <SketchLayer
-            active={sketchMode}
-            strokes={edits.flatMap((e) => e.sketchStrokes ?? [])}
-            onAddStroke={(stroke: SketchStroke) => {
-              if (selectedNode) {
-                upsertEditForSelected((cur) => ({
-                  ...cur,
-                  sketchStrokes: [...(cur.sketchStrokes ?? []), stroke],
-                }));
-              }
-              showToast('Added sketch annotation');
-            }}
-          />
-
-          <CanvasOverlay
-            studioMode={studioMode}
+          <VisualScanOverlay
+            scanning={scanning}
+            scanStageIndex={scanStageIndex}
+            scanProgress={scanProgress}
+            discoveredRegions={snapshot?.regions ?? []}
+            revealedCount={revealedCount}
+            onSkipScan={finishScanSequence}
+            pickMode={pickMode}
             hoveredNode={hoveredNode}
-            selectedNode={selectedNode}
-            comments={activeEdit?.comments ?? []}
-            zIndices={zIndices}
-            overflows={overflows}
-            allPins={edits.flatMap((ed) =>
-              (ed.comments ?? []).map((c, idx) => ({
-                vreId: ed.vreId,
-                pinNumber: c.pinNumber ?? idx + 1,
-                text: c.text,
-                top: ed.baselineBox.rect.top,
-                left: ed.baselineBox.rect.left,
-              }))
-            )}
-            hasTailwindDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
-            openCommentTrigger={openCommentTrigger}
-            showTimeline={showTimeline}
-            motionKeyframes={activeEdit?.motionSpec?.keyframes ?? []}
-            onMoveMotionKey={(dx, dy) => {
-              if (!selectedNode) return;
-              const baseSpec = activeEdit?.motionSpec ?? {
-                trigger: 'onScroll' as const,
-                duration_ms: 450,
-                delay_ms: 0,
-                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                keyframes: [
-                  { offset: 0, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-                  { offset: 1, translateX: 0, translateY: 0, scale: 1, rotate: 0, opacity: 1, blur: 0 },
-                ],
-                scrollConfig: { mode: 'view' as const, startOffset: 'start end', endOffset: 'end start', scrub: true },
-                framer_motion_hint: '',
-              };
-              const sorted = baseSpec.keyframes.slice().sort((a, b) => a.offset - b.offset);
-              const targetStop = sorted.reduce((best, cur) =>
-                Math.abs(cur.offset - playhead) < Math.abs(best.offset - playhead) ? cur : best
-              );
-              const nextFrames = baseSpec.keyframes.map((k) =>
-                k.offset === targetStop.offset ? { ...k, translateX: dx, translateY: dy } : k
-              );
-              const nextSpec = { ...baseSpec, keyframes: nextFrames };
-              upsertEditForSelected((cur) => ({ ...cur, motionSpec: nextSpec }), true);
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'SCRUB_ANIMATION',
-                vreId: selectedNode.vreId,
-                keyframes: nextFrames,
-                easing: nextSpec.easing,
-                progress: targetStop.offset,
-              });
+            onCancelPick={() => {
+              setPickMode(false);
+              if (snapshot) setSpotlightOpen(true);
             }}
-            onSelectBreadcrumb={(vreId) =>
-              postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
-            }
-            onResize={handleResize}
-            onMoveOffset={handleMoveOffset}
-            onFlexReorder={handleFlexReorder}
-            onStartInlineEdit={() =>
-              selectedNode &&
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'START_INLINE_EDIT',
-                vreId: selectedNode.vreId,
-                mode: 'cursor',
-              })
-            }
-            onAddComment={handleAddComment}
-            onCopyTailwind={handleCopyTailwind}
-            onDeleteSelected={handleDeleteSelected}
-            onGestureStart={handleGestureStart}
+            showAuditPins={activeAction === 'page-audit' && Boolean(snapshot)}
+            auditIssues={snapshot?.auditIssues ?? []}
+            activeAuditIssueId={activeAuditIssueId}
+            onSelectAuditPin={(issue) => {
+              handleLocateIssue(issue);
+              setActiveAction('page-audit');
+              setSpotlightOpen(true);
+            }}
+            showTabOrder={activeAction === 'page-audit' && showTabOrder && Boolean(snapshot)}
+            focusableElements={snapshot?.focusableElements ?? []}
           />
 
-          {showLayers && (
-            <LayersDrawer
-              selectedNode={selectedNode}
-              edits={edits}
-              onSelectVreId={(vreId) =>
-                postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
-              }
-              onClose={() => setShowLayers(false)}
-            />
-          )}
-
-          <InspectorDock
-            studioMode={studioMode}
-            onChangeStudioMode={(m) => {
-              setStudioMode(m);
-              if (m !== 'annotate') setSketchMode(false);
-              if (m === 'motion' && selectedNode) setShowTimeline(true);
-            }}
-            selectedNode={selectedNode}
-            activeEdit={activeEdit}
-            edits={edits}
-            designTokens={designTokens}
-            dockSide={dockSide}
-            compactMode={compactMode}
-            pushCanvas={pushCanvas}
-            snapToScale={snapToScale}
-            zIndexMap={zIndexMap}
-            overflowAudit={overflowAudit}
-            renderFlash={renderFlash}
-            sketchMode={sketchMode}
-            runtimeErrors={runtimeErrors}
-            onTogglePushCanvas={() => setPushCanvas((p) => !p)}
-            onToggleZIndexMap={() => setZIndexMap((z) => !z)}
-            onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
-            onToggleRenderFlash={() => setRenderFlash((r) => !r)}
-            onExtractAsset={() => {
-              if (!selectedNode) return;
-              postToBridge({ source: 'morph-content-script', type: 'EXTRACT_ASSET', vreId: selectedNode.vreId });
-            }}
-            onCopyText={(label, text) => {
-              navigator.clipboard.writeText(text);
-              showToast(label);
-            }}
-            onToggleSketchMode={() => setSketchMode((s) => !s)}
-            onClearSketches={() => {
-              if (!selectedNode) return;
-              upsertEditForSelected((cur) => ({ ...cur, sketchStrokes: [] }));
-              showToast('Cleared sketch strokes');
-            }}
-            onAddCategorizedComment={(text: string, category: CommentCategory) => {
-              const totalPins = edits.reduce((s, e) => s + (e.comments?.length ?? 0), 0);
-              upsertEditForSelected((cur) => ({
-                ...cur,
-                comments: [
-                  ...(cur.comments ?? []),
-                  { id: `c_${Date.now()}`, text, category, pinNumber: totalPins + 1, createdAt: Date.now() },
-                ],
-              }));
-              showToast(`Pinned #${totalPins + 1} (${category})`);
-            }}
-            onRemoveAnyComment={(vreId: string, commentId: string) => {
-              commitEdits((prev) =>
-                prev.map((e) =>
-                  e.vreId === vreId
-                    ? { ...e, comments: (e.comments ?? []).filter((c) => c.id !== commentId) }
-                    : e
-                )
-              );
-            }}
-            onCopyMarkdownBundle={() => {
-              const lines = [
-                `## Morph Visual Review (${window.location.href})`,
-                ...edits.flatMap((ed) =>
-                  (ed.comments ?? []).map(
-                    (c, i) =>
-                      `- **#${c.pinNumber ?? i + 1} [${c.category ?? 'Note'}]** \`<${ed.target.component_name} />\` (${ed.target.source_file ? `${ed.target.source_file}:${ed.target.source_line}` : ed.target.fallback_selector}): ${c.text}`
-                  )
-                ),
-              ];
-              if (runtimeErrors.length > 0) {
-                lines.push('', '### Runtime Errors', ...runtimeErrors.map((err) => `- \`${err.message}\``));
-              }
-              navigator.clipboard.writeText(lines.join('\n'));
-              showToast('Copied Markdown PR bundle');
-            }}
-            pageSkeleton={pageSkeleton}
-            layoutProposals={layoutProposals}
-            activeProposalId={activeProposalId}
-            analyzingLayout={analyzingLayout}
-            tasteProfile={tasteProfile}
-            onChangeTaste={handleChangeTaste}
-            onAnalyzePage={(intent = 'analyze') => {
-              pendingAiIntentRef.current = intent;
-              setAnalyzingLayout(true);
-              postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON' });
-            }}
-            onPreviewProposal={(proposal) => {
-              setActiveProposalId(proposal.id);
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'APPLY_OVERRIDES',
-                rules: proposal.livePreviewPatches,
-              });
-              showToast(`Previewing "${proposal.title}"`);
-            }}
-            onResetProposalPreview={() => {
-              setActiveProposalId(null);
-              rehydrateToBridge(edits);
-              showToast('Restored original layout');
-            }}
-            onApplyProposal={(proposal) => {
-              setActiveProposalId(null);
-              showToast(`Applied "${proposal.title}" — push to IDE to commit`);
-              setShowExport(true);
-            }}
-            onOpenExport={() => setShowExport(true)}
-            onChangeDockSide={setDockSide}
-            onStyleChange={handleStyleChange}
-            onLoadFont={(fontFamily) =>
-              postToBridge({ source: 'morph-content-script', type: 'LOAD_FONT', fontFamily })
-            }
-            onTextChange={handleTextChange}
-            onAddComment={handleAddComment}
-            onRemoveComment={handleRemoveComment}
-            onStartInlineEdit={() =>
-              selectedNode &&
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'START_INLINE_EDIT',
-                vreId: selectedNode.vreId,
-                mode: 'cursor',
-              })
-            }
-            onSelectParent={() => {
-              if (!selectedNode) return;
-              const h = selectedNode.hierarchy;
-              if (h.length > 1) {
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'SELECT_BY_VRE_ID',
-                  vreId: h[h.length - 2].vreId,
-                });
-              }
-            }}
-            onOpenMotion={() => setShowTimeline(true)}
-            onCopyTailwind={handleCopyTailwind}
-            onResetSelected={handleResetSelected}
-            onDeleteSelected={handleDeleteSelected}
-            onNoteChange={(note) => upsertEditForSelected((cur) => ({ ...cur, userIntentNote: note }))}
-            onToggleEditEnabled={(id) =>
-              commitEdits((prev) => {
-                const next = prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e));
-                syncTextDeltasToBridge(prev, next);
-                return next;
-              })
-            }
-            onRemoveEdit={(id) =>
-              commitEdits((prev) => {
-                const next = prev.filter((e) => e.id !== id);
-                syncTextDeltasToBridge(prev, next);
-                return next;
-              })
-            }
-            onClearAllEdits={handleRevertAll}
-            onSelectEdit={(vreId) =>
-              postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId })
-            }
-          />
-
-          <BottomToolbar
-            theme={theme}
-            compactMode={compactMode}
-            activeTool={activeTool}
-            commentPinMode={commentPinMode}
-            wireframe={wireframe}
-            showLayers={showLayers}
-            viewportMode={viewportMode}
-            compareActive={compareActive}
-            snapToScale={snapToScale}
-            showTimeline={showTimeline}
-            hasSelection={Boolean(selectedNode)}
-            activeCount={activeCount}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            onSelectTool={(tool) => {
-              setActiveTool(tool);
-              showToast(tool === 'text' ? 'Text tool (T)' : 'Select tool (V)');
-            }}
-            onPinComment={() => {
-              if (selectedNode) {
-                setOpenCommentTrigger((c) => c + 1);
-              } else {
-                setCommentPinMode((p) => {
-                  const next = !p;
-                  showToast(next ? 'Click any element to pin a comment' : 'Comment pin mode OFF');
-                  return next;
-                });
-              }
-            }}
-            onSetCompare={(cmp) => {
-              setCompareActive(cmp);
-              postToBridge({ source: 'morph-content-script', type: 'SET_COMPARE', active: cmp });
-            }}
-            onCycleViewport={() =>
-              setViewportMode((m) => {
-                const next = m === 'full' ? 'tablet' : m === 'tablet' ? 'mobile' : 'full';
-                showToast(`Viewport: ${next === 'full' ? 'Full' : next === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
-                return next;
-              })
-            }
-            onToggleTimeline={() => setShowTimeline((s) => !s)}
-            onOpenExport={() => setShowExport(true)}
-            onToggleWireframe={() =>
-              setWireframe((w) => {
-                showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
-                return !w;
-              })
-            }
-            onToggleLayers={() => setShowLayers((l) => !l)}
-            onToggleSnap={() => setSnapToScale((s) => !s)}
-            onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            onToggleCompact={() => {
-              compactManualRef.current = true;
-              setCompactMode((c) => {
-                showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
-                return !c;
-              });
-            }}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            onMinimize={() => setMinimized(true)}
-            onCloseEditor={() =>
-              safeSendMessage({ type: 'TOGGLE_EDITOR', active: false })
-            }
-          />
-
-          {showCommandPalette && (
-            <CommandPalette
-              theme={theme}
-              compactMode={compactMode}
-              wireframe={wireframe}
-              showLayers={showLayers}
-              viewportMode={viewportMode}
-              snapToScale={snapToScale}
-              dockSide={dockSide}
-              canUndo={canUndo}
-              canRedo={canRedo}
-              onToggleWireframe={() =>
-                setWireframe((w) => {
-                  showToast(!w ? 'Layout outlines ON' : 'Layout outlines OFF');
-                  return !w;
-                })
-              }
-              onToggleLayers={() => setShowLayers((l) => !l)}
-              onSetViewport={(mode) => {
-                setViewportMode(mode);
-                showToast(`Viewport: ${mode === 'full' ? 'Full' : mode === 'tablet' ? '768px Tablet' : '390px Mobile'}`);
-              }}
-              onToggleSnap={() => setSnapToScale((s) => !s)}
-              onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              onToggleCompact={() => {
-                compactManualRef.current = true;
-                setCompactMode((c) => {
-                  showToast(!c ? 'Compact Mode ON' : 'Full Studio Mode');
-                  return !c;
-                });
-              }}
-              onChangeDockSide={setDockSide}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onMinimize={() => setMinimized(true)}
-              onCloseEditor={() =>
-                safeSendMessage({ type: 'TOGGLE_EDITOR', active: false })
-              }
-              onClose={() => setShowCommandPalette(false)}
-            />
-          )}
-
-          {showTimeline && selectedNode && (
-            <KeyframeDrawer
-              componentName={selectedNode.componentName}
-              dockSide={dockSide}
-              showLayers={showLayers}
-              compactMode={compactMode}
-              motionSpec={activeEdit?.motionSpec ?? null}
-              playhead={playhead}
-              isRecording={isRecordingKeyframes}
-              liveScrollPreview={liveScrollPreview}
-              onPlayheadChange={setPlayhead}
-              onToggleRecord={() => {
-                setIsRecordingKeyframes((r) => !r);
-                showToast(!isRecordingKeyframes ? 'Auto-Key Recording ON' : 'Auto-Key Recording OFF');
-              }}
-              onSetPointerEffect={(effect: PointerEffect) =>
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'SET_POINTER_EFFECT',
-                  vreId: selectedNode.vreId,
-                  effect,
-                })
-              }
-              onPreviewStagger={(stagger: StaggerConfig, spec: MotionSpec) =>
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'PREVIEW_STAGGER',
-                  vreId: selectedNode.vreId,
-                  delayMs: stagger.delayMs,
-                  direction: stagger.direction,
-                  keyframes: spec.keyframes,
-                  duration: spec.duration_ms,
-                  easing: spec.easing,
-                })
-              }
-              onToggleLiveScroll={() => {
-                const next = !liveScrollPreview;
-                setLiveScrollPreview(next);
-                const spec = activeEdit?.motionSpec;
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'SET_SCROLL_PREVIEW',
-                  enabled: next,
-                  vreId: selectedNode.vreId,
-                  keyframes: spec?.keyframes ?? [],
-                  easing: spec?.easing ?? 'linear',
-                  mode: spec?.scrollConfig?.mode ?? 'view',
-                });
-                showToast(next ? 'Live Scroll Preview ON — scroll page' : 'Live Scroll Preview OFF');
-              }}
-              onChange={(spec: MotionSpec) => {
-                upsertEditForSelected((cur) => ({ ...cur, motionSpec: spec }));
-                if (liveScrollPreview) {
-                  postToBridge({
-                    source: 'morph-content-script',
-                    type: 'SET_SCROLL_PREVIEW',
-                    enabled: true,
-                    vreId: selectedNode.vreId,
-                    keyframes: spec.keyframes,
-                    easing: spec.easing,
-                    mode: spec.scrollConfig?.mode ?? 'view',
-                  });
-                }
-              }}
-              onPreview={(spec: MotionSpec) => {
-                setLiveScrollPreview(false);
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'PREVIEW_ANIMATION',
-                  vreId: selectedNode.vreId,
-                  keyframes: spec.keyframes,
-                  duration: spec.duration_ms,
-                  delay: spec.delay_ms,
-                  easing: spec.easing,
-                });
-              }}
-              onScrub={(spec: MotionSpec, progress: number | null) =>
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'SCRUB_ANIMATION',
-                  vreId: selectedNode.vreId,
-                  keyframes: spec.keyframes,
-                  easing: spec.easing,
-                  progress,
-                })
-              }
-              onClose={() => {
-                setLiveScrollPreview(false);
-                setIsRecordingKeyframes(false);
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'SET_SCROLL_PREVIEW',
-                  enabled: false,
-                  vreId: selectedNode.vreId,
-                  keyframes: [],
-                  easing: 'linear',
-                  mode: 'view',
-                });
-                setShowTimeline(false);
-              }}
-            />
-          )}
-
-          {showExport && (
-            <ExportModal
-              edits={edits}
-              beforeSnapshots={beforeSnapshotsRef.current}
-              extraInstruction={buildTrainedAiInstruction(tasteProfile)}
-              onImportSession={(imported) => {
-                commitEdits(() => imported);
-                rehydrateToBridge(imported);
-                showToast(`Imported ${imported.length} edit(s)`);
-              }}
-              onRevertAll={handleRevertAll}
-              onClose={() => setShowExport(false)}
-            />
-          )}
-
-          <AgentCanvasWidgets
-            agentStatus={agentStatus}
-            agentQuestion={agentQuestion}
-            agentVariants={agentVariants}
-            activeVariantId={activeVariantId}
-            onReplyQuestion={(requestId, answer) => {
-              studioPortRef.current?.postMessage({
-                type: 'USER_REPLY_TO_AGENT',
-                requestId,
-                answer,
-              } satisfies ExtensionMessage);
-              setAgentQuestion(null);
-              showToast('Sent reply to agent');
-            }}
-            onPreviewVariant={(variant: AgentVariantOption) => {
-              if (!agentVariants) return;
-              setActiveVariantId(variant.id);
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'APPLY_OVERRIDES',
-                rules: [{ vreId: agentVariants.vreId, styles: variant.styles }],
-              });
-            }}
-            onAcceptVariant={(requestId, variant) => {
-              if (!agentVariants) return;
-              studioPortRef.current?.postMessage({
-                type: 'USER_ACCEPT_VARIANT',
-                requestId,
-                variantId: variant.id,
-                variant,
-              } satisfies ExtensionMessage);
-              setAgentVariants(null);
-              setActiveVariantId(null);
-              showToast(`Applied variant "${variant.label}"`);
-            }}
-            onDismissVariants={(requestId) => {
-              studioPortRef.current?.postMessage({
-                type: 'USER_ACCEPT_VARIANT',
-                requestId,
-                variantId: null,
-                variant: null,
-              } satisfies ExtensionMessage);
-              setAgentVariants(null);
-              setActiveVariantId(null);
-              rehydrateToBridge(edits);
-            }}
-          />
-
-          {hmrPrompt && (
-            <div className="morph-surface morph-enter pointer-events-auto fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-figma-green/50 bg-surface/95 px-3.5 py-1.5 text-[11px] text-ink shadow-2xl backdrop-blur-md">
-              <span className="h-2 w-2 rounded-full bg-figma-green" />
-              <span className="font-medium">Changes landed via HMR — clear temporary overrides?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  handleRevertAll();
-                  setHmrPrompt(false);
-                }}
-                className="rounded-full bg-figma-green px-2.5 py-0.5 text-[10px] font-semibold text-white hover:opacity-90"
+          {/* Slim top banner when previewing layout/theme/viewport or playing motion unobstructed */}
+          {!spotlightOpen &&
+            !scanning &&
+            !pickMode &&
+            (activePreviewTitle || motionPlaybackBanner || viewportMode !== 'full') && (
+              <div
+                data-morph-ignore="true"
+                className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-xl border border-blue-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink backdrop-blur-md"
               >
-                Clear
-              </button>
-              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-ink-muted">
-                <input
-                  type="checkbox"
-                  checked={autoClearOnHmr}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setAutoClearOnHmr(next);
-                    try {
-                      localStorage.setItem('morph_auto_clear_hmr', next ? '1' : '0');
-                    } catch {
-                      // Ignore
-                    }
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="truncate font-medium">
+                  {motionPlaybackBanner
+                    ? 'Motion Flow Live Preview'
+                    : activePreviewTitle
+                    ? `Live Preview: ${activePreviewTitle}`
+                    : `Viewport: ${viewportMode === 'tablet' ? '768px' : '390px'}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMotionPlaybackBanner(false);
+                    setSpotlightOpen(true);
                   }}
-                  className="accent-figma-green"
-                />
-                Auto
-              </label>
-              <button
-                type="button"
-                onClick={() => setHmrPrompt(false)}
-                className="text-[10px] text-ink-subtle hover:text-ink"
-              >
-                Keep
-              </button>
-            </div>
-          )}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>Back to Spotlight</span>
+                </button>
+                {liveCssDiff.trim().length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setCompareOriginal((v) => !v)}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        compareOriginal
+                          ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                          : 'border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                      }`}
+                    >
+                      <GitCompare className="h-3 w-3" />
+                      <span>{compareOriginal ? 'Viewing Original' : 'Compare'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(liveCssDiff, 'Copied live CSS diff')}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 whitespace-nowrap hover:bg-emerald-500/25"
+                    >
+                      <Code2 className="h-3 w-3" />
+                      <span>Copy CSS</span>
+                    </button>
+                  </>
+                )}
+                {(activePreviewTitle || viewportMode !== 'full') && (
+                  <button
+                    type="button"
+                    onClick={handleClearPreview}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-0.5 text-[11px] text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Restore</span>
+                  </button>
+                )}
+              </div>
+            )}
 
-          {contextMenu && (
-            <ContextMenu
-              x={contextMenu.x}
-              y={contextMenu.y}
-              node={contextMenu.node}
-              hasEdits={Boolean(activeEdit)}
-              hasDeltas={Boolean(activeEdit && activeEdit.styleDeltas.length > 0)}
-              hasSavedVibe={hasSavedVibe}
-              onEditText={() =>
-                postToBridge({
-                  source: 'morph-content-script',
-                  type: 'START_INLINE_EDIT',
-                  vreId: contextMenu.node.vreId,
-                  mode: 'cursor',
-                })
-              }
-              onSelectParent={() => {
-                const h = contextMenu.node.hierarchy;
-                if (h.length > 1) {
-                  postToBridge({
-                    source: 'morph-content-script',
-                    type: 'SELECT_BY_VRE_ID',
-                    vreId: h[h.length - 2].vreId,
-                  });
+          {spotlightOpen && snapshot && !scanning && (
+            <VisualIntelligenceModal
+              activeAction={activeAction}
+              snapshot={snapshot}
+              designTokens={designTokens}
+              grabbedNode={grabbedNode}
+              liveCssDiff={liveCssDiff}
+              activePreviewId={activePreviewId}
+              activeThemeRemixId={activeThemeRemixId}
+              activeVisionFilterId={activeVisionFilterId}
+              viewportMode={viewportMode}
+              appliedFixIds={appliedFixIds}
+              activeAuditIssueId={activeAuditIssueId}
+              canUndo={canUndo}
+              showTabOrder={showTabOrder}
+              compareOriginal={compareOriginal}
+              onUndo={handleUndo}
+              onToggleTabOrder={() => setShowTabOrder((v) => !v)}
+              onToggleCompare={() => setCompareOriginal((v) => !v)}
+              onSelectTab={(nextAction) => {
+                setActiveAction(nextAction);
+                setMotionPlaybackBanner(false);
+              }}
+              onStartPickMode={() => {
+                setSpotlightOpen(false);
+                setPickMode(true);
+              }}
+              onGrabLandmark={(vreId) => {
+                if (bridgeConnectedRef.current) {
+                  postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
+                } else {
+                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+                  if (el) {
+                    const node = inspectElementFallback(el);
+                    setGrabbedNode(node);
+                    setPickMode(false);
+                    setActiveAction('grab-component');
+                    setSpotlightOpen(true);
+                    showToast(`Grabbed <${node.componentName} />`);
+                  }
                 }
               }}
-              onOpenMotion={() => setShowTimeline(true)}
-              onDuplicate={() => handleDuplicate(contextMenu.node)}
-              onStealVibe={() => handleStealVibe(contextMenu.node)}
-              onApplyVibe={handleApplyVibe}
-              onFocusComment={() => {
-                setOpenCommentTrigger((c) => c + 1);
+              onLocateElement={handleLocateElement}
+              onTweakElementStyle={handleTweakElementStyle}
+              onApplyElementText={handleApplyElementText}
+              onResetElement={handleResetElement}
+              onExtractSvgAsset={(vreId) => {
+                if (bridgeConnectedRef.current) {
+                  postToBridge({ source: 'morph-content-script', type: 'EXTRACT_ASSET', vreId });
+                } else {
+                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+                  const svg = el?.tagName.toLowerCase() === 'svg' ? el : el?.querySelector('svg');
+                  const img = el?.tagName.toLowerCase() === 'img' ? (el as HTMLImageElement) : el?.querySelector('img');
+                  if (svg) handleCopyText(svg.outerHTML, 'Copied inline <svg> markup');
+                  else if (img?.src) handleCopyText(img.src, 'Copied image URL');
+                  else showToast('No inline SVG or image found inside component');
+                }
               }}
-              onCopyTailwindDeltas={handleCopyTailwind}
-              onCopyComputedTailwind={() => handleCopyComputedTailwind(contextMenu.node)}
-              onCopyDesignPrompt={() => handleCopyDesignPrompt(contextMenu.node)}
-              onCopySelector={() => handleCopySelector(contextMenu.node)}
-              onCopyComponentInfo={() => handleCopyComponentInfo(contextMenu.node)}
-              onResetElement={handleResetSelected}
-              onDeleteElement={handleDeleteSelected}
-              onClose={() => setContextMenu(null)}
+              onPreviewLayout={handlePreviewLayout}
+              onSetViewportMode={setViewportMode}
+              onClearPreview={handleClearPreview}
+              onLocateIssue={handleLocateIssue}
+              onApplyAuditFix={handleApplyAuditFix}
+              onFixAllAuditIssues={handleFixAllAuditIssues}
+              onPlayMotion={handlePlayMotion}
+              onPlayAllMotion={handlePlayAllMotion}
+              onApplyThemeRemix={handleApplyThemeRemix}
+              onSelectVisionFilter={handleSelectVisionFilter}
+              onRescan={() => startVisualScan(activeAction)}
+              onOpenStudio={handleOpenEditorStudio}
+              onCopyText={handleCopyText}
+              onClose={() => setSpotlightOpen(false)}
             />
           )}
 
-          {toast && (
-            <div className="pointer-events-none fixed bottom-16 left-1/2 z-[2147483647] -translate-x-1/2 rounded-full border border-surface-border bg-surface px-3 py-1 text-[11px] font-medium text-ink shadow-xl backdrop-blur-md">
-              {toast}
-            </div>
-          )}
+          <MorphLensBar
+            activeAction={activeAction}
+            spotlightOpen={spotlightOpen}
+            pickMode={pickMode}
+            scanning={scanning}
+            theme={theme}
+            hasSnapshot={Boolean(snapshot)}
+            onSelectAction={(action) => handleSelectAction(action, false)}
+            onRescan={() => startVisualScan(activeAction)}
+            onOpenStudio={handleOpenEditorStudio}
+            onToggleTheme={handleToggleTheme}
+            onCloseStudio={() => {
+              clearScanTimers();
+              setScanning(false);
+              setPickMode(false);
+              setSpotlightOpen(false);
+              setViewportMode('full');
+              setActive(false);
+              safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
+            }}
+          />
         </>
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 z-[2147483647] mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full border border-surface-border bg-surface/95 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl backdrop-blur-md"
+        >
+          {toast}
+        </div>
       )}
     </div>
   );
 };
 
-function mountShadowEditor(): void {
+function mountShadowEditor() {
   if (document.getElementById(HOST_ID)) return;
-  const rootTarget = document.documentElement || document.body;
-  if (!rootTarget) return;
 
   const host = document.createElement('div');
   host.id = HOST_ID;
@@ -1929,30 +1463,30 @@ function mountShadowEditor(): void {
   host.style.inset = '0';
   host.style.zIndex = '2147483647';
   host.style.pointerEvents = 'none';
-  rootTarget.appendChild(host);
 
   const shadowRoot = host.attachShadow({ mode: 'open' });
+
   const styleEl = document.createElement('style');
   styleEl.textContent = shadowCss;
   shadowRoot.appendChild(styleEl);
 
-  const mountPoint = document.createElement('div');
-  shadowRoot.appendChild(mountPoint);
+  const appContainer = document.createElement('div');
+  appContainer.style.position = 'relative';
+  appContainer.style.width = '100%';
+  appContainer.style.height = '100%';
+  shadowRoot.appendChild(appContainer);
 
-  createRoot(mountPoint).render(
+  document.documentElement.appendChild(host);
+
+  createRoot(appContainer).render(
     <StudioErrorBoundary>
       <EditorApp />
     </StudioErrorBoundary>
   );
-
-  // Guard against React/Next.js hydration or SPA frameworks removing #visual-react-editor-root
-  const guardObserver = new MutationObserver(() => {
-    const target = document.documentElement || document.body;
-    if (target && !document.getElementById(HOST_ID)) {
-      target.appendChild(host);
-    }
-  });
-  guardObserver.observe(rootTarget, { childList: true });
 }
 
-mountShadowEditor();
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', mountShadowEditor);
+} else {
+  mountShadowEditor();
+}

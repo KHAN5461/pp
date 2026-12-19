@@ -7,6 +7,7 @@ import {
   Grid,
   Layers,
   Menu,
+  MessageSquarePlus,
   Minimize2,
   Monitor,
   Moon,
@@ -22,7 +23,6 @@ import {
   Tablet,
   Type,
   Undo2,
-  MessageSquarePlus,
 } from 'lucide-react';
 
 interface BottomToolbarProps {
@@ -93,38 +93,39 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   const ViewportIcon =
     viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
   const viewportLabel =
-    viewportMode === 'mobile' ? '390' : viewportMode === 'tablet' ? '768' : 'Full';
+    viewportMode === 'mobile' ? '390px' : viewportMode === 'tablet' ? '768px' : 'Full';
 
   return (
     <div className="pointer-events-none fixed bottom-3 inset-x-0 z-[2147483646] mx-auto flex w-fit max-w-[calc(100vw-16px)] flex-col items-center gap-1.5 sm:bottom-4">
       {compareActive && (
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-amber-400 backdrop-blur-md">
-          <EyeOff className="h-3 w-3" />
-          <span>Original DOM Preview</span>
+        <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-amber-500/40 bg-surface/95 px-3 py-1 text-[11px] font-medium text-amber-400 shadow-lg backdrop-blur-md">
+          <EyeOff className="h-3.5 w-3.5 shrink-0" />
+          <span>Previewing Original DOM</span>
           <button
             type="button"
             onClick={() => onSetCompare(false)}
-            className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[9px] hover:bg-amber-500/30"
+            className="rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold hover:bg-amber-500/25"
           >
             Exit
           </button>
         </div>
       )}
 
-      <div className="morph-surface morph-enter pointer-events-auto relative flex items-center gap-0.5 rounded-2xl border border-surface-border bg-surface/95 p-1 text-ink backdrop-blur-md">
+      <div className="morph-surface morph-enter pointer-events-auto relative flex items-center gap-0.5 rounded-xl border border-surface-border bg-surface/95 p-1 text-ink backdrop-blur-md">
         {/* Group 1: Selection & Authoring */}
         <button
           type="button"
           onClick={() => onSelectTool('select')}
           aria-label="Select"
+          aria-pressed={activeTool === 'select'}
           title="Select & Move (V)"
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
             activeTool === 'select'
-              ? 'bg-figma-blue text-white'
+              ? 'bg-surface-input text-ink ring-1 ring-figma-blue/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
-          <MousePointer2 className="h-3.5 w-3.5 shrink-0" />
+          <MousePointer2 className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'select' ? 'text-figma-blue' : ''}`} />
           <span className="hidden md:inline">Select</span>
         </button>
 
@@ -132,14 +133,15 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           type="button"
           onClick={() => onSelectTool('text')}
           aria-label="Text"
+          aria-pressed={activeTool === 'text'}
           title="Text Edit Tool (T)"
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
             activeTool === 'text'
-              ? 'bg-figma-blue text-white'
+              ? 'bg-surface-input text-ink ring-1 ring-figma-blue/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
-          <Type className="h-3.5 w-3.5 shrink-0" />
+          <Type className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'text' ? 'text-figma-blue' : ''}`} />
           <span className="hidden md:inline">Text</span>
         </button>
 
@@ -147,36 +149,54 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           type="button"
           onClick={onPinComment}
           aria-label="Comment"
+          aria-pressed={commentPinMode}
           title={hasSelection ? 'Comment on selected element (C)' : 'Pin comment on any element'}
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
             commentPinMode
-              ? 'bg-figma-blue text-white'
+              ? 'bg-surface-input text-ink ring-1 ring-amber-500/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
-          <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden lg:inline">Comment</span>
+          <MessageSquarePlus className={`h-3.5 w-3.5 shrink-0 ${commentPinMode ? 'text-amber-400' : ''}`} />
+          <span className="hidden lg:inline">Pin</span>
         </button>
 
-        <div className="mx-0.5 h-4 w-px bg-surface-border" />
+        <div className="mx-1 h-4 w-px bg-surface-border" />
 
-        {/* Group 2: Motion, Viewport & Compare */}
+        {/* Group 2: Layers, Motion, Viewport & Compare */}
+        <button
+          type="button"
+          onClick={onToggleLayers}
+          aria-label="Layers"
+          aria-pressed={showLayers}
+          title="Component Tree (L)"
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
+            showLayers
+              ? 'bg-surface-input text-ink ring-1 ring-figma-violet/60'
+              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Layers className={`h-3.5 w-3.5 shrink-0 ${showLayers ? 'text-figma-violet' : ''}`} />
+          <span className="hidden xl:inline">Tree</span>
+        </button>
+
         <button
           type="button"
           onClick={onToggleTimeline}
           disabled={!hasSelection}
           aria-label="Animate"
+          aria-pressed={showTimeline}
           title={hasSelection ? 'Animation Layer & Keyframes (M)' : 'Select an element to animate'}
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+          className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
             showTimeline
-              ? 'bg-figma-violet text-white'
+              ? 'bg-surface-input text-ink ring-1 ring-figma-violet/60'
               : hasSelection
               ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
               : 'cursor-not-allowed text-ink-subtle opacity-40'
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden lg:inline">Animate</span>
+          <Sparkles className={`h-3.5 w-3.5 shrink-0 ${showTimeline ? 'text-figma-violet' : ''}`} />
+          <span className="hidden lg:inline">Motion</span>
         </button>
 
         <button
@@ -184,24 +204,25 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           onClick={onCycleViewport}
           aria-label="Viewport Mode"
           title="Cycle Responsive Viewport (Full → Tablet 768px → Mobile 390px)"
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[10px] font-semibold transition-colors ${
+          className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
             viewportMode !== 'full'
-              ? 'bg-figma-blue/15 text-figma-blue'
+              ? 'bg-surface-input text-figma-blue ring-1 ring-figma-blue/50'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
           <ViewportIcon className="h-3.5 w-3.5 shrink-0" />
-          {viewportMode !== 'full' && <span className="font-mono">{viewportLabel}</span>}
+          {viewportMode !== 'full' && <span className="font-mono text-[10px]">{viewportLabel}</span>}
         </button>
 
         <button
           type="button"
           onClick={() => onSetCompare(!compareActive)}
           aria-label="Compare"
+          aria-pressed={compareActive}
           title="Toggle Original vs Edited DOM Compare"
-          className={`flex h-7 items-center gap-1 rounded-xl px-2 text-[11px] font-medium transition-colors ${
+          className={`hidden h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors sm:flex ${
             compareActive
-              ? 'bg-amber-500 text-white'
+              ? 'bg-surface-input text-amber-400 ring-1 ring-amber-500/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
@@ -209,16 +230,16 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           <span className="hidden lg:inline">Compare</span>
         </button>
 
-        <div className="mx-0.5 h-4 w-px bg-surface-border" />
+        <div className="mx-1 hidden h-4 w-px bg-surface-border sm:block" />
 
-        {/* Group 3: Undo/Redo, Export & Studio Menu */}
+        {/* Group 3: Undo/Redo, Export CTA & Studio Menu */}
         <button
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
           aria-label="Undo"
           title="Undo (⌘/Ctrl + Z)"
-          className="flex h-7 w-7 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+          className="hidden h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 sm:flex"
         >
           <Undo2 className="h-3.5 w-3.5" />
         </button>
@@ -228,7 +249,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           disabled={!canRedo}
           aria-label="Redo"
           title="Redo (⌘/Ctrl + Shift + Z)"
-          className="flex h-7 w-7 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35"
+          className="hidden h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 sm:flex"
         >
           <Redo2 className="h-3.5 w-3.5" />
         </button>
@@ -238,23 +259,19 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           onClick={onOpenExport}
           aria-label="Push MCP"
           title="Export JSON & Push to MCP (⌘/Ctrl + E)"
-          className="flex h-7 items-center gap-1.5 rounded-xl bg-figma-blue px-2.5 text-[11px] font-semibold text-white transition-colors hover:bg-figma-blueHover"
+          className="ml-0.5 flex h-7 items-center gap-1.5 rounded-lg bg-[#2563eb] px-3 text-[11px] font-semibold text-white whitespace-nowrap shadow-sm transition-colors hover:bg-[#1d4ed8]"
         >
-          <Send className="h-3.5 w-3.5 shrink-0" />
-          <span>Push</span>
-          {activeCount > 0 && (
-            <span className="rounded-full bg-white/20 px-1.5 py-0.2 text-[10px] font-bold">
-              {activeCount}
-            </span>
-          )}
+          <Send className="h-3 w-3 shrink-0" />
+          <span>{activeCount > 0 ? `Export · ${activeCount}` : 'Export'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
           aria-label="Studio Menu"
+          aria-expanded={menuOpen}
           title="Studio Tools & Settings (⌘/Ctrl + K)"
-          className={`flex h-7 w-7 items-center justify-center rounded-xl transition-colors ${
+          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
             menuOpen
               ? 'bg-surface-hover text-ink'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -266,12 +283,13 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
         {/* Studio Popover Menu */}
         {menuOpen && (
           <div className="morph-surface morph-enter absolute bottom-full right-0 mb-2 w-56 overflow-hidden rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink backdrop-blur-md">
-            <div className="mb-1 flex items-center justify-between px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-ink-subtle">
-              <span>History</span>
+            <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-medium text-ink-subtle">
+              <span>Canvas &amp; Studio</span>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={!canUndo}
+                  aria-label="Undo from menu"
                   onClick={() => {
                     onUndo();
                     setMenuOpen(false);
@@ -284,6 +302,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
                 <button
                   type="button"
                   disabled={!canRedo}
+                  aria-label="Redo from menu"
                   onClick={() => {
                     onRedo();
                     setMenuOpen(false);
@@ -295,6 +314,21 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
                 </button>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onSetCompare(!compareActive);
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover sm:hidden"
+            >
+              <span className="flex items-center gap-2">
+                <Eye className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Compare Original</span>
+              </span>
+              {compareActive && <Check className="h-3 w-3 text-amber-400" />}
+            </button>
 
             <button
               type="button"
@@ -324,7 +358,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
             >
               <span className="flex items-center gap-2">
                 <Layers className="h-3.5 w-3.5 text-ink-muted" />
-                <span>Component Layers</span>
+                <span>Component Tree</span>
               </span>
               <span className="flex items-center gap-1.5">
                 {showLayers && <Check className="h-3 w-3 text-figma-blue" />}

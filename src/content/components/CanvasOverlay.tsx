@@ -190,7 +190,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       selectedNode.computedBox.parentDisplay.includes('grid'));
 
   const rect = selectedNode?.computedBox.rect;
-  const isSmallForPath = rect ? rect.width < 120 || rect.height < 44 : false;
+  const isSmallForPath = rect ? rect.width < 110 || rect.height < 28 : false;
   const placePathBelow = rect ? rect.top < 36 : false;
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
 
@@ -370,48 +370,48 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               height: rect.height,
             }}
           >
-            {/* Hierarchy Breadcrumb Bar: hidden on small elements so it never covers them */}
+            {/* Hierarchy Breadcrumb Bar: hidden on tiny elements so it never covers them */}
             {!isSmallForPath && (
               <div
-                className={`pointer-events-auto absolute left-0 flex max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl backdrop-blur ${
-                  placePathBelow ? 'top-full mt-1.5' : '-top-7'
+                className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl backdrop-blur ${
+                  placePathBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
                 }`}
               >
                 {selectedNode.hierarchy.map((node, idx) => {
                   const isCurrent = idx === selectedNode.hierarchy.length - 1;
                   return (
                     <React.Fragment key={`${node.vreId}-${idx}`}>
-                      {idx > 0 && <span className="text-ink-subtle">/</span>}
+                      {idx > 0 && <span className="shrink-0 text-ink-subtle">/</span>}
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelectBreadcrumb(node.vreId);
                         }}
-                        className={`flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] transition ${
+                        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] transition ${
                           isCurrent
-                            ? 'bg-figma-violet font-semibold text-white'
+                            ? 'bg-figma-blue font-semibold text-white'
                             : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
                         }`}
                       >
-                        {isCurrent && <Diamond className="h-2.5 w-2.5 fill-current" />}
+                        {isCurrent && <Diamond className="h-2.5 w-2.5 shrink-0 fill-current" />}
                         {node.componentName}
                       </button>
                     </React.Fragment>
                   );
                 })}
-                <span className="ml-1 border-l border-surface-border pl-1.5 font-mono text-[10px] text-figma-blue">
+                <span className="ml-1 shrink-0 whitespace-nowrap border-l border-surface-border pl-1.5 font-mono text-[10px] text-figma-blue tabular-nums">
                   {Math.round(rect.width)} × {Math.round(rect.height)}
                 </span>
               </div>
             )}
 
-            {/* Quick Action Pill (hidden in zero-mutation Dev mode; flips above when KeyframeDrawer occupies bottom half) */}
+            {/* Quick Action Bar (hidden in zero-mutation Dev mode; flips above when KeyframeDrawer occupies bottom half) */}
             {studioMode !== 'dev' && (
             <div
-              className={`pointer-events-auto absolute flex items-center gap-1 rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 shadow-lg backdrop-blur ${
+              className={`pointer-events-auto absolute flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-surface-border bg-surface/95 p-1 shadow-xl backdrop-blur ${
                 showTimeline && rect.bottom > window.innerHeight - 380 && rect.top > 48
-                  ? 'right-0 -top-8'
+                  ? 'right-0 bottom-full mb-1.5'
                   : placePathBelow && !isSmallForPath
                   ? 'left-0 top-full mt-9'
                   : 'left-0 top-full mt-1.5'
@@ -421,9 +421,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 type="button"
                 onMouseDown={startMove}
                 title={dragMode === 'flex_grid' ? 'Drag to reorder sibling' : 'Drag to offset transform'}
-                className="flex cursor-grab items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
+                className="flex cursor-grab items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
               >
-                <Move className="h-3 w-3" />
+                <Move className="h-3 w-3 shrink-0" />
                 <span>{dragMode === 'flex_grid' ? 'Reorder' : 'Move'}</span>
               </button>
               {isParentFlexOrGrid && (
@@ -433,10 +433,11 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     e.stopPropagation();
                     setDragMode((m) => (m === 'transform' ? 'flex_grid' : 'transform'));
                   }}
+                  aria-label="Toggle Transform Offset vs Flex/Grid Reorder"
                   title="Toggle Transform Offset vs Flex/Grid Reorder"
-                  className="rounded p-0.5 text-ink-muted hover:bg-figma-blue hover:text-white"
+                  className="rounded-md p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
-                  <ArrowLeftRight className="h-2.5 w-2.5" />
+                  <ArrowLeftRight className="h-3 w-3" />
                 </button>
               )}
               {selectedNode.textContent !== null && (
@@ -447,9 +448,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     onStartInlineEdit();
                   }}
                   title="Edit inline text (T or double-click)"
-                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-ink-muted transition hover:bg-surface-hover hover:text-ink"
                 >
-                  <Type className="h-3 w-3" />
+                  <Type className="h-3 w-3 shrink-0" />
                   <span>Edit</span>
                 </button>
               )}
@@ -461,9 +462,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     onCopyTailwind();
                   }}
                   title="Copy mapped Tailwind classes"
-                  className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-figma-blue transition hover:bg-figma-blue/15"
+                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-blue transition hover:bg-figma-blue/15"
                 >
-                  <Copy className="h-3 w-3" />
+                  <Copy className="h-3 w-3 shrink-0" />
                   <span>Copy TW</span>
                 </button>
               )}
@@ -474,13 +475,13 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   setCommentOpen((v) => !v);
                 }}
                 title="Add comment for AI agent (C)"
-                className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium transition ${
                   commentOpen || comments.length > 0
                     ? 'bg-figma-blue/15 text-figma-blue'
                     : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
                 }`}
               >
-                <MessageSquarePlus className="h-3 w-3" />
+                <MessageSquarePlus className="h-3 w-3 shrink-0" />
                 <span>{comments.length > 0 ? comments.length : 'Comment'}</span>
               </button>
               <button
@@ -490,10 +491,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   onDeleteSelected();
                 }}
                 title="Delete / Hide element (Del)"
-                className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-figma-red transition hover:bg-figma-red/15"
+                className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-red transition hover:bg-figma-red/15"
               >
-                <Trash2 className="h-3 w-3" />
-                <span>Delete</span>
+                <Trash2 className="h-3 w-3 shrink-0" />
+                <span>Hide</span>
               </button>
             </div>
             )}
@@ -523,6 +524,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   <button
                     type="button"
                     onClick={() => setCommentOpen(false)}
+                    aria-label="Close comment popover"
                     className="rounded p-0.5 text-ink-subtle hover:text-ink"
                   >
                     <X className="h-3 w-3" />
@@ -561,6 +563,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                       onAddComment(commentDraft.trim());
                       setCommentDraft('');
                     }}
+                    aria-label="Send comment"
                     className="rounded bg-figma-blue p-1 text-white hover:bg-figma-blueHover"
                   >
                     <Send className="h-3 w-3" />

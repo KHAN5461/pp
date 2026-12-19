@@ -178,6 +178,113 @@ export interface EditTarget {
 
 export type StudioMode = 'design' | 'dev' | 'annotate' | 'motion' | 'ai';
 
+export type QuickActionKind =
+  | 'design-md'
+  | 'grab-component'
+  | 'ai-layout'
+  | 'page-audit'
+  | 'motion-flow'
+  | 'assets'
+  | 'theme-remix';
+
+export interface VisualColorSwatch {
+  hex: string;
+  rgb: string;
+  role: string;
+  usageCount: number;
+}
+
+export interface VisualTypeSpecimen {
+  role: string;
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  lineHeight: string;
+}
+
+export interface VisualAuditIssue {
+  id: string;
+  severity: 'high' | 'medium' | 'info';
+  category: 'contrast' | 'overflow' | 'tap-target' | 'typography' | 'a11y';
+  title: string;
+  detail: string;
+  vreId?: string;
+  componentName?: string;
+  rect?: RectBox;
+  quickFix?: Record<string, string>;
+}
+
+export interface VisualRegionBox {
+  vreId: string;
+  componentName: string;
+  tag: string;
+  role: 'navigation' | 'hero' | 'metric' | 'card' | 'cta' | 'section';
+  rect: RectBox;
+  backgroundColor?: string;
+  borderRadius?: string;
+}
+
+export interface ExtractedAssetItem {
+  id: string;
+  kind: 'svg' | 'img';
+  vreId: string;
+  label: string;
+  width: number;
+  height: number;
+  content: string;
+  alt?: string;
+}
+
+export interface HeadingOutlineItem {
+  vreId: string;
+  level: 1 | 2 | 3 | 4;
+  text: string;
+  fontSize: string;
+}
+
+export interface LoadedFontItem {
+  family: string;
+  weight: string;
+  style: string;
+  status: 'loaded' | 'loading' | 'unloaded';
+}
+
+export interface FocusableOrderItem {
+  vreId: string;
+  order: number;
+  tag: string;
+  label: string;
+  rect: RectBox;
+}
+
+export interface VisualScanSnapshot {
+  url: string;
+  title: string;
+  frameworkHint?: string;
+  viewport: { width: number; height: number };
+  h1BodyRatio: number;
+  overflowCount: number;
+  componentsCount: number;
+  contrastPassCount: number;
+  contrastTotalCount: number;
+  palette: VisualColorSwatch[];
+  typography: VisualTypeSpecimen[];
+  spacingScale: string[];
+  radiiScale: string[];
+  assets?: {
+    svgCount: number;
+    imgCount: number;
+    fonts: string[];
+  };
+  extractedAssets?: ExtractedAssetItem[];
+  headingOutline?: HeadingOutlineItem[];
+  loadedFonts?: LoadedFontItem[];
+  focusableElements?: FocusableOrderItem[];
+  regions: VisualRegionBox[];
+  auditIssues: VisualAuditIssue[];
+  scannedAt: number;
+}
+
 export type CommentCategory = 'Layout' | 'Polish' | 'Bug' | 'Copy';
 
 export interface ElementComment {
@@ -337,10 +444,14 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'LAYOUT_DEBUG_OVERLAYS'; zIndices: ZIndexBadge[]; overflows: OverflowCulprit[] }
   | { source: 'morph-page-bridge'; type: 'RUNTIME_ERRORS'; errors: RuntimeErrorEntry[] }
   | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
-  | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton };
+  | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton }
+  | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
+  | { source: 'morph-content-script'; type: 'SET_PICK_MODE'; enabled: boolean }
+  | { source: 'morph-content-script'; type: 'RUN_VISUAL_SCAN' }
+  | { source: 'morph-content-script'; type: 'SCROLL_TO_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_LIVE_INSPECT'; requestId: string; vreId: string }
@@ -353,6 +464,7 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'PREVIEW_STAGGER'; vreId: string; delayMs: number; direction: 'first-to-last' | 'center-out' | 'random'; keyframes: KeyframeStop[]; duration: number; easing: string }
   | { source: 'morph-content-script'; type: 'EXTRACT_PAGE_SKELETON'; requestId?: string }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
+  | { source: 'morph-content-script'; type: 'APPLY_GLOBAL_CSS'; css: string }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
   | { source: 'morph-content-script'; type: 'PREVIEW_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; duration: number; delay: number; easing: string }
@@ -372,6 +484,7 @@ export type ExtensionMessage =
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }
+  | { type: 'RUN_QUICK_ACTION'; tabId?: number; quickAction: QuickActionKind; theme?: 'dark' | 'light' }
   | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
@@ -379,6 +492,7 @@ export type ExtensionMessage =
   | { type: 'SET_DEVICE_VIEWPORT'; width: number | null; height?: number; mobile?: boolean }
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
   | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string }
+  | { type: 'CHECK_MCP_HEALTH'; endpoint?: string }
   | { type: 'WS_CONNECT_STUDIO'; wsUrl: string; pageKey: string; token?: string }
   | { type: 'WS_STUDIO_STATUS'; connected: boolean; error?: string }
   | { type: 'AGENT_STATUS'; payload: AgentStatusState }

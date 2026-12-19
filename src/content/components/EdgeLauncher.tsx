@@ -90,7 +90,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
         isRight ? 'right-0 flex-row-reverse rounded-l-2xl border-r-0' : 'left-0 flex-row rounded-r-2xl border-l-0'
       }`}
     >
-      {/* Primary BuyHatke-style Compact Pill */}
+      {/* Compact Edge Dock Handle */}
       <div className="flex flex-col items-center gap-1.5 px-2 py-2.5">
         <GripHorizontal className="h-3 w-3 text-ink-subtle" />
 
@@ -98,19 +98,14 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
           type="button"
           onClick={onExpand}
           title="Open Morph Studio (Cmd/Ctrl + \)"
-          className="relative flex h-8 w-8 items-center justify-center rounded-xl bg-figma-blue text-white shadow-md transition-transform hover:scale-105 hover:bg-figma-blueHover"
+          className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-[#2563eb] text-white shadow-sm transition-transform hover:scale-105 hover:bg-[#1d4ed8]"
         >
           <Diamond className="h-4 w-4 fill-current" />
-          {editCount > 0 ? (
-            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-figma-violet px-1 text-[9px] font-bold text-white shadow">
-              {editCount}
-            </span>
-          ) : (
-            <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-figma-green ring-2 ring-surface" />
-          )}
         </button>
 
-        <span className="text-[9px] font-semibold tracking-wider text-ink-muted">MORPH</span>
+        <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+          {editCount > 0 ? `${editCount} ed` : 'Morph'}
+        </span>
 
         <button
           type="button"

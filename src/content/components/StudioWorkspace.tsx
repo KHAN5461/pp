@@ -1,0 +1,1261 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  AgentQuestionState,
+  AgentStatusState,
+  AgentVariantOption,
+  AgentVariantProposal,
+  CommentCategory,
+  ContentToPageMessage,
+  DesignToken,
+  FiberNodeInfo,
+  KeyframeStop,
+  LayoutProposal,
+  LayoutReorder,
+  MotionSpec,
+  OverflowCulprit,
+  PageSkeleton,
+  PageToContentMessage,
+  PointerEffect,
+  RuntimeErrorEntry,
+  SketchStroke,
+  StaggerConfig,
+  StudioMode,
+  ZIndexBadge,
+} from '../../types/editor';
+import { extractComputedTailwind } from '../../utils/tailwindMapper';
+import {
+  DEFAULT_ANTI_SLOP_RULES,
+  buildTrainedAiInstruction,
+  generateLocalProposals,
+  type AiTasteProfile,
+} from '../../utils/antiSlop';
+import { buildGrabbedComponentSpec } from '../../utils/visualAnalyzer';
+import {
+  buildOverrideRulesFromSessions,
+  buildStudioCommentsMarkdown,
+  convertOverridesToEditSessions,
+  scanLayoutDebugFallback,
+  upsertSessionStyle,
+  type LiveOverrideRule,
+} from '../../utils/studioBridge';
+import { useEditHistory } from '../hooks/useEditHistory';
+import { useShortcuts } from '../hooks/useShortcuts';
+import { CanvasOverlay } from './CanvasOverlay';
+import { InspectorDock } from './InspectorDock';
+import { BottomToolbar } from './BottomToolbar';
+import { LayersDrawer } from './LayersDrawer';
+import { KeyframeDrawer } from './KeyframeDrawer';
+import { SketchLayer } from './SketchLayer';
+import { ContextMenu } from './ContextMenu';
+import { CommandPalette } from './CommandPalette';
+import { EdgeLauncher } from './EdgeLauncher';
+import { ExportModal } from './ExportModal';
+import { AgentCanvasWidgets } from './AgentCanvasWidgets';
+
+interface StudioWorkspaceProps {
+  active: boolean;
+  theme: 'dark' | 'light';
+  bridgeConnected: boolean;
+  designTokens: DesignToken[];
+  initialNode: FiberNodeInfo | null;
+  initialOverrideRules: LiveOverrideRule[];
+  viewportMode: 'full' | 'tablet' | 'mobile';
+  compareActive: boolean;
+  initialMode?: StudioMode;
+  openExportTrigger?: number;
+  inspectElementFallback: (el: HTMLElement) => FiberNodeInfo;
+  postToBridge: (msg: ContentToPageMessage) => void;
+  onSyncOverrideRules: (rules: LiveOverrideRule[]) => void;
+  onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
+  onSetCompare: (active: boolean) => void;
+  onToggleTheme: () => void;
+  onCopyText: (text: string, label: string) => void;
+  onSwitchToLens: () => void;
+  onCloseWorkspace: () => void;
+  onToast: (msg: string) => void;
+}
+
+export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
+  active,
+  theme,
+  bridgeConnected,
+  designTokens,
+  initialNode,
+  initialOverrideRules,
+  viewportMode,
+  compareActive,
+  initialMode = 'design',
+  openExportTrigger = 0,
+  inspectElementFallback,
+  postToBridge,
+  onSyncOverrideRules,
+  onSetViewportMode,
+  onSetCompare,
+  onToggleTheme,
+  onCopyText,
+  onSwitchToLens,
+  onCloseWorkspace,
+  onToast,
+}) => {
+  const [studioMode, setStudioMode] = useState<StudioMode>(initialMode);
+  const [minimized, setMinimized] = useState(false);
+  const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
+  const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('right');
+  const [compactMode, setCompactMode] = useState(false);
+  const [pushCanvas, setPushCanvas] = useState(false);
+  const [snapToScale, setSnapToScale] = useState(true);
+  const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
+  const [wireframe, setWireframe] = useState(false);
+  const [showLayers, setShowLayers] = useState(false);
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [commentPinMode, setCommentPinMode] = useState(false);
+  const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
+
+  // Dev & Annotate diagnostics
+  const [zIndexMap, setZIndexMap] = useState(false);
+  const [overflowAudit, setOverflowAudit] = useState(false);
+  const [renderFlash, setRenderFlash] = useState(false);
+  const [sketchMode, setSketchMode] = useState(false);
+  const [sketches, setSketches] = useState<SketchStroke[]>([]);
+  const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
+  const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
+  const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
+
+  // Selection & hover
+  const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
+  const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(initialNode);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
+  const [savedVibe, setSavedVibe] = useState<Record<string, string> | null>(null);
+
+  // Motion Timeline state
+  const [playhead, setPlayhead] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [liveScrollPreview, setLiveScrollPreview] = useState(false);
+
+  // AI Layout panel state inside Studio
+  const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
+  const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
+  const [analyzingLayout, setAnalyzingLayout] = useState(false);
+  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>({
+    preset: 'linear-craft',
+    antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+    customPrompt: '',
+  });
+
+  // Agent collaboration overlays (optional when MCP WebSocket active)
+  const [agentStatus] = useState<AgentStatusState | null>(null);
+  const [agentQuestion] = useState<AgentQuestionState | null>(null);
+  const [agentVariants] = useState<AgentVariantProposal | null>(null);
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+
+  const {
+    edits,
+    setEdits,
+    canUndo,
+    canRedo,
+    commitEdits,
+    pushGestureSnapshot,
+    popUndo,
+    popRedo,
+  } = useEditHistory();
+
+  const editsRef = useRef(edits);
+  editsRef.current = edits;
+  const selectedNodeRef = useRef(selectedNode);
+  selectedNodeRef.current = selectedNode;
+  const onSyncOverrideRulesRef = useRef(onSyncOverrideRules);
+  onSyncOverrideRulesRef.current = onSyncOverrideRules;
+  const hydratedLensRulesRef = useRef(false);
+
+  useEffect(() => {
+    setStudioMode(initialMode);
+  }, [initialMode]);
+
+  useEffect(() => {
+    if (openExportTrigger > 0) {
+      setShowExport(true);
+    }
+  }, [openExportTrigger]);
+
+  // Seed initial selected node & live Lens overrides into Studio sessions once upon entering Studio
+  useEffect(() => {
+    if (!active) {
+      hydratedLensRulesRef.current = false;
+      return;
+    }
+    if (initialNode && !selectedNodeRef.current) {
+      setSelectedNode(initialNode);
+    }
+    if (!hydratedLensRulesRef.current && initialOverrideRules.length > 0) {
+      hydratedLensRulesRef.current = true;
+      const seeded = convertOverridesToEditSessions(
+        initialOverrideRules,
+        (vreId) => {
+          if (initialNode && initialNode.vreId === vreId) return initialNode;
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          return el ? inspectElementFallback(el) : null;
+        },
+        editsRef.current,
+        viewportMode,
+        snapToScale
+      );
+      if (seeded.length > 0) {
+        setEdits(seeded);
+      }
+    }
+  }, [active, initialNode, initialOverrideRules, inspectElementFallback, setEdits, snapToScale, viewportMode]);
+
+  // Sync Studio edits back out to shared live CSS injector
+  useEffect(() => {
+    if (!active) return;
+    const rules = buildOverrideRulesFromSessions(edits);
+    onSyncOverrideRulesRef.current(rules);
+  }, [active, edits]);
+
+  // Enable MAIN-world page-bridge hover/click/contextmenu picking while Studio is active
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_PICK_MODE',
+      enabled: !minimized && !sketchMode && !showExport && !showCommandPalette,
+    });
+  }, [active, minimized, postToBridge, showCommandPalette, showExport, sketchMode]);
+
+  // Sync wireframe & layout debug flags with page-bridge or isolated fallback
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({ source: 'morph-content-script', type: 'SET_WIREFRAME', enabled: wireframe });
+    if (!bridgeConnected) {
+      const id = 'vre-wireframe';
+      const existing = document.getElementById(id);
+      if (!wireframe) {
+        existing?.remove();
+      } else {
+        const st = existing || document.createElement('style');
+        st.id = id;
+        st.textContent = '*:not(#visual-react-editor-root):not(#visual-react-editor-root *) { outline: 1px dashed rgba(59,130,246,0.28) !important; }';
+        if (!existing) document.head.appendChild(st);
+      }
+    }
+  }, [active, bridgeConnected, postToBridge, wireframe]);
+
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_LAYOUT_DEBUG',
+      zIndexMap,
+      overflowAudit,
+      renderFlash,
+    });
+    if (!bridgeConnected && (zIndexMap || overflowAudit)) {
+      const res = scanLayoutDebugFallback((el) => {
+        const ex = el.getAttribute('data-vre-id');
+        if (ex) return ex;
+        const id = `vre-dbg-${Math.random().toString(36).slice(2, 7)}`;
+        el.setAttribute('data-vre-id', id);
+        return id;
+      });
+      setZIndices(zIndexMap ? res.zIndices : []);
+      setOverflows(overflowAudit ? res.overflows : []);
+    } else if (!zIndexMap && !overflowAudit) {
+      setZIndices([]);
+      setOverflows([]);
+    }
+  }, [active, bridgeConnected, overflowAudit, postToBridge, renderFlash, zIndexMap]);
+
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_PUSH_CANVAS',
+      enabled: pushCanvas && !minimized,
+      side: dockSide,
+      widthPx: compactMode ? 280 : 320,
+    });
+    return () => {
+      postToBridge({ source: 'morph-content-script', type: 'SET_PUSH_CANVAS', enabled: false, side: dockSide, widthPx: 0 });
+    };
+  }, [active, compactMode, dockSide, minimized, postToBridge, pushCanvas]);
+
+  // Listen to MAIN-world page-bridge messages relevant to Studio
+  useEffect(() => {
+    if (!active) return;
+    const onMessage = (event: MessageEvent<PageToContentMessage>) => {
+      if (event.source !== window || !event.data || event.data.source !== 'morph-page-bridge') return;
+      const msg = event.data;
+      if (msg.type === 'HOVER_NODE') {
+        setHoveredNode(msg.payload);
+      } else if (msg.type === 'SELECT_NODE') {
+        if (msg.payload) {
+          setSelectedNode(msg.payload);
+          setContextMenu(null);
+          if (commentPinMode) {
+            setOpenCommentTrigger((t) => t + 1);
+            setCommentPinMode(false);
+          }
+        }
+      } else if (msg.type === 'CONTEXT_SELECT_NODE') {
+        setSelectedNode(msg.payload);
+        setContextMenu({ x: msg.x, y: msg.y, node: msg.payload });
+      } else if (msg.type === 'REFRESH_BOX') {
+        setSelectedNode((prev) =>
+          prev && prev.vreId === msg.payload.vreId
+            ? { ...prev, computedBox: msg.payload.computedBox, siblingGuides: msg.payload.siblingGuides }
+            : prev
+        );
+      } else if (msg.type === 'INLINE_EDIT_COMMIT') {
+        const node = selectedNodeRef.current;
+        if (node && node.vreId === msg.vreId) {
+          const prevText = node.textContent ?? '';
+          setSelectedNode({ ...node, textContent: msg.text });
+          commitEdits((prev) => {
+            const idx = prev.findIndex((e) => e.vreId === msg.vreId);
+            if (idx >= 0) {
+              const next = prev.slice();
+              next[idx] = {
+                ...next[idx],
+                enabled: true,
+                textDelta: { before: next[idx].textDelta?.before ?? prevText, after: msg.text },
+                updatedAt: Date.now(),
+              };
+              return next;
+            }
+            return [
+              ...prev,
+              {
+                id: `session_${msg.vreId}_${Date.now()}`,
+                vreId: msg.vreId,
+                enabled: true,
+                viewportContext: viewportMode,
+                target: {
+                  component_name: node.componentName,
+                  source_file: node.sourceLocation?.fileName ?? null,
+                  source_line: node.sourceLocation?.lineNumber ?? null,
+                  fallback_selector: node.fallbackSelector,
+                  props_context: node.propsSnapshot,
+                },
+                userIntentNote: '',
+                textDelta: { before: prevText, after: msg.text },
+                styleDeltas: [],
+                layoutReorder: null,
+                motionSpec: null,
+                overrides: {},
+                baselineBox: node.computedBox,
+                updatedAt: Date.now(),
+              },
+            ];
+          });
+        }
+      } else if (msg.type === 'LAYOUT_DEBUG_OVERLAYS') {
+        setZIndices(msg.zIndices);
+        setOverflows(msg.overflows);
+      } else if (msg.type === 'RUNTIME_ERRORS') {
+        setRuntimeErrors(msg.errors);
+      } else if (msg.type === 'PAGE_SKELETON') {
+        setPageSkeleton(msg.skeleton);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [active, commentPinMode, commitEdits, viewportMode]);
+
+  // Strict-CSP isolated-world fallback interaction listeners inside Studio
+  useEffect(() => {
+    if (!active || bridgeConnected || minimized || sketchMode) return;
+
+    const isIgnored = (target: EventTarget | null) => {
+      if (!(target instanceof Node)) return true;
+      const host = document.getElementById('visual-react-editor-root');
+      if (host && (target === host || host.contains(target))) return true;
+      const el = target instanceof Element ? target : target.parentElement;
+      return Boolean(el?.closest('[data-morph-ignore="true"]'));
+    };
+
+    const onHover = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      setHoveredNode(inspectElementFallback(el));
+    };
+
+    const onClick = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const node = inspectElementFallback(el);
+      setSelectedNode(node);
+      setContextMenu(null);
+      if (commentPinMode) {
+        setOpenCommentTrigger((t) => t + 1);
+        setCommentPinMode(false);
+      }
+      if (activeTool === 'text' && node.textContent !== null) {
+        el.contentEditable = 'true';
+        el.focus();
+        const finish = () => {
+          el.contentEditable = 'false';
+          el.removeEventListener('blur', finish);
+          const nextTxt = el.textContent ?? '';
+          setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, textContent: nextTxt } : prev));
+        };
+        el.addEventListener('blur', finish);
+      }
+    };
+
+    const onContext = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const node = inspectElementFallback(el);
+      setSelectedNode(node);
+      setContextMenu({ x: e.clientX, y: e.clientY, node });
+    };
+
+    document.addEventListener('mouseover', onHover, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('contextmenu', onContext, true);
+    return () => {
+      document.removeEventListener('mouseover', onHover, true);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('contextmenu', onContext, true);
+    };
+  }, [active, activeTool, bridgeConnected, commentPinMode, inspectElementFallback, minimized, sketchMode]);
+
+  const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
+
+  const handleStyleChange = useCallback(
+    (property: string, value: string, transient = false) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      commitEdits(
+        (prev) => upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale),
+        transient
+      );
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
+      }
+    },
+    [bridgeConnected, commitEdits, postToBridge, snapToScale, viewportMode]
+  );
+
+  const handleTextChange = useCallback(
+    (nextText: string) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      const prevText = node.textContent ?? '';
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: node.vreId, text: nextText });
+      } else {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+        if (el) el.textContent = nextText;
+      }
+      setSelectedNode({ ...node, textContent: nextText });
+      commitEdits((prev) => {
+        const idx = prev.findIndex((e) => e.vreId === node.vreId);
+        if (idx >= 0) {
+          const next = prev.slice();
+          next[idx] = {
+            ...next[idx],
+            enabled: true,
+            textDelta: { before: next[idx].textDelta?.before ?? prevText, after: nextText },
+            updatedAt: Date.now(),
+          };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            id: `session_${node.vreId}_${Date.now()}`,
+            vreId: node.vreId,
+            enabled: true,
+            viewportContext: viewportMode,
+            target: {
+              component_name: node.componentName,
+              source_file: node.sourceLocation?.fileName ?? null,
+              source_line: node.sourceLocation?.lineNumber ?? null,
+              fallback_selector: node.fallbackSelector,
+              props_context: node.propsSnapshot,
+            },
+            userIntentNote: '',
+            textDelta: { before: prevText, after: nextText },
+            styleDeltas: [],
+            layoutReorder: null,
+            motionSpec: null,
+            overrides: {},
+            baselineBox: node.computedBox,
+            updatedAt: Date.now(),
+          },
+        ];
+      });
+    },
+    [bridgeConnected, commitEdits, postToBridge, viewportMode]
+  );
+
+  const handleAddCategorizedComment = useCallback(
+    (text: string, category: CommentCategory = 'Polish') => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      const nextPin =
+        editsRef.current.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0) + 1;
+      const entry = {
+        id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        text,
+        category,
+        pinNumber: nextPin,
+        createdAt: Date.now(),
+      };
+      commitEdits((prev) => {
+        const idx = prev.findIndex((e) => e.vreId === node.vreId);
+        if (idx >= 0) {
+          const next = prev.slice();
+          next[idx] = {
+            ...next[idx],
+            enabled: true,
+            comments: [...(next[idx].comments ?? []), entry],
+            updatedAt: Date.now(),
+          };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            id: `session_${node.vreId}_${Date.now()}`,
+            vreId: node.vreId,
+            enabled: true,
+            viewportContext: viewportMode,
+            target: {
+              component_name: node.componentName,
+              source_file: node.sourceLocation?.fileName ?? null,
+              source_line: node.sourceLocation?.lineNumber ?? null,
+              fallback_selector: node.fallbackSelector,
+              props_context: node.propsSnapshot,
+            },
+            userIntentNote: '',
+            comments: [entry],
+            styleDeltas: [],
+            layoutReorder: null,
+            motionSpec: null,
+            overrides: {},
+            baselineBox: node.computedBox,
+            updatedAt: Date.now(),
+          },
+        ];
+      });
+      onToast(`Pinned #${nextPin} comment`);
+    },
+    [commitEdits, onToast, viewportMode]
+  );
+
+  const handleSelectVreId = useCallback(
+    (vreId: string) => {
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
+      } else {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        if (el) {
+          setSelectedNode(inspectElementFallback(el));
+        }
+      }
+    },
+    [bridgeConnected, inspectElementFallback, postToBridge]
+  );
+
+  const handleMoveOffset = useCallback(
+    (tx: number, ty: number, transient = false) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      commitEdits((prev) => {
+        const updated = upsertSessionStyle(
+          prev,
+          node,
+          'transform',
+          tx === 0 && ty === 0 ? '' : `translate(${tx}px, ${ty}px)`,
+          viewportMode,
+          snapToScale
+        );
+        return updated.map((e) =>
+          e.vreId === node.vreId
+            ? { ...e, layoutReorder: { mode: 'transform', translateX: tx, translateY: ty } }
+            : e
+        );
+      }, transient);
+    },
+    [commitEdits, snapToScale, viewportMode]
+  );
+
+  const handleFlexReorder = useCallback(
+    (reorder: LayoutReorder, orderCss: string) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      commitEdits((prev) => {
+        const updated = upsertSessionStyle(prev, node, 'order', orderCss, viewportMode, snapToScale);
+        return updated.map((e) => (e.vreId === node.vreId ? { ...e, layoutReorder: reorder } : e));
+      });
+    },
+    [commitEdits, snapToScale, viewportMode]
+  );
+
+  const handleResize = useCallback(
+    (width: string, height: string, transient = false) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      commitEdits((prev) => {
+        let next = upsertSessionStyle(prev, node, 'width', width, viewportMode, snapToScale);
+        next = upsertSessionStyle(next, node, 'height', height, viewportMode, snapToScale);
+        return next;
+      }, transient);
+    },
+    [commitEdits, snapToScale, viewportMode]
+  );
+
+  const handleDeleteSelected = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    commitEdits((prev) => {
+      const idx = prev.findIndex((e) => e.vreId === node.vreId);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = { ...next[idx], enabled: true, deleted: true, updatedAt: Date.now() };
+        return next;
+      }
+      return [
+        ...prev,
+        {
+          id: `session_${node.vreId}_${Date.now()}`,
+          vreId: node.vreId,
+          enabled: true,
+          deleted: true,
+          viewportContext: viewportMode,
+          target: {
+            component_name: node.componentName,
+            source_file: node.sourceLocation?.fileName ?? null,
+            source_line: node.sourceLocation?.lineNumber ?? null,
+            fallback_selector: node.fallbackSelector,
+            props_context: node.propsSnapshot,
+          },
+          userIntentNote: '',
+          styleDeltas: [],
+          layoutReorder: null,
+          motionSpec: null,
+          overrides: { display: 'none' },
+          baselineBox: node.computedBox,
+          updatedAt: Date.now(),
+        },
+      ];
+    });
+    setSelectedNode(null);
+    onToast(`Hidden <${node.componentName} />`);
+  }, [commitEdits, onToast, viewportMode]);
+
+  const handleAnalyzePage = useCallback(
+    (intent: 'analyze' | 'remove-slop' | 'relayout' = 'analyze') => {
+      setAnalyzingLayout(true);
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON' });
+      }
+      window.setTimeout(() => {
+        const els = Array.from(document.querySelectorAll<HTMLElement>('section, article, nav, main, [data-vre-id]'))
+          .filter((el) => !el.closest('#visual-react-editor-root') && !el.closest('[data-morph-ignore="true"]'))
+          .slice(0, 18);
+        const skeleton: PageSkeleton = pageSkeleton ?? {
+          url: window.location.href,
+          viewport: { width: window.innerWidth, height: window.innerHeight },
+          h1BodyRatio: 2.4,
+          overflowCount: overflows.length,
+          nodes: els.map((el, i) => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            const vreId = el.getAttribute('data-vre-id') || `vre-skel-${i + 1}`;
+            el.setAttribute('data-vre-id', vreId);
+            return {
+              vreId,
+              tag: el.tagName.toLowerCase(),
+              componentName: el.tagName.toLowerCase() === 'section' ? 'Section' : 'Container',
+              display: cs.display,
+              childCount: el.children.length,
+              fontSize: cs.fontSize,
+              rect: { top: r.top, left: r.left, width: r.width, height: r.height },
+            };
+          }),
+        };
+        setPageSkeleton(skeleton);
+        setLayoutProposals(
+          generateLocalProposals(skeleton, intent === 'remove-slop' ? 'remove-slop' : 'relayout', tasteProfile)
+        );
+        setAnalyzingLayout(false);
+      }, 220);
+    },
+    [bridgeConnected, overflows.length, pageSkeleton, postToBridge, tasteProfile]
+  );
+
+  const handleUndo = useCallback(() => {
+    const res = popUndo();
+    if (res) onToast('Undid Studio change');
+  }, [onToast, popUndo]);
+
+  const handleRedo = useCallback(() => {
+    const res = popRedo();
+    if (res) onToast('Redid Studio change');
+  }, [onToast, popRedo]);
+
+  useShortcuts({
+    active,
+    minimized,
+    showCommandPalette,
+    showExport,
+    showTimeline,
+    hasContextMenu: Boolean(contextMenu),
+    selectedNode,
+    activeEdit,
+    postToBridge,
+    onToggleMinimized: () => setMinimized((m) => !m),
+    onToggleCommandPalette: () => setShowCommandPalette((p) => !p),
+    onCloseCommandPalette: () => setShowCommandPalette(false),
+    onCloseContextMenu: () => setContextMenu(null),
+    onCloseExport: () => setShowExport(false),
+    onCloseTimeline: () => setShowTimeline(false),
+    onDeselect: () => setSelectedNode(null),
+    onToggleExport: () => setShowExport((e) => !e),
+    onToggleTimeline: () => setShowTimeline((t) => !t),
+    onToggleLayers: () => setShowLayers((l) => !l),
+    onToggleWireframe: () => setWireframe((w) => !w),
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onDeleteSelected: handleDeleteSelected,
+    onMoveOffset: (x, y) => handleMoveOffset(x, y, false),
+    onSetTool: setActiveTool,
+    onToggleDevMode: () => setStudioMode((m) => (m === 'dev' ? 'design' : 'dev')),
+    onToggleSketch: () => setSketchMode((s) => !s),
+    onToast,
+  });
+
+  if (!active) return null;
+
+  const allPins = edits.flatMap((ed) => {
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${ed.vreId}"]`);
+    if (!el || !ed.comments?.length) return [];
+    const r = el.getBoundingClientRect();
+    return ed.comments.map((c, idx) => ({
+      vreId: ed.vreId,
+      pinNumber: c.pinNumber ?? idx + 1,
+      text: c.text,
+      top: r.top + 6,
+      left: r.left + 6 + idx * 18,
+    }));
+  });
+
+  return (
+    <div data-morph-ignore="true">
+      {!minimized && (
+        <CanvasOverlay
+          studioMode={studioMode}
+          hoveredNode={hoveredNode}
+          selectedNode={selectedNode}
+          comments={activeEdit?.comments ?? []}
+          zIndices={zIndices}
+          overflows={overflows}
+          allPins={allPins}
+          hasTailwindDeltas={Boolean(activeEdit?.styleDeltas.length)}
+          openCommentTrigger={openCommentTrigger}
+          showTimeline={showTimeline}
+          motionKeyframes={activeEdit?.motionSpec?.keyframes ?? []}
+          onSelectBreadcrumb={handleSelectVreId}
+          onResize={handleResize}
+          onMoveOffset={handleMoveOffset}
+          onFlexReorder={handleFlexReorder}
+          onStartInlineEdit={() => {
+            if (!selectedNode) return;
+            if (bridgeConnected) {
+              postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: selectedNode.vreId, mode: 'cursor' });
+            } else {
+              const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+              if (el) {
+                el.contentEditable = 'true';
+                el.focus();
+              }
+            }
+          }}
+          onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
+          onCopyTailwind={() => {
+            const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
+            if (cls) onCopyText(cls, 'Copied Tailwind deltas');
+          }}
+          onDeleteSelected={handleDeleteSelected}
+          onGestureStart={pushGestureSnapshot}
+        />
+      )}
+
+      <SketchLayer
+        active={!minimized && sketchMode}
+        strokes={sketches}
+        onAddStroke={(s) => setSketches((prev) => [...prev, s])}
+      />
+
+      {!minimized && (
+        <InspectorDock
+          studioMode={studioMode}
+          onChangeStudioMode={setStudioMode}
+          selectedNode={selectedNode}
+          activeEdit={activeEdit}
+          edits={edits}
+          designTokens={designTokens}
+          dockSide={dockSide}
+          compactMode={compactMode}
+          pushCanvas={pushCanvas}
+          snapToScale={snapToScale}
+          zIndexMap={zIndexMap}
+          overflowAudit={overflowAudit}
+          renderFlash={renderFlash}
+          sketchMode={sketchMode}
+          runtimeErrors={runtimeErrors}
+          onTogglePushCanvas={() => setPushCanvas((p) => !p)}
+          onToggleZIndexMap={() => setZIndexMap((z) => !z)}
+          onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
+          onToggleRenderFlash={() => setRenderFlash((r) => !r)}
+          onExtractAsset={() => {
+            if (!selectedNode) return;
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+            const svg = el?.tagName.toLowerCase() === 'svg' ? el : el?.querySelector('svg');
+            if (svg) onCopyText(svg.outerHTML, 'Copied inline <svg>');
+            else onToast('No SVG found inside selection');
+          }}
+          onCopyText={(label, txt) => onCopyText(txt, `Copied ${label}`)}
+          onToggleSketchMode={() => setSketchMode((s) => !s)}
+          onClearSketches={() => setSketches([])}
+          onAddCategorizedComment={handleAddCategorizedComment}
+          onRemoveAnyComment={(vreId, commentId) => {
+            commitEdits((prev) =>
+              prev.map((ed) =>
+                ed.vreId === vreId
+                  ? { ...ed, comments: (ed.comments ?? []).filter((c) => c.id !== commentId) }
+                  : ed
+              )
+            );
+          }}
+          onCopyMarkdownBundle={() => {
+            const md = buildStudioCommentsMarkdown(edits, window.location.href);
+            onCopyText(md, 'Copied Markdown review bundle');
+          }}
+          pageSkeleton={pageSkeleton}
+          layoutProposals={layoutProposals}
+          activeProposalId={activeProposalId}
+          analyzingLayout={analyzingLayout}
+          tasteProfile={tasteProfile}
+          onChangeTaste={setTasteProfile}
+          onAnalyzePage={handleAnalyzePage}
+          onPreviewProposal={(p) => {
+            setActiveProposalId(p.id);
+            onSyncOverrideRules(p.livePreviewPatches);
+            onToast(`Previewing "${p.title}"`);
+          }}
+          onResetProposalPreview={() => {
+            setActiveProposalId(null);
+            onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+          }}
+          onApplyProposal={(p) => {
+            setActiveProposalId(p.id);
+            const merged = convertOverridesToEditSessions(
+              p.livePreviewPatches,
+              (id) => {
+                const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+                return el ? inspectElementFallback(el) : null;
+              },
+              edits,
+              viewportMode,
+              snapToScale
+            );
+            commitEdits(() => merged);
+            onToast(`Committed "${p.title}" to Edit Queue`);
+          }}
+          onOpenExport={() => setShowExport(true)}
+          onSwitchToLens={onSwitchToLens}
+          onChangeDockSide={setDockSide}
+          onStyleChange={(prop, val) => handleStyleChange(prop, val, false)}
+          onLoadFont={(family) => postToBridge({ source: 'morph-content-script', type: 'LOAD_FONT', fontFamily: family })}
+          onTextChange={handleTextChange}
+          onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
+          onRemoveComment={(cid) => {
+            if (!selectedNode) return;
+            commitEdits((prev) =>
+              prev.map((ed) =>
+                ed.vreId === selectedNode.vreId
+                  ? { ...ed, comments: (ed.comments ?? []).filter((c) => c.id !== cid) }
+                  : ed
+              )
+            );
+          }}
+          onStartInlineEdit={() => {
+            if (!selectedNode) return;
+            postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: selectedNode.vreId, mode: 'cursor' });
+          }}
+          onSelectParent={() => {
+            if (!selectedNode || selectedNode.hierarchy.length < 2) return;
+            const parent = selectedNode.hierarchy[selectedNode.hierarchy.length - 2];
+            handleSelectVreId(parent.vreId);
+          }}
+          onOpenMotion={() => setShowTimeline(true)}
+          onCopyTailwind={() => {
+            const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
+            if (cls) onCopyText(cls, 'Copied Tailwind deltas');
+          }}
+          onResetSelected={() => {
+            if (!selectedNode) return;
+            commitEdits((prev) => prev.filter((e) => e.vreId !== selectedNode.vreId));
+            onToast('Reset component overrides');
+          }}
+          onDeleteSelected={handleDeleteSelected}
+          onNoteChange={(note) => {
+            if (!selectedNode) return;
+            commitEdits((prev) => {
+              const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
+              if (idx >= 0) {
+                const next = prev.slice();
+                next[idx] = { ...next[idx], userIntentNote: note, updatedAt: Date.now() };
+                return next;
+              }
+              return [
+                ...prev,
+                {
+                  id: `session_${selectedNode.vreId}_${Date.now()}`,
+                  vreId: selectedNode.vreId,
+                  enabled: true,
+                  viewportContext: viewportMode,
+                  target: {
+                    component_name: selectedNode.componentName,
+                    source_file: selectedNode.sourceLocation?.fileName ?? null,
+                    source_line: selectedNode.sourceLocation?.lineNumber ?? null,
+                    fallback_selector: selectedNode.fallbackSelector,
+                    props_context: selectedNode.propsSnapshot,
+                  },
+                  userIntentNote: note,
+                  styleDeltas: [],
+                  layoutReorder: null,
+                  motionSpec: null,
+                  overrides: {},
+                  baselineBox: selectedNode.computedBox,
+                  updatedAt: Date.now(),
+                },
+              ];
+            });
+          }}
+          onToggleEditEnabled={(id) =>
+            commitEdits((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)))
+          }
+          onRemoveEdit={(id) => commitEdits((prev) => prev.filter((e) => e.id !== id))}
+          onClearAllEdits={() => {
+            commitEdits(() => []);
+            onSyncOverrideRules([]);
+            onToast('Cleared all Studio edits');
+          }}
+          onSelectEdit={handleSelectVreId}
+        />
+      )}
+
+      {!minimized && showLayers && (
+        <LayersDrawer
+          selectedNode={selectedNode}
+          edits={edits}
+          onSelectVreId={handleSelectVreId}
+          onClose={() => setShowLayers(false)}
+        />
+      )}
+
+      {!minimized && showTimeline && selectedNode && (
+        <KeyframeDrawer
+          componentName={selectedNode.componentName}
+          dockSide={dockSide}
+          showLayers={showLayers}
+          compactMode={compactMode}
+          motionSpec={activeEdit?.motionSpec ?? null}
+          playhead={playhead}
+          isRecording={isRecording}
+          liveScrollPreview={liveScrollPreview}
+          onPlayheadChange={setPlayhead}
+          onToggleRecord={() => setIsRecording((r) => !r)}
+          onToggleLiveScroll={() => setLiveScrollPreview((s) => !s)}
+          onSetPointerEffect={(effect: PointerEffect) => {
+            postToBridge({ source: 'morph-content-script', type: 'SET_POINTER_EFFECT', vreId: selectedNode.vreId, effect });
+          }}
+          onPreviewStagger={(stagger: StaggerConfig, spec: MotionSpec) => {
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'PREVIEW_STAGGER',
+              vreId: selectedNode.vreId,
+              delayMs: stagger.delayMs,
+              direction: stagger.direction,
+              keyframes: spec.keyframes,
+              duration: spec.duration_ms,
+              easing: spec.easing,
+            });
+          }}
+          onChange={(spec: MotionSpec) => {
+            commitEdits((prev) => {
+              const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
+              if (idx >= 0) {
+                const next = prev.slice();
+                next[idx] = { ...next[idx], enabled: true, motionSpec: spec, updatedAt: Date.now() };
+                return next;
+              }
+              return [
+                ...prev,
+                {
+                  id: `session_${selectedNode.vreId}_${Date.now()}`,
+                  vreId: selectedNode.vreId,
+                  enabled: true,
+                  viewportContext: viewportMode,
+                  target: {
+                    component_name: selectedNode.componentName,
+                    source_file: selectedNode.sourceLocation?.fileName ?? null,
+                    source_line: selectedNode.sourceLocation?.lineNumber ?? null,
+                    fallback_selector: selectedNode.fallbackSelector,
+                    props_context: selectedNode.propsSnapshot,
+                  },
+                  userIntentNote: '',
+                  styleDeltas: [],
+                  layoutReorder: null,
+                  motionSpec: spec,
+                  overrides: {},
+                  baselineBox: selectedNode.computedBox,
+                  updatedAt: Date.now(),
+                },
+              ];
+            });
+          }}
+          onPreview={(spec: MotionSpec) => {
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+            if (bridgeConnected) {
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'PREVIEW_ANIMATION',
+                vreId: selectedNode.vreId,
+                keyframes: spec.keyframes,
+                duration: spec.duration_ms,
+                delay: spec.delay_ms,
+                easing: spec.easing,
+              });
+            } else if (el && spec.keyframes.length >= 2) {
+              el.animate(
+                spec.keyframes.map((k: KeyframeStop) => ({
+                  offset: k.offset,
+                  transform: `translate(${k.translateX}px, ${k.translateY}px) scale(${k.scale}) rotate(${k.rotate}deg)`,
+                  opacity: k.opacity,
+                })),
+                { duration: spec.duration_ms, delay: spec.delay_ms, easing: spec.easing }
+              );
+            }
+          }}
+          onScrub={(spec: MotionSpec, progress: number | null) => {
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'SCRUB_ANIMATION',
+              vreId: selectedNode.vreId,
+              keyframes: spec.keyframes,
+              easing: spec.easing,
+              progress,
+            });
+          }}
+          onClose={() => setShowTimeline(false)}
+        />
+      )}
+
+      {!minimized && (
+        <BottomToolbar
+          theme={theme}
+          compactMode={compactMode}
+          activeTool={activeTool}
+          commentPinMode={commentPinMode}
+          wireframe={wireframe}
+          showLayers={showLayers}
+          viewportMode={viewportMode}
+          compareActive={compareActive}
+          snapToScale={snapToScale}
+          showTimeline={showTimeline}
+          hasSelection={Boolean(selectedNode)}
+          activeCount={edits.filter((e) => e.enabled).length}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onSelectTool={setActiveTool}
+          onPinComment={() => {
+            setCommentPinMode((m) => !m);
+            onToast(commentPinMode ? 'Comment Pin off' : 'Click any element to pin comment');
+          }}
+          onToggleTimeline={() => {
+            if (!selectedNode) {
+              onToast('Select an element first to animate');
+              return;
+            }
+            setShowTimeline((t) => !t);
+          }}
+          onSetCompare={onSetCompare}
+          onCycleViewport={() => {
+            const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
+            onSetViewportMode(next);
+          }}
+          onOpenExport={() => setShowExport(true)}
+          onToggleWireframe={() => setWireframe((w) => !w)}
+          onToggleLayers={() => setShowLayers((l) => !l)}
+          onToggleSnap={() => setSnapToScale((s) => !s)}
+          onToggleTheme={onToggleTheme}
+          onToggleCompact={() => setCompactMode((c) => !c)}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onMinimize={() => setMinimized(true)}
+          onCloseEditor={onCloseWorkspace}
+        />
+      )}
+
+      {minimized && (
+        <EdgeLauncher
+          side={edgeSide}
+          theme={theme}
+          editCount={edits.filter((e) => e.enabled).length}
+          onExpand={() => setMinimized(false)}
+          onQuickExport={() => setShowExport(true)}
+          onToggleTheme={onToggleTheme}
+          onRevertAll={() => {
+            commitEdits(() => []);
+            onSyncOverrideRules([]);
+            onToast('Reverted all live edits');
+          }}
+          onChangeSide={setEdgeSide}
+        />
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          node={contextMenu.node}
+          hasEdits={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId))}
+          hasDeltas={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId)?.styleDeltas.length)}
+          hasSavedVibe={Boolean(savedVibe)}
+          onEditText={() => {
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${contextMenu.node.vreId}"]`);
+            if (bridgeConnected) {
+              postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: contextMenu.node.vreId, mode: 'cursor' });
+            } else if (el) {
+              el.contentEditable = 'true';
+              el.focus();
+            }
+          }}
+          onSelectParent={() => {
+            if (contextMenu.node.hierarchy.length >= 2) {
+              handleSelectVreId(contextMenu.node.hierarchy[contextMenu.node.hierarchy.length - 2].vreId);
+            }
+          }}
+          onOpenMotion={() => setShowTimeline(true)}
+          onDuplicate={() => postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: contextMenu.node.vreId })}
+          onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
+          onStealVibe={() => {
+            const box = contextMenu.node.computedBox;
+            setSavedVibe({
+              backgroundColor: box.backgroundColor,
+              color: box.color,
+              borderRadius: box.borderRadius,
+              borderColor: box.borderColor,
+              boxShadow: box.boxShadow,
+            });
+            onToast(`Stole style vibe from <${contextMenu.node.componentName} />`);
+          }}
+          onApplyVibe={() => {
+            if (!savedVibe) return;
+            commitEdits((prev) => {
+              let next = prev;
+              for (const [k, v] of Object.entries(savedVibe)) {
+                next = upsertSessionStyle(next, contextMenu.node, k, v, viewportMode, snapToScale);
+              }
+              return next;
+            });
+            onToast(`Applied vibe to <${contextMenu.node.componentName} />`);
+          }}
+          onCopyTailwindDeltas={() => {
+            const ed = edits.find((e) => e.vreId === contextMenu.node.vreId);
+            if (ed) onCopyText(ed.styleDeltas.map((d) => d.tailwindSuggestion).join(' '), 'Copied Tailwind deltas');
+          }}
+          onCopyComputedTailwind={() => onCopyText(extractComputedTailwind(contextMenu.node.computedBox, snapToScale), 'Copied computed Tailwind')}
+          onCopyDesignPrompt={() => onCopyText(buildGrabbedComponentSpec(contextMenu.node).aiPrompt, 'Copied AI component prompt')}
+          onCopySelector={() => onCopyText(contextMenu.node.fallbackSelector, 'Copied selector')}
+          onCopyComponentInfo={() => onCopyText(`<${contextMenu.node.componentName} /> (${contextMenu.node.fallbackSelector})`, 'Copied component info')}
+          onResetElement={() => commitEdits((prev) => prev.filter((e) => e.vreId !== contextMenu.node.vreId))}
+          onDeleteElement={handleDeleteSelected}
+          onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {showCommandPalette && (
+        <CommandPalette
+          theme={theme}
+          compactMode={compactMode}
+          wireframe={wireframe}
+          showLayers={showLayers}
+          viewportMode={viewportMode}
+          snapToScale={snapToScale}
+          dockSide={dockSide}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onToggleWireframe={() => setWireframe((w) => !w)}
+          onToggleLayers={() => setShowLayers((l) => !l)}
+          onSetViewport={onSetViewportMode}
+          onToggleSnap={() => setSnapToScale((s) => !s)}
+          onToggleTheme={onToggleTheme}
+          onToggleCompact={() => setCompactMode((c) => !c)}
+          onChangeDockSide={setDockSide}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onMinimize={() => setMinimized(true)}
+          onCloseEditor={onCloseWorkspace}
+          onClose={() => setShowCommandPalette(false)}
+        />
+      )}
+
+      {showExport && (
+        <ExportModal
+          edits={edits}
+          extraInstruction={buildTrainedAiInstruction(tasteProfile)}
+          onImportSession={(imported) => {
+            setEdits(imported);
+            onToast(`Imported ${imported.length} edit(s)`);
+          }}
+          onRevertAll={() => {
+            commitEdits(() => []);
+            onSyncOverrideRules([]);
+            onToast('Reverted all live overrides');
+          }}
+          onClose={() => setShowExport(false)}
+        />
+      )}
+
+      <AgentCanvasWidgets
+        agentStatus={agentStatus}
+        agentQuestion={agentQuestion}
+        agentVariants={agentVariants}
+        activeVariantId={activeVariantId}
+        onReplyQuestion={(requestId, answer) => {
+          chrome.runtime?.sendMessage?.({ type: 'USER_REPLY_TO_AGENT', requestId, answer });
+        }}
+        onPreviewVariant={(variant: AgentVariantOption) => {
+          setActiveVariantId(variant.id);
+          if (selectedNode) {
+            onSyncOverrideRules([{ vreId: selectedNode.vreId, styles: variant.styles }]);
+          }
+        }}
+        onAcceptVariant={(requestId, variant) => {
+          setActiveVariantId(variant.id);
+          chrome.runtime?.sendMessage?.({ type: 'USER_ACCEPT_VARIANT', requestId, variantId: variant.id, variant });
+        }}
+        onDismissVariants={(requestId) => {
+          chrome.runtime?.sendMessage?.({ type: 'USER_ACCEPT_VARIANT', requestId, variantId: null, variant: null });
+        }}
+      />
+    </div>
+  );
+};

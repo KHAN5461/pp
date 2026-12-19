@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Check, ChevronDown, Copy, Download, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
+import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 
 interface ExportModalProps {
@@ -42,6 +43,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }>({
     state: 'idle',
   });
+  const [mcpHealth, setMcpHealth] = useState<'checking' | 'online' | 'offline'>('offline');
+
+  const checkMcpHealth = () => {
+    if (!chrome.runtime?.id) return;
+    setMcpHealth('checking');
+    try {
+      chrome.runtime.sendMessage(
+        { type: 'CHECK_MCP_HEALTH', endpoint: 'http://127.0.0.1:4567/health' } satisfies ExtensionMessage,
+        (res?: { ok?: boolean }) => {
+          setMcpHealth(res?.ok ? 'online' : 'offline');
+        }
+      );
+    } catch {
+      setMcpHealth('offline');
+    }
+  };
+
+  useEffect(() => {
+    if (chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
+      checkMcpHealth();
+    }
+  }, []);
+
+  const responsiveSummary = compileResponsiveSummary(edits);
 
   const manifest = compileAgentJson(
     edits,
@@ -245,18 +270,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
+            aria-label="Close export modal"
+            className="rounded-md p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated px-4 py-2">
-          <div className="flex items-center gap-1 rounded-md bg-surface p-0.5">
+          <div className="flex items-center gap-0.5 rounded-lg bg-surface p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('json')}
-              className={`rounded px-2.5 py-1 text-[10px] font-medium ${
+              className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
                 viewMode === 'json' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
               }`}
             >
@@ -265,7 +291,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('patch')}
-              className={`flex items-center gap-1 rounded px-2.5 py-1 text-[10px] font-medium ${
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
                 viewMode === 'patch' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
               }`}
             >
@@ -275,8 +301,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('setup')}
-              className={`flex items-center gap-1 rounded px-2.5 py-1 text-[10px] font-medium ${
-                viewMode === 'setup' ? 'bg-figma-violet text-white' : 'text-ink-muted hover:text-ink'
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
+                viewMode === 'setup' ? 'bg-surface-input text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Terminal className="h-3 w-3" />
@@ -334,16 +360,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-surface-border bg-surface-elevated/60 px-4 py-1.5 text-[10px] text-ink-muted">
-          <span className="rounded bg-surface-input px-2 py-0.5 font-mono">
-            {manifest.page_context.breakpoint} · {manifest.page_context.viewport.width}×{manifest.page_context.viewport.height}
-          </span>
-          <span>
-            {manifest.edits.reduce((s, e) => s + e.style_deltas.length, 0)} style delta(s)
-          </span>
-          <span>· {manifest.edits.filter((e) => e.text_delta).length} text</span>
-          <span>· {manifest.edits.filter((e) => e.motion_spec).length} motion</span>
-          <span>· {manifest.edits.reduce((s, e) => s + (e.comments?.length ?? 0), 0)} comment(s)</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated/60 px-4 py-2 font-mono text-[10px] text-ink-muted tabular-nums">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-ink">
+              {manifest.page_context.breakpoint} · {manifest.page_context.viewport.width}×{manifest.page_context.viewport.height}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {manifest.edits.reduce((s, e) => s + e.style_deltas.length, 0)} style delta(s)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{manifest.edits.filter((e) => e.text_delta).length} text</span>
+            <span aria-hidden="true">·</span>
+            <span>{manifest.edits.filter((e) => e.motion_spec).length} motion</span>
+            {edits.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-sky-400">
+                  D:{responsiveSummary.desktop} T:{responsiveSummary.tablet} M:{responsiveSummary.mobile}
+                </span>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={checkMcpHealth}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition ${
+              mcpHealth === 'online'
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : mcpHealth === 'checking'
+                ? 'bg-blue-500/15 text-blue-400'
+                : 'bg-surface-input text-ink-muted hover:text-ink'
+            }`}
+            title="Ping local Morph MCP server on localhost:4567"
+          >
+            <Wifi className="h-2.5 w-2.5" />
+            <span>
+              {mcpHealth === 'online' ? 'MCP Online' : mcpHealth === 'checking' ? 'Pinging...' : 'MCP Offline · Ping'}
+            </span>
+          </button>
         </div>
 
         <div className="flex-1 overflow-auto bg-[#161616] p-4">
@@ -411,7 +466,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={handlePushHttp}
-                className="flex items-center gap-1.5 rounded-l-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
               >
                 <Send className="h-3.5 w-3.5" />
                 Push to MCP
@@ -419,6 +474,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((v) => !v)}
+                aria-label="More export options"
                 title="More export options"
                 className="flex items-center rounded-r-lg border-l border-white/20 bg-figma-blue px-2 py-1.5 text-white hover:bg-figma-blueHover"
               >

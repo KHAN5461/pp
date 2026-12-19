@@ -1,0 +1,288 @@
+import type {
+  EditSession,
+  FiberNodeInfo,
+  OverflowCulprit,
+  StyleDelta,
+  ZIndexBadge,
+} from '../types/editor';
+import { computeStyleDeltas, extractComputedTailwind } from './tailwindMapper';
+import { inferSemanticComponentName } from './domScanner';
+
+export interface LiveOverrideRule {
+  vreId: string;
+  styles: Record<string, string>;
+}
+
+/**
+ * Converts Visual Lens live override rules into structured EditSession records
+ * so edits created in Lens carry seamlessly into the full Editor Studio & ExportModal.
+ */
+export function convertOverridesToEditSessions(
+  rules: LiveOverrideRule[],
+  resolveNode: (vreId: string) => FiberNodeInfo | null,
+  existingSessions: EditSession[] = [],
+  viewportContext: 'full' | 'tablet' | 'mobile' = 'full',
+  snapToScale = true
+): EditSession[] {
+  const byVreId = new Map<string, EditSession>();
+  for (const s of existingSessions) {
+    byVreId.set(s.vreId, s);
+  }
+
+  for (const rule of rules) {
+    const cleanEntries = Object.entries(rule.styles).filter(([, v]) => v !== '');
+    if (cleanEntries.length === 0) continue;
+
+    const existing = byVreId.get(rule.vreId);
+    if (existing) {
+      const mergedOverrides = { ...existing.overrides, ...Object.fromEntries(cleanEntries) };
+      const styleDeltas = computeStyleDeltas(existing.baselineBox, mergedOverrides, snapToScale);
+      byVreId.set(rule.vreId, {
+        ...existing,
+        enabled: true,
+        overrides: mergedOverrides,
+        styleDeltas,
+        viewportContext: existing.viewportContext ?? viewportContext,
+        updatedAt: Date.now(),
+      });
+      continue;
+    }
+
+    const node = resolveNode(rule.vreId);
+    if (!node) continue;
+
+    const overrides = Object.fromEntries(cleanEntries);
+    const styleDeltas: StyleDelta[] = computeStyleDeltas(node.computedBox, overrides, snapToScale);
+    byVreId.set(rule.vreId, {
+      id: `session_${rule.vreId}_${Date.now()}`,
+      vreId: rule.vreId,
+      enabled: true,
+      viewportContext,
+      applyScope: 'single',
+      target: {
+        component_name: node.componentName,
+        source_file: node.sourceLocation?.fileName ?? null,
+        source_line: node.sourceLocation?.lineNumber ?? null,
+        fallback_selector: node.fallbackSelector,
+        props_context: node.propsSnapshot,
+      },
+      userIntentNote: '',
+      comments: [],
+      styleDeltas,
+      layoutReorder: null,
+      motionSpec: null,
+      overrides,
+      baselineBox: node.computedBox,
+      updatedAt: Date.now(),
+    });
+  }
+
+  return Array.from(byVreId.values());
+}
+
+/**
+ * Produces merged live CSS override rules from active Editor Studio sessions.
+ */
+export function buildOverrideRulesFromSessions(edits: EditSession[]): LiveOverrideRule[] {
+  const rules: LiveOverrideRule[] = [];
+  for (const ed of edits) {
+    if (!ed.enabled) continue;
+    const styles: Record<string, string> = { ...ed.overrides };
+    if (ed.deleted) {
+      styles.display = 'none';
+    }
+    if (ed.layoutReorder?.mode === 'transform') {
+      const tx = ed.layoutReorder.translateX ?? 0;
+      const ty = ed.layoutReorder.translateY ?? 0;
+      if (tx !== 0 || ty !== 0) {
+        styles.transform = `translate(${tx}px, ${ty}px)`;
+      }
+    }
+    if (Object.keys(styles).length > 0) {
+      rules.push({ vreId: ed.vreId, styles });
+    }
+  }
+  return rules;
+}
+
+/**
+ * Applies a single CSS property tweak to an EditSession or creates one from a selected FiberNodeInfo.
+ */
+export function upsertSessionStyle(
+  edits: EditSession[],
+  node: FiberNodeInfo,
+  property: string,
+  value: string,
+  viewportContext: 'full' | 'tablet' | 'mobile',
+  snapToScale: boolean
+): EditSession[] {
+  const idx = edits.findIndex((e) => e.vreId === node.vreId);
+  if (idx >= 0) {
+    const cur = edits[idx];
+    const nextOverrides = { ...cur.overrides };
+    if (value === '') {
+      delete nextOverrides[property];
+    } else {
+      nextOverrides[property] = value;
+    }
+    const nextDeltas = computeStyleDeltas(cur.baselineBox, nextOverrides, snapToScale);
+    const updated: EditSession = {
+      ...cur,
+      enabled: true,
+      viewportContext,
+      overrides: nextOverrides,
+      styleDeltas: nextDeltas,
+      updatedAt: Date.now(),
+    };
+    const next = edits.slice();
+    next[idx] = updated;
+    return next;
+  }
+
+  const overrides = value === '' ? {} : { [property]: value };
+  const styleDeltas = computeStyleDeltas(node.computedBox, overrides, snapToScale);
+  const created: EditSession = {
+    id: `session_${node.vreId}_${Date.now()}`,
+    vreId: node.vreId,
+    enabled: true,
+    viewportContext,
+    applyScope: 'single',
+    target: {
+      component_name: node.componentName,
+      source_file: node.sourceLocation?.fileName ?? null,
+      source_line: node.sourceLocation?.lineNumber ?? null,
+      fallback_selector: node.fallbackSelector,
+      props_context: node.propsSnapshot,
+    },
+    userIntentNote: '',
+    comments: [],
+    styleDeltas,
+    layoutReorder: null,
+    motionSpec: null,
+    overrides,
+    baselineBox: node.computedBox,
+    updatedAt: Date.now(),
+  };
+  return [...edits, created];
+}
+
+/**
+ * Isolated-world fallback scanner for Z-Index stacking contexts and horizontal overflow culprits
+ * when strict CSP prevents MAIN-world page-bridge.ts execution.
+ */
+export function scanLayoutDebugFallback(
+  getOrAssignVreId: (el: HTMLElement) => string
+): { zIndices: ZIndexBadge[]; overflows: OverflowCulprit[] } {
+  const zIndices: ZIndexBadge[] = [];
+  const overflows: OverflowCulprit[] = [];
+  if (typeof document === 'undefined') return { zIndices, overflows };
+
+  const vw = window.innerWidth;
+  const all = document.querySelectorAll<HTMLElement>('body *');
+  let inspected = 0;
+
+  for (let i = 0; i < all.length && inspected < 450; i++) {
+    const el = all[i];
+    if (el.id === 'visual-react-editor-root' || el.closest('#visual-react-editor-root')) continue;
+    if (el.closest('[data-morph-ignore="true"]')) continue;
+    inspected += 1;
+
+    const cs = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+
+    if (cs.zIndex !== 'auto' && cs.position !== 'static') {
+      const zNum = parseInt(cs.zIndex, 10);
+      if (!Number.isNaN(zNum) && zNum !== 0 && zIndices.length < 36) {
+        zIndices.push({
+          vreId: getOrAssignVreId(el),
+          zIndex: cs.zIndex,
+          rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+        });
+      }
+    }
+
+    const overflowX = Math.round(el.scrollWidth - el.clientWidth);
+    const clips = cs.overflowX === 'hidden' || cs.overflowX === 'clip';
+    if (!clips && (overflowX > 4 || rect.right > vw + 4) && overflows.length < 24) {
+      overflows.push({
+        vreId: getOrAssignVreId(el),
+        componentName: inferSemanticComponentName(el, null),
+        overflowX: Math.max(overflowX, Math.round(rect.right - vw)),
+        rect: { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+      });
+    }
+  }
+
+  return { zIndices, overflows };
+}
+
+/**
+ * Formats all Studio comments + Tailwind deltas into a clean Markdown review bundle.
+ */
+export function buildStudioCommentsMarkdown(edits: EditSession[], pageUrl: string): string {
+  const withComments = edits.filter((e) => (e.comments?.length ?? 0) > 0 || e.userIntentNote.trim() !== '');
+  const lines: string[] = [
+    `# Morph Review & Annotation Bundle`,
+    `URL: ${pageUrl}`,
+    `Edited Components: ${edits.filter((e) => e.enabled).length}`,
+    '',
+  ];
+
+  if (withComments.length === 0) {
+    lines.push('_No pinned comments or intent notes yet._');
+    return lines.join('\n');
+  }
+
+  for (const ed of withComments) {
+    lines.push(`## <${ed.target.component_name} /> (\`${ed.target.fallback_selector}\`)`);
+    if (ed.userIntentNote.trim()) {
+      lines.push(`- **Intent**: ${ed.userIntentNote.trim()}`);
+    }
+    if (ed.styleDeltas.length > 0) {
+      lines.push(`- **Tailwind**: \`${ed.styleDeltas.map((d) => d.tailwindSuggestion).join(' ')}\``);
+    }
+    for (const c of ed.comments ?? []) {
+      lines.push(`- **#${c.pinNumber ?? '?'} [${c.category ?? 'Polish'}]**: ${c.text}`);
+    }
+    lines.push('');
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Summarizes responsive edits grouped by desktop / tablet / mobile breakpoint.
+ */
+export function compileResponsiveSummary(edits: EditSession[]): {
+  desktop: number;
+  tablet: number;
+  mobile: number;
+  tailwindClasses: string[];
+} {
+  let desktop = 0;
+  let tablet = 0;
+  let mobile = 0;
+  const classes: string[] = [];
+
+  for (const ed of edits) {
+    if (!ed.enabled) continue;
+    const ctx = ed.viewportContext ?? 'full';
+    if (ctx === 'tablet') tablet += 1;
+    else if (ctx === 'mobile') mobile += 1;
+    else desktop += 1;
+
+    const prefix = ctx === 'tablet' ? 'md:' : ctx === 'mobile' ? 'max-sm:' : '';
+    for (const d of ed.styleDeltas) {
+      if (d.tailwindSuggestion) {
+        classes.push(`${prefix}${d.tailwindSuggestion}`);
+      }
+    }
+    if (classes.length === 0) {
+      const baseTw = extractComputedTailwind(ed.baselineBox, true);
+      if (baseTw) classes.push(baseTw);
+    }
+  }
+
+  return { desktop, tablet, mobile, tailwindClasses: Array.from(new Set(classes)) };
+}
