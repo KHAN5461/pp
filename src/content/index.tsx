@@ -360,6 +360,7 @@ const EditorApp: React.FC = () => {
   const [activeThemeRemixId, setActiveThemeRemixId] = useState<string | null>(null);
   const [activeVisionFilterId, setActiveVisionFilterId] = useState<VisionFilterOption['id']>('none');
   const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
+  const [emulationMode, setEmulationMode] = useState<'css' | 'debugger'>('css');
   const [overrideStack, setOverrideStack] = useState<
     UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
   >(() => createUndoStack([]));
@@ -632,11 +633,36 @@ const EditorApp: React.FC = () => {
 
   useEffect(() => {
     const width = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
+    if (emulationMode === 'debugger' && width !== null) {
+      applyViewportDirect(null);
+      postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width: null });
+      safeSendMessage(
+        {
+          type: 'SET_DEVICE_VIEWPORT',
+          width,
+          height: viewportMode === 'mobile' ? 844 : 1024,
+          mobile: viewportMode === 'mobile',
+        },
+        (res?: { ok?: boolean }) => {
+          if (!res?.ok) {
+            setEmulationMode('css');
+            postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
+            if (!bridgeConnectedRef.current) {
+              applyViewportDirect(width);
+            }
+            showToast('True Emulation unavailable — using CSS Frame');
+          }
+        }
+      );
+      return;
+    }
+
+    safeSendMessage({ type: 'SET_DEVICE_VIEWPORT', width: null });
     postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
     if (!bridgeConnectedRef.current) {
       applyViewportDirect(width);
     }
-  }, [viewportMode]);
+  }, [viewportMode, emulationMode]);
 
   // Isolated-world Target Lens fallback listener for strict-CSP sites where MAIN bridge couldn't inject
   useEffect(() => {
@@ -1267,6 +1293,7 @@ const EditorApp: React.FC = () => {
           initialNode={grabbedNode}
           initialOverrideRules={previewOverrides}
           viewportMode={viewportMode}
+          emulationMode={emulationMode}
           compareActive={compareOriginal}
           initialMode={studioInitialMode}
           openExportTrigger={studioExportTrigger}
@@ -1274,6 +1301,13 @@ const EditorApp: React.FC = () => {
           postToBridge={postToBridge}
           onSyncOverrideRules={handleSyncStudioOverrides}
           onSetViewportMode={setViewportMode}
+          onToggleEmulationMode={() => {
+            setEmulationMode((m) => {
+              const next = m === 'css' ? 'debugger' : 'css';
+              showToast(next === 'debugger' ? 'True Emulation enabled (chrome.debugger)' : 'CSS Frame enabled (no infobar)');
+              return next;
+            });
+          }}
           onSetCompare={setCompareOriginal}
           onToggleTheme={handleToggleTheme}
           onCopyText={handleCopyText}
@@ -1330,8 +1364,21 @@ const EditorApp: React.FC = () => {
                     ? 'Motion Flow Live Preview'
                     : activePreviewTitle
                     ? `Live Preview: ${activePreviewTitle}`
-                    : `Viewport: ${viewportMode === 'tablet' ? '768px' : '390px'}`}
+                    : `Viewport: ${viewportMode === 'tablet' ? '768px' : '390px'} (${emulationMode === 'debugger' ? 'Emulated' : 'CSS Frame'})`}
                 </span>
+                {emulationMode === 'debugger' && viewportMode !== 'full' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEmulationMode('css');
+                      safeSendMessage({ type: 'SET_DEVICE_VIEWPORT', width: null });
+                      showToast('Detached debugger — switched to CSS Frame');
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 whitespace-nowrap hover:bg-amber-500/25"
+                  >
+                    Detach
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

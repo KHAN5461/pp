@@ -63,6 +63,7 @@ interface StudioWorkspaceProps {
   initialNode: FiberNodeInfo | null;
   initialOverrideRules: LiveOverrideRule[];
   viewportMode: 'full' | 'tablet' | 'mobile';
+  emulationMode?: 'css' | 'debugger';
   compareActive: boolean;
   initialMode?: StudioMode;
   openExportTrigger?: number;
@@ -70,6 +71,7 @@ interface StudioWorkspaceProps {
   postToBridge: (msg: ContentToPageMessage) => void;
   onSyncOverrideRules: (rules: LiveOverrideRule[]) => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
+  onToggleEmulationMode?: () => void;
   onSetCompare: (active: boolean) => void;
   onToggleTheme: () => void;
   onCopyText: (text: string, label: string) => void;
@@ -86,6 +88,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialNode,
   initialOverrideRules,
   viewportMode,
+  emulationMode = 'css',
   compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
@@ -93,6 +96,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   postToBridge,
   onSyncOverrideRules,
   onSetViewportMode,
+  onToggleEmulationMode,
   onSetCompare,
   onToggleTheme,
   onCopyText,
@@ -973,6 +977,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           zIndices={zIndices}
           overflows={overflows}
           allPins={allPins}
+          editedVreIds={edits.filter((e) => e.enabled).map((e) => e.vreId)}
           hasTailwindDeltas={Boolean(activeEdit?.styleDeltas.length)}
           openCommentTrigger={openCommentTrigger}
           showTimeline={showTimeline}
@@ -1285,6 +1290,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           wireframe={wireframe}
           showLayers={showLayers}
           viewportMode={viewportMode}
+          emulationMode={emulationMode}
           compareActive={compareActive}
           snapToScale={snapToScale}
           showTimeline={showTimeline}
@@ -1311,6 +1317,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
             onSetViewportMode(next);
           }}
+          onToggleEmulationMode={onToggleEmulationMode}
           onOpenExport={() => setShowExport(true)}
           onToggleWireframe={() => setWireframe((w) => !w)}
           onToggleLayers={() => setShowLayers((l) => !l)}

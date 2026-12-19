@@ -34,6 +34,7 @@ interface BottomToolbarProps {
   wireframe: boolean;
   showLayers: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
+  emulationMode?: 'css' | 'debugger';
   compareActive: boolean;
   snapToScale: boolean;
   showTimeline: boolean;
@@ -48,6 +49,7 @@ interface BottomToolbarProps {
   onToggleTimeline: () => void;
   onSetCompare: (active: boolean) => void;
   onCycleViewport: () => void;
+  onToggleEmulationMode?: () => void;
   onOpenExport: () => void;
   onToggleWireframe: () => void;
   onToggleLayers: () => void;
@@ -68,6 +70,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   wireframe,
   showLayers,
   viewportMode,
+  emulationMode = 'css',
   compareActive,
   snapToScale,
   showTimeline,
@@ -82,6 +85,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   onToggleTimeline,
   onSetCompare,
   onCycleViewport,
+  onToggleEmulationMode,
   onOpenExport,
   onToggleWireframe,
   onToggleLayers,
@@ -407,6 +411,24 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
               </span>
               {snapToScale && <Check className="h-3 w-3 text-figma-blue" />}
             </button>
+
+            {onToggleEmulationMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleEmulationMode();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+                title="CSS Frame avoids Chrome's debugging infobar; True Emulation enables real media queries via chrome.debugger"
+              >
+                <span className="flex items-center gap-2">
+                  <Monitor className="h-3.5 w-3.5 text-ink-muted" />
+                  <span>{emulationMode === 'debugger' ? 'True Emulation' : 'CSS Frame'}</span>
+                </span>
+                {emulationMode === 'debugger' && <Check className="h-3 w-3 text-amber-400" />}
+              </button>
+            )}
 
             <div className="my-1 h-px bg-surface-border" />
 

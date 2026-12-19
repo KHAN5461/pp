@@ -678,6 +678,72 @@ import {
   getScanStageIndex,
 } from '../scanTiming';
 
+import { buildPlaywrightSpec } from '../playwrightExporter';
+
+describe('playwrightExporter', () => {
+  const localEdit: EditSession = {
+    id: 'pw_1',
+    vreId: 'vre-1',
+    enabled: true,
+    target: {
+      component_name: 'PricingCard',
+      source_file: 'src/components/PricingCard.tsx',
+      source_line: 34,
+      fallback_selector: 'main > section:nth-of-type(2) > div',
+      props_context: { tier: 'Pro' },
+    },
+    userIntentNote: '',
+    styleDeltas: [],
+    layoutReorder: null,
+    motionSpec: null,
+    overrides: {},
+    baselineBox: {
+      rect: { top: 0, left: 0, width: 320, height: 240, right: 320, bottom: 240 },
+      margin: { top: '0px', right: '0px', bottom: '0px', left: '0px' },
+      padding: { top: '24px', right: '24px', bottom: '24px', left: '24px' },
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'flex-start',
+      alignItems: 'stretch',
+      gap: '16px',
+      backgroundColor: 'rgb(255, 255, 255)',
+      color: 'rgb(15, 23, 42)',
+      borderRadius: '16px',
+      borderWidth: '1px',
+      borderColor: 'rgb(226, 232, 240)',
+      boxShadow: 'none',
+      opacity: '1',
+      fontSize: '16px',
+      fontWeight: '400',
+      lineHeight: '24px',
+      letterSpacing: '0px',
+      width: '320px',
+      height: '240px',
+      parentDisplay: 'grid',
+      parentFlexDirection: 'row',
+      siblingIndex: 0,
+      siblingCount: 3,
+    },
+    updatedAt: 1700000000000,
+  };
+
+  it('generates runnable responsive overflow and selector assertions', () => {
+    const spec = buildPlaywrightSpec('http://localhost:3000/pricing', [localEdit]);
+    expect(spec).toContain("import { test, expect } from '@playwright/test'");
+    expect(spec).toContain('width: 390, height: 844');
+    expect(spec).toContain('width: 1280, height: 800');
+    expect(spec).toContain('zero horizontal overflow');
+    expect(spec).toContain('<PricingCard /> should remain rendered');
+    expect(spec).toContain(localEdit.target.fallback_selector);
+  });
+
+  it('omits edited selector test block when there are no active edits', () => {
+    const spec = buildPlaywrightSpec('http://localhost:3000/', []);
+    expect(spec).toContain('primary heading is visible above the fold');
+    expect(spec).not.toContain('edited component targets stay visible');
+  });
+});
+
 describe('scanTiming', () => {
   it('syncs progress percentage monotonically across the 2.0s scanner.lottie cycle', () => {
     expect(SCAN_DURATION_MS).toBe(2000);

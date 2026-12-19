@@ -19,6 +19,7 @@ interface CanvasOverlayProps {
   zIndices?: ZIndexBadge[];
   overflows?: OverflowCulprit[];
   allPins?: Array<{ vreId: string; pinNumber: number; text: string; top: number; left: number }>;
+  editedVreIds?: string[];
   hasTailwindDeltas: boolean;
   openCommentTrigger?: number;
   showTimeline?: boolean;
@@ -67,6 +68,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   zIndices = [],
   overflows = [],
   allPins = [],
+  editedVreIds = [],
   hasTailwindDeltas,
   openCommentTrigger = 0,
   showTimeline = false,
@@ -86,6 +88,39 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
+  const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
+
+  useEffect(() => {
+    if (editedVreIds.length === 0) {
+      setEditedDots([]);
+      return;
+    }
+    let rafId = 0;
+    const measure = () => {
+      rafId = 0;
+      const next: Array<{ vreId: string; top: number; left: number }> = [];
+      for (const id of editedVreIds) {
+        if (selectedNode && id === selectedNode.vreId) continue;
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        next.push({ vreId: id, top: rect.top, left: rect.right });
+      }
+      setEditedDots(next);
+    };
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [editedVreIds.join('|'), selectedNode?.vreId]);
 
   useEffect(() => {
     if (openCommentTrigger > 0 && selectedNode) {
@@ -218,6 +253,16 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             +{ov.overflowX}px overflow
           </span>
         </div>
+      ))}
+
+      {/* On-Canvas Edited Dots (visible even when inspector is closed) */}
+      {editedDots.map((dot) => (
+        <div
+          key={`edited-${dot.vreId}`}
+          title="Edited in Morph"
+          style={{ top: Math.max(2, dot.top - 3), left: Math.max(2, dot.left - 3) }}
+          className="fixed h-1.5 w-1.5 rounded-full bg-emerald-400 ring-2 ring-emerald-950/60 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
+        />
       ))}
 
       {/* Numbered Annotate Mode Pins */}

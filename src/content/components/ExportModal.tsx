@@ -3,6 +3,7 @@ import { Camera, Check, ChevronDown, Copy, Download, FileCode2, RotateCcw, Send,
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
+import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
 import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
@@ -553,6 +554,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             >
               <Download className="h-3.5 w-3.5" />
               HTML Report
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const spec = buildPlaywrightSpec(window.location.href, edits);
+                const blob = new Blob([spec], { type: 'text/typescript;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'morph.spec.ts';
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              title="Download runnable Playwright regression spec (morph.spec.ts)"
+            >
+              <FileCode2 className="h-3.5 w-3.5" />
+              morph.spec.ts
             </button>
           </div>
 
