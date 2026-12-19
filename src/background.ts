@@ -86,6 +86,31 @@ async function isMcpServerReachable(wsUrl: string): Promise<boolean> {
   }
 }
 
+function safePostToStudioChannel(
+  tabId: number,
+  channel: StudioChannel,
+  message: ExtensionMessage
+): boolean {
+  if (studioChannels.get(tabId) !== channel) return false;
+  try {
+    channel.port.postMessage(message);
+    return true;
+  } catch {
+    if (channel.ws) {
+      try {
+        channel.ws.close();
+      } catch {
+        // Ignore close error
+      }
+      channel.ws = null;
+    }
+    if (studioChannels.get(tabId) === channel) {
+      studioChannels.delete(tabId);
+    }
+    return false;
+  }
+}
+
 async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string, token?: string) {
   const existing = studioChannels.get(tabId);
   if (existing?.ws) {
@@ -98,13 +123,11 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
   const channel = studioChannels.get(tabId);
   if (!channel) return;
   const reachable = await isMcpServerReachable(wsUrl);
+  // Tab/port may have disconnected or reconnected while awaiting /health
+  if (studioChannels.get(tabId) !== channel) return;
   if (!reachable) {
     channel.ws = null;
-    try {
-      channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false } satisfies ExtensionMessage);
-    } catch {
-      // Port already disconnected
-    }
+    safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false });
     return;
   }
   channel.pageKey = pageKey;
@@ -115,40 +138,53 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
     const ws = new WebSocket(url);
     channel.ws = ws;
     ws.onopen = () => {
-      ws.send(JSON.stringify({ type: 'REGISTER_STUDIO', pageKey }));
-      channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: true } satisfies ExtensionMessage);
+      if (studioChannels.get(tabId) !== channel || channel.ws !== ws) {
+        try {
+          ws.close();
+        } catch {
+          // Ignore close error
+        }
+        return;
+      }
+      try {
+        ws.send(JSON.stringify({ type: 'REGISTER_STUDIO', pageKey }));
+      } catch {
+        // Socket closed mid-open
+        return;
+      }
+      safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: true });
     };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data));
         if (msg.type === 'AGENT_STATUS') {
-          channel.port.postMessage({ type: 'AGENT_STATUS', payload: msg.payload } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'AGENT_STATUS', payload: msg.payload });
         } else if (msg.type === 'ASK_USER') {
-          channel.port.postMessage({
+          safePostToStudioChannel(tabId, channel, {
             type: 'AGENT_ASK_USER',
             payload: { requestId: msg.requestId, vreId: msg.vreId, question: msg.question, options: msg.options || [] },
-          } satisfies ExtensionMessage);
+          });
         } else if (msg.type === 'AGENT_VARIANTS') {
-          channel.port.postMessage({
+          safePostToStudioChannel(tabId, channel, {
             type: 'AGENT_PROPOSE_VARIANTS',
             payload: { requestId: msg.requestId, vreId: msg.vreId, prompt: msg.prompt, variants: msg.variants || [] },
-          } satisfies ExtensionMessage);
+          });
         } else if (msg.type === 'AGENT_HMR_CLEARED') {
-          channel.port.postMessage({ type: 'AGENT_HMR_CLEARED', pageKey: msg.pageKey } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'AGENT_HMR_CLEARED', pageKey: msg.pageKey });
         } else if (msg.type === 'INSPECT_ELEMENT') {
-          channel.port.postMessage({ type: 'INSPECT_LIVE_ELEMENT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'INSPECT_LIVE_ELEMENT_REQ', requestId: msg.requestId, vreId: msg.vreId });
         } else if (msg.type === 'CAPTURE_ELEMENT') {
-          channel.port.postMessage({ type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ', requestId: msg.requestId, vreId: msg.vreId } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'CAPTURE_ELEMENT_SNAPSHOT_REQ', requestId: msg.requestId, vreId: msg.vreId });
         } else if (msg.type === 'GET_PAGE_SKELETON') {
-          channel.port.postMessage({ type: 'GET_PAGE_SKELETON_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'GET_PAGE_SKELETON_REQ', requestId: msg.requestId });
         } else if (msg.type === 'GET_DESIGN_TOKENS') {
-          channel.port.postMessage({ type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId });
         } else if (msg.type === 'GET_RUNTIME_ERRORS') {
-          channel.port.postMessage({ type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId });
         } else if (msg.type === 'SYNC_TASTE_PROFILE') {
-          channel.port.postMessage({ type: 'SYNC_TASTE_PROFILE', profile: msg.profile } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'SYNC_TASTE_PROFILE', profile: msg.profile });
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
-          channel.port.postMessage({ type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] } satisfies ExtensionMessage);
+          safePostToStudioChannel(tabId, channel, { type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] });
         }
       } catch {
         // Ignore malformed frame
@@ -157,22 +193,14 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
     ws.onclose = () => {
       if (channel.ws === ws) {
         channel.ws = null;
-        try {
-          channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false } satisfies ExtensionMessage);
-        } catch {
-          // Port already disconnected
-        }
+        safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false });
       }
     };
     ws.onerror = () => {
-      try {
-        channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false, error: 'WS disconnected' } satisfies ExtensionMessage);
-      } catch {
-        // Port already disconnected
-      }
+      safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false, error: 'WS disconnected' });
     };
   } catch {
-    channel.port.postMessage({ type: 'WS_STUDIO_STATUS', connected: false, error: 'WS init failed' } satisfies ExtensionMessage);
+    safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false, error: 'WS init failed' });
   }
 }
 
