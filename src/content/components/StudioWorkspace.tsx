@@ -178,6 +178,55 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [active, initialNode]);
 
+  // Keep selected bounding box synced with live DOM during scroll & resize
+  useEffect(() => {
+    if (!active || !selectedNode?.vreId) return;
+    const vreId = selectedNode.vreId;
+    let rafId = 0;
+    const remeasure = () => {
+      rafId = 0;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setSelectedNode((prev) => {
+        if (!prev || prev.vreId !== vreId) return prev;
+        const old = prev.computedBox.rect;
+        if (
+          Math.abs(old.top - r.top) < 0.5 &&
+          Math.abs(old.left - r.left) < 0.5 &&
+          Math.abs(old.width - r.width) < 0.5 &&
+          Math.abs(old.height - r.height) < 0.5
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          computedBox: {
+            ...prev.computedBox,
+            rect: {
+              top: r.top,
+              left: r.left,
+              width: r.width,
+              height: r.height,
+              right: r.right,
+              bottom: r.bottom,
+            },
+          },
+        };
+      });
+    };
+    const schedule = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(remeasure);
+    };
+    window.addEventListener('scroll', schedule, { capture: true, passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [active, selectedNode?.vreId]);
+
   useEffect(() => {
     if (!active) return;
     const probe = () => {

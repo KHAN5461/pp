@@ -471,7 +471,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
           <Diamond className="h-3 w-3 shrink-0 fill-figma-violet text-figma-violet" />
           <span className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
-            {selectedNode ? selectedNode.componentName : 'Morph Studio'}
+            {selectedNode ? selectedNode.componentName : 'Morph'}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -483,7 +483,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               className="inline-flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-400 whitespace-nowrap transition hover:bg-blue-500/20"
             >
               <Sparkles className="h-2.5 w-2.5" />
-              <span>Visual Lens</span>
+              <span>Lens</span>
             </button>
           )}
           <button

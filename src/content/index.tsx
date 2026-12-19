@@ -418,15 +418,16 @@ const EditorApp: React.FC = () => {
   }, []);
 
   const syncScanToBackend = useCallback(
-    async (snap: VisualScanSnapshot) => {
-      const { deep, score } = persistScanSummary(snap);
+    async (snap: VisualScanSnapshot, deep: DeepScanReport, score: number) => {
       setDeepScanReport(deep);
       setScanScore(score);
       setScanSynced(false);
       setScanScoreDelta(null);
-      setScanProgress(90);
-      setScanStageIndex(2);
-      setRevealedCount(snap.regions.length);
+
+      // Standalone Web Sandbox has no local MCP server — avoid noisy ERR_CONNECTION_REFUSED
+      if (typeof chrome !== 'undefined' && chrome.runtime?.id === 'morph-web-studio') {
+        return `Local scan · Score ${score}/100`;
+      }
 
       let statusMsg = `Local scan · Score ${score}/100`;
       try {
@@ -477,7 +478,7 @@ const EditorApp: React.FC = () => {
       }
       return statusMsg;
     },
-    [persistScanSummary]
+    []
   );
 
   const clearScanTimers = useCallback(() => {
@@ -506,16 +507,22 @@ const EditorApp: React.FC = () => {
 
   const completeRealScan = useCallback(
     (snap: VisualScanSnapshot) => {
+      const { deep, score } = persistScanSummary(snap);
       setSnapshot(snap);
-      setScanProgress(75);
-      setScanStageIndex(1);
+      setDeepScanReport(deep);
+      setScanScore(score);
+      setScanProgress(92);
+      setScanStageIndex(2);
       setRevealedCount(snap.regions.length);
-      void syncScanToBackend(snap).then((statusMsg) => {
-        finishScanSequence();
-        showToast(statusMsg);
+      finishScanSequence();
+      showToast(`Scan complete · Score ${score}/100`);
+      void syncScanToBackend(snap, deep, score).then((statusMsg) => {
+        if (statusMsg.startsWith('Saved to MCP')) {
+          showToast(statusMsg);
+        }
       });
     },
-    [finishScanSequence, showToast, syncScanToBackend]
+    [finishScanSequence, persistScanSummary, showToast, syncScanToBackend]
   );
 
   const startVisualScan = useCallback(
