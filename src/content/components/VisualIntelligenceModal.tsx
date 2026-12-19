@@ -1,32 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Archive,
-  Check,
   CheckCircle2,
   ChevronRight,
   Code2,
   Copy,
   Download,
-  Eye,
   FileCode2,
   GitCompare,
   Images,
   LayoutGrid,
-  ListOrdered,
   ListTree,
   LocateFixed,
   Minus,
-  Monitor,
   Palette,
   Pipette,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
-  Smartphone,
   Sparkles,
-  Tablet,
   Target,
   Type,
   Undo2,
@@ -41,11 +34,7 @@ import type {
   VisualScanSnapshot,
 } from '../../types/editor';
 import {
-  THEME_REMIX_OPTIONS,
-  VISION_FILTERS,
-  buildAuditMarkdown,
   buildGrabbedComponentSpec,
-  buildLayoutCssPatch,
   generateIdeatedLayouts,
   generateMotionChoreography,
   hexToHslString,
@@ -56,6 +45,10 @@ import {
   type ThemeRemixOption,
   type VisionFilterOption,
 } from '../../utils/visualAnalyzer';
+import { AiLayoutTab } from './lens-tabs/AiLayoutTab';
+import { PageAuditTab } from './lens-tabs/PageAuditTab';
+import { MotionFlowTab } from './lens-tabs/MotionFlowTab';
+import { ThemeRemixTab } from './lens-tabs/ThemeRemixTab';
 import {
   DEFAULT_BRAND_BASELINE,
   analyzeTokenDrift,
@@ -121,39 +114,7 @@ const TABS: Array<{
   { id: 'theme-remix', label: 'Theme Remix', Icon: Palette },
 ];
 
-const LayoutDiagramSvg: React.FC<{ kind: IdeatedLayoutConcept['diagramKind'] }> = ({ kind }) => {
-  if (kind === 'bento') {
-    return (
-      <svg viewBox="0 0 180 78" className="h-16 w-full rounded-lg border border-surface-border bg-surface-elevated p-2" aria-hidden="true">
-        <rect x="6" y="6" width="76" height="66" rx="6" fill="rgba(37, 99, 235, 0.25)" stroke="#3b82f6" strokeWidth="1.5" />
-        <rect x="90" y="6" width="84" height="30" rx="5" fill="rgba(148, 163, 184, 0.16)" stroke="rgba(148, 163, 184, 0.35)" />
-        <rect x="90" y="42" width="40" height="30" rx="5" fill="rgba(148, 163, 184, 0.16)" stroke="rgba(148, 163, 184, 0.35)" />
-        <rect x="134" y="42" width="40" height="30" rx="5" fill="rgba(148, 163, 184, 0.16)" stroke="rgba(148, 163, 184, 0.35)" />
-      </svg>
-    );
-  }
-  if (kind === 'editorial') {
-    return (
-      <svg viewBox="0 0 180 78" className="h-16 w-full rounded-lg border border-surface-border bg-surface-elevated p-2" aria-hidden="true">
-        <rect x="6" y="6" width="168" height="18" rx="3" fill="rgba(148, 163, 184, 0.2)" />
-        <line x1="6" y1="31" x2="174" y2="31" stroke="rgba(148, 163, 184, 0.4)" />
-        <rect x="6" y="38" width="52" height="34" rx="3" fill="none" stroke="rgba(148, 163, 184, 0.45)" />
-        <rect x="64" y="38" width="52" height="34" rx="3" fill="none" stroke="rgba(148, 163, 184, 0.45)" />
-        <rect x="122" y="38" width="52" height="34" rx="3" fill="none" stroke="rgba(148, 163, 184, 0.45)" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 180 78" className="h-16 w-full rounded-lg border border-surface-border bg-surface-elevated p-2" aria-hidden="true">
-      <rect x="8" y="6" width="164" height="16" rx="4" fill="rgba(16, 185, 129, 0.22)" stroke="#10b981" />
-      <rect x="8" y="28" width="50" height="16" rx="4" fill="rgba(148, 163, 184, 0.18)" />
-      <rect x="65" y="28" width="50" height="16" rx="4" fill="rgba(148, 163, 184, 0.18)" />
-      <rect x="122" y="28" width="50" height="16" rx="4" fill="rgba(148, 163, 184, 0.18)" />
-      <rect x="8" y="50" width="79" height="22" rx="4" fill="rgba(148, 163, 184, 0.14)" stroke="rgba(148, 163, 184, 0.3)" />
-      <rect x="93" y="50" width="79" height="22" rx="4" fill="rgba(148, 163, 184, 0.14)" stroke="rgba(148, 163, 184, 0.3)" />
-    </svg>
-  );
-};
+
 
 export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = ({
   activeAction,
@@ -1091,268 +1052,33 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 
         {/* 3. AI LAYOUT PROPOSALS */}
         {activeAction === 'ai-layout' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-ink-muted">
-                Structural upgrades grounded in the active DOM. Test responsive frames, preview live, or copy CSS.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <div
-                  className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]"
-                  role="group"
-                  aria-label="Live viewport tester"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSetViewportMode('full')}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                      viewportMode === 'full' ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    <Monitor className="h-3 w-3" />
-                    <span>Full</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetViewportMode('tablet')}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                      viewportMode === 'tablet' ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    <Tablet className="h-3 w-3" />
-                    <span>768px</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetViewportMode('mobile')}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                      viewportMode === 'mobile' ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    <Smartphone className="h-3 w-3" />
-                    <span>390px</span>
-                  </button>
-                </div>
-
-                {(activePreviewId || viewportMode !== 'full') && (
-                  <button
-                    type="button"
-                    onClick={onClearPreview}
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300 whitespace-nowrap"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Restore Original</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {layoutConcepts.map((concept) => {
-                const isPreviewing = activePreviewId === concept.id;
-                return (
-                  <article
-                    key={concept.id}
-                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3 transition-colors ${
-                      isPreviewing
-                        ? 'border-blue-500 bg-blue-500/10'
-                        : 'border-surface-border bg-surface-elevated'
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <LayoutDiagramSvg kind={concept.diagramKind} />
-                      <div>
-                        <h3 className="text-[12px] font-semibold">{concept.title}</h3>
-                        <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">{concept.rationale}</p>
-                      </div>
-                      <ul className="space-y-1">
-                        {concept.keyImprovements.map((imp) => (
-                          <li key={imp} className="flex items-center gap-1.5 text-[10px] text-emerald-400">
-                            <Check className="h-3 w-3 shrink-0" />
-                            <span>{imp}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 border-t border-surface-border pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => (isPreviewing ? onClearPreview() : onPreviewLayout(concept))}
-                        className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
-                          isPreviewing
-                            ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                            : 'bg-blue-600 text-white hover:bg-blue-500'
-                        }`}
-                      >
-                        <Eye className="h-3.5 w-3.5 shrink-0" />
-                        <span>{isPreviewing ? 'Restore' : 'Preview Live'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onCopyText(buildLayoutCssPatch(concept), `Copied "${concept.title}" CSS`)}
-                        title="Copy layout CSS patch"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-surface-input text-sky-400 hover:bg-surface-hover"
-                      >
-                        <Code2 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onCopyText(concept.codeIntent, `Copied "${concept.title}" prompt`)}
-                        title="Copy layout AI prompt"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
+          <AiLayoutTab
+            layoutConcepts={layoutConcepts}
+            activePreviewId={activePreviewId}
+            viewportMode={viewportMode}
+            onSetViewportMode={onSetViewportMode}
+            onPreviewLayout={onPreviewLayout}
+            onClearPreview={onClearPreview}
+            onCopyText={onCopyText}
+          />
         )}
 
         {/* 4. PAGE AUDIT */}
         {activeAction === 'page-audit' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface-border bg-surface-elevated p-3">
-              <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
-                <span>
-                  <strong className="font-mono text-emerald-400">
-                    {snapshot.contrastPassCount}/{snapshot.contrastTotalCount}
-                  </strong>{' '}
-                  WCAG AA
-                </span>
-                <span>
-                  <strong className="font-mono text-sky-400">{snapshot.h1BodyRatio}×</strong> H1/Body
-                </span>
-                <span>
-                  <strong className="font-mono text-amber-400">{snapshot.overflowCount}</strong> Overflows
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {focusableCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={onToggleTabOrder}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      showTabOrder
-                        ? 'border-sky-500 bg-sky-500/20 text-sky-300'
-                        : 'border-surface-border bg-surface-input text-ink hover:bg-surface-hover'
-                    }`}
-                  >
-                    <ListOrdered className="h-3 w-3 text-sky-400" />
-                    <span>Tab Order ({focusableCount})</span>
-                  </button>
-                )}
-                {unfixedAutoIssues.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onFixAllAuditIssues(snapshot.auditIssues)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
-                  >
-                    <Wand2 className="h-3 w-3" />
-                    <span>Fix All ({unfixedAutoIssues.length})</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onCopyText(buildAuditMarkdown(snapshot), 'Copied Page Audit Report')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
-                >
-                  <Copy className="h-3 w-3" />
-                  <span>Copy Report</span>
-                </button>
-              </div>
-            </div>
-
-            {snapshot.auditIssues.length === 0 ? (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-5 text-center">
-                <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-400" />
-                <p className="mt-2 text-[12px] font-semibold">All automated contrast, overflow, and tap-target checks passed.</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {snapshot.auditIssues.map((issue, idx) => {
-                  const isFixed = appliedFixIds.includes(issue.id);
-                  const isSelected = activeAuditIssueId === issue.id;
-                  return (
-                    <div
-                      key={issue.id}
-                      className={`flex flex-col gap-2.5 rounded-xl border p-3 transition-colors sm:flex-row sm:items-center sm:justify-between ${
-                        isSelected
-                          ? 'border-blue-500 bg-blue-500/10'
-                          : 'border-surface-border bg-surface-elevated'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                        <span
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md font-mono text-[10px] font-bold text-white ${
-                            issue.severity === 'high'
-                              ? 'bg-rose-500'
-                              : issue.severity === 'medium'
-                              ? 'bg-amber-500'
-                              : 'bg-sky-600'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[12px] font-semibold">{issue.title}</span>
-                            {issue.componentName && (
-                              <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-                                &lt;{issue.componentName} /&gt;
-                              </span>
-                            )}
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-ink-muted">{issue.detail}</p>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {issue.vreId && (
-                          <button
-                            type="button"
-                            onClick={() => onLocateIssue(issue)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
-                          >
-                            <LocateFixed className="h-3 w-3 text-sky-400" />
-                            <span>Locate</span>
-                          </button>
-                        )}
-                        {issue.quickFix && issue.vreId && (
-                          <button
-                            type="button"
-                            onClick={() => onApplyAuditFix(issue)}
-                            disabled={isFixed}
-                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
-                              isFixed
-                                ? 'bg-emerald-500/20 text-emerald-400'
-                                : 'bg-blue-600 text-white hover:bg-blue-500'
-                            }`}
-                          >
-                            <Check className="h-3 w-3" />
-                            <span>{isFixed ? 'Fixed Live' : 'Preview Fix'}</span>
-                          </button>
-                        )}
-                        {issue.vreId && onEditInStudio && (
-                          <button
-                            type="button"
-                            onClick={() => onEditInStudio(issue.vreId!, issue.quickFix, issue.title)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap hover:bg-violet-500/25"
-                          >
-                            <SlidersHorizontal className="h-3 w-3" />
-                            <span>Edit in Studio</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <PageAuditTab
+            snapshot={snapshot}
+            focusableCount={focusableCount}
+            unfixedAutoIssues={unfixedAutoIssues}
+            appliedFixIds={appliedFixIds}
+            activeAuditIssueId={activeAuditIssueId}
+            showTabOrder={showTabOrder}
+            onToggleTabOrder={onToggleTabOrder}
+            onLocateIssue={onLocateIssue}
+            onApplyAuditFix={onApplyAuditFix}
+            onFixAllAuditIssues={onFixAllAuditIssues}
+            onEditInStudio={onEditInStudio}
+            onCopyText={onCopyText}
+          />
         )}
 
         {/* 5. ASSETS & HEADING TREE */}
@@ -1554,186 +1280,25 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 
         {/* 6. MOTION FLOW */}
         {activeAction === 'motion-flow' && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-ink-muted">
-                Per-landmark micro-choreography inferred from visible sections. Preview WAAPI motion live.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setMotionFormat('framer')}
-                    className={`rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                      motionFormat === 'framer' ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    Framer Motion
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMotionFormat('css')}
-                    className={`rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                      motionFormat === 'css' ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    Pure CSS
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onPlayAllMotion(motionItems)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-pink-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-pink-500"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>Play All Sequence</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {motionItems.map((item) => {
-                const snippet = motionFormat === 'framer' ? item.framerHint : item.cssHint;
-                return (
-                  <div
-                    key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-surface-border bg-surface-elevated p-3"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12px] font-semibold">{item.roleLabel}</span>
-                        <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-pink-400">
-                          &lt;{item.componentName} /&gt;
-                        </span>
-                        <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                          {item.trigger} · {item.durationMs}ms
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-ink-muted">{item.rationale}</p>
-                      <p className="truncate font-mono text-[10px] text-sky-400">{snippet}</p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onPlayMotion(item)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
-                      >
-                        <Play className="h-3 w-3" />
-                        <span>Preview</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onCopyText(
-                            snippet,
-                            `Copied ${item.roleLabel} (${motionFormat === 'framer' ? 'Framer' : 'CSS'})`
-                          )
-                        }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink"
-                        title="Copy animation snippet"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <MotionFlowTab
+            motionItems={motionItems}
+            motionFormat={motionFormat}
+            onSetMotionFormat={setMotionFormat}
+            onPlayMotion={onPlayMotion}
+            onPlayAllMotion={onPlayAllMotion}
+            onCopyText={onCopyText}
+          />
         )}
 
         {/* 7. THEME REMIX & VISION SIMULATOR */}
         {activeAction === 'theme-remix' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] text-ink-muted">
-                Remix any site’s surface palette globally or test accessibility with live vision filters.
-              </p>
-              {((activeThemeRemixId && activeThemeRemixId !== 'remix-original') || activeVisionFilterId !== 'none') && (
-                <button
-                  type="button"
-                  onClick={onClearPreview}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300 whitespace-nowrap"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>Reset Palette</span>
-                </button>
-              )}
-            </div>
-
-            <section className="rounded-xl border border-surface-border bg-surface-elevated p-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 className="text-[11px] font-semibold">Accessibility Vision Simulator</h3>
-                <span className="font-mono text-[10px] text-ink-subtle">Applies only to target site</span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                {VISION_FILTERS.map((vf) => {
-                  const selected = activeVisionFilterId === vf.id;
-                  return (
-                    <button
-                      key={vf.id}
-                      type="button"
-                      onClick={() => onSelectVisionFilter(vf.id)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-left transition-colors last:col-span-2 sm:last:col-span-1 ${
-                        selected
-                          ? 'border-blue-500 bg-blue-500/15 text-ink'
-                          : 'border-surface-border bg-surface-input text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <p className="truncate text-[11px] font-semibold">{vf.label}</p>
-                      <p className="truncate text-[10px] text-ink-subtle">{vf.detail}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {THEME_REMIX_OPTIONS.map((opt) => {
-                const isSelected = activeThemeRemixId === opt.id;
-                return (
-                  <article
-                    key={opt.id}
-                    className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-                      isSelected
-                        ? 'border-cyan-500 bg-cyan-500/10'
-                        : 'border-surface-border bg-surface-elevated'
-                    }`}
-                  >
-                    <div className="space-y-2.5">
-                      <div className="flex items-center gap-1.5">
-                        {opt.swatches.map((hex, idx) => (
-                          <span
-                            key={`${opt.id}-${idx}`}
-                            className="h-6 flex-1 rounded-md border border-white/15"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </div>
-                      <div>
-                        <h3 className="text-[12px] font-semibold">{opt.name}</h3>
-                        <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">{opt.summary}</p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onApplyThemeRemix(opt)}
-                      className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-blue-600 text-white hover:bg-blue-500'
-                      }`}
-                    >
-                      <Palette className="h-3.5 w-3.5" />
-                      <span>{isSelected ? 'Active on Page' : 'Preview Theme'}</span>
-                    </button>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
+          <ThemeRemixTab
+            activeThemeRemixId={activeThemeRemixId}
+            activeVisionFilterId={activeVisionFilterId}
+            onSelectVisionFilter={onSelectVisionFilter}
+            onApplyThemeRemix={onApplyThemeRemix}
+            onClearPreview={onClearPreview}
+          />
         )}
       </div>
     </div>

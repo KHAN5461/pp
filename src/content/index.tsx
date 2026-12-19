@@ -1272,7 +1272,10 @@ const EditorApp: React.FC = () => {
 
   const handleSyncStudioOverrides = useCallback(
     (rules: Array<{ vreId: string; styles: Record<string, string> }>) => {
-      setOverrideStack(createUndoStack(rules));
+      setOverrideStack((prev) => {
+        if (JSON.stringify(prev.present) === JSON.stringify(rules)) return prev;
+        return pushUndoState(prev, rules);
+      });
     },
     []
   );
