@@ -44,7 +44,7 @@ import {
 } from '../utils/domScanner';
 
 import { areOverrideRulesEqual } from '../utils/overrideDiff';
-import { collectDeepScanReport, computeScanScore } from '../utils/deepScan';
+import { collectDeepScanReport, computeScanScore, type DeepScanReport } from '../utils/deepScan';
 import { MorphLensBar } from './components/MorphLensBar';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { VisualScanOverlay } from './components/VisualScanOverlay';
@@ -333,6 +333,10 @@ const EditorApp: React.FC = () => {
   });
 
   const [snapshot, setSnapshot] = useState<VisualScanSnapshot | null>(null);
+  const [deepScanReport, setDeepScanReport] = useState<DeepScanReport | null>(null);
+  const [scanScore, setScanScore] = useState<number | null>(null);
+  const [scanScoreDelta, setScanScoreDelta] = useState<number | null>(null);
+  const [scanSynced, setScanSynced] = useState(false);
   const snapshotRef = useRef<VisualScanSnapshot | null>(null);
   snapshotRef.current = snapshot;
 
@@ -416,17 +420,28 @@ const EditorApp: React.FC = () => {
   const syncScanToBackend = useCallback(
     async (snap: VisualScanSnapshot) => {
       const { deep, score } = persistScanSummary(snap);
+      setDeepScanReport(deep);
+      setScanScore(score);
+      setScanSynced(false);
+      setScanScoreDelta(null);
       setScanProgress(90);
       setScanStageIndex(2);
       setRevealedCount(snap.regions.length);
 
       let statusMsg = `Local scan · Score ${score}/100`;
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const savedToken = localStorage.getItem('morph_mcp_token');
+          if (savedToken) headers['X-Morph-Token'] = savedToken;
+        } catch {
+          // Ignore storage error
+        }
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 900);
         const res = await fetch('http://127.0.0.1:4567/api/scan', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           signal: controller.signal,
           body: JSON.stringify({
             url: snap.url,
@@ -448,6 +463,8 @@ const EditorApp: React.FC = () => {
             diff?: { scoreDelta?: number } | null;
           };
           const delta = data?.diff?.scoreDelta;
+          setScanSynced(true);
+          if (typeof delta === 'number') setScanScoreDelta(delta);
           statusMsg =
             typeof delta === 'number' && delta !== 0
               ? `Saved to MCP · Score ${score}/100 (${delta > 0 ? '+' : ''}${delta})`
@@ -1484,6 +1501,10 @@ const EditorApp: React.FC = () => {
             <VisualIntelligenceModal
               activeAction={activeAction}
               snapshot={snapshot}
+              deepScan={deepScanReport}
+              scanScore={scanScore}
+              scanScoreDelta={scanScoreDelta}
+              scanSynced={scanSynced}
               designTokens={designTokens}
               grabbedNode={grabbedNode}
               liveCssDiff={liveCssDiff}

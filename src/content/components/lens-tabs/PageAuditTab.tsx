@@ -9,10 +9,15 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { VisualAuditIssue, VisualScanSnapshot } from '../../../types/editor';
+import type { DeepScanReport } from '../../../utils/deepScan';
 import { buildAuditMarkdown } from '../../../utils/visualAnalyzer';
 
 interface PageAuditTabProps {
   snapshot: VisualScanSnapshot;
+  deepScan?: DeepScanReport | null;
+  scanScore?: number | null;
+  scanScoreDelta?: number | null;
+  scanSynced?: boolean;
   focusableCount: number;
   unfixedAutoIssues: VisualAuditIssue[];
   appliedFixIds: string[];
@@ -28,6 +33,10 @@ interface PageAuditTabProps {
 
 export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   snapshot,
+  deepScan = null,
+  scanScore = null,
+  scanScoreDelta = null,
+  scanSynced = false,
   focusableCount,
   unfixedAutoIssues,
   appliedFixIds,
@@ -43,6 +52,26 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface-border bg-surface-elevated p-3">
       <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
+        {scanScore !== null && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-surface-input px-2 py-0.5 font-mono text-[11px] font-bold">
+            <span
+              className={
+                scanScore >= 85
+                  ? 'text-emerald-400'
+                  : scanScore >= 65
+                  ? 'text-amber-400'
+                  : 'text-rose-400'
+              }
+            >
+              {scanScore}/100
+            </span>
+            {typeof scanScoreDelta === 'number' && scanScoreDelta !== 0 && (
+              <span className={scanScoreDelta > 0 ? 'text-[10px] text-emerald-300' : 'text-[10px] text-rose-300'}>
+                ({scanScoreDelta > 0 ? `+${scanScoreDelta}` : scanScoreDelta})
+              </span>
+            )}
+          </span>
+        )}
         <span>
           <strong className="font-mono text-emerald-400">
             {snapshot.contrastPassCount}/{snapshot.contrastTotalCount}
@@ -55,6 +84,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         <span>
           <strong className="font-mono text-amber-400">{snapshot.overflowCount}</strong> Overflows
         </span>
+        {scanScore !== null && (
+          <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] text-ink-subtle">
+            {scanSynced ? 'MCP Synced' : 'Local Scan'}
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         {focusableCount > 0 && (
@@ -91,6 +125,56 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         </button>
       </div>
     </div>
+
+    {deepScan && (
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-surface-border bg-surface-elevated p-2.5 text-[10px] sm:grid-cols-4">
+        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
+          <div className="text-ink-subtle">Web Vitals</div>
+          <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
+            {deepScan.vitals.fcpMs !== null ? `FCP ${deepScan.vitals.fcpMs}ms` : 'FCP —'} ·{' '}
+            {deepScan.vitals.lcpMs !== null ? `LCP ${deepScan.vitals.lcpMs}ms` : 'LCP —'}
+          </div>
+          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+            JS {deepScan.vitals.jsKb}KB · CSS {deepScan.vitals.cssKb}KB
+          </div>
+        </div>
+        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
+          <div className="text-ink-subtle">Images ({deepScan.images.total})</div>
+          <div className="mt-0.5 font-mono font-semibold tabular-nums">
+            <span className={deepScan.images.broken > 0 ? 'text-rose-400' : 'text-emerald-400'}>
+              {deepScan.images.broken} broken
+            </span>
+            {' · '}
+            <span className={deepScan.images.missingAlt > 0 ? 'text-amber-400' : 'text-ink-muted'}>
+              {deepScan.images.missingAlt} no alt
+            </span>
+          </div>
+          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+            {deepScan.images.unsized} unsized
+          </div>
+        </div>
+        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
+          <div className="text-ink-subtle">SEO & Meta</div>
+          <div className="mt-0.5 font-mono font-semibold tabular-nums">
+            <span className={deepScan.seo.lang ? 'text-emerald-400' : 'text-amber-400'}>
+              lang:{deepScan.seo.lang || 'missing'}
+            </span>
+          </div>
+          <div className="font-mono text-[9.5px] text-ink-muted">
+            desc:{deepScan.seo.hasDescription ? 'ok' : 'no'} · og:{deepScan.seo.hasOgImage ? 'ok' : 'no'}
+          </div>
+        </div>
+        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
+          <div className="text-ink-subtle">DOM & Links</div>
+          <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
+            {deepScan.domNodeCount} nodes
+          </div>
+          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+            {deepScan.links.deadHash} dead # · {deepScan.duplicateIds.length} dup IDs
+          </div>
+        </div>
+      </div>
+    )}
 
     {snapshot.auditIssues.length === 0 ? (
       <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-5 text-center">

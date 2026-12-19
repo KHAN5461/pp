@@ -10,6 +10,35 @@ const NO_AUTH = process.env.MORPH_NO_AUTH === '1' || process.env.MORPH_NO_AUTH =
 const SESSION_TOKEN = process.env.MORPH_TOKEN || crypto.randomBytes(32).toString('hex');
 let isProxyMode = false;
 /** @type {Map<string, any>} */
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB safety guard
+
+function readJsonBody(req, res, onParsed) {
+  let body = '';
+  let size = 0;
+  let aborted = false;
+  req.on('data', (chunk) => {
+    if (aborted) return;
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      aborted = true;
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Payload too large (max 5MB)' }));
+      req.destroy();
+      return;
+    }
+    body += chunk;
+  });
+  req.on('end', () => {
+    if (aborted) return;
+    try {
+      onParsed(JSON.parse(body));
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
+    }
+  });
+}
+
 const manifestQueue = new Map();
 /** @type {Map<string, any>} */
 const skeletonQueue = new Map();
@@ -245,19 +274,11 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'POST' && req.url === '/api/ui-edits') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(body);
-        const key = storeManifest(parsed);
-        process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${key} via HTTP\n`);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, pageKey: key }));
-      } catch {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Invalid JSON' }));
-      }
+    readJsonBody(req, res, (parsed) => {
+      const key = storeManifest(parsed);
+      process.stderr.write(`[morph-mcp] Received ${parsed?.edits?.length ?? 0} UI edits for ${key} via HTTP\n`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, pageKey: key }));
     });
     return;
   }
@@ -293,42 +314,34 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'POST' && req.url === '/api/scan') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      try {
-        const parsed = JSON.parse(body);
-        const key = normalizePageKey(parsed?.url || parsed?.pageKey || 'default');
-        const list = scanHistory.get(key) || [];
-        const prev = list.length > 0 ? list[list.length - 1] : null;
-        const entry = {
-          ...parsed,
+    readJsonBody(req, res, (parsed) => {
+      const key = normalizePageKey(parsed?.url || parsed?.pageKey || 'default');
+      const list = scanHistory.get(key) || [];
+      const prev = list.length > 0 ? list[list.length - 1] : null;
+      const entry = {
+        ...parsed,
+        pageKey: key,
+        scannedAt: parsed?.scannedAt || Date.now(),
+      };
+      const diff = computeScanDiff(prev, entry);
+      list.push(entry);
+      if (list.length > 10) list.splice(0, list.length - 10);
+      scanHistory.set(key, list);
+      latestPageKey = key;
+      persistScanHistory();
+      process.stderr.write(
+        `[morph-mcp] Saved real scan for ${key} (score=${entry.score ?? 'n/a'}, issues=${entry.auditIssues?.length ?? 0})\n`
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          ok: true,
           pageKey: key,
-          scannedAt: parsed?.scannedAt || Date.now(),
-        };
-        const diff = computeScanDiff(prev, entry);
-        list.push(entry);
-        if (list.length > 10) list.splice(0, list.length - 10);
-        scanHistory.set(key, list);
-        latestPageKey = key;
-        persistScanHistory();
-        process.stderr.write(
-          `[morph-mcp] Saved real scan for ${key} (score=${entry.score ?? 'n/a'}, issues=${entry.auditIssues?.length ?? 0})\n`
-        );
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            pageKey: key,
-            score: entry.score ?? null,
-            diff,
-            historyCount: list.length,
-          })
-        );
-      } catch {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Invalid scan JSON' }));
-      }
+          score: entry.score ?? null,
+          diff,
+          historyCount: list.length,
+        })
+      );
     });
     return;
   }

@@ -76,6 +76,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
     if (chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
       checkMcpHealth();
     }

@@ -51,10 +51,15 @@ import {
 } from '../../utils/tokenDrift';
 import { createZipBlob } from '../../utils/zipPackager';
 import { FONT_PAIRINGS } from '../../utils/antiSlop';
+import type { DeepScanReport } from '../../utils/deepScan';
 
 interface VisualIntelligenceModalProps {
   activeAction: QuickActionKind;
   snapshot: VisualScanSnapshot;
+  deepScan?: DeepScanReport | null;
+  scanScore?: number | null;
+  scanScoreDelta?: number | null;
+  scanSynced?: boolean;
   designTokens: DesignToken[];
   grabbedNode: FiberNodeInfo | null;
   liveCssDiff: string;
@@ -114,6 +119,10 @@ const TABS: Array<{
 export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = ({
   activeAction,
   snapshot,
+  deepScan = null,
+  scanScore = null,
+  scanScoreDelta = null,
+  scanSynced = false,
   designTokens,
   grabbedNode,
   liveCssDiff,
@@ -1062,6 +1071,10 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         {activeAction === 'page-audit' && (
           <PageAuditTab
             snapshot={snapshot}
+            deepScan={deepScan}
+            scanScore={scanScore}
+            scanScoreDelta={scanScoreDelta}
+            scanSynced={scanSynced}
             focusableCount={focusableCount}
             unfixedAutoIssues={unfixedAutoIssues}
             appliedFixIds={appliedFixIds}
