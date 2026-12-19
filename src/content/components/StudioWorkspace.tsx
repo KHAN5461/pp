@@ -25,9 +25,10 @@ import type {
 } from '../../types/editor';
 import { extractComputedTailwind } from '../../utils/tailwindMapper';
 import {
-  DEFAULT_ANTI_SLOP_RULES,
   buildTrainedAiInstruction,
   generateLocalProposals,
+  loadTasteProfile,
+  saveTasteProfile,
   type AiTasteProfile,
 } from '../../utils/antiSlop';
 import { buildGrabbedComponentSpec } from '../../utils/visualAnalyzer';
@@ -142,37 +143,29 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
-  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() => {
-    try {
-      const raw = localStorage.getItem('morph_ai_taste_profile');
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
-        return {
-          preset: parsed.preset || 'linear-craft',
-          antiSlopRules: Array.isArray(parsed.antiSlopRules)
-            ? parsed.antiSlopRules
-            : DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
-          customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
-        };
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return {
-      preset: 'linear-craft',
-      antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
-      customPrompt: '',
-    };
-  });
+  const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() =>
+    loadTasteProfile(typeof window !== 'undefined' ? window.location.origin : undefined)
+  );
 
   const handleChangeTaste = useCallback((next: AiTasteProfile) => {
     setTasteProfile(next);
-    try {
-      localStorage.setItem('morph_ai_taste_profile', JSON.stringify(next));
-    } catch {
-      // ignore storage errors
-    }
+    saveTasteProfile(next, typeof window !== 'undefined' ? window.location.origin : undefined);
   }, []);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      if (inInput || target?.isContentEditable) return;
+      if (e.shiftKey && (e.key === 'E' || e.key === 'e')) {
+        e.preventDefault();
+        onSwitchToLens();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, onSwitchToLens]);
 
   useEffect(() => {
     if (!active) return;
@@ -280,6 +273,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         setLayoutProposals(msg.proposals);
         setStudioMode('ai');
         onToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
+      } else if (msg.type === 'SYNC_TASTE_PROFILE') {
+        handleChangeTaste(msg.profile);
+        setStudioMode('ai');
+        onToast(`Synced Train AI taste (${msg.profile.preset})`);
       } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
         try {
           port?.postMessage({
@@ -1435,6 +1432,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <ExportModal
           edits={edits}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
+          tasteProfile={tasteProfile}
           onImportSession={(imported) => {
             setEdits(imported);
             onToast(`Imported ${imported.length} edit(s)`);

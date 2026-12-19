@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, Copy, Download, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, Copy, Download, FileCode2, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
+import { buildShareableHtmlReport } from '../../utils/htmlReport';
+import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 
@@ -9,6 +11,7 @@ interface ExportModalProps {
   edits: EditSession[];
   beforeSnapshots?: Record<string, string>;
   extraInstruction?: string;
+  tasteProfile?: AiTasteProfile;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
   onClose: () => void;
@@ -18,6 +21,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   edits,
   beforeSnapshots = {},
   extraInstruction,
+  tasteProfile,
   onImportSession,
   onRevertAll,
   onClose,
@@ -26,7 +30,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
-  const [viewMode, setViewMode] = useState<'json' | 'patch' | 'setup'>('json');
+  const [viewMode, setViewMode] = useState<'json' | 'diff' | 'patch' | 'setup'>('json');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>(() => {
@@ -300,6 +304,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setViewMode('diff')}
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
+                viewMode === 'diff' ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <FileCode2 className="h-3 w-3" />
+              PR Diff Preview
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('setup')}
               className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
                 viewMode === 'setup' ? 'bg-surface-input text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
@@ -402,9 +416,56 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-auto bg-[#161616] p-4">
-          <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-200">
-            {displayCode}
-          </pre>
+          {viewMode === 'diff' ? (
+            <div className="space-y-2.5">
+              {edits.filter((e) => e.enabled).length === 0 ? (
+                <p className="text-[11px] text-ink-muted">No active edits to preview yet.</p>
+              ) : (
+                edits
+                  .filter((e) => e.enabled)
+                  .map((ed) => (
+                    <div
+                      key={ed.id}
+                      className="rounded-lg border border-surface-border bg-surface p-2.5 text-[11px]"
+                    >
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-sky-400">
+                          &lt;{ed.target.component_name} /&gt;
+                        </span>
+                        <span className="truncate font-mono text-[9px] text-ink-subtle">
+                          {ed.applyScope === 'all_instances' ? 'all .map() instances' : ed.target.source_file || ed.target.fallback_selector}
+                        </span>
+                      </div>
+                      {ed.styleDeltas.length > 0 ? (
+                        <div className="space-y-1 font-mono text-[10px]">
+                          {ed.styleDeltas.map((d) => (
+                            <div
+                              key={`${ed.id}_${d.property}`}
+                              className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1"
+                            >
+                              <span className="text-ink-muted">{d.property}:</span>
+                              <span className="text-rose-300">- {d.before || 'auto'}</span>
+                              <span className="text-emerald-300">+ {d.after}</span>
+                              <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-sky-300">
+                                {d.tailwindSuggestion}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-ink-muted">
+                          {ed.userIntentNote || `${(ed.comments ?? []).length} comment(s)`}
+                        </p>
+                      )}
+                    </div>
+                  ))
+              )}
+            </div>
+          ) : (
+            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-200">
+              {displayCode}
+            </pre>
+          )}
         </div>
 
         {bridgeStatus.state !== 'idle' && (
@@ -432,17 +493,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border bg-surface px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              onRevertAll();
-              onClose();
-            }}
-            className="flex items-center gap-1.5 rounded-lg border border-figma-red/30 bg-figma-red/10 px-3 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Revert Live DOM
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onRevertAll();
+                onClose();
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-figma-red/30 bg-figma-red/10 px-3 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Revert Live DOM
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const html = buildShareableHtmlReport(edits, window.location.href, tasteProfile);
+                const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `morph-critique-${Date.now()}.html`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              title="Download self-contained shareable HTML critique report"
+            >
+              <Download className="h-3.5 w-3.5" />
+              HTML Report
+            </button>
+          </div>
 
           <div className="relative flex items-center gap-2">
             <input

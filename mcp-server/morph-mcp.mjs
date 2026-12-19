@@ -236,10 +236,16 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/api/ui-edits/status') {
+    const pages = Array.from(manifestQueue.entries()).map(([pageKey, manifest]) => ({
+      pageKey,
+      editCount: Array.isArray(manifest?.edits) ? manifest.edits.length : 0,
+    }));
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
         pendingCount: manifestQueue.size,
+        pages,
+        connectedTabs: Array.from(activeSockets.keys()),
         lastClearedAt,
       })
     );
@@ -502,6 +508,76 @@ async function executeTool(name, args = {}) {
           text: res.data?.errors
             ? JSON.stringify(res.data.errors, null, 2)
             : 'No active Morph tab connected.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'sync_taste_profile') {
+    const profile = args.profile && typeof args.profile === 'object' ? args.profile : null;
+    if (!profile) {
+      return {
+        content: [{ type: 'text', text: 'Missing profile object ({ preset, antiSlopRules, customPrompt }).' }],
+        isError: true,
+      };
+    }
+    const ok = sendWsJson(args.pageKey, {
+      type: 'SYNC_TASTE_PROFILE',
+      profile,
+    });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: ok
+            ? `Synced Train AI taste profile (${profile.preset || 'custom'}) to Morph.`
+            : 'No active Morph studio WebSocket connected.',
+        },
+      ],
+    };
+  }
+
+  if (name === 'watch_hmr_diff') {
+    const vreId = String(args.vreId || '');
+    const before = args.beforeBox && typeof args.beforeBox === 'object' ? args.beforeBox : null;
+    const res = await requestFromBrowser(args.pageKey, 'INSPECT_ELEMENT', { vreId }, 10000, null);
+    const live = res.data?.payload;
+    if (!live) {
+      return {
+        content: [{ type: 'text', text: `Element "${vreId}" not found or no active Morph tab connected.` }],
+      };
+    }
+    const warnings = [];
+    const liveRect = live.computedBox?.rect;
+    if (before && liveRect) {
+      const beforeH = Number(before.height || 0);
+      const afterH = Number(liveRect.height || 0);
+      if (beforeH > 0 && Math.abs(afterH - beforeH) / beforeH > 0.25) {
+        warnings.push(`Height shifted ${Math.round(beforeH)}px -> ${Math.round(afterH)}px (>25%)`);
+      }
+      const beforeW = Number(before.width || 0);
+      const afterW = Number(liveRect.width || 0);
+      if (beforeW > 0 && Math.abs(afterW - beforeW) / beforeW > 0.25) {
+        warnings.push(`Width shifted ${Math.round(beforeW)}px -> ${Math.round(afterW)}px (>25%)`);
+      }
+    }
+    if (live.overflowX || live.overflowY) {
+      warnings.push(`Overflow detected (x=${Boolean(live.overflowX)}, y=${Boolean(live.overflowY)})`);
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              vreId,
+              regressed: warnings.length > 0,
+              warnings,
+              liveRect,
+            },
+            null,
+            2
+          ),
         },
       ],
     };
@@ -908,6 +984,31 @@ rl.on('line', async (line) => {
             name: 'get_runtime_errors',
             description: 'Fetch recent console.error and React hydration warnings captured on the active Morph browser tab.',
             inputSchema: { type: 'object', properties: { pageKey: { type: 'string' } } },
+          },
+          {
+            name: 'sync_taste_profile',
+            description: 'Push a Design Taste & Anti-Slop profile ({ preset, antiSlopRules, customPrompt }) from the IDE into Morph Train AI drawer.',
+            inputSchema: {
+              type: 'object',
+              required: ['profile'],
+              properties: {
+                profile: { type: 'object' },
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'watch_hmr_diff',
+            description: 'Compare a before bounding box against the live post-HMR element to flag layout/overflow regressions.',
+            inputSchema: {
+              type: 'object',
+              required: ['vreId'],
+              properties: {
+                vreId: { type: 'string' },
+                beforeBox: { type: 'object' },
+                pageKey: { type: 'string' },
+              },
+            },
           },
         ],
       },

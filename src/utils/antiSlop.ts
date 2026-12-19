@@ -144,3 +144,144 @@ export function generateLocalProposals(
     },
   ];
 }
+
+export const TASTE_STORAGE_PREFIX = 'morph_ai_taste_profile:';
+
+export function getTasteStorageKey(origin?: string): string {
+  const safeOrigin = (origin || (typeof window !== 'undefined' ? window.location.origin : 'global')).replace(/\/+$/, '');
+  return `${TASTE_STORAGE_PREFIX}${safeOrigin}`;
+}
+
+export function loadTasteProfile(origin?: string): AiTasteProfile {
+  const fallback: AiTasteProfile = {
+    preset: 'linear-craft',
+    antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+    customPrompt: '',
+  };
+  if (typeof localStorage === 'undefined') return fallback;
+  try {
+    const raw =
+      localStorage.getItem(getTasteStorageKey(origin)) ||
+      localStorage.getItem('morph_ai_taste_profile');
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
+    return {
+      preset: parsed.preset || 'linear-craft',
+      antiSlopRules: Array.isArray(parsed.antiSlopRules) ? parsed.antiSlopRules : fallback.antiSlopRules,
+      customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveTasteProfile(profile: AiTasteProfile, origin?: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(profile);
+    localStorage.setItem(getTasteStorageKey(origin), serialized);
+    localStorage.setItem('morph_ai_taste_profile', serialized);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function parseTasteJson(raw: string): AiTasteProfile | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<AiTasteProfile>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const validPresets: AiTasteProfile['preset'][] = [
+      'linear-craft',
+      'vercel-mono',
+      'editorial-swiss',
+      'custom',
+    ];
+    return {
+      preset: validPresets.includes(parsed.preset as AiTasteProfile['preset'])
+        ? (parsed.preset as AiTasteProfile['preset'])
+        : 'custom',
+      antiSlopRules: Array.isArray(parsed.antiSlopRules)
+        ? parsed.antiSlopRules.filter((r): r is string => typeof r === 'string')
+        : DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+      customPrompt: typeof parsed.customPrompt === 'string' ? parsed.customPrompt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface CraftScoreReport {
+  score: number;
+  grade: 'A' | 'B' | 'C' | 'D';
+  checks: Array<{ label: string; ok: boolean; detail: string }>;
+}
+
+export function computeCraftScore(
+  skeleton: PageSkeleton | null,
+  taste: AiTasteProfile
+): CraftScoreReport {
+  if (!skeleton) {
+    return {
+      score: Math.min(100, 65 + taste.antiSlopRules.length * 5 + (taste.customPrompt.trim() ? 10 : 0)),
+      grade: 'B',
+      checks: [
+        { label: 'Rules Trained', ok: taste.antiSlopRules.length > 0, detail: `${taste.antiSlopRules.length} active` },
+        { label: 'Custom Taste', ok: Boolean(taste.customPrompt.trim()), detail: taste.customPrompt.trim() ? 'Set' : 'Optional' },
+      ],
+    };
+  }
+  const hasHierarchy = skeleton.h1BodyRatio >= 1.75;
+  const zeroOverflow = skeleton.overflowCount === 0;
+  const balancedNodes = skeleton.nodes.length >= 2 && skeleton.nodes.length <= 60;
+  const rulesReady = taste.antiSlopRules.length >= 2;
+  let score = 40;
+  if (hasHierarchy) score += 20;
+  if (zeroOverflow) score += 20;
+  if (balancedNodes) score += 10;
+  if (rulesReady) score += 10;
+  const clamped = Math.max(0, Math.min(100, score));
+  const grade: CraftScoreReport['grade'] =
+    clamped >= 90 ? 'A' : clamped >= 75 ? 'B' : clamped >= 60 ? 'C' : 'D';
+  return {
+    score: clamped,
+    grade,
+    checks: [
+      { label: 'Type Ratio', ok: hasHierarchy, detail: `${skeleton.h1BodyRatio.toFixed(2)}x` },
+      { label: 'Overflow', ok: zeroOverflow, detail: zeroOverflow ? 'Clean' : `${skeleton.overflowCount} issue(s)` },
+      { label: 'Structure', ok: balancedNodes, detail: `${skeleton.nodes.length} landmarks` },
+      { label: 'Taste Rules', ok: rulesReady, detail: `${taste.antiSlopRules.length} rules` },
+    ],
+  };
+}
+
+export interface FontPairingPreset {
+  id: string;
+  label: string;
+  heading: string;
+  body: string;
+  googleHref: string;
+}
+
+export const FONT_PAIRINGS: FontPairingPreset[] = [
+  {
+    id: 'geist-mono',
+    label: 'Geist + JetBrains',
+    heading: '"Inter", system-ui, sans-serif',
+    body: '"Inter", system-ui, sans-serif',
+    googleHref: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap',
+  },
+  {
+    id: 'instrument-inter',
+    label: 'Instrument Serif + Inter',
+    heading: '"Instrument Serif", Georgia, serif',
+    body: '"Inter", system-ui, sans-serif',
+    googleHref: 'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap',
+  },
+  {
+    id: 'space-dm',
+    label: 'Space Grotesk + DM Sans',
+    heading: '"Space Grotesk", system-ui, sans-serif',
+    body: '"DM Sans", system-ui, sans-serif',
+    googleHref: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap',
+  },
+];

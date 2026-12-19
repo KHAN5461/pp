@@ -62,6 +62,7 @@ import {
   parseBrandTokensInput,
 } from '../../utils/tokenDrift';
 import { createZipBlob } from '../../utils/zipPackager';
+import { FONT_PAIRINGS } from '../../utils/antiSlop';
 
 interface VisualIntelligenceModalProps {
   activeAction: QuickActionKind;
@@ -457,6 +458,53 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         {/* 1. DESIGN.MD SPEC */}
         {activeAction === 'design-md' && (
           <div className="space-y-4">
+            <section className="space-y-2 rounded-xl border border-surface-border bg-surface-elevated/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-[12px] font-semibold">
+                  <Type className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Live Font Pairing Preview</span>
+                </h3>
+                <span className="text-[10px] text-ink-subtle">Click to swap fonts live on page</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {FONT_PAIRINGS.map((pair) => (
+                  <button
+                    key={pair.id}
+                    type="button"
+                    onClick={() => {
+                      if (!document.getElementById(`morph-font-${pair.id}`)) {
+                        const link = document.createElement('link');
+                        link.id = `morph-font-${pair.id}`;
+                        link.rel = 'stylesheet';
+                        link.href = pair.googleHref;
+                        document.head.appendChild(link);
+                      }
+                      const styleId = 'morph-live-font-pairing';
+                      let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+                      if (!styleEl) {
+                        styleEl = document.createElement('style');
+                        styleEl.id = styleId;
+                        document.head.appendChild(styleEl);
+                      }
+                      styleEl.textContent = `h1,h2,h3{font-family:${pair.heading} !important;}body,p,button,a{font-family:${pair.body} !important;}`;
+                      onCopyText(styleEl.textContent, `Previewing ${pair.label} (+ CSS copied)`);
+                    }}
+                    className="rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-sky-400/60 hover:bg-surface-hover"
+                  >
+                    {pair.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    document.getElementById('morph-live-font-pairing')?.remove();
+                  }}
+                  className="rounded-lg border border-surface-border px-2 py-1 text-[10px] text-ink-muted hover:text-ink"
+                >
+                  Reset
+                </button>
+              </div>
+            </section>
             <section className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[12px] font-semibold">Extracted Color Palette</h3>

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Check,
   Copy,
+  Download,
   Eraser,
   Eye,
   GraduationCap,
@@ -9,6 +10,7 @@ import {
   RotateCcw,
   ScanSearch,
   Sparkles,
+  Upload,
   Wand2,
 } from 'lucide-react';
 import type { LayoutProposal, PageSkeleton } from '../../../types/editor';
@@ -16,6 +18,8 @@ import {
   DEFAULT_ANTI_SLOP_RULES,
   TASTE_PRESETS,
   buildTrainedAiInstruction,
+  computeCraftScore,
+  parseTasteJson,
   type AiTasteProfile,
 } from '../../../utils/antiSlop';
 
@@ -48,6 +52,29 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
 }) => {
   const [showTrain, setShowTrain] = useState(false);
   const [copiedTrain, setCopiedTrain] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const craft = computeCraftScore(skeleton, tasteProfile);
+  const originHost = typeof window !== 'undefined' ? window.location.host || 'local' : 'local';
+
+  const handleExportTaste = () => {
+    const blob = new Blob([JSON.stringify(tasteProfile, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `morph-taste-${originHost.replace(/[^a-z0-9.-]/gi, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportTaste = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    file.text().then((raw) => {
+      const parsed = parseTasteJson(raw);
+      if (parsed) onChangeTaste(parsed);
+    });
+    e.target.value = '';
+  };
 
   const toggleRule = (rule: string) => {
     const exists = tasteProfile.antiSlopRules.includes(rule);
@@ -92,6 +119,36 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
               <GraduationCap className="h-3 w-3" />
               <span>Train AI</span>
             </button>
+          </div>
+        </div>
+
+        {/* Live Craft / Anti-Slop Score Gauge */}
+        <div className="rounded-lg border border-surface-border bg-surface-elevated/70 p-2">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-medium text-ink-muted">Craft Score</span>
+            <span className="font-mono font-bold text-ink">
+              {craft.score}/100 · <span className={craft.score >= 80 ? 'text-figma-green' : craft.score >= 60 ? 'text-amber-400' : 'text-figma-red'}>{craft.grade}</span>
+            </span>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-input">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${
+                craft.score >= 80 ? 'bg-figma-green' : craft.score >= 60 ? 'bg-amber-400' : 'bg-figma-red'
+              }`}
+              style={{ width: `${craft.score}%` }}
+            />
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {craft.checks.map((chk) => (
+              <span
+                key={chk.label}
+                className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                  chk.ok ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {chk.label}: {chk.detail}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -154,20 +211,50 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
       {/* Train AI Taste & Anti-Slop Drawer */}
       {showTrain && (
         <div className="space-y-2 bg-surface-elevated/50 p-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold text-ink">Train AI Taste Profile</span>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(buildTrainedAiInstruction(tasteProfile));
-                setCopiedTrain(true);
-                window.setTimeout(() => setCopiedTrain(false), 1500);
-              }}
-              className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-ink-muted hover:text-ink"
-            >
-              {copiedTrain ? <Check className="h-2.5 w-2.5 text-figma-green" /> : <Copy className="h-2.5 w-2.5" />}
-              <span>Copy Rules</span>
-            </button>
+          <div className="flex items-center justify-between gap-1">
+            <div className="min-w-0">
+              <span className="text-[10px] font-semibold text-ink">Train AI Taste</span>
+              <span className="ml-1.5 rounded bg-surface-input px-1 py-0.5 font-mono text-[8px] text-ink-subtle">
+                {originHost}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportTaste}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Import .morph-taste.json"
+                className="rounded bg-surface-input p-1 text-ink-muted hover:text-ink"
+              >
+                <Upload className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportTaste}
+                title="Export .morph-taste.json"
+                className="rounded bg-surface-input p-1 text-ink-muted hover:text-ink"
+              >
+                <Download className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(buildTrainedAiInstruction(tasteProfile));
+                  setCopiedTrain(true);
+                  window.setTimeout(() => setCopiedTrain(false), 1500);
+                }}
+                className="flex items-center gap-1 rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-ink-muted hover:text-ink"
+              >
+                {copiedTrain ? <Check className="h-2.5 w-2.5 text-figma-green" /> : <Copy className="h-2.5 w-2.5" />}
+                <span>{copiedTrain ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-1">

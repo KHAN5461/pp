@@ -145,6 +145,8 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
           channel.port.postMessage({ type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
         } else if (msg.type === 'GET_RUNTIME_ERRORS') {
           channel.port.postMessage({ type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId } satisfies ExtensionMessage);
+        } else if (msg.type === 'SYNC_TASTE_PROFILE') {
+          channel.port.postMessage({ type: 'SYNC_TASTE_PROFILE', profile: msg.profile } satisfies ExtensionMessage);
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
           channel.port.postMessage({ type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] } satisfies ExtensionMessage);
         }
