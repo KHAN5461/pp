@@ -182,9 +182,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       viewMode === 'json' && includeWrapper
         ? `Apply the following UI diff to my codebase:\n\n\`\`\`json\n${jsonText}\n\`\`\``
         : displayCode;
-    await navigator.clipboard.writeText(payload);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = payload;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1800);
+          return;
+        }
+      } catch {
+        // Fallback also blocked
+      }
+      setBridgeStatus({ state: 'error', msg: 'Clipboard unavailable — select and copy manually.' });
+    }
   };
 
   const captureCroppedScreenshots = async (): Promise<Record<string, ScreenshotPair> | undefined> => {

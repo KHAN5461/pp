@@ -204,6 +204,16 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
   }
 }
 
+function safeWsSend(ws: WebSocket | null, payload: unknown): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'morph-studio-channel') return;
   const tabId = port.sender?.tab?.id;
@@ -220,21 +230,21 @@ chrome.runtime.onConnect.addListener((port) => {
     const ws = entry.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (msg.type === 'USER_REPLY_TO_AGENT') {
-      ws.send(JSON.stringify({ type: 'USER_REPLY', requestId: msg.requestId, answer: msg.answer }));
+      safeWsSend(ws, { type: 'USER_REPLY', requestId: msg.requestId, answer: msg.answer });
     } else if (msg.type === 'USER_ACCEPT_VARIANT') {
-      ws.send(JSON.stringify({ type: 'VARIANT_ACCEPTED', requestId: msg.requestId, variantId: msg.variantId, variant: msg.variant }));
+      safeWsSend(ws, { type: 'VARIANT_ACCEPTED', requestId: msg.requestId, variantId: msg.variantId, variant: msg.variant });
     } else if (msg.type === 'LIVE_INSPECT_RESULT') {
-      ws.send(JSON.stringify({ type: 'LIVE_INSPECT_RESULT', requestId: msg.requestId, payload: msg.payload }));
+      safeWsSend(ws, { type: 'LIVE_INSPECT_RESULT', requestId: msg.requestId, payload: msg.payload });
     } else if (msg.type === 'SNAPSHOT_RESULT') {
-      ws.send(JSON.stringify({ type: 'SNAPSHOT_RESULT', requestId: msg.requestId, dataUrl: msg.dataUrl, fallback: msg.fallback, error: msg.error }));
+      safeWsSend(ws, { type: 'SNAPSHOT_RESULT', requestId: msg.requestId, dataUrl: msg.dataUrl, fallback: msg.fallback, error: msg.error });
     } else if (msg.type === 'PAGE_SKELETON_RESULT') {
-      ws.send(JSON.stringify({ type: 'PAGE_SKELETON_RESULT', requestId: msg.requestId, skeleton: msg.skeleton, screenshot: msg.screenshot }));
+      safeWsSend(ws, { type: 'PAGE_SKELETON_RESULT', requestId: msg.requestId, skeleton: msg.skeleton, screenshot: msg.screenshot });
     } else if (msg.type === 'DESIGN_TOKENS_RESULT') {
-      ws.send(JSON.stringify({ type: 'DESIGN_TOKENS_RESULT', requestId: msg.requestId, tokens: msg.tokens }));
+      safeWsSend(ws, { type: 'DESIGN_TOKENS_RESULT', requestId: msg.requestId, tokens: msg.tokens });
     } else if (msg.type === 'RUNTIME_ERRORS_RESULT') {
-      ws.send(JSON.stringify({ type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors }));
+      safeWsSend(ws, { type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors });
     } else if (msg.type === 'PUSH_PAGE_SKELETON') {
-      ws.send(JSON.stringify({ type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot }));
+      safeWsSend(ws, { type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot });
     }
   });
 
@@ -245,23 +255,38 @@ chrome.runtime.onConnect.addListener((port) => {
       } catch {
         // Ignore
       }
+      entry.ws = null;
     }
-    studioChannels.delete(tabId);
+    if (studioChannels.get(tabId) === entry) {
+      studioChannels.delete(tabId);
+    }
   });
 });
 
 async function getTabActive(tabId: number): Promise<boolean> {
-  const key = `${TAB_STATE_PREFIX}${tabId}`;
-  const data = await chrome.storage.local.get(key);
-  return Boolean(data[key]);
+  try {
+    const key = `${TAB_STATE_PREFIX}${tabId}`;
+    const data = await chrome.storage.local.get(key);
+    return Boolean(data[key]);
+  } catch {
+    return false;
+  }
 }
 
 async function setTabActive(tabId: number, active: boolean): Promise<void> {
-  const key = `${TAB_STATE_PREFIX}${tabId}`;
-  await chrome.storage.local.set({ [key]: active });
-  await chrome.action.setBadgeText({ tabId, text: active ? 'ON' : '' });
-  if (active) {
-    await chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366f1' });
+  try {
+    const key = `${TAB_STATE_PREFIX}${tabId}`;
+    await chrome.storage.local.set({ [key]: active });
+  } catch {
+    // Storage temporarily unavailable
+  }
+  try {
+    await chrome.action.setBadgeText({ tabId, text: active ? 'ON' : '' });
+    if (active) {
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366f1' });
+    }
+  } catch {
+    // Tab may have closed before badge update
   }
 }
 
@@ -323,29 +348,43 @@ async function sendTabState(tabId: number, active: boolean): Promise<{ ok: boole
 
 async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token?: string): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res: { ok: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      resolve(res);
+    };
     try {
       const targetUrl = token
         ? `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
         : wsUrl;
       const ws = new WebSocket(targetUrl);
       const timer = setTimeout(() => {
-        ws.close();
-        resolve({ ok: false, error: 'WebSocket connection timed out' });
+        try {
+          ws.close();
+        } catch {
+          // Ignore close error
+        }
+        finish({ ok: false, error: 'WebSocket connection timed out' });
       }, 3000);
 
       ws.onopen = () => {
-        ws.send(JSON.stringify(payload));
         clearTimeout(timer);
-        ws.close();
-        resolve({ ok: true });
+        const sent = safeWsSend(ws, payload);
+        try {
+          ws.close();
+        } catch {
+          // Ignore close error
+        }
+        finish(sent ? { ok: true } : { ok: false, error: 'Failed to serialize or send payload' });
       };
 
       ws.onerror = () => {
         clearTimeout(timer);
-        resolve({ ok: false, error: 'Could not connect to MCP WebSocket server' });
+        finish({ ok: false, error: 'Could not connect to MCP WebSocket server' });
       };
     } catch (err) {
-      resolve({ ok: false, error: err instanceof Error ? err.message : 'WebSocket error' });
+      finish({ ok: false, error: err instanceof Error ? err.message : 'WebSocket error' });
     }
   });
 }
@@ -499,16 +538,24 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'SAVE_SESSION': {
-        const key = `${SESSION_PREFIX}${message.sessionKey}`;
-        await chrome.storage.local.set({ [key]: message.edits });
-        sendResponse({ ok: true });
+        try {
+          const key = `${SESSION_PREFIX}${message.sessionKey}`;
+          await chrome.storage.local.set({ [key]: message.edits });
+          sendResponse({ ok: true });
+        } catch (err) {
+          sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Failed to save session' });
+        }
         break;
       }
 
       case 'LOAD_SESSION': {
-        const key = `${SESSION_PREFIX}${message.sessionKey}`;
-        const data = await chrome.storage.local.get(key);
-        sendResponse({ edits: (data[key] as EditSession[] | undefined) ?? [] });
+        try {
+          const key = `${SESSION_PREFIX}${message.sessionKey}`;
+          const data = await chrome.storage.local.get(key);
+          sendResponse({ edits: (data[key] as EditSession[] | undefined) ?? [] });
+        } catch {
+          sendResponse({ edits: [] });
+        }
         break;
       }
 
