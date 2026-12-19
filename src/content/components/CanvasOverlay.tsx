@@ -20,6 +20,7 @@ interface CanvasOverlayProps {
   overflows?: OverflowCulprit[];
   allPins?: Array<{ vreId: string; pinNumber: number; text: string; top: number; left: number }>;
   editedVreIds?: string[];
+  editedMeta?: Array<{ vreId: string; label: string }>;
   hasTailwindDeltas: boolean;
   openCommentTrigger?: number;
   showTimeline?: boolean;
@@ -69,6 +70,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   overflows = [],
   allPins = [],
   editedVreIds = [],
+  editedMeta = [],
   hasTailwindDeltas,
   openCommentTrigger = 0,
   showTimeline = false,
@@ -255,15 +257,25 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         </div>
       ))}
 
-      {/* On-Canvas Edited Dots (visible even when inspector is closed) */}
-      {editedDots.map((dot) => (
-        <div
-          key={`edited-${dot.vreId}`}
-          title="Edited in Morph"
-          style={{ top: Math.max(2, dot.top - 3), left: Math.max(2, dot.left - 3) }}
-          className="fixed h-1.5 w-1.5 rounded-full bg-emerald-400 ring-2 ring-emerald-950/60 shadow-[0_0_6px_rgba(52,211,153,0.9)]"
-        />
-      ))}
+      {/* On-Canvas Edited Dots (clickable, visible even when inspector is closed) */}
+      {editedDots.map((dot) => {
+        const meta = editedMeta.find((m) => m.vreId === dot.vreId);
+        const label = meta?.label ?? 'Edited in Morph — click to select';
+        return (
+          <button
+            key={`edited-${dot.vreId}`}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectBreadcrumb(dot.vreId);
+            }}
+            aria-label={label}
+            title={label}
+            style={{ top: Math.max(2, dot.top - 5), left: Math.max(2, dot.left - 5) }}
+            className="pointer-events-auto fixed h-2.5 w-2.5 cursor-pointer rounded-full bg-emerald-400 ring-2 ring-emerald-950/70 shadow-[0_0_8px_rgba(52,211,153,0.9)] transition-transform hover:scale-125"
+          />
+        );
+      })}
 
       {/* Numbered Annotate Mode Pins */}
       {studioMode === 'annotate' &&

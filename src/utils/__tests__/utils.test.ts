@@ -679,6 +679,28 @@ import {
 } from '../scanTiming';
 
 import { buildPlaywrightSpec } from '../playwrightExporter';
+import { areOverrideRulesEqual } from '../overrideDiff';
+import { buildAgentPrompt, frameworkLabel } from '../promptBuilder';
+
+describe('overrideDiff & promptBuilder', () => {
+  it('compares override rule lists structurally without JSON.stringify', () => {
+    const a = [{ vreId: 'vre-1', styles: { color: '#fff', padding: '16px' } }];
+    const b = [{ vreId: 'vre-1', styles: { padding: '16px', color: '#fff' } }];
+    const c = [{ vreId: 'vre-1', styles: { color: '#000', padding: '16px' } }];
+    expect(areOverrideRulesEqual(a, b)).toBe(true);
+    expect(areOverrideRulesEqual(a, c)).toBe(false);
+    expect(areOverrideRulesEqual(a, [])).toBe(false);
+  });
+
+  it('builds a direct-paste markdown prompt with framework context and fenced JSON', () => {
+    const manifest = compileAgentJson([], 'http://localhost:3000/', { width: 1280, height: 800 });
+    const prompt = buildAgentPrompt(manifest, 'nextjs');
+    expect(frameworkLabel('nextjs')).toBe('Next.js');
+    expect(prompt).toContain('**Next.js**');
+    expect(prompt).toContain('```json');
+    expect(prompt).toContain('react-visual-intent/v1');
+  });
+});
 
 describe('playwrightExporter', () => {
   const localEdit: EditSession = {

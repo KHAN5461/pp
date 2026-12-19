@@ -49,6 +49,7 @@ import {
   getScanProgress,
   getScanStageIndex,
 } from '../utils/scanTiming';
+import { areOverrideRulesEqual } from '../utils/overrideDiff';
 import { MorphLensBar } from './components/MorphLensBar';
 import { StudioWorkspace } from './components/StudioWorkspace';
 import { VisualScanOverlay } from './components/VisualScanOverlay';
@@ -1273,7 +1274,7 @@ const EditorApp: React.FC = () => {
   const handleSyncStudioOverrides = useCallback(
     (rules: Array<{ vreId: string; styles: Record<string, string> }>) => {
       setOverrideStack((prev) => {
-        if (JSON.stringify(prev.present) === JSON.stringify(rules)) return prev;
+        if (areOverrideRulesEqual(prev.present, rules)) return prev;
         return pushUndoState(prev, rules);
       });
     },

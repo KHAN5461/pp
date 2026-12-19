@@ -978,6 +978,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           overflows={overflows}
           allPins={allPins}
           editedVreIds={edits.filter((e) => e.enabled).map((e) => e.vreId)}
+          editedMeta={edits
+            .filter((e) => e.enabled)
+            .map((e) => ({
+              vreId: e.vreId,
+              label: `<${e.target.component_name} /> · ${e.styleDeltas.length} style edit(s)${
+                e.motionSpec ? ' + motion' : ''
+              } (click to select)`,
+            }))}
           hasTailwindDeltas={Boolean(activeEdit?.styleDeltas.length)}
           openCommentTrigger={openCommentTrigger}
           showTimeline={showTimeline}
@@ -1440,6 +1448,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           edits={edits}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
           tasteProfile={tasteProfile}
+          onToggleEditEnabled={(id) => {
+            commitEdits((prev) =>
+              prev.map((ed) => (ed.id === id ? { ...ed, enabled: !ed.enabled } : ed))
+            );
+          }}
           onImportSession={(imported) => {
             setEdits(imported);
             onToast(`Imported ${imported.length} edit(s)`);

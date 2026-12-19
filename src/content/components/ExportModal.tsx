@@ -4,6 +4,7 @@ import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
 import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
+import { buildAgentPrompt, detectFramework, frameworkLabel } from '../../utils/promptBuilder';
 import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
@@ -13,6 +14,7 @@ interface ExportModalProps {
   beforeSnapshots?: Record<string, string>;
   extraInstruction?: string;
   tasteProfile?: AiTasteProfile;
+  onToggleEditEnabled?: (id: string) => void;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
   onClose: () => void;
@@ -23,6 +25,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   beforeSnapshots = {},
   extraInstruction,
   tasteProfile,
+  onToggleEditEnabled,
   onImportSession,
   onRevertAll,
   onClose,
@@ -31,7 +34,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
-  const [viewMode, setViewMode] = useState<'json' | 'diff' | 'patch' | 'setup'>('json');
+  const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'diff' | 'patch' | 'setup'>('json');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>(() => {
@@ -143,6 +146,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
+  const detectedFw = detectFramework(typeof document !== 'undefined' ? document : null);
+  const promptText = buildAgentPrompt(manifest, detectedFw);
   const patchText = generateTailwindCssPatch(edits);
   const normalizedRepo = repoPath.trim().replace(/[\\/]+$/, '');
   const mcpScriptArg = normalizedRepo
@@ -163,7 +168,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     null,
     2
   );
-  const displayCode = viewMode === 'json' ? jsonText : viewMode === 'patch' ? patchText : mcpSetupConfig;
+  const displayCode =
+    viewMode === 'json'
+      ? jsonText
+      : viewMode === 'prompt'
+      ? promptText
+      : viewMode === 'patch'
+      ? patchText
+      : mcpSetupConfig;
 
   const handleCopy = async () => {
     const payload =
@@ -303,6 +315,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               }`}
             >
               Agent JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('prompt')}
+              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
+                viewMode === 'prompt' ? 'bg-violet-600 text-white' : 'text-ink-muted hover:text-ink'
+              }`}
+              title={`Auto-detected: ${frameworkLabel(detectedFw)}`}
+            >
+              Prompt ({frameworkLabel(detectedFw)})
             </button>
             <button
               type="button"
@@ -450,47 +472,60 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div className="flex-1 overflow-auto bg-[#161616] p-4">
           {viewMode === 'diff' ? (
             <div className="space-y-2.5">
-              {edits.filter((e) => e.enabled).length === 0 ? (
-                <p className="text-[11px] text-ink-muted">No active edits to preview yet.</p>
+              {edits.length === 0 ? (
+                <p className="text-[11px] text-ink-muted">No edits recorded yet.</p>
               ) : (
-                edits
-                  .filter((e) => e.enabled)
-                  .map((ed) => (
-                    <div
-                      key={ed.id}
-                      className="rounded-lg border border-surface-border bg-surface p-2.5 text-[11px]"
-                    >
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                edits.map((ed) => (
+                  <div
+                    key={ed.id}
+                    className={`rounded-lg border p-2.5 text-[11px] transition-opacity ${
+                      ed.enabled
+                        ? 'border-surface-border bg-surface opacity-100'
+                        : 'border-surface-border/60 bg-surface/50 opacity-55'
+                    }`}
+                  >
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <label className="flex cursor-pointer items-center gap-2">
+                        {onToggleEditEnabled && (
+                          <input
+                            type="checkbox"
+                            checked={ed.enabled}
+                            onChange={() => onToggleEditEnabled(ed.id)}
+                            className="h-3.5 w-3.5 accent-emerald-500"
+                            aria-label={`Include ${ed.target.component_name} in export`}
+                          />
+                        )}
                         <span className="font-mono font-semibold text-sky-400">
                           &lt;{ed.target.component_name} /&gt;
                         </span>
-                        <span className="truncate font-mono text-[9px] text-ink-subtle">
-                          {ed.applyScope === 'all_instances' ? 'all .map() instances' : ed.target.source_file || ed.target.fallback_selector}
-                        </span>
-                      </div>
-                      {ed.styleDeltas.length > 0 ? (
-                        <div className="space-y-1 font-mono text-[10px]">
-                          {ed.styleDeltas.map((d) => (
-                            <div
-                              key={`${ed.id}_${d.property}`}
-                              className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1"
-                            >
-                              <span className="text-ink-muted">{d.property}:</span>
-                              <span className="text-rose-300">- {d.before || 'auto'}</span>
-                              <span className="text-emerald-300">+ {d.after}</span>
-                              <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-sky-300">
-                                {d.tailwindSuggestion}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-[10px] text-ink-muted">
-                          {ed.userIntentNote || `${(ed.comments ?? []).length} comment(s)`}
-                        </p>
-                      )}
+                      </label>
+                      <span className="truncate font-mono text-[9px] text-ink-subtle">
+                        {ed.applyScope === 'all_instances' ? 'all .map() instances' : ed.target.source_file || ed.target.fallback_selector}
+                      </span>
                     </div>
-                  ))
+                    {ed.styleDeltas.length > 0 ? (
+                      <div className="space-y-1 font-mono text-[10px]">
+                        {ed.styleDeltas.map((d) => (
+                          <div
+                            key={`${ed.id}_${d.property}`}
+                            className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1"
+                          >
+                            <span className="text-ink-muted">{d.property}:</span>
+                            <span className="text-rose-300">- {d.before || 'auto'}</span>
+                            <span className="text-emerald-300">+ {d.after}</span>
+                            <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-sky-300">
+                              {d.tailwindSuggestion}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-ink-muted">
+                        {ed.userIntentNote || `${(ed.comments ?? []).length} comment(s)`}
+                      </p>
+                    )}
+                  </div>
+                ))
               )}
             </div>
           ) : (
@@ -590,7 +625,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
+              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'prompt' ? 'Copy Prompt' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
             </button>
 
             <div className="relative flex items-center">
