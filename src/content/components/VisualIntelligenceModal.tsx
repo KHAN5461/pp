@@ -486,7 +486,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         styleEl.id = styleId;
                         document.head.appendChild(styleEl);
                       }
-                      styleEl.textContent = `h1,h2,h3{font-family:${pair.heading} !important;}body,p,button,a{font-family:${pair.body} !important;}`;
+                      styleEl.textContent = `h1,h2,h3{font-family:${pair.heading} !important;}body,p,button,a{font-family:${pair.body} !important;}code,pre,kbd{font-family:${pair.mono} !important;}`;
                       onCopyText(styleEl.textContent, `Previewing ${pair.label} (+ CSS copied)`);
                     }}
                     className="rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-sky-400/60 hover:bg-surface-hover"
@@ -792,6 +792,16 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     >
                       <span>SVG / Img</span>
                     </button>
+                    {onEditInStudio && (
+                      <button
+                        type="button"
+                        onClick={() => onEditInStudio(grabbedNode.vreId, undefined, grabbedSpec.componentName)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap hover:bg-violet-500/25"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        <span>Edit in Studio</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onCopyText(activeGrabCode, `Copied ${activeGrabLabel}`)}

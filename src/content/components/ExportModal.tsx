@@ -40,6 +40,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       return '';
     }
   });
+  const [repoPath, setRepoPath] = useState<string>(() => {
+    try {
+      return localStorage.getItem('morph_repo_path') || '';
+    } catch {
+      return '';
+    }
+  });
   const [bridgeStatus, setBridgeStatus] = useState<{
     state: 'idle' | 'sending' | 'ok' | 'error';
     msg?: string;
@@ -136,12 +143,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
   const patchText = generateTailwindCssPatch(edits);
+  const normalizedRepo = repoPath.trim().replace(/[\\/]+$/, '');
+  const mcpScriptArg = normalizedRepo
+    ? `${normalizedRepo}/mcp-server/morph-mcp.mjs`
+    : '<path-to-morph>/mcp-server/morph-mcp.mjs';
   const mcpSetupConfig = JSON.stringify(
     {
       mcpServers: {
         morph: {
           command: 'node',
-          args: ['<path-to-morph>/mcp-server/morph-mcp.mjs'],
+          args: [mcpScriptArg],
           env: mcpToken.trim()
             ? { MORPH_TOKEN: mcpToken.trim() }
             : { MORPH_NO_AUTH: '1' },
@@ -369,6 +380,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 placeholder="MCP Token"
                 title="Bearer token printed by morph-mcp (X-Morph-Token)"
                 className="w-24 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-muted"
+              />
+            </div>
+          )}
+          {viewMode === 'setup' && (
+            <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink-muted">
+              <label className="text-ink-subtle">Local Repo Path:</label>
+              <input
+                type="text"
+                value={repoPath}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRepoPath(val);
+                  try {
+                    localStorage.setItem('morph_repo_path', val);
+                  } catch {
+                    // Ignore storage error
+                  }
+                }}
+                placeholder="c:/Users/you/Documents/morph"
+                className="min-w-[220px] flex-1 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-subtle"
               />
             </div>
           )}

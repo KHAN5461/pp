@@ -19,6 +19,7 @@ import {
   TASTE_PRESETS,
   buildTrainedAiInstruction,
   computeCraftScore,
+  exportTasteAsAgentsMd,
   parseTasteJson,
   type AiTasteProfile,
 } from '../../../utils/antiSlop';
@@ -55,6 +56,17 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const craft = computeCraftScore(skeleton, tasteProfile);
   const originHost = typeof window !== 'undefined' ? window.location.host || 'local' : 'local';
+
+  const handleExportAgentsMd = () => {
+    const md = exportTasteAsAgentsMd(tasteProfile, typeof window !== 'undefined' ? window.location.origin : undefined);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'AGENTS.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleExportTaste = () => {
     const blob = new Blob([JSON.stringify(tasteProfile, null, 2)], { type: 'application/json' });
@@ -233,6 +245,14 @@ export const AiLayoutPanel: React.FC<AiLayoutPanelProps> = ({
                 className="rounded bg-surface-input p-1 text-ink-muted hover:text-ink"
               >
                 <Upload className="h-2.5 w-2.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleExportAgentsMd}
+                title="Download AGENTS.md for Cursor / Antigravity / Claude Code"
+                className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[9px] text-sky-300 hover:text-ink"
+              >
+                AGENTS.md
               </button>
               <button
                 type="button"

@@ -259,6 +259,7 @@ export interface FontPairingPreset {
   label: string;
   heading: string;
   body: string;
+  mono: string;
   googleHref: string;
 }
 
@@ -266,22 +267,43 @@ export const FONT_PAIRINGS: FontPairingPreset[] = [
   {
     id: 'geist-mono',
     label: 'Geist + JetBrains',
-    heading: '"Inter", system-ui, sans-serif',
-    body: '"Inter", system-ui, sans-serif',
-    googleHref: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap',
+    heading: '"Geist", "Inter", system-ui, sans-serif',
+    body: '"Geist", "Inter", system-ui, sans-serif',
+    mono: '"JetBrains Mono", ui-monospace, monospace',
+    googleHref: 'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap',
   },
   {
     id: 'instrument-inter',
     label: 'Instrument Serif + Inter',
     heading: '"Instrument Serif", Georgia, serif',
     body: '"Inter", system-ui, sans-serif',
-    googleHref: 'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap',
+    mono: '"JetBrains Mono", ui-monospace, monospace',
+    googleHref: 'https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap',
   },
   {
     id: 'space-dm',
     label: 'Space Grotesk + DM Sans',
     heading: '"Space Grotesk", system-ui, sans-serif',
     body: '"DM Sans", system-ui, sans-serif',
-    googleHref: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap',
+    mono: '"JetBrains Mono", ui-monospace, monospace',
+    googleHref: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap',
   },
 ];
+
+export function exportTasteAsAgentsMd(taste: AiTasteProfile, origin?: string): string {
+  const host = origin || (typeof window !== 'undefined' ? window.location.origin : 'this project');
+  const instruction = buildTrainedAiInstruction(taste);
+  return [
+    `# UI Design Taste & Anti-Slop Rules (${host})`,
+    '',
+    'Follow these rules whenever creating or modifying React/Tailwind UI components:',
+    '',
+    instruction,
+    '',
+    '## Enforcement Checklist',
+    '- Reuse existing CSS custom properties and Tailwind spacing scale (`4px/8px`).',
+    '- Maintain WCAG AA (>= 4.5:1) text contrast and visible `:focus-visible` states.',
+    '- Avoid introducing unrequested gradients, heavy drop shadows, or arbitrary pixel radii.',
+    '',
+  ].join('\n');
+}
