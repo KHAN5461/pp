@@ -55,6 +55,8 @@ import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import { AgentCanvasWidgets } from './AgentCanvasWidgets';
+import { StitchCompanion } from './StitchCompanion';
+import { StitchToolRail, StitchUtilityCluster } from './StitchToolRail';
 
 const KeyframeDrawer = React.lazy(() =>
   import('./KeyframeDrawer').then((m) => ({ default: m.KeyframeDrawer }))
@@ -1427,7 +1429,86 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {!minimized && (
-        <BottomToolbar
+        <>
+          <StitchCompanion
+            selectedNode={selectedNode}
+            activeEditCount={edits.filter((e) => e.enabled).length}
+            theme={theme}
+            onSubmitIntent={(prompt) => {
+              if (!selectedNode) {
+                onSwitchToLens();
+                onToast('Select an element to attach your note');
+                return;
+              }
+              commitEdits((prev) => {
+                const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
+                if (idx >= 0) {
+                  const next = prev.slice();
+                  next[idx] = { ...next[idx], enabled: true, userIntentNote: prompt, updatedAt: Date.now() };
+                  return next;
+                }
+                return [
+                  ...prev,
+                  {
+                    id: `session_${selectedNode.vreId}_${Date.now()}`,
+                    vreId: selectedNode.vreId,
+                    enabled: true,
+                    viewportContext: viewportMode,
+                    target: {
+                      component_name: selectedNode.componentName,
+                      source_file: selectedNode.sourceLocation?.fileName ?? null,
+                      source_line: selectedNode.sourceLocation?.lineNumber ?? null,
+                      fallback_selector: selectedNode.fallbackSelector,
+                      props_context: selectedNode.propsSnapshot,
+                    },
+                    userIntentNote: prompt,
+                    styleDeltas: [],
+                    layoutReorder: null,
+                    motionSpec: null,
+                    overrides: {},
+                    baselineBox: selectedNode.computedBox,
+                    updatedAt: Date.now(),
+                  },
+                ];
+              });
+              onToast(`Saved partner intent on <${selectedNode.componentName} />`);
+            }}
+            onQuickAction={(kind) => {
+              if (kind === 'layout') {
+                setStudioMode('ai');
+                void handleAnalyzePage();
+              } else {
+                onSwitchToLens();
+              }
+            }}
+            onOpenExport={() => setShowExport(true)}
+            onClearSelection={() => setSelectedNode(null)}
+          />
+          <StitchToolRail
+            theme={theme}
+            activeTool={activeTool}
+            commentPinMode={commentPinMode}
+            onSelectTool={setActiveTool}
+            onToggleCommentPin={() => {
+              setCommentPinMode((m) => !m);
+              onToast(commentPinMode ? 'Comment Pin off' : 'Click any element to pin comment');
+            }}
+            onPanMinimize={() => setMinimized(true)}
+          />
+          <StitchUtilityCluster
+            theme={theme}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            viewportMode={viewportMode}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onCycleViewport={() => {
+              const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
+              onSetViewportMode(next);
+            }}
+            onOpenHelp={() => setShowCommandPalette(true)}
+          />
+          <BottomToolbar
           theme={theme}
           compactMode={compactMode}
           activeTool={activeTool}
@@ -1474,6 +1555,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onMinimize={() => setMinimized(true)}
           onCloseEditor={onCloseWorkspace}
         />
+        </>
       )}
 
       {minimized && (
