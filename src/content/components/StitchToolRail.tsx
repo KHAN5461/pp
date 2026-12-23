@@ -75,16 +75,26 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   const selectActive = activeTool === 'select' && !commentPinMode;
   const textActive = activeTool === 'text' && !commentPinMode;
 
-  const btnSize = isVertical ? 'h-7 w-7' : 'h-7 w-7';
+  const btnSize = 'h-7 w-7';
+  const nextViewport = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
+  const ActiveVpIcon = viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
+  const vpTitle =
+    viewportMode === 'mobile'
+      ? 'Mobile (390px) — click for Desktop'
+      : viewportMode === 'tablet'
+      ? 'Tablet (768px) — click for Mobile'
+      : 'Desktop (100%) — click for Tablet';
 
   return (
     <div
       role="toolbar"
       aria-label="Morph Stitch Dock"
-      className={`pointer-events-auto morph-enter fixed z-[2147483645] flex items-center gap-0.5 rounded-full border p-1 backdrop-blur-xl transition-all ${capsuleClass} ${
+      className={`pointer-events-auto morph-enter fixed z-[2147483645] flex items-center rounded-full border backdrop-blur-xl transition-all ${capsuleClass} ${
+        isDark ? 'ring-1 ring-white/[0.05]' : 'ring-1 ring-black/[0.04]'
+      } ${
         isVertical
-          ? 'left-4 top-1/2 -translate-y-1/2 flex-col'
-          : 'bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] flex-row'
+          ? 'left-4 top-1/2 max-h-[calc(100vh-112px)] -translate-y-1/2 flex-col gap-0.5 overflow-y-auto px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+          : 'bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] flex-row gap-0.5 p-1'
       }`}
     >
       {/* Tools */}
@@ -169,43 +179,59 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
 
       <div className={isVertical ? `my-0.5 h-px w-4 ${dividerClass}` : `mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
 
-      {/* Device View Switcher */}
-      <button
-        type="button"
-        onClick={() => onSetViewportMode('full')}
-        aria-label="Desktop view"
-        aria-pressed={viewportMode === 'full'}
-        title="Desktop (100%)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          viewportMode === 'full' ? activeCircle : idleBtn
-        }`}
-      >
-        <Monitor className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onSetViewportMode('tablet')}
-        aria-label="Tablet view"
-        aria-pressed={viewportMode === 'tablet'}
-        title="Tablet (768px)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          viewportMode === 'tablet' ? activeCircle : idleBtn
-        }`}
-      >
-        <Tablet className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onSetViewportMode('mobile')}
-        aria-label="Mobile view"
-        aria-pressed={viewportMode === 'mobile'}
-        title="Mobile (390px)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          viewportMode === 'mobile' ? activeCircle : idleBtn
-        }`}
-      >
-        <Smartphone className="h-3.5 w-3.5" />
-      </button>
+      {/* Device View Switcher: compact single cycling icon in vertical rail, 3-icon strip in horizontal pill */}
+      {isVertical ? (
+        <button
+          type="button"
+          onClick={() => onSetViewportMode(nextViewport)}
+          aria-label={`Viewport: ${viewportMode}`}
+          title={vpTitle}
+          className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
+            viewportMode !== 'full' ? activeCircle : idleBtn
+          }`}
+        >
+          <ActiveVpIcon className="h-3.5 w-3.5" />
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={() => onSetViewportMode('full')}
+            aria-label="Desktop view"
+            aria-pressed={viewportMode === 'full'}
+            title="Desktop (100%)"
+            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
+              viewportMode === 'full' ? activeCircle : idleBtn
+            }`}
+          >
+            <Monitor className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetViewportMode('tablet')}
+            aria-label="Tablet view"
+            aria-pressed={viewportMode === 'tablet'}
+            title="Tablet (768px)"
+            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
+              viewportMode === 'tablet' ? activeCircle : idleBtn
+            }`}
+          >
+            <Tablet className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSetViewportMode('mobile')}
+            aria-label="Mobile view"
+            aria-pressed={viewportMode === 'mobile'}
+            title="Mobile (390px)"
+            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
+              viewportMode === 'mobile' ? activeCircle : idleBtn
+            }`}
+          >
+            <Smartphone className="h-3.5 w-3.5" />
+          </button>
+        </>
+      )}
 
       <div className={isVertical ? `my-0.5 h-px w-4 ${dividerClass}` : `mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
 
@@ -225,15 +251,20 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         onClick={onOpenExport}
         aria-label="Export edits"
         title={mcpConnected ? 'MCP Connected — Export edits' : 'Export Prompt, Diff, JSON & Playwright Spec'}
-        className={`flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-[#2563eb] text-[10.5px] font-semibold text-white transition-colors hover:bg-[#1d4ed8] ${
+        className={`relative flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-[#2563eb] text-[10.5px] font-semibold text-white transition-colors hover:bg-[#1d4ed8] ${
           isVertical ? 'w-7' : 'px-2.5'
         }`}
       >
-        {mcpConnected && (
+        {mcpConnected && !isVertical && (
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
         )}
         <Send className="h-3 w-3 shrink-0" />
         {!isVertical && <span className="whitespace-nowrap">{activeCount > 0 ? activeCount : 'Export'}</span>}
+        {isVertical && activeCount > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-emerald-500 px-0.5 font-mono text-[8.5px] font-bold leading-none text-white shadow">
+            {activeCount}
+          </span>
+        )}
       </button>
 
       <button
