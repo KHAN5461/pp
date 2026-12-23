@@ -83,8 +83,8 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       aria-label="Morph Stitch Dock"
       className={`pointer-events-auto morph-enter fixed z-[2147483645] flex items-center gap-0.5 rounded-full border p-1 backdrop-blur-xl transition-all ${capsuleClass} ${
         isVertical
-          ? 'left-3 top-1/2 -translate-y-1/2 flex-col'
-          : 'bottom-4 left-1/2 max-w-[calc(100vw-20px)] -translate-x-1/2 flex-row overflow-x-auto'
+          ? 'left-4 top-1/2 -translate-y-1/2 flex-col'
+          : 'bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] flex-row'
       }`}
     >
       {/* Tools */}

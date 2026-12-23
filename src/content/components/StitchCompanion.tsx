@@ -71,7 +71,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         onClick={() => setOpen(true)}
         aria-label="Open Morph design partner"
         title="Open Morph Design Partner"
-        className={`pointer-events-auto fixed left-4 top-16 z-[2147483645] flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-md transition-all hover:scale-[1.03] active:scale-[0.98] ${pillClass}`}
+        className={`pointer-events-auto fixed left-4 top-4 z-[2147483645] flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-xl transition-all hover:scale-[1.03] active:scale-[0.98] ${pillClass}`}
       >
         <span className={`flex h-5 w-8 items-center justify-center gap-1.5 rounded-full ${eyePillClass}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
@@ -83,7 +83,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
   return (
     <div
-      className={`pointer-events-auto morph-enter fixed left-[72px] top-16 z-[2147483646] flex w-[304px] max-w-[calc(100vw-88px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
+      className={`pointer-events-auto morph-enter fixed left-4 top-4 z-[2147483646] flex w-[304px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
     >
       {/* Top Partner Row */}
       <div className="flex items-center justify-between">
