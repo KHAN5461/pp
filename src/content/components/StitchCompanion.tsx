@@ -83,7 +83,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
   return (
     <div
-      className={`pointer-events-auto morph-enter fixed left-4 top-16 z-[2147483645] flex w-[304px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
+      className={`pointer-events-auto morph-enter fixed left-[72px] top-16 z-[2147483646] flex w-[304px] max-w-[calc(100vw-88px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
     >
       {/* Top Partner Row */}
       <div className="flex items-center justify-between">

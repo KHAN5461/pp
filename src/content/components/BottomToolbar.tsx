@@ -160,15 +160,15 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           type="button"
           onClick={() => onSelectTool('select')}
           aria-label="Select"
-          aria-pressed={activeTool === 'select'}
+          aria-pressed={activeTool === 'select' && !commentPinMode}
           title="Select & Move (V)"
           className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            activeTool === 'select'
+            activeTool === 'select' && !commentPinMode
               ? 'bg-surface-input text-ink ring-1 ring-figma-blue/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
-          <MousePointer2 className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'select' ? 'text-figma-blue' : ''}`} />
+          <MousePointer2 className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'select' && !commentPinMode ? 'text-figma-blue' : ''}`} />
           <span className="hidden md:inline">Select</span>
         </button>
 
@@ -176,15 +176,15 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           type="button"
           onClick={() => onSelectTool('text')}
           aria-label="Text"
-          aria-pressed={activeTool === 'text'}
+          aria-pressed={activeTool === 'text' && !commentPinMode}
           title="Text Edit Tool (T)"
           className={`flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            activeTool === 'text'
+            activeTool === 'text' && !commentPinMode
               ? 'bg-surface-input text-ink ring-1 ring-figma-blue/60'
               : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
           }`}
         >
-          <Type className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'text' ? 'text-figma-blue' : ''}`} />
+          <Type className={`h-3.5 w-3.5 shrink-0 ${activeTool === 'text' && !commentPinMode ? 'text-figma-blue' : ''}`} />
           <span className="hidden md:inline">Text</span>
         </button>
 

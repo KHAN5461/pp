@@ -41,7 +41,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   return (
     <div
       aria-label="Quick design tools"
-      className={`pointer-events-auto fixed left-4 top-1/2 z-[2147483645] flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border p-1.5 backdrop-blur-md ${capsuleClass}`}
+      className={`pointer-events-auto fixed left-3 top-1/2 z-[2147483645] flex -translate-y-1/2 flex-col items-center gap-1 rounded-full border p-1 backdrop-blur-md ${capsuleClass}`}
     >
       <button
         type="button"
@@ -129,7 +129,7 @@ export const StitchUtilityCluster: React.FC<StitchUtilityClusterProps> = ({
   const vpLabel = viewportMode === 'mobile' ? '390px' : viewportMode === 'tablet' ? '768px' : '100%';
 
   return (
-    <div className="pointer-events-auto fixed bottom-4 right-4 z-[2147483645] hidden items-center gap-1.5 sm:flex">
+    <div className="pointer-events-auto fixed bottom-4 left-4 z-[2147483645] hidden items-center gap-1.5 sm:flex">
       <div className={`flex items-center rounded-full border p-1 backdrop-blur-md ${pillClass}`}>
         <button
           type="button"

@@ -230,20 +230,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const schedule = () => {
       if (!rafId) rafId = window.requestAnimationFrame(remeasure);
     };
+    // Re-measure after viewportMode transitions (100% / 768px / 390px)
+    schedule();
+    const t1 = window.setTimeout(remeasure, 60);
+    const t2 = window.setTimeout(remeasure, 240);
     window.addEventListener('scroll', schedule, { capture: true, passive: true });
     window.addEventListener('resize', schedule, { passive: true });
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
-  }, [active, selectedNode?.vreId]);
+  }, [active, selectedNode?.vreId, viewportMode]);
 
   useEffect(() => {
     if (!active) return;
     const probe = () => {
       try {
-        if (!chrome.runtime?.id) return;
+        if (!chrome.runtime?.id || chrome.runtime.id === 'morph-web-studio') return;
         chrome.runtime.sendMessage({ type: 'CHECK_MCP_HEALTH' }, (res?: { ok?: boolean }) => {
           if (chrome.runtime.lastError) return;
           setMcpConnected(Boolean(res?.ok));

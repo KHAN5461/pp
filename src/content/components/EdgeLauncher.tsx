@@ -104,7 +104,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
         </button>
 
         <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">
-          {editCount > 0 ? `${editCount} ed` : 'Morph'}
+          {editCount > 0 ? `${editCount}` : 'Morph'}
         </span>
 
         <button
