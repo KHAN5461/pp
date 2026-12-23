@@ -346,6 +346,42 @@ async function sendTabState(tabId: number, active: boolean): Promise<{ ok: boole
   return sendMessageWithRetry(tabId, msg);
 }
 
+async function pingContentScript(
+  tabId: number,
+  timeoutMs = 900
+): Promise<{ connected: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ connected: false, error: 'Content script ping timed out' });
+    }, timeoutMs);
+
+    try {
+      chrome.tabs.sendMessage(tabId, { type: 'PING_CONTENT' } satisfies ExtensionMessage, (res?: { pong?: boolean; ok?: boolean }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const lastErr = chrome.runtime?.lastError?.message;
+        if (lastErr) {
+          resolve({ connected: false, error: lastErr });
+          return;
+        }
+        resolve({ connected: Boolean(res?.pong || res?.ok) });
+      });
+    } catch (err) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        connected: false,
+        error: err instanceof Error ? err.message : 'Receiving end does not exist',
+      });
+    }
+  });
+}
+
 async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token?: string): Promise<{ ok: boolean; error?: string }> {
   return new Promise((resolve) => {
     let settled = false;
@@ -390,6 +426,19 @@ async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const channel = studioChannels.get(tabId);
+  if (channel) {
+    if (channel.ws) {
+      try {
+        channel.ws.close();
+      } catch {
+        // Ignore close error
+      }
+      channel.ws = null;
+    }
+    studioChannels.delete(tabId);
+  }
+  debuggedTabs.delete(tabId);
   try {
     await chrome.storage.local.remove(`${TAB_STATE_PREFIX}${tabId}`);
   } catch {
@@ -437,21 +486,66 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
   (async () => {
     try {
     switch (message.type) {
-      case 'GET_TAB_STATE': {
+      case 'PING_CONTENT': {
         let tabId = message.tabId ?? sender.tab?.id;
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
         }
         if (!tabId) {
-          sendResponse({ active: false });
+          sendResponse({ ok: false, connected: false, error: 'No active tab found' });
+          return;
+        }
+        const ping = await pingContentScript(tabId);
+        sendResponse({ ok: ping.connected, connected: ping.connected, error: ping.error });
+        break;
+      }
+
+      case 'GET_TAB_STATE': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        let tabMeta: chrome.tabs.Tab | undefined;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+          tabMeta = tab;
+        } else {
+          try {
+            tabMeta = await chrome.tabs.get(tabId);
+          } catch {
+            tabMeta = undefined;
+          }
+        }
+        if (!tabId) {
+          sendResponse({ active: false, connected: false });
           return;
         }
         const active = await getTabActive(tabId);
-        if (active) {
-          await ensurePageBridge(tabId);
+        const discarded = Boolean(tabMeta?.discarded);
+        const loading = tabMeta?.status === 'loading';
+        let connected = true;
+        let staleReason: string | undefined;
+
+        if (!discarded && !loading) {
+          if (active) {
+            await ensurePageBridge(tabId);
+          }
+          const ping = await pingContentScript(tabId);
+          connected = ping.connected;
+          if (!connected && active) {
+            staleReason = ping.error || 'Receiving end does not exist';
+          }
+        } else {
+          connected = false;
         }
-        sendResponse({ active, tabId });
+
+        sendResponse({
+          active,
+          tabId,
+          discarded,
+          loading,
+          connected,
+          staleReason,
+        });
         break;
       }
 

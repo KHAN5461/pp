@@ -1,0 +1,122 @@
+import type { EditSession } from '../types/editor';
+
+export type IdeProtocol = 'vscode' | 'cursor';
+
+export function buildIdeOpenUrl(
+  sourceFile: string,
+  sourceLine?: number | null,
+  protocol: IdeProtocol = 'vscode',
+  repoRoot?: string
+): string | null {
+  const raw = sourceFile.trim();
+  if (!raw) return null;
+
+  const normalizedFile = raw.replace(/\\/g, '/');
+  const root = (repoRoot || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const isAbsolute = normalizedFile.startsWith('/') || /^[a-zA-Z]:\//.test(normalizedFile);
+  const fullPath = isAbsolute || !root ? normalizedFile : `${root}/${normalizedFile.replace(/^\/+/, '')}`;
+  const line = typeof sourceLine === 'number' && sourceLine > 0 ? `:${Math.floor(sourceLine)}` : '';
+  const pathPart = fullPath.startsWith('/') ? fullPath : `/${fullPath}`;
+  return `${protocol}://file${pathPart}${line}`;
+}
+
+export function getBrandBaselineStorageKey(hostname: string): string {
+  const clean = (hostname || 'default').toLowerCase().trim();
+  return `morph_brand_baseline:${clean}`;
+}
+
+export function loadDomainBrandBaseline(hostname: string, fallback: string): string {
+  try {
+    const saved = localStorage.getItem(getBrandBaselineStorageKey(hostname));
+    if (saved && saved.trim().length > 0) return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
+
+export function saveDomainBrandBaseline(hostname: string, text: string): void {
+  try {
+    const key = getBrandBaselineStorageKey(hostname);
+    if (text.trim().length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, text);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export interface PrSummaryOptions {
+  pageUrl: string;
+  scoreBefore?: number | null;
+  scoreAfter?: number | null;
+  edits: EditSession[];
+}
+
+export function buildPrSummaryMarkdown(opts: PrSummaryOptions): string {
+  const enabled = opts.edits.filter((e) => e.enabled);
+  const files = Array.from(
+    new Set(
+      enabled
+        .map((e) => e.target.source_file)
+        .filter((f): f is string => Boolean(f && f.trim().length > 0))
+    )
+  );
+  const totalDeltas = enabled.reduce((acc, e) => acc + e.styleDeltas.length, 0);
+  const lines: string[] = [
+    '## Visual Update Summary (Morph)',
+    '',
+    `- **Page:** \`${opts.pageUrl}\``,
+    `- **Changes:** ${enabled.length} component${enabled.length === 1 ? '' : 's'} · ${totalDeltas} style delta${totalDeltas === 1 ? '' : 's'}`,
+  ];
+
+  if (typeof opts.scoreAfter === 'number') {
+    const delta =
+      typeof opts.scoreBefore === 'number' ? opts.scoreAfter - opts.scoreBefore : null;
+    const scoreLine =
+      typeof opts.scoreBefore === 'number'
+        ? `${opts.scoreBefore}/100 → **${opts.scoreAfter}/100** (${delta !== null && delta >= 0 ? `+${delta}` : delta})`
+        : `**${opts.scoreAfter}/100**`;
+    lines.push(`- **Audit Score:** ${scoreLine}`);
+  }
+
+  lines.push('');
+  lines.push('### Modified Components');
+  if (enabled.length === 0) {
+    lines.push('- _No live style edits recorded in this session._');
+  } else {
+    for (const edit of enabled) {
+      const loc = edit.target.source_file
+        ? ` (\`${edit.target.source_file}${edit.target.source_line ? `:${edit.target.source_line}` : ''}\`)`
+        : '';
+      const classes = edit.styleDeltas
+        .map((d) => d.tailwindSuggestion)
+        .filter(Boolean)
+        .slice(0, 5)
+        .join(' ');
+      const detail = classes ? ` — \`${classes}\`` : edit.textDelta ? ` — text updated` : '';
+      lines.push(`- \`<${edit.target.component_name} />\`${loc}${detail}`);
+      if (edit.userIntentNote?.trim()) {
+        lines.push(`  - Note: ${edit.userIntentNote.trim()}`);
+      }
+    }
+  }
+
+  if (files.length > 0) {
+    lines.push('');
+    lines.push('### Files Touched');
+    for (const f of files) {
+      lines.push(`- \`${f}\``);
+    }
+  }
+
+  lines.push('');
+  lines.push('### Verification Checklist');
+  lines.push('- [ ] Checked desktop (`1440px`), tablet (`768px`), and mobile (`390px`)');
+  lines.push('- [ ] Verified contrast passes WCAG AA (`>= 4.5:1`)');
+  lines.push('- [ ] Confirmed no horizontal overflow or clipped labels');
+
+  return lines.join('\n');
+}

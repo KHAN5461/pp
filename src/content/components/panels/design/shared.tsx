@@ -1,0 +1,145 @@
+import React from 'react';
+import type { EditSession, FiberNodeInfo } from '../../../../types/editor';
+
+export function stepCssValue(raw: string, delta: number, min = 0, fallbackUnit = 'px'): string {
+  const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
+  if (!m) {
+    const start = Math.max(min, delta);
+    return `${start}${fallbackUnit}`;
+  }
+  const num = parseFloat(m[1]);
+  const unit = m[2] || fallbackUnit;
+  const next = Math.max(min, Math.round((num + delta) * 100) / 100);
+  return `${next}${unit}`;
+}
+
+export function cssColorToHex(color: string): string {
+  const c = color.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(c)) return c;
+  if (/^#[0-9a-fA-F]{3}$/.test(c)) {
+    return `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}`;
+  }
+  const m = c.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (m) {
+    const toHex = (n: string) =>
+      Math.max(0, Math.min(255, parseInt(n, 10)))
+        .toString(16)
+        .padStart(2, '0');
+    return `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`;
+  }
+  return '#000000';
+}
+
+export function getNodeStyleVal(
+  selectedNode: FiberNodeInfo | null,
+  activeEdit: EditSession | null,
+  prop: string,
+  fallback = ''
+): string {
+  if (activeEdit?.overrides[prop] !== undefined) return activeEdit.overrides[prop];
+  if (!selectedNode) return fallback;
+  const b = selectedNode.computedBox;
+  switch (prop) {
+    case 'width':
+      return b.width;
+    case 'height':
+      return b.height;
+    case 'display':
+      return b.display;
+    case 'flexDirection':
+      return b.flexDirection;
+    case 'justifyContent':
+      return b.justifyContent;
+    case 'alignItems':
+      return b.alignItems;
+    case 'gap':
+      return b.gap;
+    case 'paddingTop':
+      return b.padding.top;
+    case 'paddingRight':
+      return b.padding.right;
+    case 'paddingBottom':
+      return b.padding.bottom;
+    case 'paddingLeft':
+      return b.padding.left;
+    case 'marginTop':
+      return b.margin.top;
+    case 'marginRight':
+      return b.margin.right;
+    case 'marginBottom':
+      return b.margin.bottom;
+    case 'marginLeft':
+      return b.margin.left;
+    case 'backgroundColor':
+      return b.backgroundColor;
+    case 'color':
+      return b.color;
+    case 'borderRadius':
+      return b.borderRadius;
+    case 'borderWidth':
+      return b.borderWidth;
+    case 'boxShadow':
+      return b.boxShadow;
+    case 'opacity':
+      return b.opacity;
+    case 'fontSize':
+      return b.fontSize;
+    case 'fontWeight':
+      return b.fontWeight;
+    case 'lineHeight':
+      return b.lineHeight;
+    case 'letterSpacing':
+      return b.letterSpacing;
+    default:
+      return fallback;
+  }
+}
+
+export type NumericKeyDownHandler = (
+  prop: string,
+  currentVal: string,
+  e: React.KeyboardEvent<HTMLInputElement>,
+  options?: {
+    min?: number;
+    step?: number;
+    unit?: string;
+    boxGroup?: { group: 'padding' | 'margin'; linked: boolean };
+  }
+) => void;
+
+export const ScrubLabel: React.FC<{
+  label: React.ReactNode;
+  value: string;
+  min?: number;
+  unit?: string;
+  onChange: (next: string) => void;
+  title?: string;
+}> = ({ label, value, min = 0, unit = 'px', onChange, title }) => {
+  const startScrub = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const baseVal = value;
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const step = ev.shiftKey ? 5 : 1;
+      const delta = Math.round(dx / 3) * step;
+      onChange(stepCssValue(baseVal, delta, min, unit));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  return (
+    <span
+      onPointerDown={startScrub}
+      title={title || 'Drag horizontally to scrub value'}
+      className="cursor-ew-resize select-none text-[10px] text-ink-subtle hover:text-figma-blue"
+    >
+      {label}
+    </span>
+  );
+};

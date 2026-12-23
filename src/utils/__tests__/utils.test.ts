@@ -6,9 +6,52 @@ import { computeAnyToAnyRedlines } from '../geometry';
 import { sampleSpringCurve } from '../spring';
 import {
   DEFAULT_ANTI_SLOP_RULES,
+  TASTE_PRESETS,
+  buildSlopRemediationPatch,
   buildTrainedAiInstruction,
+  computeCraftScore,
+  detectSlopFromSnapshot,
+  exportTasteAsCursorRules,
   generateLocalProposals,
 } from '../antiSlop';
+import {
+  buildIdeOpenUrl,
+  buildPrSummaryMarkdown,
+  getBrandBaselineStorageKey,
+} from '../ideLinks';
+import {
+  LENS_PILLARS,
+  getDefaultActionForPillar,
+  resolveLensPillar,
+} from '../../content/lensRegistry';
+import {
+  buildBrandBaseline,
+  diffSnapshotAgainstBaseline,
+  extractHostname,
+} from '../tokenMemory';
+import {
+  analyzeHeadingOutline,
+  attachFlowStagesToTree,
+  buildAiUxJsonPrompt,
+  buildUxChecklistMarkdown,
+  inferUserFlowSteps,
+  summarizeInventoryConsistency,
+} from '../uxTaxonomy';
+import {
+  INSPECTOR_MAX_WIDTH,
+  INSPECTOR_MIN_WIDTH,
+  clampInspectorWidth,
+  computeTagPlacement,
+} from '../hoverHighlight';
+import {
+  classifyPageUrl,
+  classifyRuntimeError,
+  formatRelativeAge,
+  getPrimaryActionMeta,
+  isScanForCurrentPage,
+  resolvePopupStatus,
+} from '../../popup/popupState';
+import { computeScanDiff } from '../scanDiff';
 import type { ComputedBox, EditSession, PageSkeleton } from '../../types/editor';
 
 const mockBox: ComputedBox = {
@@ -830,5 +873,760 @@ describe('scanTiming', () => {
     expect(getRevealedRegionCount(1000, 0)).toBe(0);
   });
 });
+
+describe('ideLinks and PR summary', () => {
+  it('builds vscode:// and cursor:// deep links from source files', () => {
+    expect(buildIdeOpenUrl('/Users/dev/app/src/Hero.tsx', 42, 'vscode')).toBe(
+      'vscode://file/Users/dev/app/src/Hero.tsx:42'
+    );
+    expect(buildIdeOpenUrl('src/components/Card.tsx', 18, 'cursor', '/repo/web/')).toBe(
+      'cursor://file/repo/web/src/components/Card.tsx:18'
+    );
+    expect(buildIdeOpenUrl('C:\\work\\app\\Hero.tsx', 7, 'vscode')).toBe(
+      'vscode://file/C:/work/app/Hero.tsx:7'
+    );
+    expect(buildIdeOpenUrl('   ', 12, 'vscode')).toBeNull();
+  });
+
+  it('normalizes per-domain brand baseline storage keys', () => {
+    expect(getBrandBaselineStorageKey('Example.COM')).toBe(
+      'morph_brand_baseline:example.com'
+    );
+    expect(getBrandBaselineStorageKey('')).toBe('morph_brand_baseline:default');
+  });
+
+  it('formats a compact PR summary markdown card with components and deltas', () => {
+    const sampleEdit: EditSession = {
+      id: 'ed_pr',
+      vreId: 'vre-1',
+      target: {
+        component_name: 'HeroBanner',
+        source_file: 'src/HeroBanner.tsx',
+        source_line: 24,
+        fallback_selector: 'section.hero',
+        props_context: {},
+      },
+      baselineBox: mockBox,
+      overrides: { gap: '24px' },
+      styleDeltas: [{ property: 'gap', before: '12px', after: '24px', tailwindSuggestion: 'gap-6' }],
+      textDelta: null,
+      layoutReorder: null,
+      comments: [],
+      motionSpec: null,
+      userIntentNote: 'Give the hero more breathing room',
+      applyScope: 'single',
+      enabled: true,
+      updatedAt: Date.now(),
+    };
+    const md = buildPrSummaryMarkdown({
+      pageUrl: 'http://localhost:3000/',
+      edits: [sampleEdit],
+      scoreBefore: 78,
+      scoreAfter: 92,
+    });
+    expect(md).toContain('## Visual Update Summary (Morph)');
+    expect(md).toContain('78/100 → **92/100** (+14)');
+    expect(md).toContain('<HeroBanner />');
+    expect(md).toContain('gap-6');
+    expect(md).toContain('Give the hero more breathing room');
+
+    const emptyMd = buildPrSummaryMarkdown({ pageUrl: 'http://localhost:3000/', edits: [] });
+    expect(emptyMd).toContain('No live style edits recorded in this session.');
+  });
+});
+
+describe('lensRegistry', () => {
+  it('collapses all 7 quick actions into 4 clear intent pillars', () => {
+    expect(LENS_PILLARS.map((p) => p.id)).toEqual(['inspect', 'system', 'audit', 'remix']);
+    expect(resolveLensPillar('grab-component')).toBe('inspect');
+    expect(resolveLensPillar('design-md')).toBe('system');
+    expect(resolveLensPillar('assets')).toBe('system');
+    expect(resolveLensPillar('page-audit')).toBe('audit');
+    expect(resolveLensPillar('ai-layout')).toBe('remix');
+    expect(resolveLensPillar('theme-remix')).toBe('remix');
+    expect(resolveLensPillar('motion-flow')).toBe('remix');
+    expect(getDefaultActionForPillar('inspect')).toBe('grab-component');
+    expect(getDefaultActionForPillar('system')).toBe('design-md');
+    expect(getDefaultActionForPillar('audit')).toBe('page-audit');
+    expect(getDefaultActionForPillar('remix')).toBe('ai-layout');
+  });
+});
+
+describe('tokenMemory', () => {
+  const baseSnapshot: VisualScanSnapshot = {
+    url: 'https://app.example.com/pricing',
+    title: 'Pricing',
+    viewport: { width: 1440, height: 900 },
+    h1BodyRatio: 2.5,
+    overflowCount: 0,
+    componentsCount: 8,
+    contrastPassCount: 8,
+    contrastTotalCount: 8,
+    palette: [
+      { hex: '#6366F1', rgb: 'rgb(99, 102, 241)', role: 'accent', usageCount: 4 },
+      { hex: '#0F172A', rgb: 'rgb(15, 23, 42)', role: 'surface', usageCount: 6 },
+    ],
+    typography: [
+      { role: 'h1', fontFamily: '"Plus Jakarta Sans", sans-serif', fontSize: '40px', fontWeight: '700', lineHeight: '1.1' },
+    ],
+    spacingScale: ['8px', '16px', '24px'],
+    radiiScale: ['8px', '12px'],
+    assets: { svgCount: 1, imgCount: 0, fonts: ['Plus Jakarta Sans'] },
+    regions: [],
+    auditIssues: [],
+    scannedAt: 1000,
+  };
+
+  it('extracts hostnames and builds normalized brand baselines', () => {
+    expect(extractHostname('https://app.example.com/pricing')).toBe('app.example.com');
+    const baseline = buildBrandBaseline(baseSnapshot);
+    expect(baseline.hostname).toBe('app.example.com');
+    expect(baseline.colors).toEqual(['#0f172a', '#6366f1']);
+    expect(baseline.fonts).toEqual(['Plus Jakarta Sans']);
+    expect(baseline.radii).toEqual(['12px', '8px']);
+  });
+
+  it('detects zero drift for matching snapshots and flags new colors, fonts, and radii', () => {
+    const baseline = buildBrandBaseline(baseSnapshot);
+    const clean = diffSnapshotAgainstBaseline(baseSnapshot, baseline);
+    expect(clean.hasDrift).toBe(false);
+    expect(clean.driftCount).toBe(0);
+    expect(clean.summary).toBe('Matches saved brand baseline');
+
+    const driftedSnap: VisualScanSnapshot = {
+      ...baseSnapshot,
+      palette: [
+        ...baseSnapshot.palette,
+        { hex: '#F43F5E', rgb: 'rgb(244, 63, 94)', role: 'accent', usageCount: 1 },
+      ],
+      radiiScale: ['8px', '12px', '999px'],
+      assets: { svgCount: 1, imgCount: 0, fonts: ['Plus Jakarta Sans', 'Comic Neue'] },
+    };
+    const drift = diffSnapshotAgainstBaseline(driftedSnap, baseline);
+    expect(drift.hasDrift).toBe(true);
+    expect(drift.newColors).toEqual(['#f43f5e']);
+    expect(drift.newFonts).toEqual(['Comic Neue']);
+    expect(drift.newRadii).toEqual(['999px']);
+    expect(drift.driftCount).toBe(3);
+    expect(drift.summary).toBe('1 new color · 1 new font · 1 new radius');
+  });
+});
+
+describe('antiSlop taste & remediation', () => {
+  const taste = {
+    preset: 'stripe-crisp' as const,
+    antiSlopRules: DEFAULT_ANTI_SLOP_RULES.slice(0, 4),
+    customPrompt: 'Prefer crisp neutral cards with subtle hairlines.',
+  };
+
+  it('exposes 6 curated taste presets including stripe-crisp and bento-minimal', () => {
+    const ids = TASTE_PRESETS.map((p) => p.id);
+    expect(ids).toContain('linear-craft');
+    expect(ids).toContain('vercel-mono');
+    expect(ids).toContain('editorial-swiss');
+    expect(ids).toContain('stripe-crisp');
+    expect(ids).toContain('bento-minimal');
+    expect(ids).toContain('custom');
+    expect(ids).toHaveLength(6);
+  });
+
+  it('detects weak hierarchy, overflow, oversized radii, noisy palette, and font sprawl', () => {
+    const slopSnap = {
+      h1BodyRatio: 1.4,
+      overflowCount: 2,
+      radiiScale: ['8px', '28px', '32px'],
+      palette: [
+        { hex: '#a855f7', rgb: 'rgb(168, 85, 247)', role: 'accent' as const, usageCount: 3 },
+        { hex: '#ec4899', rgb: 'rgb(236, 72, 153)', role: 'accent' as const, usageCount: 2 },
+        { hex: '#6366f1', rgb: 'rgb(99, 102, 241)', role: 'accent' as const, usageCount: 2 },
+        { hex: '#0ea5e9', rgb: 'rgb(14, 165, 233)', role: 'accent' as const, usageCount: 2 },
+        { hex: '#10b981', rgb: 'rgb(16, 185, 129)', role: 'accent' as const, usageCount: 1 },
+        { hex: '#0f172a', rgb: 'rgb(15, 23, 42)', role: 'surface' as const, usageCount: 6 },
+      ],
+      regions: [
+        {
+          vreId: 'vre-hero',
+          componentName: 'HeroTitle',
+          tag: 'h1',
+          role: 'hero' as const,
+          rect: { top: 0, left: 0, width: 600, height: 60, right: 600, bottom: 60 },
+        },
+        {
+          vreId: 'vre-card',
+          componentName: 'FeatureCard',
+          tag: 'article',
+          role: 'card' as const,
+          rect: { top: 100, left: 0, width: 320, height: 220, right: 320, bottom: 320 },
+        },
+      ],
+      assets: {
+        svgCount: 2,
+        imgCount: 1,
+        fonts: ['Inter', 'Poppins', 'Space Grotesk', 'Playfair Display'],
+      },
+    };
+
+    const issues = detectSlopFromSnapshot(slopSnap, taste);
+    const ids = issues.map((i) => i.id);
+    expect(ids).toContain('snap-weak-hierarchy');
+    expect(ids).toContain('snap-overflow');
+    expect(ids).toContain('snap-radius-drift');
+    expect(ids).toContain('snap-palette-noise');
+    expect(ids).toContain('snap-font-sprawl');
+
+    const patches = buildSlopRemediationPatch(issues);
+    expect(patches).toEqual([
+      { vreId: 'vre-hero', styles: { letterSpacing: '-0.02em', lineHeight: '1.12' } },
+      { vreId: 'vre-card', styles: { borderRadius: '10px' } },
+    ]);
+  });
+
+  it('merges multiple slop quickFixes targeting the same vreId', () => {
+    const merged = buildSlopRemediationPatch([
+      {
+        id: 'a',
+        category: 'heavy-glow',
+        severity: 'high',
+        label: 'Neon glow',
+        detail: 'Remove glow',
+        vreId: 'vre-1',
+        quickFix: { boxShadow: 'none' },
+      },
+      {
+        id: 'b',
+        category: 'radius-drift',
+        severity: 'medium',
+        label: 'Huge radius',
+        detail: 'Tighten radius',
+        vreId: 'vre-1',
+        quickFix: { borderRadius: '10px' },
+      },
+    ]);
+    expect(merged).toEqual([{ vreId: 'vre-1', styles: { boxShadow: 'none', borderRadius: '10px' } }]);
+  });
+
+  it('penalizes craft score for detected slop issues and exports .cursorrules', () => {
+    const skel: PageSkeleton = {
+      url: 'https://example.com',
+      viewport: { width: 1280, height: 800 },
+      h1BodyRatio: 2.4,
+      overflowCount: 0,
+      nodes: [],
+    };
+    const cleanScore = computeCraftScore(skel, taste, []);
+    const slopIssues = [
+      {
+        id: 's1',
+        category: 'heavy-glow' as const,
+        severity: 'high' as const,
+        label: 'Heavy neon glow',
+        detail: 'Too glowing',
+      },
+      {
+        id: 's2',
+        category: 'radius-drift' as const,
+        severity: 'medium' as const,
+        label: 'Huge card radius',
+        detail: 'Too round',
+      },
+    ];
+    const slopScore = computeCraftScore(skel, taste, slopIssues);
+    expect(slopScore.score).toBeLessThan(cleanScore.score);
+
+    const rules = exportTasteAsCursorRules(taste, slopIssues);
+    expect(rules).toContain('# Morph Design Taste Rules (.cursorrules)');
+    expect(rules).toContain('stripe-crisp');
+    expect(rules).toContain('Heavy neon glow');
+  });
+});
+
+describe('uxTaxonomy', () => {
+  it('flags compact button targets and radius drift with quickFix patches', () => {
+    const result = summarizeInventoryConsistency('buttons', [
+      {
+        vreId: 'b1',
+        category: 'buttons',
+        subtype: 'button',
+        label: 'Primary',
+        tag: 'button',
+        width: 120,
+        height: 40,
+        borderRadius: '8px',
+        hasAccessibleName: true,
+      },
+      {
+        vreId: 'b2',
+        category: 'buttons',
+        subtype: 'button',
+        label: 'Secondary',
+        tag: 'button',
+        width: 110,
+        height: 40,
+        borderRadius: '8px',
+        hasAccessibleName: true,
+      },
+      {
+        vreId: 'b3',
+        category: 'buttons',
+        subtype: 'button',
+        label: 'Tiny Icon',
+        tag: 'button',
+        width: 24,
+        height: 24,
+        borderRadius: '4px',
+        hasAccessibleName: true,
+      },
+      {
+        vreId: 'b4',
+        category: 'buttons',
+        subtype: 'button',
+        label: 'Pill CTA',
+        tag: 'button',
+        width: 130,
+        height: 42,
+        borderRadius: '999px',
+        hasAccessibleName: true,
+      },
+    ]);
+
+    expect(result.consistencyNote).toContain('compact target');
+    expect(result.items[2].quickFix).toEqual({ minHeight: '36px' });
+    expect(result.items[3].quickFix).toEqual({ borderRadius: '8px' });
+  });
+
+  it('flags unlabeled form inputs cleanly', () => {
+    const result = summarizeInventoryConsistency('forms', [
+      {
+        vreId: 'f1',
+        category: 'forms',
+        subtype: 'email',
+        label: 'email',
+        tag: 'input',
+        width: 240,
+        height: 40,
+        borderRadius: '8px',
+        hasAccessibleName: false,
+      },
+    ]);
+    expect(result.consistencyNote).toBe('1 field missing label');
+    expect(result.items[0].issue).toBe('Missing <label> or aria-label');
+  });
+
+  it('detects missing H1 and skipped heading levels', () => {
+    const res = analyzeHeadingOutline([
+      { level: 2, text: 'Overview' },
+      { level: 4, text: 'Deep Note' },
+    ]);
+    expect(res.warnings).toContain('Missing top-level H1 heading');
+    expect(res.warnings.some((w) => w.includes('H2 to H4'))).toBe(true);
+    expect(res.headings[1].skippedFrom).toBe(2);
+  });
+
+  it('infers primary user flow steps and builds AI-ready Markdown checklist', () => {
+    const steps = inferUserFlowSteps({
+      hasHeroHeading: true,
+      heroText: 'Ship Faster with Morph',
+      navLinkCount: 5,
+      primaryCtaLabel: 'Get Started',
+      formFieldCount: 3,
+      feedbackCount: 0,
+    });
+    expect(steps.map((s) => s.stage)).toEqual(['Entry', 'Navigate', 'Action', 'Input', 'Confirm']);
+    expect(steps[4].status).toBe('warn');
+
+    const md = buildUxChecklistMarkdown(
+      [
+        {
+          category: 'buttons',
+          label: 'Buttons & Links',
+          description: 'CTAs & actions',
+          count: 1,
+          issuesCount: 1,
+          fixableCount: 1,
+          consistencyNote: '1 compact target (< 32px)',
+          items: [
+            {
+              vreId: 'b1',
+              category: 'buttons',
+              subtype: 'button',
+              label: 'Save',
+              tag: 'button',
+              width: 24,
+              height: 24,
+              borderRadius: '6px',
+              hasAccessibleName: true,
+              issue: 'Compact tap target (24px < 32px)',
+              quickFix: { minHeight: '36px' },
+            },
+          ],
+        },
+      ],
+      {
+        iaNodes: [],
+        headings: [{ level: 1, text: 'Ship Faster with Morph' }],
+        headingWarnings: [],
+        flowSteps: steps,
+        landmarkCount: 2,
+        navLinkCount: 5,
+      },
+      'https://example.com'
+    );
+    expect(md).toContain('# Morph UI/UX Architecture & Component Checklist');
+    expect(md).toContain('Compact tap target (24px < 32px)');
+    expect(md).toContain('## Primary User Flow');
+    expect(md).toContain('**Entry**');
+  });
+});
+
+describe('hoverHighlight & resize bounds', () => {
+  it('clamps floating Lens Inspector width to safe viewport bounds', () => {
+    expect(clampInspectorWidth(200, 1440)).toBe(INSPECTOR_MIN_WIDTH);
+    expect(clampInspectorWidth(480, 1440)).toBe(480);
+    expect(clampInspectorWidth(1200, 1440)).toBe(INSPECTOR_MAX_WIDTH);
+    expect(clampInspectorWidth(700, 500)).toBe(472);
+  });
+
+  it('flips hover highlight tag below element when near viewport top', () => {
+    expect(computeTagPlacement({ top: 100, bottom: 160 }, 900)).toBe('above');
+    expect(computeTagPlacement({ top: 12, bottom: 60 }, 900)).toBe('below');
+    expect(computeTagPlacement({ top: 10, bottom: 890 }, 900)).toBe('above');
+  });
+});
+
+describe('IA tree & AI-ready JSON prompt export', () => {
+  it('propagates child flowStages upward to parent landmark nodes without duplicates', () => {
+    const result = attachFlowStagesToTree(
+      [
+        {
+          id: 'node-main',
+          vreId: 'vre-main',
+          kind: 'landmark',
+          tag: 'main',
+          label: 'Main Content',
+          depth: 0,
+          linksCount: 2,
+          buttonsCount: 1,
+          inputsCount: 1,
+          weight: 5,
+          flowStages: [],
+          status: 'ok',
+          children: [
+            {
+              id: 'node-hero',
+              vreId: 'vre-h1',
+              kind: 'heading',
+              tag: 'h1',
+              label: 'Hero',
+              depth: 1,
+              headingLevel: 1,
+              linksCount: 0,
+              buttonsCount: 0,
+              inputsCount: 0,
+              weight: 1,
+              flowStages: [],
+              status: 'ok',
+              children: [],
+            },
+            {
+              id: 'node-sec',
+              vreId: 'vre-cta',
+              kind: 'section',
+              tag: 'section',
+              label: 'Actions',
+              depth: 1,
+              linksCount: 0,
+              buttonsCount: 1,
+              inputsCount: 0,
+              weight: 2,
+              flowStages: [],
+              status: 'ok',
+              children: [],
+            },
+          ],
+        },
+      ],
+      [
+        { order: 1, stage: 'Entry', title: 'Hero', detail: 'Clear H1', vreId: 'vre-h1', status: 'ok' },
+        { order: 2, stage: 'Action', title: 'Start', detail: 'Primary CTA', vreId: 'vre-cta', status: 'ok' },
+        { order: 3, stage: 'Action', title: 'Duplicate CTA', detail: 'Same target', vreId: 'vre-cta', status: 'ok' },
+      ]
+    );
+
+    expect(result[0].flowStages).toEqual(['Entry', 'Action']);
+    expect(result[0].children[0].flowStages).toEqual(['Entry']);
+    expect(result[0].children[1].flowStages).toEqual(['Action']);
+  });
+
+  it('builds a valid morph.ux-analysis.v1 JSON prompt with prioritized checklist items', () => {
+    const payload = buildAiUxJsonPrompt({
+      url: 'https://example.com/pricing',
+      title: 'Pricing',
+      viewport: { width: 1440, height: 900 },
+      healthScore: 82,
+      contrastPass: 9,
+      contrastTotal: 10,
+      overflowCount: 0,
+      h1BodyRatio: 2.5,
+      auditIssues: [
+        {
+          id: 'contrast-1',
+          severity: 'high',
+          category: 'contrast',
+          title: 'Low contrast label',
+          detail: '2.8:1 < 4.5:1',
+          vreId: 'vre-c1',
+          componentName: 'MutedTag',
+          quickFix: { color: '#111827' },
+        },
+      ],
+      deepScan: {
+        domNodeCount: 240,
+        fontsLoaded: ['Plus Jakarta Sans'],
+        images: { total: 4, broken: 1, missingAlt: 2, unsized: 0 },
+        links: { total: 12, deadHash: 1 },
+        duplicateIds: [],
+        seo: {
+          lang: null,
+          hasDescription: false,
+          hasCanonical: true,
+          hasOgTitle: true,
+          hasOgImage: false,
+        },
+        vitals: { ttfbMs: 120, fcpMs: 420, lcpMs: 910, jsKb: 140, cssKb: 28 },
+      },
+      inventory: [
+        {
+          category: 'buttons',
+          label: 'Buttons & Links',
+          description: 'CTAs',
+          count: 2,
+          issuesCount: 1,
+          fixableCount: 1,
+          consistencyNote: '1 missing label',
+          items: [
+            {
+              vreId: 'vre-btn-1',
+              category: 'buttons',
+              subtype: 'button',
+              label: '(icon button)',
+              tag: 'button',
+              width: 28,
+              height: 28,
+              borderRadius: '6px',
+              hasAccessibleName: false,
+              issue: 'Missing accessible text / aria-label',
+            },
+          ],
+        },
+      ],
+      structure: {
+        iaNodes: [],
+        headings: [{ level: 1, text: 'Pricing', vreId: 'vre-h1' }],
+        headingWarnings: ['Heading skipped from H2 to H4'],
+        flowSteps: [
+          { order: 1, stage: 'Entry', title: 'Missing H1', detail: 'Add clear H1', status: 'warn' },
+        ],
+        landmarkCount: 2,
+        navLinkCount: 4,
+        tree: [],
+      },
+    });
+
+    expect(payload.schema).toBe('morph.ux-analysis.v1');
+    expect(payload.aiPrompt.length).toBeGreaterThan(40);
+    expect(payload.aiPrompt).toContain('high priority');
+    const areas = new Set(payload.checklist.map((c) => c.area));
+    expect(areas).toContain('audit');
+    expect(areas).toContain('component');
+    expect(areas).toContain('ia');
+    expect(areas).toContain('flow');
+    expect(areas).toContain('images');
+    expect(areas).toContain('seo');
+    expect(payload.checklist.find((c) => c.id === 'comp-vre-btn-1')?.severity).toBe('high');
+    expect(payload.checklist.find((c) => c.id === 'img-broken')?.severity).toBe('high');
+    expect(payload.checklist.find((c) => c.id === 'seo-lang')?.severity).toBe('medium');
+    expect(payload.checklist.find((c) => c.id === 'seo-desc')?.severity).toBe('low');
+
+    const roundTripped = JSON.parse(JSON.stringify(payload));
+    expect(roundTripped.schema).toBe('morph.ux-analysis.v1');
+    expect(roundTripped.checklist.length).toBe(payload.checklist.length);
+  });
+});
+
+describe('popupState state machine & classifiers', () => {
+  it('classifies restricted schemes, extension stores, local files, preview, and normal URLs', () => {
+    expect(classifyPageUrl('', false).kind).toBe('preview');
+    expect(classifyPageUrl('chrome://settings', true).kind).toBe('restricted');
+    expect(classifyPageUrl('edge://extensions', true).kind).toBe('restricted');
+    expect(classifyPageUrl('about:blank', true).kind).toBe('restricted');
+    expect(classifyPageUrl('https://chromewebstore.google.com/detail/xyz', true).kind).toBe('restricted');
+    expect(classifyPageUrl('file:///Users/dev/index.html', true).kind).toBe('file');
+    const ok = classifyPageUrl('https://app.example.com/dashboard#hero', true);
+    expect(ok.kind).toBe('ok');
+    expect(ok.hostLabel).toBe('app.example.com');
+    expect(ok.pathLabel).toBe('/dashboard#hero');
+  });
+
+  it('classifies Chrome runtime failures into actionable stale, restricted, timeout, or error states', () => {
+    const stale = classifyRuntimeError('Could not establish connection. Receiving end does not exist.');
+    expect(stale.status).toBe('stale');
+    expect(stale.canReloadTab).toBe(true);
+
+    const restricted = classifyRuntimeError('Cannot access contents of url "chrome://extensions/"');
+    expect(restricted.status).toBe('restricted');
+    expect(restricted.canReloadTab).toBe(false);
+
+    const timeout = classifyRuntimeError('Request timed out — worker did not respond');
+    expect(timeout.status).toBe('timeout');
+    expect(timeout.canRetry).toBe(true);
+
+    const generic = classifyRuntimeError('Unexpected bridge crash');
+    expect(generic.status).toBe('error');
+    expect(generic.canRetry).toBe(true);
+  });
+
+  it('resolves popup status precedence and primary CTA metadata accurately', () => {
+    expect(
+      resolvePopupStatus({
+        loading: true,
+        pageKind: 'ok',
+        tabLoading: false,
+        tabDiscarded: false,
+        pendingAction: null,
+        active: false,
+        errorStatus: null,
+      })
+    ).toBe('checking');
+
+    expect(
+      resolvePopupStatus({
+        loading: false,
+        pageKind: 'ok',
+        tabLoading: false,
+        tabDiscarded: true,
+        pendingAction: null,
+        active: true,
+        errorStatus: null,
+      })
+    ).toBe('stale');
+
+    expect(
+      resolvePopupStatus({
+        loading: false,
+        pageKind: 'ok',
+        tabLoading: false,
+        tabDiscarded: false,
+        pendingAction: 'scan',
+        active: false,
+        errorStatus: null,
+      })
+    ).toBe('launching');
+
+    const staleAction = getPrimaryActionMeta('stale', null, false);
+    expect(staleAction.label).toBe('Reload Tab to Attach');
+    expect(staleAction.disabled).toBe(false);
+
+    const activeAction = getPrimaryActionMeta('active', null, true);
+    expect(activeAction.label).toBe('Re-scan Page');
+    expect(activeAction.disabled).toBe(false);
+
+    const blockedAction = getPrimaryActionMeta('restricted', null, false);
+    expect(blockedAction.disabled).toBe(true);
+  });
+
+  it('matches scans to the current tab URL and formats relative scan age', () => {
+    const baseScan = {
+      url: 'https://example.com/pricing/?ref=nav#top',
+      title: 'Pricing',
+      componentsCount: 8,
+      colorCount: 6,
+      contrastPassCount: 9,
+      contrastTotalCount: 10,
+      h1BodyRatio: 2.5,
+      auditCount: 2,
+      paletteHexes: ['#2563EB'],
+      score: 91,
+      scannedAt: 1000,
+    };
+    expect(isScanForCurrentPage(baseScan, 'https://example.com/pricing')).toBe(true);
+    expect(isScanForCurrentPage(baseScan, 'https://other.example.com/pricing')).toBe(false);
+    expect(formatRelativeAge(100_000, 105_000)).toBe('just now');
+    expect(formatRelativeAge(100_000, 145_000)).toBe('45s ago');
+    expect(formatRelativeAge(100_000, 280_000)).toBe('3m ago');
+    expect(formatRelativeAge(100_000, 7_300_000)).toBe('2h ago');
+  });
+
+  it('flags active tab as stale when live content-script ping reports connected=false', () => {
+    expect(
+      resolvePopupStatus({
+        loading: false,
+        pageKind: 'ok',
+        tabLoading: false,
+        tabDiscarded: false,
+        connected: false,
+        pendingAction: null,
+        active: true,
+        errorStatus: null,
+      })
+    ).toBe('stale');
+  });
+});
+
+describe('computeScanDiff', () => {
+  it('returns null without prior baseline or when route changes', () => {
+    const next = {
+      url: 'https://example.com/app',
+      score: 88,
+      issuesCount: 2,
+      contrastPassCount: 9,
+      overflowCount: 0,
+      scannedAt: 2000,
+    };
+    expect(computeScanDiff(null, next)).toBeNull();
+    expect(computeScanDiff({ ...next, url: 'https://example.com/other' }, next)).toBeNull();
+  });
+
+  it('builds semantic delta chips for improvements, regressions, and unchanged rescans', () => {
+    const prev = {
+      url: 'https://example.com/pricing/',
+      score: 80,
+      issuesCount: 5,
+      contrastPassCount: 7,
+      overflowCount: 2,
+      scannedAt: 1000,
+    };
+    const improved = computeScanDiff(prev, {
+      url: 'https://example.com/pricing?tab=annual',
+      score: 88,
+      issuesCount: 2,
+      contrastPassCount: 9,
+      overflowCount: 0,
+      scannedAt: 2000,
+    });
+    expect(improved?.scoreDelta).toBe(8);
+    expect(improved?.issuesDelta).toBe(-3);
+    expect(improved?.contrastDelta).toBe(2);
+    expect(improved?.overflowDelta).toBe(-2);
+    expect(improved?.chips.length).toBe(3);
+    expect(improved?.chips[0]).toMatchObject({ id: 'score', label: '+8 health', tone: 'good' });
+    expect(improved?.chips[1]).toMatchObject({ id: 'issues', label: '-3 issues', tone: 'good' });
+    expect(improved?.chips[2]).toMatchObject({ id: 'contrast', label: '+2 AA', tone: 'good' });
+
+    const regressed = computeScanDiff(prev, {
+      ...prev,
+      score: 76,
+      issuesCount: 6,
+      scannedAt: 3000,
+    });
+    expect(regressed?.chips[0]).toMatchObject({ label: '-4 health', tone: 'bad' });
+    expect(regressed?.chips[1]).toMatchObject({ label: '+1 issue', tone: 'bad' });
+
+    const unchanged = computeScanDiff(prev, { ...prev, scannedAt: 4000 });
+    expect(unchanged?.chips).toEqual([
+      expect.objectContaining({ id: 'unchanged', label: 'No score change', tone: 'neutral' }),
+    ]);
+  });
+});
+
 
 

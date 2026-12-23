@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -261,11 +261,16 @@ export const DemoSandbox: React.FC = () => {
   const [popupOpen, setPopupOpen] = useState(false);
   const [billing, setBilling] = useState<'monthly' | 'annual'>('monthly');
 
+  const prevPresetRef = useRef<SandboxPreset>(preset);
+
   useEffect(() => {
     const prev = document.body.style.backgroundColor;
     document.body.style.backgroundColor =
       preset === 'paper' ? '#faf9f6' : preset === 'audit' ? '#0f172a' : '#0e0f12';
-    window.dispatchEvent(new CustomEvent('morph-target-changed', { detail: { preset } }));
+    if (prevPresetRef.current !== preset) {
+      prevPresetRef.current = preset;
+      window.dispatchEvent(new CustomEvent('morph-target-changed', { detail: { preset } }));
+    }
     return () => {
       document.body.style.backgroundColor = prev;
     };

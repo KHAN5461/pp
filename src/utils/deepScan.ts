@@ -37,6 +37,14 @@ export interface DeepScanReport {
   };
 }
 
+function isMorphNode(el: Element): boolean {
+  try {
+    return Boolean(el.closest('#visual-react-editor-root') || el.closest('[data-morph-ignore="true"]'));
+  } catch {
+    return false;
+  }
+}
+
 export function collectDeepScanReport(
   doc: Document = document,
   win: Window = window
@@ -59,28 +67,32 @@ export function collectDeepScanReport(
     // Ignore unsupported FontFaceSet
   }
 
-  // 2. Images
-  const imgs = Array.from(doc.querySelectorAll('img'));
+  // 2. Images (exclude Morph's own UI)
+  const imgs = Array.from(doc.querySelectorAll('img')).filter((el) => !isMorphNode(el));
   let brokenImages = 0;
   let missingAlt = 0;
   let unsizedImages = 0;
   for (const img of imgs) {
-    if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
-      brokenImages++;
-    }
-    if (!img.hasAttribute('alt')) {
-      missingAlt++;
-    }
-    if (!img.getAttribute('width') && !img.getAttribute('height')) {
-      const style = img.getAttribute('style') || '';
-      if (!/aspect-ratio/i.test(style)) {
-        unsizedImages++;
+    try {
+      if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
+        brokenImages++;
       }
+      if (!img.hasAttribute('alt')) {
+        missingAlt++;
+      }
+      if (!img.getAttribute('width') && !img.getAttribute('height')) {
+        const style = img.getAttribute('style') || '';
+        if (!/aspect-ratio/i.test(style)) {
+          unsizedImages++;
+        }
+      }
+    } catch {
+      // Skip detached or cross-origin restricted image nodes
     }
   }
 
-  // 3. Links & duplicate IDs
-  const anchors = Array.from(doc.querySelectorAll('a[href]'));
+  // 3. Links & duplicate IDs (exclude Morph's own UI)
+  const anchors = Array.from(doc.querySelectorAll('a[href]')).filter((el) => !isMorphNode(el));
   let deadHash = 0;
   for (const a of anchors) {
     const href = (a.getAttribute('href') || '').trim();
@@ -89,8 +101,9 @@ export function collectDeepScanReport(
 
   const idCounts = new Map<string, number>();
   for (const el of doc.querySelectorAll('[id]')) {
+    if (isMorphNode(el)) continue;
     const id = el.id.trim();
-    if (!id || id.startsWith('visual-react-editor')) continue;
+    if (!id || id.startsWith('visual-react-editor') || id.startsWith('morph-')) continue;
     idCounts.set(id, (idCounts.get(id) ?? 0) + 1);
   }
   const duplicateIds = Array.from(idCounts.entries())
@@ -124,9 +137,25 @@ export function collectDeepScanReport(
       const fcp = paintEntries.find((e) => e.name === 'first-contentful-paint');
       if (fcp) fcpMs = Math.round(fcp.startTime);
 
-      const lcpEntries = perf.getEntriesByType('largest-contentful-paint');
-      if (lcpEntries.length > 0) {
-        lcpMs = Math.round(lcpEntries[lcpEntries.length - 1].startTime);
+      // Avoid Chrome deprecation warning from perf.getEntriesByType('largest-contentful-paint')
+      const PO = (win as Window & { PerformanceObserver?: typeof PerformanceObserver }).PerformanceObserver;
+      if (PO && Array.isArray(PO.supportedEntryTypes) && PO.supportedEntryTypes.includes('largest-contentful-paint')) {
+        try {
+          const po = new PO((list) => {
+            const entries = list.getEntries();
+            if (entries.length > 0) {
+              lcpMs = Math.round(entries[entries.length - 1].startTime);
+            }
+          });
+          po.observe({ type: 'largest-contentful-paint', buffered: true });
+          const buffered = typeof po.takeRecords === 'function' ? po.takeRecords() : [];
+          if (buffered.length > 0) {
+            lcpMs = Math.round(buffered[buffered.length - 1].startTime);
+          }
+          po.disconnect();
+        } catch {
+          // Ignore environments disallowing buffered LCP observer
+        }
       }
 
       const resources = perf.getEntriesByType('resource') as PerformanceResourceTiming[];
@@ -141,8 +170,15 @@ export function collectDeepScanReport(
     // Ignore restricted Performance API
   }
 
+  let domNodeCount = 0;
+  try {
+    domNodeCount = Array.from(doc.querySelectorAll('*')).filter((el) => !isMorphNode(el)).length;
+  } catch {
+    domNodeCount = 0;
+  }
+
   return {
-    domNodeCount: doc.querySelectorAll('*').length,
+    domNodeCount,
     fonts: {
       loaded: Array.from(loadedFonts).slice(0, 12),
       loading: loadingFonts,

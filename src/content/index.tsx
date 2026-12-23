@@ -15,6 +15,11 @@ import type {
   VisualScanSnapshot,
 } from '../types/editor';
 import {
+  computeScanDiff,
+  type ScanDiffSummary,
+  type ScanMetricsSnapshot,
+} from '../utils/scanDiff';
+import {
   CVD_SVG_MATRICES,
   THEME_REMIX_OPTIONS,
   VISION_FILTERS,
@@ -42,14 +47,28 @@ import {
   rgbTupleToHex,
   runUniversalVisualScan,
 } from '../utils/domScanner';
+import type { HoverHighlightTarget } from '../utils/hoverHighlight';
 
 import { areOverrideRulesEqual } from '../utils/overrideDiff';
 import { collectDeepScanReport, computeScanScore, type DeepScanReport } from '../utils/deepScan';
+import {
+  SCAN_REDUCED_DURATION_MS,
+  getRevealedRegionCount,
+  getScanProgress,
+  getScanStageIndex,
+} from '../utils/scanTiming';
 import { MorphLensBar } from './components/MorphLensBar';
-import { StudioWorkspace } from './components/StudioWorkspace';
 import { VisualScanOverlay } from './components/VisualScanOverlay';
-import { VisualIntelligenceModal } from './components/VisualIntelligenceModal';
-import { Code2, Eye, GitCompare, RotateCcw, Sparkles } from 'lucide-react';
+import { LensCommandPalette } from './components/LensCommandPalette';
+import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
+import { MorphLogo } from '../components/MorphLogo';
+
+const StudioWorkspace = React.lazy(() =>
+  import('./components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
+);
+const VisualIntelligenceModal = React.lazy(() =>
+  import('./components/VisualIntelligenceModal').then((m) => ({ default: m.VisualIntelligenceModal }))
+);
 
 const HOST_ID = 'visual-react-editor-root';
 const OVERRIDE_STYLE_ID = 'vre-live-overrides';
@@ -302,16 +321,36 @@ class StudioErrorBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
+      const msg = this.state.error.message || 'Unexpected render error';
       return (
-        <div className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-xs items-center gap-2 rounded-xl border border-rose-500/40 bg-surface px-3 py-2 text-[11px] text-ink shadow-2xl">
+        <div
+          role="alert"
+          className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-sm items-center gap-2.5 rounded-xl border border-rose-500/40 bg-surface px-3 py-2.5 text-[11px] text-ink shadow-2xl"
+        >
+          <MorphLogo size={18} variant="wireframe" title="Morph Studio" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-rose-400">Morph Lens recovered</p>
-            <p className="truncate text-[10px] text-ink-muted">{this.state.error.message}</p>
+            <p className="truncate text-[10px] text-ink-muted" title={msg}>
+              {msg}
+            </p>
           </div>
           <button
             type="button"
+            onClick={() => {
+              try {
+                navigator.clipboard?.writeText(`${msg}\n${this.state.error?.stack || ''}`);
+              } catch {
+                // Ignore clipboard errors in restricted frames
+              }
+            }}
+            className="shrink-0 rounded-md border border-surface-border bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted hover:text-ink"
+          >
+            Copy
+          </button>
+          <button
+            type="button"
             onClick={() => this.setState((s) => ({ error: null, resetKey: s.resetKey + 1 }))}
-            className="shrink-0 rounded-md bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white"
+            className="shrink-0 rounded-md bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-500"
           >
             Reset
           </button>
@@ -336,12 +375,16 @@ const EditorApp: React.FC = () => {
   const [deepScanReport, setDeepScanReport] = useState<DeepScanReport | null>(null);
   const [scanScore, setScanScore] = useState<number | null>(null);
   const [scanScoreDelta, setScanScoreDelta] = useState<number | null>(null);
+  const [scanDiff, setScanDiff] = useState<ScanDiffSummary | null>(null);
+  const previousMetricsRef = useRef<ScanMetricsSnapshot | null>(null);
   const [scanSynced, setScanSynced] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const snapshotRef = useRef<VisualScanSnapshot | null>(null);
   snapshotRef.current = snapshot;
 
   const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
   const [scanning, setScanning] = useState(false);
+  const [postScanHighlights, setPostScanHighlights] = useState(false);
   const [scanStageIndex, setScanStageIndex] = useState(0);
   const [scanProgress, setScanProgress] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
@@ -351,6 +394,7 @@ const EditorApp: React.FC = () => {
   activeActionRef.current = activeAction;
 
   const [spotlightOpen, setSpotlightOpen] = useState(false);
+  const [showLensPalette, setShowLensPalette] = useState(false);
   const [pickMode, setPickMode] = useState(false);
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
   const [grabbedNode, setGrabbedNode] = useState<FiberNodeInfo | null>(null);
@@ -370,7 +414,10 @@ const EditorApp: React.FC = () => {
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
   const [showTabOrder, setShowTabOrder] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
-  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
+  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('lens');
+  const workspaceModeRef = useRef<'lens' | 'studio'>('lens');
+  workspaceModeRef.current = workspaceMode;
+  const [hoverTarget, setHoverTarget] = useState<HoverHighlightTarget | null>(null);
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
   const [motionPlaybackBanner, setMotionPlaybackBanner] = useState(false);
@@ -382,6 +429,8 @@ const EditorApp: React.FC = () => {
   const scanTimersRef = useRef<number[]>([]);
   const pendingActionAfterScanRef = useRef<QuickActionKind>('design-md');
   const toastTimerRef = useRef<number | null>(null);
+  const hasHydratedRouteOverridesRef = useRef(false);
+  const pendingRestoredCountRef = useRef(0);
   const textOriginalsRef = useRef<Map<string, string>>(new Map());
   const lastFallbackHoverElRef = useRef<HTMLElement | null>(null);
 
@@ -489,40 +538,131 @@ const EditorApp: React.FC = () => {
     scanTimersRef.current = [];
   }, []);
 
-  const finishScanSequence = useCallback(() => {
-    clearScanTimers();
-    setScanProgress(100);
-    setScanning(false);
-    const target = pendingActionAfterScanRef.current;
-    setActiveAction(target);
-    if (target === 'grab-component') {
-      setSpotlightOpen(false);
-      setPickMode(true);
-      showToast('Target Lens ready — click any element on the page');
-    } else {
-      setPickMode(false);
-      setSpotlightOpen(true);
+  useEffect(() => {
+    return () => {
+      clearScanTimers();
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, [clearScanTimers]);
+
+  // Hydrate theme preference from chrome.storage.local when available so extension & web stay aligned
+  useEffect(() => {
+    try {
+      chrome.storage?.local?.get('morph_studio_theme', (data) => {
+        if (chrome.runtime?.lastError) return;
+        const stored = data?.morph_studio_theme;
+        if (stored === 'light' || stored === 'dark') {
+          setTheme(stored);
+          try {
+            localStorage.setItem('morph_studio_theme', stored);
+          } catch {
+            // Ignore localStorage error
+          }
+        }
+      });
+    } catch {
+      // Ignore storage error
     }
-  }, [clearScanTimers, showToast]);
+  }, []);
+
+  const finishScanSequence = useCallback(
+    (snapOverride?: VisualScanSnapshot) => {
+      clearScanTimers();
+      setScanProgress(100);
+      setScanning(false);
+      const target = pendingActionAfterScanRef.current;
+      setActiveAction(target);
+      const regionsCount = (snapOverride ?? snapshotRef.current)?.regions.length ?? 0;
+      if (target === 'grab-component') {
+        setSpotlightOpen(false);
+        setPostScanHighlights(false);
+        setPickMode(true);
+        showToast('Target Lens ready — click any element on the page');
+      } else if (regionsCount > 0) {
+        // Show post-scan highlights unobstructed; clicking a region or tab opens Spotlight, Esc dismisses
+        setPickMode(false);
+        setSpotlightOpen(false);
+        setPostScanHighlights(true);
+      } else {
+        setPickMode(false);
+        setPostScanHighlights(false);
+        setSpotlightOpen(true);
+      }
+    },
+    [clearScanTimers, showToast]
+  );
 
   const completeRealScan = useCallback(
     (snap: VisualScanSnapshot) => {
       const { deep, score } = persistScanSummary(snap);
+      const nextMetrics: ScanMetricsSnapshot = {
+        url: snap.url,
+        score,
+        issuesCount: snap.auditIssues.length,
+        contrastPassCount: snap.contrastPassCount,
+        overflowCount: snap.overflowCount,
+        scannedAt: snap.scannedAt,
+      };
+      const diff = computeScanDiff(previousMetricsRef.current, nextMetrics);
+      previousMetricsRef.current = nextMetrics;
+      setScanDiff(diff);
+      setScanScoreDelta(diff ? diff.scoreDelta : null);
       setSnapshot(snap);
       setDeepScanReport(deep);
       setScanScore(score);
-      setScanProgress(92);
-      setScanStageIndex(2);
-      setRevealedCount(snap.regions.length);
-      finishScanSequence();
-      showToast(`Scan complete · Score ${score}/100`);
-      void syncScanToBackend(snap, deep, score).then((statusMsg) => {
-        if (statusMsg.startsWith('Saved to MCP')) {
-          showToast(statusMsg);
+      clearScanTimers();
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      // Match @beui/wave-reveal default total duration (0.42s gather + 1.6s sweep + 0.9s linger)
+      const totalMs = prefersReduced ? SCAN_REDUCED_DURATION_MS : 2960;
+      const startedAt = performance.now();
+      let settled = false;
+
+      const finalize = () => {
+        if (settled) return;
+        settled = true;
+        finishScanSequence(snap);
+        showToast(
+          pendingActionAfterScanRef.current === 'grab-component'
+            ? 'Target Lens ready — click any element on the page'
+            : snap.regions.length > 0
+            ? `Scan complete · Score ${score}/100 — click a highlight or press Esc`
+            : `Scan complete · Score ${score}/100`
+        );
+        void syncScanToBackend(snap, deep, score).then((statusMsg) => {
+          if (statusMsg.startsWith('Saved to MCP')) {
+            showToast(statusMsg);
+          }
+        });
+      };
+
+      const tick = () => {
+        if (settled) return;
+        const elapsed = performance.now() - startedAt;
+        const pct = getScanProgress(elapsed, totalMs);
+        setScanProgress(pct);
+        setScanStageIndex(getScanStageIndex(elapsed));
+        setRevealedCount(getRevealedRegionCount(elapsed, snap.regions.length, totalMs));
+        if (elapsed >= totalMs) {
+          finalize();
         }
-      });
+      };
+
+      tick();
+      if (settled) return;
+      const intervalId = window.setInterval(tick, 40);
+      const doneTimer = window.setTimeout(() => {
+        window.clearInterval(intervalId);
+        finalize();
+      }, totalMs + 30);
+      scanTimersRef.current.push(intervalId, doneTimer);
     },
-    [finishScanSequence, persistScanSummary, showToast, syncScanToBackend]
+    [clearScanTimers, finishScanSequence, persistScanSummary, showToast, syncScanToBackend]
   );
 
   const startVisualScan = useCallback(
@@ -534,31 +674,47 @@ const EditorApp: React.FC = () => {
       setActive(true);
       setPickMode(false);
       setSpotlightOpen(false);
+      setPostScanHighlights(false);
       setMotionPlaybackBanner(false);
       setRevealedCount(0);
       setScanStageIndex(0);
       setScanProgress(12);
+      setScanError(null);
       setScanning(true);
 
-      postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
-      setScanProgress(38);
-      postToBridge({ source: 'morph-content-script', type: 'RUN_VISUAL_SCAN' });
+      try {
+        postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
+        setScanProgress(38);
+        postToBridge({ source: 'morph-content-script', type: 'RUN_VISUAL_SCAN' });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Bridge unreachable — using local scan';
+        setScanError(msg);
+      }
 
-      // Isolated-world fallback if MAIN bridge cannot execute on strict-CSP origins
+      // Isolated-world fallback if MAIN bridge cannot execute on strict-CSP origins (allow 700ms for heavy React trees)
       const cspFallbackTimer = window.setTimeout(() => {
         if (!scanResolvedRef.current) {
           scanResolvedRef.current = true;
-          const fallbackTokens = harvestTokensFallback();
-          const fallbackSnapshot = runUniversalVisualScan({ getOrAssignVreId: assignFallbackVreId });
-          setDesignTokens(fallbackTokens);
-          completeRealScan(fallbackSnapshot);
+          try {
+            const fallbackTokens = harvestTokensFallback();
+            const fallbackSnapshot = runUniversalVisualScan({ getOrAssignVreId: assignFallbackVreId });
+            setDesignTokens(fallbackTokens);
+            setScanError(null);
+            completeRealScan(fallbackSnapshot);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Scan hit a page restriction';
+            setScanError(msg);
+            showToast(`Scan issue: ${msg}`);
+            finishScanSequence();
+          }
         }
-      }, 240);
+      }, 700);
 
       // Hard safety ceiling so scan UI never hangs if a tab/script is throttled
       const safetyTimer = window.setTimeout(() => {
         if (!scanResolvedRef.current) {
           scanResolvedRef.current = true;
+          setScanError('Scan timed out on this page — tap Retry to rescan.');
           finishScanSequence();
         }
       }, 2500);
@@ -572,6 +728,7 @@ const EditorApp: React.FC = () => {
     (action: QuickActionKind, forceRescan = false) => {
       setActive(true);
       setMotionPlaybackBanner(false);
+      setPostScanHighlights(false);
 
       if (forceRescan || !snapshotRef.current) {
         startVisualScan(action);
@@ -644,22 +801,46 @@ const EditorApp: React.FC = () => {
         }
       }
       if (restored.length > 0) {
+        pendingRestoredCountRef.current = restored.length;
         setOverrideStack(createUndoStack(restored));
         setActivePreviewTitle('Saved Route Edits');
+        return true;
       }
+      return false;
     };
 
+    let waitingAsync = false;
+    let restoredSync = false;
     try {
       const raw = localStorage.getItem(key);
       if (raw) {
-        hydrateEntries(JSON.parse(raw) as PersistedStyleEntry[]);
+        restoredSync = Boolean(hydrateEntries(JSON.parse(raw) as PersistedStyleEntry[]));
+        if (!restoredSync) {
+          hasHydratedRouteOverridesRef.current = true;
+        }
       } else if (chrome.storage?.local) {
+        waitingAsync = true;
         chrome.storage.local.get(key, (data) => {
-          hydrateEntries(data?.[key] as PersistedStyleEntry[] | undefined);
+          try {
+            if (!chrome.runtime?.lastError) {
+              const restoredAsync = Boolean(hydrateEntries(data?.[key] as PersistedStyleEntry[] | undefined));
+              if (!restoredAsync) {
+                hasHydratedRouteOverridesRef.current = true;
+              }
+            } else {
+              hasHydratedRouteOverridesRef.current = true;
+            }
+          } catch {
+            hasHydratedRouteOverridesRef.current = true;
+          }
         });
       }
     } catch {
       // Ignore storage errors
+    } finally {
+      if (!waitingAsync && !restoredSync) {
+        hasHydratedRouteOverridesRef.current = true;
+      }
     }
   }, []);
 
@@ -668,6 +849,16 @@ const EditorApp: React.FC = () => {
     postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules: activeRules });
     if (!bridgeConnectedRef.current) {
       applyOverridesDirect(activeRules);
+    }
+
+    // Do not overwrite/clear persisted overrides before initial hydration commits
+    if (!hasHydratedRouteOverridesRef.current) {
+      if (pendingRestoredCountRef.current > 0 && previewOverrides.length > 0) {
+        hasHydratedRouteOverridesRef.current = true;
+        pendingRestoredCountRef.current = 0;
+      } else {
+        return;
+      }
     }
 
     // Persist deterministic selector map for route-reload resilience
@@ -803,7 +994,20 @@ const EditorApp: React.FC = () => {
       if (res?.active) setActive(true);
     });
 
-    const listener = (msg: ExtensionMessage) => {
+    const listener = (
+      msg: ExtensionMessage,
+      _sender: chrome.runtime.MessageSender,
+      sendResponse?: (response?: unknown) => void
+    ) => {
+      if (msg.type === 'PING_CONTENT') {
+        sendResponse?.({
+          ok: true,
+          pong: true,
+          url: window.location.href,
+          hasSnapshot: Boolean(snapshotRef.current),
+        });
+        return;
+      }
       if (msg.type === 'EDITOR_STATE_CHANGED') {
         setActive(msg.active);
         if (!msg.active) {
@@ -811,10 +1015,15 @@ const EditorApp: React.FC = () => {
           setScanning(false);
           setPickMode(false);
           setSpotlightOpen(false);
+          setPostScanHighlights(false);
+          setShowLensPalette(false);
           setMotionPlaybackBanner(false);
           setViewportMode('full');
         }
       } else if (msg.type === 'ROUTE_CHANGED') {
+        previousMetricsRef.current = null;
+        setScanDiff(null);
+        setScanScoreDelta(null);
         setSnapshot(null);
         setGrabbedNode(null);
         setActivePreviewId(null);
@@ -826,6 +1035,8 @@ const EditorApp: React.FC = () => {
         setAppliedFixIds([]);
         setCompareOriginal(false);
         setSpotlightOpen(false);
+        setPostScanHighlights(false);
+        setShowLensPalette(false);
         setPickMode(false);
       } else if (msg.type === 'RUN_QUICK_ACTION') {
         if (msg.theme) setTheme(msg.theme);
@@ -915,16 +1126,20 @@ const EditorApp: React.FC = () => {
           setDesignTokens(msg.tokens);
           break;
         case 'VISUAL_SCAN_RESULT':
+          if (scanResolvedRef.current) break;
           scanResolvedRef.current = true;
           completeRealScan(msg.snapshot);
           break;
         case 'HOVER_NODE':
+          if (workspaceModeRef.current !== 'lens') break;
           setHoveredNode(msg.payload);
           break;
         case 'SELECT_NODE':
+          if (workspaceModeRef.current !== 'lens') break;
           if (msg.payload) {
             setGrabbedNode(msg.payload);
             setPickMode(false);
+            setPostScanHighlights(false);
             setActiveAction('grab-component');
             setSpotlightOpen(true);
             showToast(`Grabbed <${msg.payload.componentName} />`);
@@ -932,8 +1147,11 @@ const EditorApp: React.FC = () => {
           break;
         case 'ASSET_EXTRACT_RESULT':
           if (msg.content) {
-            navigator.clipboard.writeText(msg.content);
-            showToast(msg.kind === 'svg' ? 'Copied inline <svg> markup' : 'Copied image URL');
+            const label = msg.kind === 'svg' ? 'Copied inline <svg> markup' : 'Copied image URL';
+            navigator.clipboard
+              .writeText(msg.content)
+              .then(() => showToast(label))
+              .catch(() => showToast('Clipboard permission unavailable'));
           } else {
             showToast('No inline SVG or image found inside component');
           }
@@ -977,6 +1195,8 @@ const EditorApp: React.FC = () => {
       setShowTabOrder(false);
       setCompareOriginal(false);
       setSpotlightOpen(false);
+      setPostScanHighlights(false);
+      setShowLensPalette(false);
       setPickMode(false);
       textOriginalsRef.current.clear();
       try {
@@ -1004,12 +1224,23 @@ const EditorApp: React.FC = () => {
           setScanning(false);
           setPickMode(false);
           setSpotlightOpen(false);
+          setPostScanHighlights(false);
+          setShowLensPalette(false);
           setActive(false);
           safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
         }
         return;
       }
       if (workspaceMode !== 'lens') return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && active) {
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+          return;
+        }
+        e.preventDefault();
+        setShowLensPalette((v) => !v);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && active) {
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
@@ -1024,23 +1255,35 @@ const EditorApp: React.FC = () => {
         return;
       }
       if (e.key !== 'Escape' || !active) return;
-      if (scanning) {
+      if (showLensPalette) {
+        setShowLensPalette(false);
+      } else if (scanning) {
         finishScanSequence();
       } else if (pickMode) {
         setPickMode(false);
         setSpotlightOpen(true);
+      } else if (postScanHighlights) {
+        setPostScanHighlights(false);
       } else if (spotlightOpen) {
         setSpotlightOpen(false);
       }
     };
 
+    const onHmrDiff = () => {
+      if (!active || workspaceMode !== 'lens' || scanning) return;
+      showToast('Code saved — re-scanning page...');
+      startVisualScan(activeActionRef.current);
+    };
+
     window.addEventListener('morph-target-changed', onTargetChanged);
+    window.addEventListener('morph-hmr-diff', onHmrDiff);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('morph-target-changed', onTargetChanged);
+      window.removeEventListener('morph-hmr-diff', onHmrDiff);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [active, clearScanTimers, finishScanSequence, handleRedo, handleUndo, pickMode, scanning, spotlightOpen, startVisualScan, workspaceMode]);
+  }, [active, clearScanTimers, finishScanSequence, handleRedo, handleUndo, pickMode, postScanHighlights, scanning, showLensPalette, showToast, spotlightOpen, startVisualScan, workspaceMode]);
 
   const handleCopyText = useCallback(
     async (text: string, label: string) => {
@@ -1298,6 +1541,9 @@ const EditorApp: React.FC = () => {
     setScanning(false);
     setPickMode(false);
     setSpotlightOpen(false);
+    setPostScanHighlights(false);
+    setHoverTarget(null);
+    setShowLensPalette(false);
     setMotionPlaybackBanner(false);
     setWorkspaceMode('studio');
     showToast('Opened Morph Editor Studio');
@@ -1309,6 +1555,7 @@ const EditorApp: React.FC = () => {
       setScanning(false);
       setPickMode(false);
       setSpotlightOpen(false);
+      setPostScanHighlights(false);
       setMotionPlaybackBanner(false);
       if (quickFix && Object.keys(quickFix).length > 0) {
         setPreviewOverrides((prev) => {
@@ -1341,7 +1588,16 @@ const EditorApp: React.FC = () => {
   const handleToggleTheme = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    chrome.storage?.local?.set({ morph_studio_theme: next });
+    try {
+      localStorage.setItem('morph_studio_theme', next);
+    } catch {
+      // Ignore localStorage error
+    }
+    try {
+      chrome.storage?.local?.set({ morph_studio_theme: next });
+    } catch {
+      // Ignore chrome.storage error
+    }
   }, [theme]);
 
   const handleSyncStudioOverrides = useCallback(
@@ -1362,6 +1618,7 @@ const EditorApp: React.FC = () => {
   return (
     <div data-theme={theme}>
       {workspaceMode === 'studio' ? (
+        <React.Suspense fallback={null}>
         <StudioWorkspace
           active={active && workspaceMode === 'studio'}
           theme={theme}
@@ -1399,15 +1656,39 @@ const EditorApp: React.FC = () => {
           }}
           onToast={showToast}
         />
+        </React.Suspense>
       ) : (
         <>
           <VisualScanOverlay
             scanning={scanning}
+            theme={theme}
             scanStageIndex={scanStageIndex}
             scanProgress={scanProgress}
             discoveredRegions={snapshot?.regions ?? []}
             revealedCount={revealedCount}
-            onSkipScan={finishScanSequence}
+            postScanHighlights={postScanHighlights && !spotlightOpen}
+            onGrabRegion={(vreId) => {
+              setPostScanHighlights(false);
+              if (bridgeConnectedRef.current) {
+                postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
+              } else {
+                const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+                if (el) {
+                  const node = inspectElementFallback(el);
+                  setGrabbedNode(node);
+                  setPickMode(false);
+                  setActiveAction('grab-component');
+                  setSpotlightOpen(true);
+                  showToast(`Grabbed <${node.componentName} />`);
+                }
+              }
+            }}
+            onSkipScan={() => finishScanSequence()}
+            onOpenReport={() => {
+              setPostScanHighlights(false);
+              setSpotlightOpen(true);
+            }}
+            onDismissHighlights={() => setPostScanHighlights(false)}
             pickMode={pickMode}
             hoveredNode={hoveredNode}
             onCancelPick={() => {
@@ -1424,6 +1705,7 @@ const EditorApp: React.FC = () => {
             }}
             showTabOrder={activeAction === 'page-audit' && showTabOrder && Boolean(snapshot)}
             focusableElements={snapshot?.focusableElements ?? []}
+            hoverTarget={hoverTarget}
           />
 
           {/* Slim top banner when previewing layout/theme/viewport or playing motion unobstructed */}
@@ -1433,9 +1715,9 @@ const EditorApp: React.FC = () => {
             (activePreviewTitle || motionPlaybackBanner || viewportMode !== 'full') && (
               <div
                 data-morph-ignore="true"
-                className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-xl border border-blue-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink backdrop-blur-md"
+                className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-xl border border-indigo-500/35 bg-surface/95 px-3 py-1.5 text-[11px] text-ink backdrop-blur-md"
               >
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <MorphLogo size={16} variant="dual" title="Morph Studio" />
                 <span className="truncate font-medium">
                   {motionPlaybackBanner
                     ? 'Motion Flow Live Preview'
@@ -1462,10 +1744,10 @@ const EditorApp: React.FC = () => {
                     setMotionPlaybackBanner(false);
                     setSpotlightOpen(true);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
                 >
                   <Eye className="h-3 w-3" />
-                  <span>Back to Spotlight</span>
+                  <span>Back to Lens</span>
                 </button>
                 {liveCssDiff.trim().length > 0 && (
                   <>
@@ -1505,13 +1787,16 @@ const EditorApp: React.FC = () => {
             )}
 
           {spotlightOpen && snapshot && !scanning && (
+            <React.Suspense fallback={null}>
             <VisualIntelligenceModal
               activeAction={activeAction}
               snapshot={snapshot}
               deepScan={deepScanReport}
               scanScore={scanScore}
               scanScoreDelta={scanScoreDelta}
+              scanDiff={scanDiff}
               scanSynced={scanSynced}
+              scanError={scanError}
               designTokens={designTokens}
               grabbedNode={grabbedNode}
               liveCssDiff={liveCssDiff}
@@ -1524,6 +1809,8 @@ const EditorApp: React.FC = () => {
               canUndo={canUndo}
               showTabOrder={showTabOrder}
               compareOriginal={compareOriginal}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               onUndo={handleUndo}
               onToggleTabOrder={() => setShowTabOrder((v) => !v)}
               onToggleCompare={() => setCompareOriginal((v) => !v)}
@@ -1551,6 +1838,7 @@ const EditorApp: React.FC = () => {
                 }
               }}
               onLocateElement={handleLocateElement}
+              onHoverElement={setHoverTarget}
               onTweakElementStyle={handleTweakElementStyle}
               onApplyElementText={handleApplyElementText}
               onResetElement={handleResetElement}
@@ -1578,9 +1866,28 @@ const EditorApp: React.FC = () => {
               onSelectVisionFilter={handleSelectVisionFilter}
               onRescan={() => startVisualScan(activeAction)}
               onOpenStudio={handleOpenEditorStudio}
+              onOpenCommandPalette={() => setShowLensPalette(true)}
               onEditInStudio={handleEditInStudio}
               onCopyText={handleCopyText}
-              onClose={() => setSpotlightOpen(false)}
+              onClose={() => {
+                setHoverTarget(null);
+                setSpotlightOpen(false);
+              }}
+            />
+            </React.Suspense>
+          )}
+
+          {showLensPalette && (
+            <LensCommandPalette
+              theme={theme}
+              hasEdits={liveCssDiff.trim().length > 0}
+              compareOriginal={compareOriginal}
+              onSelectAction={(action) => handleSelectAction(action, false)}
+              onRescan={() => startVisualScan(activeAction)}
+              onOpenStudio={handleOpenEditorStudio}
+              onToggleTheme={handleToggleTheme}
+              onToggleCompare={() => setCompareOriginal((v) => !v)}
+              onClose={() => setShowLensPalette(false)}
             />
           )}
 
@@ -1589,17 +1896,18 @@ const EditorApp: React.FC = () => {
             spotlightOpen={spotlightOpen}
             pickMode={pickMode}
             scanning={scanning}
-            theme={theme}
             hasSnapshot={Boolean(snapshot)}
             onSelectAction={(action) => handleSelectAction(action, false)}
-            onRescan={() => startVisualScan(activeAction)}
             onOpenStudio={handleOpenEditorStudio}
-            onToggleTheme={handleToggleTheme}
+            onOpenCommandPalette={() => setShowLensPalette(true)}
             onCloseStudio={() => {
               clearScanTimers();
               setScanning(false);
               setPickMode(false);
               setSpotlightOpen(false);
+              setPostScanHighlights(false);
+              setHoverTarget(null);
+              setShowLensPalette(false);
               setViewportMode('full');
               setActive(false);
               safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });

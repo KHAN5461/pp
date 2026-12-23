@@ -481,6 +481,7 @@ export type ContentToPageMessage =
 // Messages between Popup / Background / Content Script
 export type ExtensionMessage =
   | { type: 'GET_TAB_STATE'; tabId?: number }
+  | { type: 'PING_CONTENT'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }
@@ -511,6 +512,6 @@ export type ExtensionMessage =
   | { type: 'DESIGN_TOKENS_RESULT'; requestId: string; tokens: DesignToken[] }
   | { type: 'GET_RUNTIME_ERRORS_REQ'; requestId: string }
   | { type: 'RUNTIME_ERRORS_RESULT'; requestId: string; errors: RuntimeErrorEntry[] }
-  | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
+  | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'stripe-crisp' | 'bento-minimal' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };

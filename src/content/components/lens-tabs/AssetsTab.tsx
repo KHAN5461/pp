@@ -1,6 +1,14 @@
-import React from 'react';
-import { Archive, Copy, Download, ListTree, LocateFixed, Type } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Archive, BookmarkCheck, CheckCircle2, Copy, Download, ListTree, LocateFixed, RotateCcw, Type } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
+import {
+  clearDomainBaseline,
+  diffSnapshotAgainstBaseline,
+  extractHostname,
+  loadDomainBaseline,
+  saveDomainBaseline,
+  type BrandTokenBaseline,
+} from '../../../utils/tokenMemory';
 
 interface AssetsTabProps {
   snapshot: VisualScanSnapshot;
@@ -22,8 +30,164 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
   onDownloadFile,
   onLocateElement,
   onCopyText,
-}) => (
+}) => {
+  const hostname = useMemo(() => extractHostname(snapshot.url), [snapshot.url]);
+  const [baseline, setBaseline] = useState<BrandTokenBaseline | null>(() => loadDomainBaseline(hostname));
+  const [savedFlash, setSavedFlash] = useState(false);
+  const flashTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setBaseline(loadDomainBaseline(hostname));
+  }, [hostname]);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const drift = useMemo(
+    () => (baseline ? diffSnapshotAgainstBaseline(snapshot, baseline) : null),
+    [baseline, snapshot]
+  );
+
+  const handleSaveBaseline = () => {
+    const saved = saveDomainBaseline(snapshot);
+    setBaseline(saved);
+    setSavedFlash(true);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+    }
+    flashTimerRef.current = window.setTimeout(() => {
+      flashTimerRef.current = null;
+      setSavedFlash(false);
+    }, 1600);
+  };
+
+  const handleClearBaseline = () => {
+    clearDomainBaseline(hostname);
+    setBaseline(null);
+    if (flashTimerRef.current !== null) {
+      window.clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = null;
+    }
+    setSavedFlash(false);
+  };
+
+  return (
   <div className="space-y-4">
+    {/* Per-Domain Brand Token Memory & Drift Check */}
+    <section className="rounded-xl border border-surface-border bg-surface-elevated p-3 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {drift ? (
+            drift.hasDrift ? (
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            ) : (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            )
+          ) : (
+            <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+          )}
+          <div className="min-w-0">
+            <h3 className="truncate text-[12px] font-semibold text-ink">
+              Brand Token Memory · <span className="font-mono text-[11px] text-ink-muted">{hostname}</span>
+            </h3>
+            <p className="text-[10.5px] text-ink-muted">
+              {drift
+                ? drift.summary
+                : 'Save this page’s colors, fonts, and radii to flag drift on future scans.'}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {baseline && (
+            <button
+              type="button"
+              onClick={handleClearBaseline}
+              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted hover:text-ink"
+              title="Clear saved baseline for this domain"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSaveBaseline}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+          >
+            <BookmarkCheck className="h-3 w-3" />
+            <span>{savedFlash ? 'Saved' : baseline ? 'Update Baseline' : 'Save Baseline'}</span>
+          </button>
+        </div>
+      </div>
+
+      {drift && drift.hasDrift && (
+        <div className="space-y-2 border-t border-surface-border pt-2.5">
+          {drift.newColors.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+                New colors
+              </span>
+              {drift.newColors.slice(0, 8).map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() => onCopyText(hex, `Copied ${hex}`)}
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink hover:bg-amber-500/20"
+                >
+                  <span className="h-2.5 w-2.5 rounded-sm border border-black/20" style={{ backgroundColor: hex }} />
+                  <span>{hex}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {drift.newFonts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+                New fonts
+              </span>
+              {drift.newFonts.slice(0, 6).map((font) => (
+                <span
+                  key={font}
+                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                >
+                  {font}
+                </span>
+              ))}
+            </div>
+          )}
+          {drift.newRadii.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+                New radii
+              </span>
+              {drift.newRadii.slice(0, 6).map((rad) => (
+                <span
+                  key={rad}
+                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                >
+                  {rad}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {baseline && !drift?.hasDrift && (
+        <div className="flex flex-wrap items-center gap-3 border-t border-surface-border pt-2 font-mono text-[10px] text-emerald-400 tabular-nums">
+          <span>{baseline.colors.length} colors locked</span>
+          <span>{baseline.fonts.length} fonts locked</span>
+          <span>{baseline.radii.length} radii locked</span>
+        </div>
+      )}
+    </section>
+
     <section className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold">Extracted SVG & Image Assets</h3>
@@ -34,7 +198,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <button
             type="button"
             onClick={onDownloadAssetZip}
-            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
           >
             <Archive className="h-3 w-3" />
             <span>Export Pack (.zip)</span>
@@ -215,4 +379,5 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
       )}
     </section>
   </div>
-);
+  );
+};

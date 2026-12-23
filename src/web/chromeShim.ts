@@ -90,6 +90,22 @@ export function installChromeWebShim(): void {
   }
 
   const listeners = new Set<MessageListener>();
+  const storageListeners = new Set<
+    (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
+  >();
+
+  const emitStorageChanges = (
+    changes: Record<string, chrome.storage.StorageChange>
+  ) => {
+    if (Object.keys(changes).length === 0) return;
+    for (const fn of Array.from(storageListeners)) {
+      try {
+        fn(changes, 'local');
+      } catch {
+        // Ignore storage listener errors
+      }
+    }
+  };
 
   const dispatchToContent = (msg: ExtensionMessage) => {
     for (const fn of Array.from(listeners)) {
@@ -111,12 +127,25 @@ export function installChromeWebShim(): void {
       return Promise.resolve(data);
     },
     set: (items: Record<string, unknown>, cb?: () => void) => {
+      const prev = readStorage(Object.keys(items));
       writeStorage(items);
+      const changes: Record<string, chrome.storage.StorageChange> = {};
+      for (const [k, newValue] of Object.entries(items)) {
+        changes[k] = { oldValue: prev[k], newValue };
+      }
+      emitStorageChanges(changes);
       if (cb) cb();
       return Promise.resolve();
     },
     remove: (keys: string | string[], cb?: () => void) => {
+      const keyList = typeof keys === 'string' ? [keys] : keys;
+      const prev = readStorage(keyList);
       removeStorage(keys);
+      const changes: Record<string, chrome.storage.StorageChange> = {};
+      for (const k of keyList) {
+        changes[k] = { oldValue: prev[k], newValue: undefined };
+      }
+      emitStorageChanges(changes);
       if (cb) cb();
       return Promise.resolve();
     },
@@ -135,7 +164,22 @@ export function installChromeWebShim(): void {
     switch (message.type) {
       case 'GET_TAB_STATE': {
         const stored = readStorage(TAB_ACTIVE_KEY);
-        respond({ active: Boolean(stored[TAB_ACTIVE_KEY]), tabId: TAB_ID });
+        respond({
+          active: Boolean(stored[TAB_ACTIVE_KEY]),
+          tabId: TAB_ID,
+          connected: true,
+          discarded: false,
+          loading: false,
+        });
+        break;
+      }
+      case 'PING_CONTENT': {
+        respond({
+          ok: true,
+          pong: true,
+          connected: true,
+          url: window.location.href,
+        });
         break;
       }
       case 'TOGGLE_EDITOR': {
@@ -247,6 +291,18 @@ export function installChromeWebShim(): void {
     },
     storage: {
       local: storageLocal,
+      onChanged: {
+        addListener: (
+          fn: (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
+        ) => {
+          storageListeners.add(fn);
+        },
+        removeListener: (
+          fn: (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void
+        ) => {
+          storageListeners.delete(fn);
+        },
+      },
     },
     tabs: {
       query: async () => [
@@ -255,8 +311,13 @@ export function installChromeWebShim(): void {
           url: window.location.href,
           title: document.title,
           active: true,
+          status: 'complete',
+          discarded: false,
         },
       ],
+      reload: async () => {
+        window.location.reload();
+      },
     },
   };
 }

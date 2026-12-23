@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Diamond, Sparkles, Target, X } from 'lucide-react';
+import { Diamond, Target, X } from 'lucide-react';
 import type {
   FiberNodeInfo,
   FocusableOrderItem,
@@ -8,16 +8,24 @@ import type {
   VisualRegionBox,
 } from '../../types/editor';
 import { buildLayoutBadgeText } from '../../utils/domHelpers';
-import { SCAN_STAGES } from '../../utils/scanTiming';
-import { LottieScanner } from './LottieScanner';
+import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
+import { WaveReveal } from '../../components/motion/wave-reveal';
+
+const WAVE_COLORS_DARK = ['#6366f1', '#818cf8', '#22d3ee', '#a855f7', '#38bdf8'];
+const WAVE_COLORS_LIGHT = ['#4f46e5', '#6366f1', '#0ea5e9', '#8b5cf6', '#06b6d4'];
 
 interface VisualScanOverlayProps {
   scanning: boolean;
-  scanStageIndex: number;
+  theme?: 'dark' | 'light';
+  scanStageIndex?: number;
   scanProgress?: number;
   discoveredRegions: VisualRegionBox[];
   revealedCount: number;
-  onSkipScan: () => void;
+  postScanHighlights?: boolean;
+  onGrabRegion?: (vreId: string) => void;
+  onOpenReport?: () => void;
+  onDismissHighlights?: () => void;
+  onSkipScan?: () => void;
   pickMode: boolean;
   hoveredNode: FiberNodeInfo | null;
   onCancelPick: () => void;
@@ -27,15 +35,17 @@ interface VisualScanOverlayProps {
   onSelectAuditPin: (issue: VisualAuditIssue) => void;
   showTabOrder: boolean;
   focusableElements: FocusableOrderItem[];
+  hoverTarget?: HoverHighlightTarget | null;
 }
 
 export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   scanning,
-  scanStageIndex,
-  scanProgress,
+  theme = 'dark',
   discoveredRegions,
-  revealedCount,
-  onSkipScan,
+  postScanHighlights = false,
+  onGrabRegion,
+  onOpenReport,
+  onDismissHighlights,
   pickMode,
   hoveredNode,
   onCancelPick,
@@ -45,9 +55,25 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   onSelectAuditPin,
   showTabOrder,
   focusableElements,
+  hoverTarget = null,
 }) => {
   const [liveAuditRects, setLiveAuditRects] = useState<Record<string, RectBox | null>>({});
   const [liveFocusRects, setLiveFocusRects] = useState<Record<string, RectBox | null>>({});
+  const [liveRegionRects, setLiveRegionRects] = useState<Record<string, RectBox | null>>({});
+  const [liveHoverRect, setLiveHoverRect] = useState<RectBox | null>(null);
+  const [waveRevealed, setWaveRevealed] = useState(false);
+
+  useEffect(() => {
+    if (!scanning) {
+      setWaveRevealed(false);
+      return;
+    }
+    setWaveRevealed(false);
+    const rafId = requestAnimationFrame(() => {
+      setWaveRevealed(true);
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [scanning]);
 
   const refreshOverlayRects = useCallback(() => {
     if (showAuditPins && auditIssues.length > 0) {
@@ -100,12 +126,41 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
       }
       setLiveFocusRects(nextFocus);
     }
-  }, [auditIssues, focusableElements, showAuditPins, showTabOrder]);
+
+    if (postScanHighlights && discoveredRegions.length > 0) {
+      const nextRegions: Record<string, RectBox | null> = {};
+      for (const reg of discoveredRegions.slice(0, 14)) {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${reg.vreId}"]`);
+        if (!el) {
+          nextRegions[reg.vreId] = null;
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) {
+          nextRegions[reg.vreId] = null;
+          continue;
+        }
+        nextRegions[reg.vreId] = {
+          top: Math.round(r.top),
+          left: Math.round(r.left),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+          right: Math.round(r.right),
+          bottom: Math.round(r.bottom),
+        };
+      }
+      setLiveRegionRects(nextRegions);
+    }
+  }, [auditIssues, discoveredRegions, focusableElements, postScanHighlights, showAuditPins, showTabOrder]);
 
   useEffect(() => {
-    if ((!showAuditPins || auditIssues.length === 0) && (!showTabOrder || focusableElements.length === 0)) {
+    const needAudit = showAuditPins && auditIssues.length > 0;
+    const needFocus = showTabOrder && focusableElements.length > 0;
+    const needRegions = postScanHighlights && discoveredRegions.length > 0;
+    if (!needAudit && !needFocus && !needRegions) {
       setLiveAuditRects({});
       setLiveFocusRects({});
+      setLiveRegionRects({});
       return;
     }
     refreshOverlayRects();
@@ -121,9 +176,48 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
       window.removeEventListener('scroll', onScrollOrResize, { capture: true });
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [auditIssues, focusableElements, refreshOverlayRects, showAuditPins, showTabOrder]);
+  }, [auditIssues, discoveredRegions, focusableElements, postScanHighlights, refreshOverlayRects, showAuditPins, showTabOrder]);
 
-  const visibleRegions = scanning ? discoveredRegions.slice(0, revealedCount) : [];
+  useEffect(() => {
+    if (!hoverTarget?.vreId) {
+      setLiveHoverRect(null);
+      return;
+    }
+    const measure = () => {
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${hoverTarget.vreId}"]`);
+      if (!el) {
+        setLiveHoverRect(null);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) {
+        setLiveHoverRect(null);
+        return;
+      }
+      setLiveHoverRect({
+        top: Math.round(r.top),
+        left: Math.round(r.left),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+        right: Math.round(r.right),
+        bottom: Math.round(r.bottom),
+      });
+    };
+    measure();
+    let rafId = 0;
+    const schedule = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measure);
+    };
+    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', schedule, { capture: true });
+      window.removeEventListener('resize', schedule);
+    };
+  }, [hoverTarget?.vreId]);
+
   const activeIssue = activeAuditIssueId
     ? auditIssues.find((a) => a.id === activeAuditIssueId) ?? null
     : null;
@@ -144,134 +238,93 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[2147483641]">
-      {/* 1. VISUAL SCAN ANIMATION (scanner.lottie optic matrix sweep) */}
-      {scanning && (() => {
-        const pct = typeof scanProgress === 'number'
-          ? Math.max(0, Math.min(100, scanProgress))
-          : scanStageIndex === 2
-          ? 88
-          : scanStageIndex === 1
-          ? 54
-          : 22;
-        return (
-          <>
-            {/* Ambient atmospheric wash + vignette */}
-            <div
-              aria-hidden="true"
-              className="morph-scan-glow fixed inset-0"
-              style={{
-                background:
-                  'radial-gradient(70% 55% at 50% 42%, rgba(96, 96, 235, 0.16), rgba(37, 99, 235, 0.08) 48%, rgba(10, 12, 20, 0.24) 100%)',
-              }}
-            />
+      {/* 1. EXACT @beui/wave-reveal SCAN (theme-matched colors, Esc skips) */}
+      {scanning && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 h-full w-full"
+        >
+          <WaveReveal
+            revealed={waveRevealed}
+            colors={theme === 'light' ? WAVE_COLORS_LIGHT : WAVE_COLORS_DARK}
+            className="h-full w-full"
+            revealedContent={<div className="h-full w-full bg-transparent" />}
+          >
+            <div className="h-full w-full bg-transparent" />
+          </WaveReveal>
+        </div>
+      )}
 
-            {/* Full-viewport scanner.lottie matrix layer */}
-            <div
-              aria-hidden="true"
-              className="morph-lottie-backdrop fixed inset-0"
-            >
-              <LottieScanner
-                className="h-full w-full"
-                loop
-                autoplay
-                speed={1}
-                maxDpr={1}
-                preserveAspectRatio="xMidYMid slice"
-              />
-            </div>
-
-            {/* Subtle top/bottom framing hairlines */}
-            <div
-              aria-hidden="true"
-              className="fixed inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#6666ff] to-transparent opacity-80"
-            />
-            <div
-              aria-hidden="true"
-              className="fixed inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-[#6666ff] to-transparent opacity-60"
-            />
-
-            {/* Discovered landmark frames with optic corner reticles */}
-            {visibleRegions.map((reg) => (
-              <div
-                key={reg.vreId}
-                className="morph-region-reveal fixed rounded-lg border border-indigo-400/65 bg-indigo-500/[0.045]"
+      {/* 1b. POST-SCAN INTERACTIVE COMPONENT HIGHLIGHTS (live-tracked rects) */}
+      {!scanning && postScanHighlights && !pickMode && discoveredRegions.length > 0 && (
+        <>
+          {discoveredRegions.slice(0, 14).map((reg) => {
+            const hasLive = Object.prototype.hasOwnProperty.call(liveRegionRects, reg.vreId);
+            const rect = hasLive ? liveRegionRects[reg.vreId] : reg.rect;
+            if (!rect || rect.bottom < 0 || rect.top > window.innerHeight) return null;
+            return (
+              <button
+                key={`post-scan-${reg.vreId}`}
+                type="button"
+                onClick={() => onGrabRegion?.(reg.vreId)}
+                title={`Click to inspect <${reg.componentName} />`}
                 style={{
-                  top: reg.rect.top,
-                  left: reg.rect.left,
-                  width: reg.rect.width,
-                  height: reg.rect.height,
+                  top: rect.top,
+                  left: rect.left,
+                  width: rect.width,
+                  height: rect.height,
                 }}
+                className="morph-post-scan-highlight group pointer-events-auto fixed rounded-lg border border-indigo-400/55 bg-indigo-500/[0.04] text-left transition-colors hover:border-indigo-400 hover:bg-indigo-500/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
-                <span aria-hidden="true" className="absolute -left-px -top-px h-2 w-2 rounded-tl border-l-2 border-t-2 border-[#7c7cff]" />
-                <span aria-hidden="true" className="absolute -right-px -top-px h-2 w-2 rounded-tr border-r-2 border-t-2 border-[#7c7cff]" />
-                <span aria-hidden="true" className="absolute -bottom-px -left-px h-2 w-2 rounded-bl border-b-2 border-l-2 border-[#7c7cff]" />
-                <span aria-hidden="true" className="absolute -bottom-px -right-px h-2 w-2 rounded-br border-b-2 border-r-2 border-[#7c7cff]" />
-                <span className="absolute -top-5 left-0 inline-flex items-center gap-1 whitespace-nowrap rounded bg-[#0d1020]/92 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-200 ring-1 ring-indigo-400/45">
-                  <Sparkles className="h-2.5 w-2.5 text-[#818cf8]" />
-                  <span>{reg.componentName}</span>
+                <span className="pointer-events-none absolute -top-5 left-0 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-indigo-600/95 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
+                  <span>&lt;{reg.componentName} /&gt;</span>
+                  <span className="text-indigo-200 tabular-nums">
+                    {Math.round(rect.width)}×{Math.round(rect.height)}
+                  </span>
                 </span>
-              </div>
-            ))}
-
-            {/* Optic Matrix Viewfinder HUD */}
+                <span aria-hidden="true" className="absolute -left-px -top-px h-1.5 w-1.5 rounded-tl-[3px] border-l-2 border-t-2 border-indigo-400/80" />
+                <span aria-hidden="true" className="absolute -right-px -top-px h-1.5 w-1.5 rounded-tr-[3px] border-r-2 border-t-2 border-indigo-400/80" />
+                <span aria-hidden="true" className="absolute -bottom-px -left-px h-1.5 w-1.5 rounded-bl-[3px] border-b-2 border-l-2 border-indigo-400/80" />
+                <span aria-hidden="true" className="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-br-[3px] border-b-2 border-r-2 border-indigo-400/80" />
+              </button>
+            );
+          })}
+          {(onOpenReport || onDismissHighlights) && (
             <div
-              role="status"
-              aria-live="polite"
-              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-14 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-3 rounded-2xl border border-indigo-500/45 bg-surface/95 p-2 pr-3 text-[12px] text-ink backdrop-blur-xl sm:top-16"
+              data-morph-ignore="true"
+              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-xl border border-indigo-500/35 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-lg backdrop-blur-md"
             >
-              {/* Framed mini scanner.lottie viewfinder */}
-              <div className="relative h-[50px] w-[78px] shrink-0 overflow-hidden rounded-xl border border-indigo-400/50 bg-[#0b0d17] shadow-inner">
-                <LottieScanner
-                  className="h-full w-full brightness-125 contrast-110"
-                  loop
-                  autoplay
-                  speed={1}
-                  preserveAspectRatio="xMidYMid slice"
-                  ariaLabel="Matrix page scan animation"
-                />
-                <span aria-hidden="true" className="absolute left-1 top-1 h-1.5 w-1.5 rounded-tl-[2px] border-l border-t border-indigo-300/80" />
-                <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-tr-[2px] border-r border-t border-indigo-300/80" />
-                <span aria-hidden="true" className="absolute bottom-1 left-1 h-1.5 w-1.5 rounded-bl-[2px] border-b border-l border-indigo-300/80" />
-                <span aria-hidden="true" className="absolute bottom-1 right-1 h-1.5 w-1.5 rounded-br-[2px] border-b border-r border-indigo-300/80" />
-              </div>
-
-              {/* Stage telemetry + progress bar */}
-              <div className="flex min-w-0 max-w-[230px] flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-semibold leading-tight tracking-[-0.01em]">
-                    {SCAN_STAGES[scanStageIndex] ?? SCAN_STAGES[0]}
-                  </span>
-                </div>
-
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-input">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#4f46e5] via-[#6666ff] to-[#38bdf8] transition-[width] duration-100 ease-out"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-3 font-mono text-[10px] text-ink-muted tabular-nums">
-                  <span className="truncate">
-                    {visibleRegions.length} landmark{visibleRegions.length === 1 ? '' : 's'} mapped
-                  </span>
-                  <span className="shrink-0 font-semibold text-indigo-400">{pct}%</span>
-                </div>
-              </div>
-
-              <div className="flex shrink-0 flex-col items-end gap-1 pl-1">
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />
+              <span className="font-medium tabular-nums">
+                {discoveredRegions.length} component{discoveredRegions.length === 1 ? '' : 's'} mapped
+              </span>
+              {onOpenReport && (
                 <button
                   type="button"
-                  onClick={onSkipScan}
-                  className="shrink-0 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:border-indigo-400/50 hover:bg-surface-hover"
+                  onClick={onOpenReport}
+                  className="inline-flex shrink-0 items-center rounded-md bg-indigo-600 px-2.5 py-0.5 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-indigo-500"
                 >
-                  Skip
+                  Open Report
                 </button>
-                <span className="hidden font-mono text-[9.5px] text-ink-muted sm:inline">Esc</span>
-              </div>
+              )}
+              {onDismissHighlights && (
+                <button
+                  type="button"
+                  onClick={onDismissHighlights}
+                  title="Dismiss highlights (Esc)"
+                  aria-label="Dismiss highlights"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] text-ink-muted whitespace-nowrap transition-colors hover:bg-surface-hover hover:text-ink"
+                >
+                  <span>Dismiss</span>
+                  <kbd className="hidden rounded bg-surface-input px-1 font-mono text-[9px] text-ink-subtle sm:inline">
+                    Esc
+                  </kbd>
+                </button>
+              )}
             </div>
-          </>
-        );
-      })()}
+          )}
+        </>
+      )}
 
       {/* 2. TARGET LENS PICKER + SIBLING SPACING REDLINES */}
       {!scanning && pickMode && (
@@ -454,6 +507,36 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             </div>
           ))}
         </>
+      )}
+
+      {/* 5. LIST HOVER HIGHLIGHT (subtle dashed outline + compact floating tag) */}
+      {!scanning && !pickMode && hoverTarget && liveHoverRect && (
+        <div
+          aria-hidden="true"
+          data-morph-hover-highlight={hoverTarget.vreId}
+          className="pointer-events-none fixed rounded-md border-[1.5px] border-dashed border-indigo-400/90 bg-indigo-500/[0.06] transition-all duration-75"
+          style={{
+            top: liveHoverRect.top - 2,
+            left: liveHoverRect.left - 2,
+            width: liveHoverRect.width + 4,
+            height: liveHoverRect.height + 4,
+          }}
+        >
+          <div
+            className={`absolute left-0 inline-flex max-w-[260px] items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-600/95 px-2 py-0.5 text-[10px] font-medium text-white shadow-md ${
+              computeTagPlacement(liveHoverRect, window.innerHeight) === 'below'
+                ? 'top-full mt-1'
+                : 'bottom-full mb-1'
+            }`}
+          >
+            <span className="truncate font-semibold">{hoverTarget.label}</span>
+            {hoverTarget.meta && (
+              <span className="shrink-0 font-mono text-[9.5px] text-indigo-200 tabular-nums">
+                {hoverTarget.meta}
+              </span>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

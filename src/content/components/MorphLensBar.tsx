@@ -1,118 +1,100 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import {
   CheckCircle2,
+  Command,
   FileCode2,
-  Images,
   LayoutGrid,
-  Moon,
-  Palette,
   Pipette,
-  RefreshCw,
   SlidersHorizontal,
-  Sparkles,
-  Sun,
   X,
 } from 'lucide-react';
+import { MorphLogo } from '../../components/MorphLogo';
 import type { QuickActionKind } from '../../types/editor';
+import {
+  LENS_PILLARS,
+  getDefaultActionForPillar,
+  resolveLensPillar,
+  type LensPillarId,
+} from '../lensRegistry';
 
 interface MorphLensBarProps {
   activeAction: QuickActionKind | null;
   spotlightOpen: boolean;
   pickMode: boolean;
   scanning: boolean;
-  theme: 'dark' | 'light';
   hasSnapshot: boolean;
   onSelectAction: (action: QuickActionKind) => void;
-  onRescan: () => void;
   onOpenStudio: () => void;
-  onToggleTheme: () => void;
+  onOpenCommandPalette?: () => void;
   onCloseStudio: () => void;
 }
 
-const LENS_ACTIONS: Array<{
-  id: QuickActionKind;
-  label: string;
-  Icon: React.FC<{ className?: string }>;
-  accentClass: string;
-}> = [
-  { id: 'design-md', label: 'design.md', Icon: FileCode2, accentClass: 'text-sky-400' },
-  { id: 'grab-component', label: 'Grab', Icon: Pipette, accentClass: 'text-violet-400' },
-  { id: 'ai-layout', label: 'AI Layout', Icon: LayoutGrid, accentClass: 'text-emerald-400' },
-  { id: 'page-audit', label: 'Audit', Icon: CheckCircle2, accentClass: 'text-amber-400' },
-  { id: 'assets', label: 'Assets', Icon: Images, accentClass: 'text-orange-400' },
-  { id: 'motion-flow', label: 'Motion', Icon: Sparkles, accentClass: 'text-pink-400' },
-  { id: 'theme-remix', label: 'Remix', Icon: Palette, accentClass: 'text-cyan-400' },
-];
+const PILLAR_ICONS: Record<LensPillarId, React.FC<{ className?: string }>> = {
+  inspect: Pipette,
+  system: FileCode2,
+  audit: CheckCircle2,
+  remix: LayoutGrid,
+};
 
 export const MorphLensBar: React.FC<MorphLensBarProps> = ({
   activeAction,
   spotlightOpen,
   pickMode,
   scanning,
-  theme,
   hasSnapshot,
   onSelectAction,
-  onRescan,
   onOpenStudio,
-  onToggleTheme,
+  onOpenCommandPalette,
   onCloseStudio,
 }) => {
-  const navRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const centerActive = () => {
-      const nav = navRef.current;
-      const activeBtn = nav?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
-      if (nav && activeBtn) {
-        const targetLeft = activeBtn.offsetLeft - (nav.clientWidth - activeBtn.clientWidth) / 2;
-        nav.scrollLeft = Math.max(0, targetLeft);
-      }
-    };
-    centerActive();
-    window.addEventListener('resize', centerActive, { passive: true });
-    return () => window.removeEventListener('resize', centerActive);
-  }, [activeAction, spotlightOpen, pickMode]);
+  const activePillar = activeAction ? resolveLensPillar(activeAction) : null;
 
   return (
     <div
       data-morph-ignore="true"
-      className="pointer-events-auto morph-surface morph-enter fixed inset-x-2 bottom-4 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-16px)] items-center gap-1 rounded-2xl border border-surface-border bg-surface/95 px-2 py-1.5 backdrop-blur-xl"
+      className="pointer-events-auto morph-surface morph-enter fixed inset-x-2 bottom-4 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-16px)] items-center gap-1 rounded-2xl border border-surface-border bg-surface/95 px-2 py-1.5 shadow-xl backdrop-blur-xl sm:gap-1.5 sm:px-2.5"
     >
-      {/* Prism brand indicator */}
-      <button
-        type="button"
-        onClick={onRescan}
-        title={hasSnapshot ? 'Re-run Gemini visual scan' : 'Analyze page with Gemini Lens'}
-        className="flex shrink-0 items-center gap-1.5 rounded-xl px-1.5 py-1.5 text-[11px] font-semibold text-ink whitespace-nowrap transition-colors hover:bg-surface-hover sm:px-2"
+      {/* Calm Morph Brand Book mark (no reload trigger) */}
+      <div
+        className="flex shrink-0 items-center gap-1.5 px-1.5 py-1 text-[11.5px] font-semibold tracking-[-0.02em] text-ink whitespace-nowrap select-none"
+        title={hasSnapshot ? 'Morph Visual Lens (snapshot ready)' : 'Morph Visual Lens'}
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M12 2L4.5 9.5L12 17L14.5 14.5L9.5 9.5L14.5 4.5L12 2Z" fill="#2563EB" />
-          <path d="M12 22L19.5 14.5L12 7L9.5 9.5L14.5 14.5L9.5 19.5L12 22Z" fill="#10B981" />
-        </svg>
+        <MorphLogo size={18} variant={scanning ? 'wireframe' : 'dual'} title="Morph Studio" />
         <span className="hidden sm:inline">Lens</span>
-      </button>
+        {hasSnapshot && !scanning && (
+          <span
+            aria-hidden="true"
+            className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+          />
+        )}
+      </div>
 
       <div className="h-4 w-px shrink-0 bg-surface-border" />
 
-      {/* 4 Core + 2 Ideated Quick Actions */}
-      <nav ref={navRef} aria-label="Morph Quick Actions" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
-        {LENS_ACTIONS.map(({ id, label, Icon, accentClass }) => {
-          const isCurrent = (spotlightOpen && activeAction === id) || (id === 'grab-component' && pickMode);
+      {/* 4 Unified Intent Pillars */}
+      <nav aria-label="Morph Quick Actions" className="flex shrink-0 items-center gap-0.5">
+        {LENS_PILLARS.map((pillar) => {
+          const Icon = PILLAR_ICONS[pillar.id];
+          const isCurrent =
+            (spotlightOpen && activePillar === pillar.id) ||
+            (pillar.id === 'inspect' && pickMode);
           return (
             <button
-              key={id}
+              key={pillar.id}
               type="button"
               disabled={scanning}
-              onClick={() => onSelectAction(id)}
+              onClick={() => onSelectAction(getDefaultActionForPillar(pillar.id))}
               aria-pressed={isCurrent}
-              className={`flex shrink-0 items-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-50 sm:px-2.5 ${
+              aria-label={pillar.shortLabel}
+              title={pillar.description}
+              className={`flex shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-medium whitespace-nowrap transition-all disabled:opacity-50 sm:px-2.5 ${
                 isCurrent
-                  ? 'bg-blue-600 text-white shadow-sm'
+                  ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
               }`}
             >
-              <Icon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : accentClass}`} />
-              <span>{label}</span>
+              <Icon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : 'text-indigo-400'}`} />
+              <span className="hidden sm:inline">{pillar.shortLabel}</span>
             </button>
           );
         })}
@@ -120,45 +102,36 @@ export const MorphLensBar: React.FC<MorphLensBarProps> = ({
 
       <div className="h-4 w-px shrink-0 bg-surface-border" />
 
-      {/* Open Full Editor Studio */}
-      <button
-        type="button"
-        onClick={onOpenStudio}
-        title="Open Full Editor Studio (Inspector Dock, Canvas Resize, Layers & Timeline)"
-        className="flex shrink-0 items-center gap-1.5 rounded-xl border border-surface-border bg-surface-input px-2 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:border-blue-500/50 hover:bg-surface-hover sm:px-2.5"
-      >
-        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-        <span>Studio</span>
-      </button>
-
-      {/* Utility controls */}
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          disabled={scanning}
-          onClick={onRescan}
-          aria-label="Rescan page"
-          title="Rescan page with Gemini animation"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+          onClick={onOpenStudio}
+          aria-label="Open Editor Studio"
+          title="Open Full Editor Studio"
+          className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-surface-border bg-surface-input px-2 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:border-indigo-500/50 hover:bg-surface-hover sm:px-2.5"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin text-sky-400' : ''}`} />
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+          <span className="hidden sm:inline">Studio</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          aria-label="Switch studio theme"
-          title="Switch studio theme"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
-        >
-          {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-        </button>
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            aria-label="Command Palette"
+            title="Command Palette (Cmd/Ctrl+K) — rescan, theme & shortcuts"
+            className="hidden h-7 items-center gap-0.5 rounded-xl px-2 font-mono text-[10px] text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink sm:flex"
+          >
+            <Command className="h-3 w-3" />
+            <span>K</span>
+          </button>
+        )}
 
         <button
           type="button"
           onClick={onCloseStudio}
           aria-label="Close Morph Lens"
-          title="Hide Morph Lens"
+          title="Hide Morph Lens (Alt+M)"
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-ink-muted transition-colors hover:bg-rose-500/15 hover:text-rose-400"
         >
           <X className="h-3.5 w-3.5" />

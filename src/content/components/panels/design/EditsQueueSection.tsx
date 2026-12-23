@@ -1,0 +1,89 @@
+import React from 'react';
+import { Diamond, Trash2 } from 'lucide-react';
+import type { EditSession } from '../../../../types/editor';
+
+interface EditsQueueSectionProps {
+  stackEdits: EditSession[];
+  onToggleEditEnabled: (id: string) => void;
+  onSelectEdit: (vreId: string) => void;
+  onRemoveEdit: (id: string) => void;
+  onClearAllEdits: () => void;
+}
+
+export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
+  stackEdits,
+  onToggleEditEnabled,
+  onSelectEdit,
+  onRemoveEdit,
+  onClearAllEdits,
+}) => (
+  <div className="space-y-1.5 p-2.5">
+    {stackEdits.length > 0 && (
+      <div className="mb-1 flex items-center justify-between text-[10px] text-ink-subtle">
+        <span>Edit Stack (Latest First)</span>
+        <button
+          type="button"
+          onClick={onClearAllEdits}
+          className="rounded px-1.5 py-0.5 text-[9px] font-medium text-figma-red hover:bg-figma-red/15"
+        >
+          Clear All
+        </button>
+      </div>
+    )}
+    {stackEdits.length === 0 ? (
+      <p className="py-8 text-center text-[11px] text-ink-subtle">No edits recorded yet.</p>
+    ) : (
+      stackEdits.map((ed, idx) => (
+        <div
+          key={ed.id}
+          className="flex items-start justify-between gap-2 rounded-lg border border-surface-border bg-surface-elevated p-2 transition hover:border-figma-blue/50"
+        >
+          <div className="flex min-w-0 items-start gap-2">
+            <input
+              type="checkbox"
+              checked={ed.enabled}
+              onChange={() => onToggleEditEnabled(ed.id)}
+              aria-label={`Toggle ${ed.target.component_name}`}
+              className="mt-0.5 accent-figma-blue"
+            />
+            <button
+              type="button"
+              onClick={() => onSelectEdit(ed.vreId)}
+              className="min-w-0 text-left focus-visible:outline-none focus-visible:underline"
+            >
+              <div className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-figma-violet">
+                <Diamond className="h-2.5 w-2.5 shrink-0 fill-current" />
+                <span className="truncate">{ed.target.component_name}</span>
+                {idx === 0 && (
+                  <span className="rounded bg-figma-blue/20 px-1 text-[8px] font-bold text-figma-blue">
+                    TOP
+                  </span>
+                )}
+              </div>
+              <div className="truncate text-[10px] text-ink-muted">
+                {ed.deleted ? 'Deleted · ' : ''}
+                {ed.textDelta ? 'Text · ' : ''}
+                {ed.styleDeltas.length} style{ed.styleDeltas.length === 1 ? '' : 's'}
+                {ed.motionSpec ? ' · Motion' : ''}
+                {ed.layoutReorder ? ' · Reorder' : ''}
+              </div>
+              {ed.userIntentNote && (
+                <div className="mt-0.5 line-clamp-1 text-[10px] italic text-ink-subtle">
+                  &ldquo;{ed.userIntentNote}&rdquo;
+                </div>
+              )}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => onRemoveEdit(ed.id)}
+            title="Delete this edit"
+            className="shrink-0 rounded p-1 text-ink-subtle hover:bg-figma-red/15 hover:text-figma-red"
+          >
+            <Trash2 className="h-3 w-3" />
+          </button>
+        </div>
+      ))
+    )}
+  </div>
+);

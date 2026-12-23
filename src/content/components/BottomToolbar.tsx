@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Expand,
@@ -6,11 +6,11 @@ import {
   EyeOff,
   Grid,
   Layers,
-  Menu,
   MessageSquarePlus,
   Minimize2,
   Monitor,
   Moon,
+  MoreHorizontal,
   MousePointer2,
   Power,
   Redo2,
@@ -98,6 +98,40 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
   onCloseEditor,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const hasActiveSecondary =
+    wireframe ||
+    showLayers ||
+    showTimeline ||
+    viewportMode !== 'full' ||
+    emulationMode === 'debugger' ||
+    compactMode;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const container = menuContainerRef.current;
+      if (!container) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(container) || (e.target instanceof Node && container.contains(e.target))) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [menuOpen]);
 
   const ViewportIcon =
     viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
@@ -172,109 +206,39 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
 
         <div className="mx-1 h-4 w-px bg-surface-border" />
 
-        {/* Group 2: Layers, Motion, Viewport & Compare */}
-        <button
-          type="button"
-          onClick={onToggleLayers}
-          aria-label="Layers"
-          aria-pressed={showLayers}
-          title="Component Tree (L)"
-          className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            showLayers
-              ? 'bg-surface-input text-ink ring-1 ring-figma-violet/60'
-              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <Layers className={`h-3.5 w-3.5 shrink-0 ${showLayers ? 'text-figma-violet' : ''}`} />
-          <span className="hidden xl:inline">Tree</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleTimeline}
-          disabled={!hasSelection}
-          aria-label="Animate"
-          aria-pressed={showTimeline}
-          title={hasSelection ? 'Animation Layer & Keyframes (M)' : 'Select an element to animate'}
-          className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            showTimeline
-              ? 'bg-surface-input text-ink ring-1 ring-figma-violet/60'
-              : hasSelection
-              ? 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-              : 'cursor-not-allowed text-ink-subtle opacity-40'
-          }`}
-        >
-          <Sparkles className={`h-3.5 w-3.5 shrink-0 ${showTimeline ? 'text-figma-violet' : ''}`} />
-          <span className="hidden lg:inline">Motion</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onCycleViewport}
-          aria-label="Viewport Mode"
-          title="Cycle Responsive Viewport (Full → Tablet 768px → Mobile 390px)"
-          className={`flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
-            viewportMode !== 'full'
-              ? 'bg-surface-input text-figma-blue ring-1 ring-figma-blue/50'
-              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <ViewportIcon className="h-3.5 w-3.5 shrink-0" />
-          {viewportMode !== 'full' && <span className="font-mono text-[10px]">{viewportLabel}</span>}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onSetCompare(!compareActive)}
-          aria-label="Compare"
-          aria-pressed={compareActive}
-          title="Toggle Original vs Edited DOM Compare"
-          className={`hidden h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors sm:flex ${
-            compareActive
-              ? 'bg-surface-input text-amber-400 ring-1 ring-amber-500/60'
-              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <Eye className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden lg:inline">Compare</span>
-        </button>
+        {/* Progressive Compare toggle when edits exist or active */}
+        {(activeCount > 0 || compareActive) && (
+          <button
+            type="button"
+            onClick={() => onSetCompare(!compareActive)}
+            aria-label="Compare"
+            aria-pressed={compareActive}
+            title="Toggle Original vs Edited DOM Compare"
+            className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              compareActive
+                ? 'bg-surface-input text-amber-400 ring-1 ring-amber-500/60'
+                : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+            }`}
+          >
+            <Eye className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Compare</span>
+          </button>
+        )}
 
         {onOpenLens && (
           <button
             type="button"
             onClick={onOpenLens}
             aria-label="Visual Lens"
-            title="Open Visual Lens (Page Scan, Audit, CVD, Token Drift, ZIP)"
-            className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-sky-400 whitespace-nowrap transition-colors hover:bg-surface-hover"
+            title="Switch to Visual Lens (Inspect, System, Audit, Remix)"
+            className="flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-indigo-400 whitespace-nowrap transition-colors hover:bg-surface-hover"
           >
             <ScanEye className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden lg:inline">Lens</span>
+            <span className="hidden sm:inline">Lens</span>
           </button>
         )}
 
-        <div className="mx-1 hidden h-4 w-px bg-surface-border sm:block" />
-
-        {/* Group 3: Undo/Redo, Export CTA & Studio Menu */}
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo}
-          aria-label="Undo"
-          title="Undo (⌘/Ctrl + Z)"
-          className="hidden h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 sm:flex"
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={onRedo}
-          disabled={!canRedo}
-          aria-label="Redo"
-          title="Redo (⌘/Ctrl + Shift + Z)"
-          className="hidden h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 sm:flex"
-        >
-          <Redo2 className="h-3.5 w-3.5" />
-        </button>
+        <div className="mx-1 h-4 w-px bg-surface-border" />
 
         <button
           type="button"
@@ -282,10 +246,10 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           aria-label="Push MCP"
           title={
             mcpConnected
-              ? 'MCP Connected (127.0.0.1:4567) — Export JSON & Push (⌘/Ctrl + E)'
-              : 'MCP Offline — Click to Export JSON or Copy Setup (⌘/Ctrl + E)'
+              ? 'MCP Connected (127.0.0.1:4567) — Export & Push (⌘/Ctrl + E)'
+              : 'Export JSON, Prompt, PR Summary & Patch (⌘/Ctrl + E)'
           }
-          className="ml-0.5 flex h-7 items-center gap-1.5 rounded-lg bg-[#2563eb] px-3 text-[11px] font-semibold text-white whitespace-nowrap shadow-sm transition-colors hover:bg-[#1d4ed8]"
+          className="ml-0.5 flex h-7 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 text-[11px] font-semibold text-white whitespace-nowrap shadow-sm transition-colors hover:bg-indigo-500"
         >
           <span
             className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -296,23 +260,30 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
           <span>{activeCount > 0 ? `Export · ${activeCount}` : 'Export'}</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setMenuOpen((o) => !o)}
-          aria-label="Studio Menu"
-          aria-expanded={menuOpen}
-          title="Studio Tools & Settings (⌘/Ctrl + K)"
-          className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-            menuOpen
-              ? 'bg-surface-hover text-ink'
-              : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <Menu className="h-3.5 w-3.5" />
-        </button>
+        <div ref={menuContainerRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((o) => !o)}
+            aria-label="Studio Menu"
+            aria-expanded={menuOpen}
+            title="More Studio Tools & Settings (⌘/Ctrl + K)"
+            className={`relative flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+              menuOpen
+                ? 'bg-surface-hover text-ink'
+                : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+            }`}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+            {hasActiveSecondary && !menuOpen && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-indigo-400"
+              />
+            )}
+          </button>
 
-        {/* Studio Popover Menu */}
-        {menuOpen && (
+          {/* Studio Popover Menu */}
+          {menuOpen && (
           <div className="morph-surface morph-enter absolute bottom-full right-0 mb-2 w-56 overflow-hidden rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink backdrop-blur-md">
             <div className="mb-1 flex items-center justify-between px-2 py-1 text-[10px] font-medium text-ink-subtle">
               <span>Canvas &amp; Studio</span>
@@ -392,8 +363,41 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
                 <span>Component Tree</span>
               </span>
               <span className="flex items-center gap-1.5">
-                {showLayers && <Check className="h-3 w-3 text-figma-blue" />}
+                {showLayers && <Check className="h-3 w-3 text-indigo-400" />}
                 <kbd className="rounded bg-surface-input px-1 font-mono text-[9px] text-ink-muted">L</kbd>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasSelection}
+              onClick={() => {
+                onToggleTimeline();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover disabled:opacity-40"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Motion Timeline</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                {showTimeline && <Check className="h-3 w-3 text-indigo-400" />}
+                <kbd className="rounded bg-surface-input px-1 font-mono text-[9px] text-ink-muted">M</kbd>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onCycleViewport();
+                setMenuOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-surface-hover"
+            >
+              <span className="flex items-center gap-2">
+                <ViewportIcon className="h-3.5 w-3.5 text-ink-muted" />
+                <span>Viewport: {viewportLabel}</span>
               </span>
             </button>
 
@@ -498,6 +502,7 @@ export const BottomToolbar: React.FC<BottomToolbarProps> = ({
             </button>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

@@ -2,8 +2,7 @@
 import http from 'http';
 import crypto from 'crypto';
 import readline from 'readline';
-import fs from 'fs';
-import path from 'path';
+import { createScanStore } from './scan-store.mjs';
 
 const PORT = Number(process.env.MORPH_PORT || 4567);
 const NO_AUTH = process.env.MORPH_NO_AUTH === '1' || process.env.MORPH_NO_AUTH === 'true';
@@ -42,43 +41,7 @@ function readJsonBody(req, res, onParsed) {
 const manifestQueue = new Map();
 /** @type {Map<string, any>} */
 const skeletonQueue = new Map();
-/** @type {Map<string, any[]>} */
-const scanHistory = new Map();
-const SCANS_FILE = path.join(process.cwd(), '.morph', 'scans.json');
-
-try {
-  if (fs.existsSync(SCANS_FILE)) {
-    const raw = JSON.parse(fs.readFileSync(SCANS_FILE, 'utf8'));
-    if (raw && typeof raw === 'object') {
-      for (const [k, list] of Object.entries(raw)) {
-        if (Array.isArray(list)) scanHistory.set(k, list.slice(-10));
-      }
-    }
-  }
-} catch {
-  // Start with empty scan history if file unreadable
-}
-
-function persistScanHistory() {
-  try {
-    fs.mkdirSync(path.dirname(SCANS_FILE), { recursive: true });
-    const obj = Object.fromEntries(scanHistory.entries());
-    fs.writeFileSync(SCANS_FILE, JSON.stringify(obj, null, 2), 'utf8');
-  } catch {
-    // Non-fatal in read-only directories
-  }
-}
-
-function computeScanDiff(prev, curr) {
-  if (!prev) return null;
-  return {
-    scoreDelta: (curr.score ?? 0) - (prev.score ?? 0),
-    contrastPassDelta: (curr.contrastPassCount ?? 0) - (prev.contrastPassCount ?? 0),
-    overflowDelta: (curr.overflowCount ?? 0) - (prev.overflowCount ?? 0),
-    issueCountDelta: (curr.auditIssues?.length ?? 0) - (prev.auditIssues?.length ?? 0),
-    previousScannedAt: prev.scannedAt ?? null,
-  };
-}
+const scanStore = createScanStore();
 /** @type {Map<string, import('net').Socket>} */
 const activeSockets = new Map();
 /** @type {Map<string, { resolve: (val: any) => void; timer: NodeJS.Timeout; progressTimer?: NodeJS.Timeout }>} */
@@ -316,19 +279,8 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/scan') {
     readJsonBody(req, res, (parsed) => {
       const key = normalizePageKey(parsed?.url || parsed?.pageKey || 'default');
-      const list = scanHistory.get(key) || [];
-      const prev = list.length > 0 ? list[list.length - 1] : null;
-      const entry = {
-        ...parsed,
-        pageKey: key,
-        scannedAt: parsed?.scannedAt || Date.now(),
-      };
-      const diff = computeScanDiff(prev, entry);
-      list.push(entry);
-      if (list.length > 10) list.splice(0, list.length - 10);
-      scanHistory.set(key, list);
+      const { entry, diff, historyCount } = scanStore.save(key, parsed);
       latestPageKey = key;
-      persistScanHistory();
       process.stderr.write(
         `[morph-mcp] Saved real scan for ${key} (score=${entry.score ?? 'n/a'}, issues=${entry.auditIssues?.length ?? 0})\n`
       );
@@ -339,7 +291,7 @@ const server = http.createServer((req, res) => {
           pageKey: key,
           score: entry.score ?? null,
           diff,
-          historyCount: list.length,
+          historyCount,
         })
       );
     });
@@ -351,16 +303,14 @@ const server = http.createServer((req, res) => {
     const requestedKey = u.searchParams.get('pageKey')
       ? normalizePageKey(u.searchParams.get('pageKey'))
       : latestPageKey;
-    const list = (requestedKey && scanHistory.get(requestedKey)) || [];
-    const latest = list.length > 0 ? list[list.length - 1] : null;
-    const prev = list.length > 1 ? list[list.length - 2] : null;
+    const { list, latest, diff } = scanStore.get(requestedKey);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
         ok: true,
         pageKey: requestedKey,
         latest,
-        diff: computeScanDiff(prev, latest),
+        diff,
         history: list.map((s) => ({
           scannedAt: s.scannedAt,
           score: s.score ?? null,
@@ -620,7 +570,7 @@ async function executeTool(name, args = {}) {
 
   if (name === 'get_latest_scan') {
     const requestedKey = typeof args.pageKey === 'string' ? normalizePageKey(args.pageKey) : latestPageKey;
-    const list = (requestedKey && scanHistory.get(requestedKey)) || [];
+    const { list, latest, diff } = scanStore.get(requestedKey);
     if (list.length === 0) {
       return {
         content: [
@@ -631,8 +581,6 @@ async function executeTool(name, args = {}) {
         ],
       };
     }
-    const latest = list[list.length - 1];
-    const prev = list.length > 1 ? list[list.length - 2] : null;
     return {
       content: [
         {
@@ -640,7 +588,7 @@ async function executeTool(name, args = {}) {
           text: JSON.stringify(
             {
               pageKey: requestedKey,
-              diff: computeScanDiff(prev, latest),
+              diff,
               historyCount: list.length,
               latest,
             },

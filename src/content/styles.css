@@ -66,73 +66,52 @@
   animation: morphEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes morphScanSweep {
-  0% {
-    transform: translate3d(0, -18%, 0);
-    opacity: 0;
-  }
-  12% {
-    opacity: 1;
-  }
-  88% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(0, 118%, 0);
-    opacity: 0;
-  }
-}
-
-@keyframes morphScanGlow {
-  0%,
-  100% {
-    opacity: 0.48;
-    transform: scale(0.98);
-  }
-  50% {
-    opacity: 0.85;
-    transform: scale(1.03);
-  }
-}
-
 @keyframes morphRegionReveal {
   0% {
     opacity: 0;
-    transform: scale(0.975);
+    transform: scale(0.96);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.008);
   }
   100% {
-    opacity: 1;
+    opacity: 0.92;
     transform: scale(1);
   }
-}
-
-.morph-scan-beam {
-  animation: morphScanSweep 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.morph-scan-glow {
-  animation: morphScanGlow 1.5s ease-in-out infinite;
-}
-
-.morph-lottie-backdrop {
-  opacity: 0.44;
-  mix-blend-mode: screen;
-}
-
-[data-theme='light'] .morph-lottie-backdrop {
-  opacity: 0.28;
-  mix-blend-mode: normal;
 }
 
 .morph-region-reveal {
   animation: morphRegionReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes morphPostScanPulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  78% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+.morph-post-scan-highlight {
+  animation: morphPostScanPulse 4.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .morph-enter,
-  .morph-scan-beam,
-  .morph-scan-glow,
-  .morph-region-reveal {
+  .morph-region-reveal,
+  .morph-post-scan-highlight {
     animation: none !important;
   }
   * {

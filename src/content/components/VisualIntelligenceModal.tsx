@@ -1,29 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Code2,
-  Copy,
-  Download,
+  Command,
+  EyeOff,
   FileCode2,
+  FileJson2,
   GitCompare,
-  Images,
+  GripVertical,
   LayoutGrid,
-  LocateFixed,
-  Minus,
-  Palette,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PanelLeft,
+  PanelRight,
   Pipette,
-  Plus,
   RefreshCw,
-  RotateCcw,
   SlidersHorizontal,
-  Sparkles,
-  Target,
-  Type,
+  Sun,
   Undo2,
-  Wand2,
   X,
 } from 'lucide-react';
+import type { ScanDiffSummary } from '../../utils/scanDiff';
+import { MorphLogo } from '../../components/MorphLogo';
 import type {
   DesignToken,
   FiberNodeInfo,
@@ -31,11 +32,10 @@ import type {
   VisualAuditIssue,
   VisualScanSnapshot,
 } from '../../types/editor';
+import { downloadFile } from '../../utils/download';
 import {
-  buildGrabbedComponentSpec,
   generateIdeatedLayouts,
   generateMotionChoreography,
-  hexToHslString,
   synthesizeCssVariables,
   synthesizeDesignMd,
   type IdeatedLayoutConcept,
@@ -43,15 +43,29 @@ import {
   type ThemeRemixOption,
   type VisionFilterOption,
 } from '../../utils/visualAnalyzer';
-import { AiLayoutTab, AssetsTab, MotionFlowTab, PageAuditTab, ThemeRemixTab } from './lens-tabs';
-import {
-  DEFAULT_BRAND_BASELINE,
-  analyzeTokenDrift,
-  parseBrandTokensInput,
-} from '../../utils/tokenDrift';
 import { createZipBlob } from '../../utils/zipPackager';
-import { FONT_PAIRINGS } from '../../utils/antiSlop';
 import type { DeepScanReport } from '../../utils/deepScan';
+import {
+  buildAiUxJsonPrompt,
+  scanComponentInventory,
+  scanUxStructure,
+} from '../../utils/uxTaxonomy';
+import { clampInspectorWidth, type HoverHighlightTarget } from '../../utils/hoverHighlight';
+import {
+  LENS_PILLARS,
+  getDefaultActionForPillar,
+  resolveLensPillar,
+  type LensPillarId,
+} from '../lensRegistry';
+import {
+  AiLayoutTab,
+  AssetsTab,
+  DesignMdTab,
+  GrabComponentTab,
+  MotionFlowTab,
+  PageAuditTab,
+  ThemeRemixTab,
+} from './lens-tabs';
 
 interface VisualIntelligenceModalProps {
   activeAction: QuickActionKind;
@@ -59,7 +73,9 @@ interface VisualIntelligenceModalProps {
   deepScan?: DeepScanReport | null;
   scanScore?: number | null;
   scanScoreDelta?: number | null;
+  scanDiff?: ScanDiffSummary | null;
   scanSynced?: boolean;
+  scanError?: string | null;
   designTokens: DesignToken[];
   grabbedNode: FiberNodeInfo | null;
   liveCssDiff: string;
@@ -72,6 +88,8 @@ interface VisualIntelligenceModalProps {
   canUndo: boolean;
   showTabOrder: boolean;
   compareOriginal: boolean;
+  theme?: 'dark' | 'light';
+  onToggleTheme?: () => void;
   onUndo: () => void;
   onToggleTabOrder: () => void;
   onToggleCompare: () => void;
@@ -79,6 +97,7 @@ interface VisualIntelligenceModalProps {
   onStartPickMode: () => void;
   onGrabLandmark: (vreId: string) => void;
   onLocateElement: (vreId: string) => void;
+  onHoverElement?: (target: HoverHighlightTarget | null) => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onApplyElementText: (vreId: string, text: string) => void;
   onResetElement: (vreId: string) => void;
@@ -95,26 +114,41 @@ interface VisualIntelligenceModalProps {
   onSelectVisionFilter: (visionId: VisionFilterOption['id']) => void;
   onRescan: () => void;
   onOpenStudio: () => void;
+  onOpenCommandPalette?: () => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   onCopyText: (text: string, label: string) => void;
   onClose: () => void;
 }
 
-const TABS: Array<{
-  id: QuickActionKind;
-  label: string;
-  Icon: React.FC<{ className?: string }>;
-}> = [
-  { id: 'design-md', label: 'design.md', Icon: FileCode2 },
-  { id: 'grab-component', label: 'Grab Component', Icon: Pipette },
-  { id: 'ai-layout', label: 'AI Layout', Icon: LayoutGrid },
-  { id: 'page-audit', label: 'Page Audit', Icon: CheckCircle2 },
-  { id: 'assets', label: 'Assets & Tree', Icon: Images },
-  { id: 'motion-flow', label: 'Motion Flow', Icon: Sparkles },
-  { id: 'theme-remix', label: 'Theme Remix', Icon: Palette },
-];
+const PILLAR_ICONS: Record<LensPillarId, React.FC<{ className?: string }>> = {
+  inspect: Pipette,
+  system: FileCode2,
+  audit: CheckCircle2,
+  remix: LayoutGrid,
+};
 
+const PREFS_KEY = 'morph_lens_inspector_prefs';
 
+interface InspectorPrefs {
+  side: 'left' | 'right';
+  wide: boolean;
+  customWidth?: number;
+}
+
+function loadInspectorPrefs(): InspectorPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return { side: 'right', wide: false };
+    const parsed = JSON.parse(raw) as { side?: string; wide?: boolean; customWidth?: number };
+    return {
+      side: parsed.side === 'left' ? 'left' : 'right',
+      wide: Boolean(parsed.wide),
+      customWidth: typeof parsed.customWidth === 'number' ? parsed.customWidth : undefined,
+    };
+  } catch {
+    return { side: 'right', wide: false };
+  }
+}
 
 export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = ({
   activeAction,
@@ -122,7 +156,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   deepScan = null,
   scanScore = null,
   scanScoreDelta = null,
+  scanDiff = null,
   scanSynced = false,
+  scanError = null,
   designTokens,
   grabbedNode,
   liveCssDiff,
@@ -135,6 +171,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   canUndo,
   showTabOrder,
   compareOriginal,
+  theme = 'dark',
+  onToggleTheme,
   onUndo,
   onToggleTabOrder,
   onToggleCompare,
@@ -142,6 +180,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onStartPickMode,
   onGrabLandmark,
   onLocateElement,
+  onHoverElement,
   onTweakElementStyle,
   onApplyElementText,
   onResetElement,
@@ -158,51 +197,181 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onSelectVisionFilter,
   onRescan,
   onOpenStudio,
+  onOpenCommandPalette,
   onEditInStudio,
   onCopyText,
   onClose,
 }) => {
-  const [colorFormat, setColorFormat] = useState<'hex' | 'rgb' | 'hsl'>('hex');
-  const [grabFormat, setGrabFormat] = useState<'tsx' | 'html' | 'css' | 'prompt'>('tsx');
-  const [grabState, setGrabState] = useState<'rest' | 'hover' | 'focus'>('rest');
-  const [radiusPx, setRadiusPx] = useState<number>(12);
-  const [padPx, setPadPx] = useState<number>(16);
-  const [gapPx, setGapPx] = useState<number>(12);
-  const [showDriftPanel, setShowDriftPanel] = useState(false);
-  const [brandBaselineText, setBrandBaselineText] = useState(DEFAULT_BRAND_BASELINE);
   const [motionFormat, setMotionFormat] = useState<'framer' | 'css'>('framer');
-  const [draftText, setDraftText] = useState('');
-  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [prefs, setPrefs] = useState(() => loadInspectorPrefs());
+  const [collapsed, setCollapsed] = useState(false);
+  const [autoPeek, setAutoPeek] = useState(true);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
 
-  useEffect(() => {
-    setDraftText(grabbedNode?.textContent ?? '');
-    setGrabState('rest');
-    if (grabbedNode) {
-      setRadiusPx(Math.round(parseFloat(grabbedNode.computedBox.borderRadius) || 0));
-      setPadPx(Math.round(parseFloat(grabbedNode.computedBox.padding.top) || 0));
-      setGapPx(Math.round(parseFloat(grabbedNode.computedBox.gap) || 0));
+  const computePanelWidth = (p: InspectorPrefs) => {
+    if (typeof window === 'undefined') return 392;
+    const base = p.customWidth ?? (p.wide ? 600 : window.innerWidth >= 1440 ? 412 : 384);
+    return clampInspectorWidth(base, window.innerWidth);
+  };
+
+  const panelWidth = computePanelWidth(prefs);
+
+  const [pos, setPos] = useState(() => {
+    const initialPrefs = loadInspectorPrefs();
+    const w = computePanelWidth(initialPrefs);
+    return {
+      x:
+        typeof window === 'undefined'
+          ? 24
+          : initialPrefs.side === 'left'
+          ? 14
+          : Math.max(14, window.innerWidth - w - 14),
+      y: 16,
+    };
+  });
+
+  const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
+  const resizeStart = useRef<{ mx: number; w: number; px: number; side: 'left' | 'right' } | null>(null);
+
+  const persistPrefs = (next: InspectorPrefs) => {
+    setPrefs(next);
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
     }
-  }, [grabbedNode?.vreId, grabbedNode?.textContent]);
+  };
 
-  useEffect(() => {
-    const centerTab = () => {
-      const container = tabsRef.current;
-      const activeBtn = container?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-      if (container && activeBtn) {
-        const targetLeft = activeBtn.offsetLeft - (container.clientWidth - activeBtn.clientWidth) / 2;
-        container.scrollLeft = Math.max(0, targetLeft);
+  const snapDock = (side: 'left' | 'right', nextWide = prefs.wide) => {
+    const nextPrefs: InspectorPrefs = { side, wide: nextWide, customWidth: prefs.customWidth };
+    const w = computePanelWidth(nextPrefs);
+    persistPrefs(nextPrefs);
+    setPos({
+      x: side === 'left' ? 14 : Math.max(14, window.innerWidth - w - 14),
+      y: 16,
+    });
+  };
+
+  const toggleWide = () => {
+    const nextWide = !prefs.wide;
+    const nextPrefs: InspectorPrefs = { side: prefs.side, wide: nextWide, customWidth: undefined };
+    const w = computePanelWidth(nextPrefs);
+    persistPrefs(nextPrefs);
+    setPos((p) => ({
+      x:
+        prefs.side === 'right'
+          ? Math.max(14, window.innerWidth - w - 14)
+          : Math.min(p.x, Math.max(14, window.innerWidth - w - 14)),
+      y: p.y,
+    }));
+  };
+
+  const startResize = (e: React.PointerEvent) => {
+    if (isMobileViewport) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startWidth = panelWidth;
+    const startX = pos.x;
+    const startClientX = e.clientX;
+    const side = prefs.side;
+    resizeStart.current = { mx: startClientX, w: startWidth, px: startX, side };
+
+    let latestWidth = startWidth;
+    const onMove = (ev: PointerEvent) => {
+      if (!resizeStart.current) return;
+      const dx = ev.clientX - startClientX;
+      const desired = side === 'right' ? startWidth - dx : startWidth + dx;
+      const nextWidth = clampInspectorWidth(desired, window.innerWidth);
+      latestWidth = nextWidth;
+      const deltaW = nextWidth - startWidth;
+      setPrefs((prev) => ({ ...prev, customWidth: nextWidth }));
+      if (side === 'right') {
+        const nextX = Math.max(8, startX - deltaW);
+        setPos((p) => ({ ...p, x: nextX }));
       }
     };
-    centerTab();
-    window.addEventListener('resize', centerTab, { passive: true });
-    return () => window.removeEventListener('resize', centerTab);
-  }, [activeAction]);
+    const onUp = () => {
+      resizeStart.current = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      persistPrefs({ side, wide: latestWidth >= 520, customWidth: latestWidth });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
+  useEffect(() => {
+    if (!autoPeek) {
+      setIsScrolling(false);
+      return;
+    }
+    let timer: number | null = null;
+    const onScroll = () => {
+      setIsScrolling(true);
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIsScrolling(false), 200);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [autoPeek]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsMobileViewport(window.innerWidth < 640);
+      const w = computePanelWidth(prefs);
+      setPos((p) => ({
+        x:
+          prefs.side === 'right'
+            ? Math.max(14, window.innerWidth - w - 14)
+            : Math.min(Math.max(14, p.x), Math.max(14, window.innerWidth - w - 14)),
+        y: Math.max(8, Math.min(window.innerHeight - 80, p.y)),
+      }));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [prefs.customWidth, prefs.side, prefs.wide]);
+
+  const startDrag = (e: React.MouseEvent) => {
+    if (isMobileViewport) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    dragStart.current = { mx: e.clientX, my: e.clientY, px: pos.x, py: pos.y };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!dragStart.current) return;
+      const w = computePanelWidth(prefs);
+      const nx = Math.max(
+        8,
+        Math.min(window.innerWidth - Math.min(w, 300), dragStart.current.px + (ev.clientX - dragStart.current.mx))
+      );
+      const ny = Math.max(
+        8,
+        Math.min(window.innerHeight - 72, dragStart.current.py + (ev.clientY - dragStart.current.my))
+      );
+      setPos({ x: nx, y: ny });
+    };
+    const onUp = () => {
+      dragStart.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const activePillar = resolveLensPillar(activeAction);
   const designMdText = synthesizeDesignMd(snapshot, designTokens);
   const cssVarsText = synthesizeCssVariables(snapshot, designTokens);
   const layoutConcepts = generateIdeatedLayouts(snapshot);
   const motionItems = generateMotionChoreography(snapshot);
-  const grabbedSpec = grabbedNode ? buildGrabbedComponentSpec(grabbedNode) : null;
   const unfixedAutoIssues = snapshot.auditIssues.filter(
     (i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id)
   );
@@ -210,30 +379,21 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   const headingOutline = snapshot.headingOutline ?? [];
   const loadedFonts = snapshot.loadedFonts ?? [];
   const focusableCount = snapshot.focusableElements?.length ?? 0;
-  const parsedBaseline = parseBrandTokensInput(brandBaselineText);
-  const driftFindings = showDriftPanel ? analyzeTokenDrift(snapshot, parsedBaseline) : [];
-
-  const downloadFile = (filename: string, content: BlobPart, mimeType: string) => {
-    const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const hasEdits = liveCssDiff.trim().length > 0;
 
   const handleDownloadAssetZip = () => {
     const files: Array<{ name: string; content: string }> = [
       { name: 'DESIGN.md', content: designMdText },
       { name: 'tokens.css', content: cssVarsText },
     ];
-    if (liveCssDiff.trim()) {
+    if (hasEdits) {
       files.push({ name: 'morph-overrides.css', content: liveCssDiff });
     }
     extractedAssets.forEach((asset, idx) => {
       if (asset.kind === 'svg') {
-        const slug = asset.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `icon-${idx + 1}`;
+        const slug =
+          asset.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') ||
+          `icon-${idx + 1}`;
         files.push({ name: `assets/${slug}-${idx + 1}.svg`, content: asset.content });
       }
     });
@@ -242,890 +402,518 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     onCopyText(designMdText, `Exported ${files.length} files in morph-design-pack.zip`);
   };
 
-  const formatSwatchColor = (hex: string, rgb: string) => {
-    if (colorFormat === 'rgb') return rgb;
-    if (colorFormat === 'hsl') return hexToHslString(hex);
-    return hex;
-  };
-
-  const stateHintSuffix =
-    grabState === 'hover'
-      ? '\n// State: Hover Preview -> add Tailwind `transition-transform hover:-translate-y-0.5 hover:shadow-lg`'
-      : grabState === 'focus'
-      ? '\n// State: Focus Ring -> add Tailwind `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`'
-      : '';
-
-  const activeGrabCode = grabbedSpec
-    ? (grabFormat === 'tsx'
-        ? grabbedSpec.jsxSnippet
-        : grabFormat === 'html'
-        ? grabbedSpec.htmlSnippet
-        : grabFormat === 'css'
-        ? grabbedSpec.cssSnippet
-        : grabbedSpec.aiPrompt) + (grabFormat === 'tsx' || grabFormat === 'prompt' ? stateHintSuffix : '')
-    : '';
-
-  const activeGrabLabel =
-    grabFormat === 'tsx'
-      ? 'React TSX'
-      : grabFormat === 'html'
-      ? 'Clean HTML'
-      : grabFormat === 'css'
-      ? 'CSS Styles'
-      : 'AI Prompt';
-
   return (
-    <div
+    <aside
       data-morph-ignore="true"
-      className="pointer-events-auto fixed inset-x-3 top-12 z-[2147483645] mx-auto flex max-h-[calc(100vh-136px)] w-auto max-w-[820px] flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface/95 text-ink backdrop-blur-2xl morph-surface morph-enter"
-      role="dialog"
-      aria-label="Morph Visual Intelligence Spotlight"
+      aria-label="Morph Lens Inspector"
+      style={
+        isMobileViewport
+          ? { left: 8, right: 8, bottom: 72 }
+          : { left: pos.x, top: pos.y, width: panelWidth }
+      }
+      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface/95 text-ink shadow-2xl backdrop-blur-xl transition-opacity duration-150 ${
+        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
+      } ${
+        isMobileViewport
+          ? 'max-h-[54vh]'
+          : collapsed
+          ? 'max-h-fit'
+          : 'max-h-[calc(100vh-88px)]'
+      }`}
     >
-      {/* SPOTLIGHT HEADER */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-surface-border px-4 py-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-blue-600/20 to-emerald-500/20 ring-1 ring-blue-500/35">
-            <Sparkles className="h-3.5 w-3.5 text-sky-400" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="truncate text-[13px] font-semibold tracking-tight">
-                {snapshot.title || 'Visual Canvas Intelligence'}
-              </h2>
-              {snapshot.frameworkHint && (
-                <span className="shrink-0 rounded-md border border-blue-500/30 bg-blue-500/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-400">
-                  {snapshot.frameworkHint}
-                </span>
-              )}
-              <span className="hidden shrink-0 rounded-md bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted tabular-nums sm:inline">
-                {snapshot.viewport.width}×{snapshot.viewport.height}
-              </span>
-            </div>
-            <p className="truncate font-mono text-[10px] text-ink-subtle tabular-nums">
-              {snapshot.componentsCount} sections · {snapshot.palette.length} colors ·{' '}
-              {snapshot.contrastPassCount}/{snapshot.contrastTotalCount} WCAG AA · H1 {snapshot.h1BodyRatio}×
-            </p>
-          </div>
+      {/* Subtle resizable inner drag edge */}
+      {!isMobileViewport && !collapsed && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize Lens Inspector"
+          onPointerDown={startResize}
+          onDoubleClick={() => {
+            const nextPrefs: InspectorPrefs = { side: prefs.side, wide: false, customWidth: undefined };
+            const w = computePanelWidth(nextPrefs);
+            persistPrefs(nextPrefs);
+            setPos((p) => ({
+              x: prefs.side === 'right' ? Math.max(14, window.innerWidth - w - 14) : p.x,
+              y: p.y,
+            }));
+          }}
+          title="Drag to resize · Double-click to reset width"
+          className={`group absolute inset-y-3 z-20 w-2 cursor-ew-resize ${
+            prefs.side === 'right' ? 'left-0' : 'right-0'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`absolute inset-y-4 w-[2px] rounded-full bg-indigo-400/0 transition-colors group-hover:bg-indigo-400/75 group-active:bg-indigo-400 ${
+              prefs.side === 'right' ? 'left-0' : 'right-0'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* DRAGGABLE FLOATING INSPECTOR HEADER */}
+      <header
+        onMouseDown={startDrag}
+        className={`flex items-center justify-between gap-2 border-b border-surface-border px-3 py-2.5 ${
+          isMobileViewport ? '' : 'cursor-grab active:cursor-grabbing'
+        }`}
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          {!isMobileViewport && <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />}
+          <MorphLogo size={18} variant="dual" title="Morph Studio" />
+          <h2 className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
+            {snapshot.title || 'Lens Inspector'}
+          </h2>
+          {typeof scanScore === 'number' && (
+            <span
+              title="Page UX & craft score"
+              className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                scanScore >= 85
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : scanScore >= 65
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : 'bg-rose-500/15 text-rose-400'
+              }`}
+            >
+              {scanScore}
+            </span>
+          )}
         </div>
 
-        <div className="flex max-w-full flex-wrap items-center gap-1.5">
-          {canUndo && (
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onRescan}
+            aria-label="Rescan page"
+            title="Re-scan current page"
+            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+          {onToggleTheme && (
             <button
               type="button"
-              onClick={onUndo}
-              title="Undo last live edit (Ctrl/Cmd+Z)"
-              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-hover"
+              onClick={onToggleTheme}
+              aria-label="Switch inspector theme"
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
             >
-              <Undo2 className="h-3 w-3 text-amber-400" />
-              <span>Undo</span>
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
           )}
-          {liveCssDiff.trim().length > 0 && (
+          {!isMobileViewport && (
             <>
               <button
                 type="button"
-                onClick={onToggleCompare}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                  compareOriginal
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                    : 'border-surface-border bg-surface-input text-ink-muted hover:text-ink'
+                onClick={() => setAutoPeek((p) => !p)}
+                aria-label="Auto-Peek on scroll"
+                title={autoPeek ? 'Auto-Peek ON (dims inspector while scrolling)' : 'Auto-Peek OFF'}
+                className={`rounded-md p-1 transition hover:bg-surface-hover hover:text-ink ${
+                  autoPeek ? 'text-indigo-400' : 'text-ink-subtle'
                 }`}
-                title="Flip between original page and live edits"
               >
-                <GitCompare className="h-3 w-3" />
-                <span>{compareOriginal ? 'Original' : 'Compare'}</span>
+                <EyeOff className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                onClick={() => onCopyText(liveCssDiff, 'Copied all live CSS changes')}
-                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 whitespace-nowrap transition-colors hover:bg-emerald-500/25"
+                onClick={toggleWide}
+                aria-label={prefs.wide ? 'Compact width' : 'Wide width'}
+                title={prefs.wide ? 'Switch to compact inspector width' : 'Expand reading width'}
+                className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
               >
-                <Code2 className="h-3 w-3" />
-                <span className="hidden sm:inline">Copy CSS Diff</span>
-                <span className="sm:hidden">Copy CSS</span>
+                {prefs.wide ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => snapDock(prefs.side === 'right' ? 'left' : 'right')}
+                aria-label={prefs.side === 'right' ? 'Dock Left' : 'Dock Right'}
+                title={prefs.side === 'right' ? 'Snap inspector to left edge' : 'Snap inspector to right edge'}
+                className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+              >
+                {prefs.side === 'right' ? (
+                  <PanelLeft className="h-3.5 w-3.5" />
+                ) : (
+                  <PanelRight className="h-3.5 w-3.5" />
+                )}
               </button>
             </>
           )}
           <button
             type="button"
-            onClick={onOpenStudio}
-            title="Switch to Full Interactive Editor Studio"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:border-blue-500/50 hover:bg-surface-hover"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Expand inspector' : 'Collapse inspector'}
+            title={collapsed ? 'Expand inspector' : 'Collapse inspector'}
+            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
           >
-            <SlidersHorizontal className="h-3 w-3 text-violet-400" />
-            <span>Studio</span>
-          </button>
-          <button
-            type="button"
-            onClick={onRescan}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-hover"
-          >
-            <RefreshCw className="h-3 w-3 text-sky-400" />
-            <span>Rescan</span>
+            {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close spotlight"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
+            title="Close inspector (Esc)"
+            className="rounded-md p-1 text-ink-subtle transition hover:bg-rose-500/15 hover:text-rose-400"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
 
-      {/* UNIFIED QUICK ACTION TAB BAR */}
-      <div
-        ref={tabsRef}
-        className="flex items-center gap-1 overflow-x-auto border-b border-surface-border bg-surface-elevated/60 px-3 py-2"
-      >
-        {TABS.map(({ id, label, Icon }) => {
-          const active = activeAction === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectTab(id)}
-              aria-selected={active}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                active
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+      {!collapsed && scanDiff && scanDiff.chips.length > 0 && (
+        <div
+          aria-label="Changes since previous scan"
+          className="flex flex-wrap items-center gap-1.5 border-b border-surface-border bg-surface-subtle/60 px-3 py-1.5"
+        >
+          <span className="font-mono text-[9.5px] uppercase tracking-wider text-ink-subtle">
+            vs prev
+          </span>
+          {scanDiff.chips.map((chip) => (
+            <span
+              key={chip.id}
+              title={chip.title}
+              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+                chip.tone === 'good'
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : chip.tone === 'bad'
+                  ? 'bg-rose-500/15 text-rose-400'
+                  : 'bg-surface-hover text-ink-muted'
               }`}
             >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span>{label}</span>
-              {id === 'page-audit' && snapshot.auditIssues.length > 0 && (
-                <span
-                  className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
-                    active ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-400'
-                  }`}
-                >
-                  {snapshot.auditIssues.length}
-                </span>
-              )}
-              {id === 'assets' && extractedAssets.length > 0 && (
-                <span
-                  className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
-                    active ? 'bg-white/20 text-white' : 'bg-orange-500/20 text-orange-400'
-                  }`}
-                >
-                  {extractedAssets.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+              {chip.label}
+            </span>
+          ))}
+        </div>
+      )}
 
-      {/* BODY CONTENT */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        {/* 1. DESIGN.MD SPEC */}
-        {activeAction === 'design-md' && (
-          <div className="space-y-4">
-            <section className="space-y-2 rounded-xl border border-surface-border bg-surface-elevated/60 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="flex items-center gap-1.5 text-[12px] font-semibold">
-                  <Type className="h-3.5 w-3.5 text-sky-400" />
-                  <span>Live Font Pairing Preview</span>
-                </h3>
-                <span className="text-[10px] text-ink-subtle">Click to swap fonts live on page</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {FONT_PAIRINGS.map((pair) => (
-                  <button
-                    key={pair.id}
-                    type="button"
-                    onClick={() => {
-                      if (!document.getElementById(`morph-font-${pair.id}`)) {
-                        const link = document.createElement('link');
-                        link.id = `morph-font-${pair.id}`;
-                        link.rel = 'stylesheet';
-                        link.href = pair.googleHref;
-                        document.head.appendChild(link);
-                      }
-                      const styleId = 'morph-live-font-pairing';
-                      let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-                      if (!styleEl) {
-                        styleEl = document.createElement('style');
-                        styleEl.id = styleId;
-                        document.head.appendChild(styleEl);
-                      }
-                      styleEl.textContent = `h1,h2,h3{font-family:${pair.heading} !important;}body,p,button,a{font-family:${pair.body} !important;}code,pre,kbd{font-family:${pair.mono} !important;}`;
-                      onCopyText(styleEl.textContent, `Previewing ${pair.label} (+ CSS copied)`);
-                    }}
-                    className="rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-sky-400/60 hover:bg-surface-hover"
-                  >
-                    {pair.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    document.getElementById('morph-live-font-pairing')?.remove();
-                  }}
-                  className="rounded-lg border border-surface-border px-2 py-1 text-[10px] text-ink-muted hover:text-ink"
-                >
-                  Reset
-                </button>
-              </div>
-            </section>
-            <section className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[12px] font-semibold">Extracted Color Palette</h3>
-                <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px] font-mono">
-                  {(['hex', 'rgb', 'hsl'] as const).map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setColorFormat(fmt)}
-                      className={`rounded-md px-2 py-0.5 uppercase transition-colors ${
-                        colorFormat === fmt ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      {fmt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {snapshot.palette.map((sw) => {
-                  const formatted = formatSwatchColor(sw.hex, sw.rgb);
-                  return (
-                    <button
-                      key={sw.hex}
-                      type="button"
-                      onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
-                      className="flex items-center gap-2 rounded-xl border border-surface-border bg-surface-elevated p-2 text-left transition-colors hover:border-blue-500/50"
-                    >
-                      <span
-                        className="h-7 w-7 shrink-0 rounded-lg border border-white/15"
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] font-semibold">{sw.role}</p>
-                        <p className="truncate font-mono text-[10px] text-ink-muted">{formatted}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <section className="rounded-xl border border-surface-border bg-surface-elevated p-3">
-                <h3 className="mb-2 text-[12px] font-semibold">Typography Scale</h3>
-                <div className="space-y-1.5">
-                  {snapshot.typography.map((t) => (
-                    <div key={t.role} className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="font-medium text-ink">{t.role}</span>
-                      <span className="truncate font-mono text-[10px] text-ink-muted tabular-nums">
-                        {t.fontFamily} · {t.fontSize} · w{t.fontWeight}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-
-              <section className="rounded-xl border border-surface-border bg-surface-elevated p-3">
-                <h3 className="mb-2 text-[12px] font-semibold">Spacing, Radii & Media</h3>
-                <div className="space-y-2 text-[11px]">
-                  <div>
-                    <span className="text-ink-muted">Spacing:</span>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {snapshot.spacingScale.map((s) => (
-                        <span key={s} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px]">
-                          {s}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-ink-muted">Radii:</span>
-                      {snapshot.radiiScale.map((r) => (
-                        <span key={r} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px]">
-                          {r}
-                        </span>
-                      ))}
-                    </div>
-                    {snapshot.assets && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTab('assets')}
-                        className="font-mono text-[10px] text-sky-400 hover:underline tabular-nums"
-                      >
-                        {snapshot.assets.svgCount} SVG · {snapshot.assets.imgCount} Img →
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </section>
-            </div>
-
-            <section className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[12px] font-semibold">Generated DESIGN.md</h3>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onCopyText(designMdText, 'Copied DESIGN.md')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition hover:bg-blue-500"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copy DESIGN.md</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onCopyText(cssVarsText, 'Copied :root CSS Variables')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
-                  >
-                    <Code2 className="h-3.5 w-3.5 text-sky-400" />
-                    <span>Copy CSS :root</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadFile('DESIGN.md', designMdText, 'text/markdown;charset=utf-8')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>.md</span>
-                  </button>
-                </div>
-              </div>
-              <pre className="max-h-56 overflow-auto rounded-xl border border-surface-border bg-surface-elevated p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
-                {designMdText}
-              </pre>
-            </section>
-
-            {/* Design System & Brand Token Drift Auditor */}
-            <section className="space-y-2.5 rounded-xl border border-surface-border bg-surface-elevated p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-[12px] font-semibold text-ink">Token Drift Auditor</h3>
-                  <p className="text-[11px] text-ink-muted">
-                    Compare live page colors & radii against your brand baseline and snap off-token styles.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDriftPanel((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                    showDriftPanel
-                      ? 'border-blue-500 bg-blue-600 text-white'
-                      : 'border-surface-border bg-surface-input text-ink hover:bg-surface-hover'
-                  }`}
-                >
-                  <GitCompare className="h-3 w-3" />
-                  <span>{showDriftPanel ? 'Hide Drift Audit' : 'Check Token Drift'}</span>
-                </button>
-              </div>
-
-              {showDriftPanel && (
-                <div className="space-y-2.5 border-t border-surface-border pt-2.5">
-                  <div className="space-y-1">
-                    <label htmlFor="morph-brand-baseline" className="text-[10px] font-medium text-ink-muted">
-                      Brand Baseline (CSS variables, DESIGN.md, or hex palette)
-                    </label>
-                    <textarea
-                      id="morph-brand-baseline"
-                      rows={4}
-                      value={brandBaselineText}
-                      onChange={(e) => setBrandBaselineText(e.target.value)}
-                      className="w-full rounded-lg border border-surface-border bg-surface-input p-2 font-mono text-[10.5px] text-ink focus:border-blue-500 focus:outline-none"
-                    />
-                  </div>
-
-                  {driftFindings.length === 0 ? (
-                    <p className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300">
-                      All scanned palette colors and border radii match the baseline tokens.
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {driftFindings.slice(0, 6).map((finding) => (
-                        <div
-                          key={finding.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-border bg-surface px-2.5 py-2 text-[11px]"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            {finding.kind === 'color' && (
-                              <span
-                                className="h-3.5 w-3.5 shrink-0 rounded border border-white/25"
-                                style={{ backgroundColor: finding.foundValue }}
-                              />
-                            )}
-                            <span className="font-mono font-medium text-ink">{finding.foundValue}</span>
-                            <span className="text-ink-subtle">→ nearest</span>
-                            <span className="font-mono font-semibold text-emerald-400">{finding.nearestToken}</span>
-                          </div>
-                          {finding.vreId && finding.quickFix && (
-                            <button
-                              type="button"
-                              onClick={() => onTweakElementStyle(finding.vreId!, finding.quickFix!)}
-                              className="rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
-                            >
-                              Snap Live
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* 2. GRAB COMPONENT + IN-SITU QUICK TWEAKS */}
-        {activeAction === 'grab-component' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-500/35 bg-violet-500/10 p-3">
-              <div>
-                <h3 className="text-[12px] font-semibold text-ink">Target Lens Picker</h3>
-                <p className="text-[11px] text-ink-muted">
-                  Click any live element on the page (press ↑ while hovering to step to parent container).
-                </p>
-              </div>
+      {!collapsed && (
+        <>
+          {scanError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-2 border-b border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[10.5px] text-rose-300"
+            >
+              <span className="truncate">{scanError}</span>
               <button
                 type="button"
-                onClick={onStartPickMode}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition hover:bg-violet-500"
+                onClick={onRescan}
+                className="shrink-0 rounded-md bg-rose-500/20 px-2 py-0.5 font-semibold text-rose-200 hover:bg-rose-500/30"
               >
-                <Target className="h-3.5 w-3.5" />
-                <span>{grabbedSpec ? 'Grab Another Element' : 'Pick Element on Page'}</span>
+                Retry
               </button>
             </div>
+          )}
 
-            {grabbedNode && grabbedSpec ? (
-              <div className="space-y-3 rounded-xl border border-surface-border bg-surface-elevated p-4">
-                {/* React Parent Hierarchy Breadcrumbs */}
-                {grabbedNode.hierarchy.length > 1 && (
-                  <nav aria-label="Component parent breadcrumbs" className="flex flex-wrap items-center gap-1 text-[10px]">
-                    <span className="mr-1 font-mono text-ink-subtle">Tree:</span>
-                    {grabbedNode.hierarchy.map((h, i) => {
-                      const isCurrent = h.vreId === grabbedNode.vreId;
-                      return (
-                        <React.Fragment key={`${h.vreId}-${i}`}>
-                          {i > 0 && <ChevronRight className="h-3 w-3 text-ink-subtle" />}
-                          <button
-                            type="button"
-                            onClick={() => onGrabLandmark(h.vreId)}
-                            className={`rounded px-1.5 py-0.5 font-mono transition-colors ${
-                              isCurrent
-                                ? 'bg-violet-600 font-semibold text-white'
-                                : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
-                            }`}
-                          >
-                            {h.componentName}
-                          </button>
-                        </React.Fragment>
-                      );
-                    })}
-                  </nav>
+          {/* CONTEXTUAL LIVE-EDIT ACTION STRIP (only appears when edits exist) */}
+          {(canUndo || hasEdits) && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-surface-border bg-indigo-500/[0.06] px-3 py-1.5">
+              <span className="font-mono text-[10px] font-medium text-indigo-400">
+                Live edits active
+              </span>
+              <div className="flex items-center gap-1">
+                {canUndo && (
+                  <button
+                    type="button"
+                    onClick={onUndo}
+                    title="Undo (Ctrl/Cmd+Z)"
+                    className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
+                  >
+                    <Undo2 className="h-3 w-3 text-ink-muted" />
+                    <span>Undo</span>
+                  </button>
                 )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-[13px] font-bold text-violet-400">
-                        &lt;{grabbedSpec.componentName} /&gt;
-                      </span>
-                      <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
-                        {grabbedSpec.dimensions}
-                      </span>
-                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400 tabular-nums">
-                        {grabbedSpec.contrastLabel}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 font-mono text-[10px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
+                {hasEdits && (
+                  <>
                     <button
                       type="button"
-                      onClick={() => onLocateElement(grabbedNode.vreId)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
+                      onClick={onToggleCompare}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        compareOriginal
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                          : 'border-surface-border bg-surface text-ink-muted hover:text-ink'
+                      }`}
                     >
-                      <LocateFixed className="h-3 w-3 text-sky-400" />
-                      <span>Locate</span>
+                      <GitCompare className="h-3 w-3" />
+                      <span>{compareOriginal ? 'Original' : 'Compare'}</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => onExtractSvgAsset(grabbedNode.vreId)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
+                      onClick={() => onCopyText(liveCssDiff, 'Copied all live CSS changes')}
+                      className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-indigo-500"
                     >
-                      <span>SVG / Img</span>
+                      <Code2 className="h-3 w-3" />
+                      <span>Copy CSS</span>
                     </button>
-                    {onEditInStudio && (
-                      <button
-                        type="button"
-                        onClick={() => onEditInStudio(grabbedNode.vreId, undefined, grabbedSpec.componentName)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap hover:bg-violet-500/25"
-                      >
-                        <SlidersHorizontal className="h-3 w-3" />
-                        <span>Edit in Studio</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onCopyText(activeGrabCode, `Copied ${activeGrabLabel}`)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
-                    >
-                      <Copy className="h-3 w-3" />
-                      <span>Copy {activeGrabLabel}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* In-Situ Live Quick Tweaks */}
-                <div className="space-y-2.5 rounded-xl border border-surface-border bg-surface p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
-                      <SlidersHorizontal className="h-3.5 w-3.5 text-blue-400" />
-                      <span>Live Element Quick Tweaks</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onResetElement(grabbedNode.vreId)}
-                      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5" />
-                      <span>Reset Element</span>
-                    </button>
-                  </div>
-
-                  {grabbedNode.textContent !== null && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <label htmlFor="morph-inline-copy" className="text-[10px] font-medium text-ink-muted">
-                        Copy:
-                      </label>
-                      <input
-                        id="morph-inline-copy"
-                        type="text"
-                        value={draftText}
-                        onChange={(e) => setDraftText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            onApplyElementText(grabbedNode.vreId, draftText);
-                          }
-                        }}
-                        className="min-w-[160px] flex-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] text-ink focus:border-blue-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onApplyElementText(grabbedNode.vreId, draftText)}
-                        className="rounded-lg bg-blue-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-blue-500"
-                      >
-                        Apply Text
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-2">
-                    <span className="text-[10px] font-medium text-ink-muted">Interactive State Preview:</span>
-                    <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]">
-                      {(
-                        [
-                          ['rest', 'Rest', {}],
-                          ['hover', 'Hover', { transform: 'translateY(-2px)', boxShadow: '0 12px 28px rgba(0, 0, 0, 0.28)' }],
-                          ['focus', 'Focus Ring', { outline: '2px solid #3b82f6', outlineOffset: '2px' }],
-                        ] as const
-                      ).map(([stateId, stateLabel, stateStyles]) => (
-                        <button
-                          key={stateId}
-                          type="button"
-                          onClick={() => {
-                            setGrabState(stateId);
-                            if (stateId === 'rest') {
-                              onTweakElementStyle(grabbedNode.vreId, { transform: '', boxShadow: '', outline: '', outlineOffset: '' });
-                            } else {
-                              onTweakElementStyle(grabbedNode.vreId, { ...stateStyles });
-                            }
-                          }}
-                          className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                            grabState === stateId ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                          }`}
-                        >
-                          {stateLabel}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 text-[10px]">
-                    <div className="flex items-center gap-1">
-                      <span className="text-ink-muted">Radius:</span>
-                      <button
-                        type="button"
-                        aria-label="Decrease radius"
-                        onClick={() => {
-                          const next = Math.max(0, radiusPx - 4);
-                          setRadiusPx(next);
-                          onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
-                        }}
-                        className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                      >
-                        <Minus className="h-2.5 w-2.5" />
-                      </button>
-                      <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{radiusPx}px</span>
-                      <button
-                        type="button"
-                        aria-label="Increase radius"
-                        onClick={() => {
-                          const next = Math.min(48, radiusPx + 4);
-                          setRadiusPx(next);
-                          onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
-                        }}
-                        className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                      >
-                        <Plus className="h-2.5 w-2.5" />
-                      </button>
-                      {(['0px', '8px', '14px', '24px'] as const).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => {
-                            setRadiusPx(parseInt(r, 10));
-                            onTweakElementStyle(grabbedNode.vreId, { borderRadius: r });
-                          }}
-                          className="rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-ink-muted hover:border-blue-500 hover:text-ink"
-                        >
-                          {r}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <span className="text-ink-muted">Pad:</span>
-                      <button
-                        type="button"
-                        aria-label="Decrease padding"
-                        onClick={() => {
-                          const next = Math.max(0, padPx - 4);
-                          setPadPx(next);
-                          onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
-                        }}
-                        className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                      >
-                        <Minus className="h-2.5 w-2.5" />
-                      </button>
-                      <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{padPx}px</span>
-                      <button
-                        type="button"
-                        aria-label="Increase padding"
-                        onClick={() => {
-                          const next = Math.min(64, padPx + 4);
-                          setPadPx(next);
-                          onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
-                        }}
-                        className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                      >
-                        <Plus className="h-2.5 w-2.5" />
-                      </button>
-                      {(['8px', '16px', '24px'] as const).map((p) => (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => {
-                            setPadPx(parseInt(p, 10));
-                            onTweakElementStyle(grabbedNode.vreId, { padding: p });
-                          }}
-                          className="rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-ink-muted hover:border-blue-500 hover:text-ink"
-                        >
-                          {p}
-                        </button>
-                      ))}
-                    </div>
-
-                    {(grabbedNode.computedBox.display.includes('flex') ||
-                      grabbedNode.computedBox.display.includes('grid')) && (
-                      <div className="flex items-center gap-1">
-                        <span className="text-ink-muted">Gap:</span>
-                        <button
-                          type="button"
-                          aria-label="Decrease gap"
-                          onClick={() => {
-                            const next = Math.max(0, gapPx - 4);
-                            setGapPx(next);
-                            onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
-                          }}
-                          className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                        >
-                          <Minus className="h-2.5 w-2.5" />
-                        </button>
-                        <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{gapPx}px</span>
-                        <button
-                          type="button"
-                          aria-label="Increase gap"
-                          onClick={() => {
-                            const next = Math.min(64, gapPx + 4);
-                            setGapPx(next);
-                            onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
-                          }}
-                          className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-blue-500 hover:text-ink"
-                        >
-                          <Plus className="h-2.5 w-2.5" />
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1">
-                      <span className="text-ink-muted">Ink:</span>
-                      {[
-                        ['#ffffff', 'White'],
-                        ['#18181b', 'Ink Black'],
-                        ['#3b82f6', 'Cobalt'],
-                        ['#10b981', 'Emerald'],
-                      ].map(([hex, label]) => (
-                        <button
-                          key={hex}
-                          type="button"
-                          title={`Set text color to ${label}`}
-                          onClick={() => onTweakElementStyle(grabbedNode.vreId, { color: hex })}
-                          className="h-4 w-4 rounded border border-white/25 transition-transform hover:scale-110"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <span className="text-[11px] font-medium text-ink-muted">Computed Tailwind DNA</span>
-                  <div className="rounded-lg border border-surface-border bg-surface p-2 font-mono text-[11px] text-sky-400">
-                    {grabbedSpec.tailwindClasses}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-ink-muted">Export Output</span>
-                    <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]">
-                      {(
-                        [
-                          ['tsx', 'React TSX'],
-                          ['html', 'Clean HTML'],
-                          ['css', 'CSS Styles'],
-                          ['prompt', 'AI Prompt'],
-                        ] as const
-                      ).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => setGrabFormat(id)}
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                            grabFormat === id ? 'bg-blue-600 text-white' : 'text-ink-muted hover:text-ink'
-                          }`}
-                        >
-                          {id === 'prompt' && <Wand2 className="h-2.5 w-2.5" />}
-                          <span>{label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <pre className="max-h-44 overflow-auto rounded-lg border border-surface-border bg-surface p-2.5 font-mono text-[11px] text-ink-muted">
-                    {activeGrabCode}
-                  </pre>
-                </div>
+                  </>
+                )}
               </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-[11px] font-medium text-ink-muted">Or instant-grab a discovered landmark:</p>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {snapshot.regions.slice(0, 9).map((reg) => (
-                    <button
-                      key={reg.vreId}
-                      type="button"
-                      onClick={() => onGrabLandmark(reg.vreId)}
-                      className="flex flex-col gap-0.5 rounded-xl border border-surface-border bg-surface-elevated p-2.5 text-left transition-colors hover:border-violet-500/50"
-                    >
-                      <span className="truncate font-mono text-[11px] font-semibold text-violet-400">
-                        &lt;{reg.componentName} /&gt;
+            </div>
+          )}
+
+          {/* 4 CLEAN INTENT PILLARS */}
+          <div className="space-y-1.5 border-b border-surface-border bg-surface-elevated/50 px-2.5 py-2">
+            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-4 gap-1">
+              {LENS_PILLARS.map((pillar) => {
+                const Icon = PILLAR_ICONS[pillar.id];
+                const isSelected = activePillar === pillar.id;
+                return (
+                  <button
+                    key={pillar.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => onSelectTab(getDefaultActionForPillar(pillar.id))}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+                      isSelected
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{pillar.shortLabel}</span>
+                    {pillar.id === 'audit' && snapshot.auditIssues.length > 0 && (
+                      <span
+                        className={`rounded px-1 font-mono text-[9.5px] tabular-nums ${
+                          isSelected ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-400'
+                        }`}
+                      >
+                        {snapshot.auditIssues.length}
                       </span>
-                      <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                        {reg.role} · {reg.rect.width}×{reg.rect.height}
-                      </span>
-                    </button>
-                  ))}
-                </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activePillar === 'system' && (
+              <div className="inline-flex w-full rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]">
+                {(
+                  [
+                    ['design-md', 'Tokens & MD'],
+                    ['assets', `Assets (${extractedAssets.length})`],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectTab(id)}
+                    className={`flex-1 rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ${
+                      activeAction === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activePillar === 'remix' && (
+              <div className="inline-flex w-full rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]">
+                {(
+                  [
+                    ['ai-layout', 'Layouts'],
+                    ['theme-remix', 'Themes'],
+                    ['motion-flow', 'Motion'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectTab(id)}
+                    className={`flex-1 rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ${
+                      activeAction === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             )}
           </div>
-        )}
 
-        {/* 3. AI LAYOUT PROPOSALS */}
-        {activeAction === 'ai-layout' && (
-          <AiLayoutTab
-            layoutConcepts={layoutConcepts}
-            activePreviewId={activePreviewId}
-            viewportMode={viewportMode}
-            onSetViewportMode={onSetViewportMode}
-            onPreviewLayout={onPreviewLayout}
-            onClearPreview={onClearPreview}
-            onCopyText={onCopyText}
-          />
-        )}
+          {/* SCROLLABLE INSPECTOR BODY */}
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+            {activeAction === 'design-md' && (
+              <DesignMdTab
+                snapshot={snapshot}
+                designMdText={designMdText}
+                cssVarsText={cssVarsText}
+                onOpenAssets={() => onSelectTab('assets')}
+                onTweakElementStyle={onTweakElementStyle}
+                onCopyText={onCopyText}
+              />
+            )}
 
-        {/* 4. PAGE AUDIT */}
-        {activeAction === 'page-audit' && (
-          <PageAuditTab
-            snapshot={snapshot}
-            deepScan={deepScan}
-            scanScore={scanScore}
-            scanScoreDelta={scanScoreDelta}
-            scanSynced={scanSynced}
-            focusableCount={focusableCount}
-            unfixedAutoIssues={unfixedAutoIssues}
-            appliedFixIds={appliedFixIds}
-            activeAuditIssueId={activeAuditIssueId}
-            showTabOrder={showTabOrder}
-            onToggleTabOrder={onToggleTabOrder}
-            onLocateIssue={onLocateIssue}
-            onApplyAuditFix={onApplyAuditFix}
-            onFixAllAuditIssues={onFixAllAuditIssues}
-            onEditInStudio={onEditInStudio}
-            onCopyText={onCopyText}
-          />
-        )}
+            {activeAction === 'grab-component' && (
+              <GrabComponentTab
+                snapshot={snapshot}
+                grabbedNode={grabbedNode}
+                onStartPickMode={onStartPickMode}
+                onGrabLandmark={onGrabLandmark}
+                onLocateElement={onLocateElement}
+                onHoverElement={onHoverElement}
+                onTweakElementStyle={onTweakElementStyle}
+                onApplyElementText={onApplyElementText}
+                onResetElement={onResetElement}
+                onExtractSvgAsset={onExtractSvgAsset}
+                onEditInStudio={onEditInStudio}
+                onCopyText={onCopyText}
+              />
+            )}
 
-        {/* 5. ASSETS & HEADING TREE */}
-        {activeAction === 'assets' && (
-          <AssetsTab
-            snapshot={snapshot}
-            extractedAssets={extractedAssets}
-            headingOutline={headingOutline}
-            loadedFonts={loadedFonts}
-            onDownloadAssetZip={handleDownloadAssetZip}
-            onDownloadFile={downloadFile}
-            onLocateElement={onLocateElement}
-            onCopyText={onCopyText}
-          />
-        )}
+            {activeAction === 'ai-layout' && (
+              <AiLayoutTab
+                snapshot={snapshot}
+                layoutConcepts={layoutConcepts}
+                activePreviewId={activePreviewId}
+                viewportMode={viewportMode}
+                onSetViewportMode={onSetViewportMode}
+                onPreviewLayout={onPreviewLayout}
+                onClearPreview={onClearPreview}
+                onCopyText={onCopyText}
+              />
+            )}
 
-        {/* 6. MOTION FLOW */}
-        {activeAction === 'motion-flow' && (
-          <MotionFlowTab
-            motionItems={motionItems}
-            motionFormat={motionFormat}
-            onSetMotionFormat={setMotionFormat}
-            onPlayMotion={onPlayMotion}
-            onPlayAllMotion={onPlayAllMotion}
-            onCopyText={onCopyText}
-          />
-        )}
+            {activeAction === 'page-audit' && (
+              <PageAuditTab
+                snapshot={snapshot}
+                deepScan={deepScan}
+                scanScore={scanScore}
+                scanScoreDelta={scanScoreDelta}
+                scanSynced={scanSynced}
+                focusableCount={focusableCount}
+                unfixedAutoIssues={unfixedAutoIssues}
+                appliedFixIds={appliedFixIds}
+                activeAuditIssueId={activeAuditIssueId}
+                showTabOrder={showTabOrder}
+                onToggleTabOrder={onToggleTabOrder}
+                onLocateIssue={onLocateIssue}
+                onLocateElement={onLocateElement}
+                onHoverElement={onHoverElement}
+                onApplyAuditFix={onApplyAuditFix}
+                onFixAllAuditIssues={onFixAllAuditIssues}
+                onEditInStudio={onEditInStudio}
+                onCopyText={onCopyText}
+              />
+            )}
 
-        {/* 7. THEME REMIX & VISION SIMULATOR */}
-        {activeAction === 'theme-remix' && (
-          <ThemeRemixTab
-            activeThemeRemixId={activeThemeRemixId}
-            activeVisionFilterId={activeVisionFilterId}
-            onSelectVisionFilter={onSelectVisionFilter}
-            onApplyThemeRemix={onApplyThemeRemix}
-            onClearPreview={onClearPreview}
-          />
-        )}
-      </div>
-    </div>
+            {activeAction === 'assets' && (
+              <AssetsTab
+                snapshot={snapshot}
+                extractedAssets={extractedAssets}
+                headingOutline={headingOutline}
+                loadedFonts={loadedFonts}
+                onDownloadAssetZip={handleDownloadAssetZip}
+                onDownloadFile={downloadFile}
+                onLocateElement={onLocateElement}
+                onCopyText={onCopyText}
+              />
+            )}
+
+            {activeAction === 'motion-flow' && (
+              <MotionFlowTab
+                motionItems={motionItems}
+                motionFormat={motionFormat}
+                onSetMotionFormat={setMotionFormat}
+                onPlayMotion={onPlayMotion}
+                onPlayAllMotion={onPlayAllMotion}
+                onCopyText={onCopyText}
+              />
+            )}
+
+            {activeAction === 'theme-remix' && (
+              <ThemeRemixTab
+                activeThemeRemixId={activeThemeRemixId}
+                activeVisionFilterId={activeVisionFilterId}
+                onSelectVisionFilter={onSelectVisionFilter}
+                onApplyThemeRemix={onApplyThemeRemix}
+                onClearPreview={onClearPreview}
+              />
+            )}
+          </div>
+
+          {/* CALM STATUS & ACTION FOOTER */}
+          <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[10px] text-ink-subtle">
+            <span className="truncate font-mono tabular-nums">
+              {snapshot.componentsCount} sections · {snapshot.palette.length} colors ·{' '}
+              {snapshot.contrastPassCount}/{snapshot.contrastTotalCount} AA
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    const inventory = scanComponentInventory(document);
+                    const structure = scanUxStructure(document);
+                    const payload = buildAiUxJsonPrompt({
+                      url: snapshot.url,
+                      title: snapshot.title,
+                      viewport: { width: window.innerWidth, height: window.innerHeight },
+                      healthScore: scanScore,
+                      contrastPass: snapshot.contrastPassCount,
+                      contrastTotal: snapshot.contrastTotalCount,
+                      overflowCount: snapshot.overflowCount,
+                      h1BodyRatio: snapshot.h1BodyRatio,
+                      auditIssues: snapshot.auditIssues,
+                      deepScan: deepScan
+                        ? {
+                            domNodeCount: deepScan.domNodeCount,
+                            fontsLoaded: deepScan.fonts.loaded,
+                            images: deepScan.images,
+                            links: deepScan.links,
+                            duplicateIds: deepScan.duplicateIds,
+                            seo: {
+                              lang: deepScan.seo.lang,
+                              hasDescription: deepScan.seo.hasDescription,
+                              hasCanonical: deepScan.seo.hasCanonical,
+                              hasOgTitle: deepScan.seo.hasOgTitle,
+                              hasOgImage: deepScan.seo.hasOgImage,
+                            },
+                            vitals: {
+                              ttfbMs: deepScan.vitals.ttfbMs,
+                              fcpMs: deepScan.vitals.fcpMs,
+                              lcpMs: deepScan.vitals.lcpMs,
+                              jsKb: deepScan.vitals.jsKb,
+                              cssKb: deepScan.vitals.cssKb,
+                            },
+                          }
+                        : null,
+                      inventory,
+                      structure,
+                    });
+                    onCopyText(JSON.stringify(payload, null, 2), 'Copied AI-ready UX JSON prompt');
+                  } catch {
+                    onCopyText('{"error":"Failed to export UX JSON"}', 'Could not export JSON');
+                  }
+                }}
+                title="Copy full UI/UX analysis & checklist as AI-ready JSON prompt"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-400 hover:bg-blue-500/15"
+              >
+                <FileJson2 className="h-2.5 w-2.5" />
+                <span>AI JSON</span>
+              </button>
+              {onOpenCommandPalette && (
+                <button
+                  type="button"
+                  onClick={onOpenCommandPalette}
+                  title="Command Palette (Cmd/Ctrl+K)"
+                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <Command className="h-2.5 w-2.5" />
+                  <span>K</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenStudio}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-400 hover:bg-blue-500/20"
+              >
+                <SlidersHorizontal className="h-2.5 w-2.5" />
+                <span>Studio</span>
+              </button>
+            </div>
+          </footer>
+        </>
+      )}
+    </aside>
   );
 };

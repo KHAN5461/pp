@@ -84,9 +84,12 @@ console.error = (...args: unknown[]) => {
   origConsoleError(...args);
 };
 window.addEventListener('error', (ev) => {
+  if (ev.filename && /^(chrome|moz|safari-web)-extension:\/\//.test(ev.filename)) return;
   if (ev.message) recordError(ev.message, ev.filename);
 });
 window.addEventListener('unhandledrejection', (ev) => {
+  const stack = ev.reason instanceof Error ? ev.reason.stack ?? '' : '';
+  if (/\b(?:chrome|moz|safari-web)-extension:\/\//.test(stack)) return;
   recordError(String(ev.reason || 'Unhandled promise rejection'), 'unhandledrejection');
 });
 let activeScrollPreview: {

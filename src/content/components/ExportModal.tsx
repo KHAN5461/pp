@@ -5,6 +5,8 @@ import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '..
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
 import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
 import { buildAgentPrompt, detectFramework, frameworkLabel } from '../../utils/promptBuilder';
+import { copyToClipboardSafe, downloadFile } from '../../utils/download';
+import { buildPrSummaryMarkdown } from '../../utils/ideLinks';
 import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
@@ -34,7 +36,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
-  const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'diff' | 'patch' | 'setup'>('json');
+  const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'summary' | 'diff' | 'patch' | 'setup'>('json');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>(() => {
@@ -106,13 +108,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   );
 
   const handleDownloadSession = () => {
-    const blob = new Blob([JSON.stringify(edits, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `session-${Date.now()}.morph.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadFile(`session-${Date.now()}.morph.json`, JSON.stringify(edits, null, 2), 'application/json');
     setBridgeStatus({ state: 'ok', msg: 'Exported shareable .morph.json session.' });
   };
 
@@ -179,11 +175,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     null,
     2
   );
+  const prSummaryText = buildPrSummaryMarkdown({
+    pageUrl: window.location.href,
+    edits,
+  });
+
   const displayCode =
     viewMode === 'json'
       ? jsonText
       : viewMode === 'prompt'
       ? promptText
+      : viewMode === 'summary'
+      ? prSummaryText
       : viewMode === 'patch'
       ? patchText
       : mcpSetupConfig;
@@ -193,29 +196,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       viewMode === 'json' && includeWrapper
         ? `Apply the following UI diff to my codebase:\n\n\`\`\`json\n${jsonText}\n\`\`\``
         : displayCode;
-    try {
-      await navigator.clipboard.writeText(payload);
+    const ok = await copyToClipboardSafe(payload);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = payload;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        ta.remove();
-        if (ok) {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1800);
-          return;
-        }
-      } catch {
-        // Fallback also blocked
-      }
+    } else {
       setBridgeStatus({ state: 'error', msg: 'Clipboard unavailable — select and copy manually.' });
     }
   };
@@ -339,56 +324,33 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated px-4 py-2">
-          <div className="flex items-center gap-0.5 rounded-lg bg-surface p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('json')}
-              className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
-                viewMode === 'json' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Agent JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('prompt')}
-              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
-                viewMode === 'prompt' ? 'bg-violet-600 text-white' : 'text-ink-muted hover:text-ink'
-              }`}
-              title={`Auto-detected: ${frameworkLabel(detectedFw)}`}
-            >
-              Prompt ({frameworkLabel(detectedFw)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('patch')}
-              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
-                viewMode === 'patch' ? 'bg-figma-blue text-white' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Code2 className="h-3 w-3" />
-              Tailwind / CSS Patch
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('diff')}
-              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
-                viewMode === 'diff' ? 'bg-emerald-600 text-white' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <FileCode2 className="h-3 w-3" />
-              PR Diff Preview
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('setup')}
-              className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
-                viewMode === 'setup' ? 'bg-surface-input text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Terminal className="h-3 w-3" />
-              Connect IDE
-            </button>
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-surface p-0.5">
+            {(
+              [
+                ['json', 'Agent JSON'],
+                ['prompt', `Prompt (${frameworkLabel(detectedFw)})`],
+                ['summary', 'PR Summary'],
+                ['patch', 'CSS Patch'],
+                ['diff', 'Diff'],
+                ['setup', 'Connect IDE'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewMode(id)}
+                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
+                  viewMode === id
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {id === 'patch' && <Code2 className="h-3 w-3" />}
+                {id === 'diff' && <FileCode2 className="h-3 w-3" />}
+                {id === 'setup' && <Terminal className="h-3 w-3" />}
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
 
           {viewMode === 'json' && (
@@ -609,13 +571,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               type="button"
               onClick={() => {
                 const html = buildShareableHtmlReport(edits, window.location.href, tasteProfile);
-                const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `morph-critique-${Date.now()}.html`;
-                a.click();
-                URL.revokeObjectURL(url);
+                downloadFile(`morph-critique-${Date.now()}.html`, html, 'text/html;charset=utf-8');
               }}
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
               title="Download self-contained shareable HTML critique report"
@@ -627,13 +583,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               type="button"
               onClick={() => {
                 const spec = buildPlaywrightSpec(window.location.href, edits);
-                const blob = new Blob([spec], { type: 'text/typescript;charset=utf-8' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'morph.spec.ts';
-                a.click();
-                URL.revokeObjectURL(url);
+                downloadFile('morph.spec.ts', spec, 'text/typescript;charset=utf-8');
               }}
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
               title="Download runnable Playwright regression spec (morph.spec.ts)"
@@ -658,14 +608,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'prompt' ? 'Copy Prompt' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
+              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'prompt' ? 'Copy Prompt' : viewMode === 'summary' ? 'Copy Summary' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
             </button>
 
             <div className="relative flex items-center">
               <button
                 type="button"
                 onClick={handlePushHttp}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-figma-blue px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-figma-blueHover"
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
               >
                 <Send className="h-3.5 w-3.5" />
                 Push to MCP
@@ -675,7 +625,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 onClick={() => setShowMoreMenu((v) => !v)}
                 aria-label="More export options"
                 title="More export options"
-                className="flex items-center rounded-r-lg border-l border-white/20 bg-figma-blue px-2 py-1.5 text-white hover:bg-figma-blueHover"
+                className="flex items-center rounded-r-lg border-l border-white/20 bg-indigo-600 px-2 py-1.5 text-white hover:bg-indigo-500"
               >
                 <ChevronDown className="h-3.5 w-3.5" />
               </button>

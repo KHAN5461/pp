@@ -25,11 +25,14 @@ import type {
 } from '../../types/editor';
 import { extractComputedTailwind } from '../../utils/tailwindMapper';
 import {
+  buildSlopRemediationPatch,
   buildTrainedAiInstruction,
   generateLocalProposals,
   loadTasteProfile,
   saveTasteProfile,
+  scanLiveDomSlop,
   type AiTasteProfile,
+  type SlopIssue,
 } from '../../utils/antiSlop';
 import { buildGrabbedComponentSpec } from '../../utils/visualAnalyzer';
 import {
@@ -47,13 +50,18 @@ import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
 import { BottomToolbar } from './BottomToolbar';
 import { LayersDrawer } from './LayersDrawer';
-import { KeyframeDrawer } from './KeyframeDrawer';
 import { SketchLayer } from './SketchLayer';
 import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
-import { ExportModal } from './ExportModal';
 import { AgentCanvasWidgets } from './AgentCanvasWidgets';
+
+const KeyframeDrawer = React.lazy(() =>
+  import('./KeyframeDrawer').then((m) => ({ default: m.KeyframeDrawer }))
+);
+const ExportModal = React.lazy(() =>
+  import('./ExportModal').then((m) => ({ default: m.ExportModal }))
+);
 
 interface StudioWorkspaceProps {
   active: boolean;
@@ -144,6 +152,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // AI Layout panel state inside Studio
   const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
   const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
+  const [slopIssues, setSlopIssues] = useState<SlopIssue[]>([]);
+  const [appliedSlopIds, setAppliedSlopIds] = useState<string[]>([]);
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
@@ -431,6 +441,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const onSyncOverrideRulesRef = useRef(onSyncOverrideRules);
   onSyncOverrideRulesRef.current = onSyncOverrideRules;
   const hydratedLensRulesRef = useRef(false);
+  const studioSyncReadyRef = useRef(false);
 
   useEffect(() => {
     setStudioMode(initialMode);
@@ -446,13 +457,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   useEffect(() => {
     if (!active) {
       hydratedLensRulesRef.current = false;
+      studioSyncReadyRef.current = false;
       return;
     }
     if (initialNode && !selectedNodeRef.current) {
       setSelectedNode(initialNode);
     }
-    if (!hydratedLensRulesRef.current && initialOverrideRules.length > 0) {
+    if (!hydratedLensRulesRef.current) {
       hydratedLensRulesRef.current = true;
+      if (initialOverrideRules.length === 0) {
+        studioSyncReadyRef.current = true;
+        return;
+      }
       const seeded = convertOverridesToEditSessions(
         initialOverrideRules,
         (vreId) => {
@@ -466,13 +482,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       );
       if (seeded.length > 0) {
         setEdits(seeded);
+      } else {
+        // Keep parent Lens overrides untouched if seeded DOM nodes were detached
+        studioSyncReadyRef.current = false;
       }
     }
   }, [active, initialNode, initialOverrideRules, inspectElementFallback, setEdits, snapToScale, viewportMode]);
 
-  // Sync Studio edits back out to shared live CSS injector
+  // Sync Studio edits back out to shared live CSS injector only after seed hydration settles
   useEffect(() => {
     if (!active) return;
+    if (!studioSyncReadyRef.current) {
+      if (edits.length > 0) {
+        studioSyncReadyRef.current = true;
+      } else {
+        return;
+      }
+    }
     const rules = buildOverrideRulesFromSessions(edits);
     onSyncOverrideRulesRef.current(rules);
   }, [active, edits]);
@@ -949,14 +975,70 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             };
           }),
         };
+        const detectedSlop = scanLiveDomSlop(document, tasteProfile);
+        setSlopIssues(detectedSlop);
+        setAppliedSlopIds([]);
         setPageSkeleton(skeleton);
         setLayoutProposals(
-          generateLocalProposals(skeleton, intent === 'remove-slop' ? 'remove-slop' : 'relayout', tasteProfile)
+          generateLocalProposals(
+            skeleton,
+            intent === 'remove-slop' ? 'remove-slop' : 'relayout',
+            tasteProfile,
+            detectedSlop
+          )
         );
         setAnalyzingLayout(false);
       }, 220);
     },
     [bridgeConnected, overflows.length, pageSkeleton, postToBridge, tasteProfile]
+  );
+
+  const handleApplySlopIssue = useCallback(
+    (issue: SlopIssue) => {
+      const patches = buildSlopRemediationPatch([issue]);
+      if (patches.length === 0) return;
+      commitEdits((prev) =>
+        convertOverridesToEditSessions(
+          patches,
+          (id) => {
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+            return el ? inspectElementFallback(el) : null;
+          },
+          prev,
+          viewportMode,
+          snapToScale
+        )
+      );
+      setAppliedSlopIds((prev) => (prev.includes(issue.id) ? prev : [...prev, issue.id]));
+      onToast(`Applied anti-slop fix: ${issue.label}`);
+    },
+    [commitEdits, inspectElementFallback, onToast, snapToScale, viewportMode]
+  );
+
+  const handleFixAllSlop = useCallback(
+    (issues: SlopIssue[]) => {
+      const fixable = issues.filter((i) => i.vreId && i.quickFix);
+      const patches = buildSlopRemediationPatch(fixable);
+      if (patches.length === 0) {
+        onToast('No automated CSS slop fixes to apply');
+        return;
+      }
+      commitEdits((prev) =>
+        convertOverridesToEditSessions(
+          patches,
+          (id) => {
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+            return el ? inspectElementFallback(el) : null;
+          },
+          prev,
+          viewportMode,
+          snapToScale
+        )
+      );
+      setAppliedSlopIds((prev) => Array.from(new Set([...prev, ...fixable.map((i) => i.id)])));
+      onToast(`Removed ${fixable.length} AI slop issue${fixable.length === 1 ? '' : 's'}`);
+    },
+    [commitEdits, inspectElementFallback, onToast, snapToScale, viewportMode]
   );
 
   const handleUndo = useCallback(() => {
@@ -1118,11 +1200,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           pageSkeleton={pageSkeleton}
           layoutProposals={layoutProposals}
+          slopIssues={slopIssues}
+          appliedSlopIds={appliedSlopIds}
           activeProposalId={activeProposalId}
           analyzingLayout={analyzingLayout}
           tasteProfile={tasteProfile}
           onChangeTaste={handleChangeTaste}
           onAnalyzePage={handleAnalyzePage}
+          onApplySlopIssue={handleApplySlopIssue}
+          onFixAllSlop={handleFixAllSlop}
           onPreviewProposal={(p) => {
             setActiveProposalId(p.id);
             onSyncOverrideRules(p.livePreviewPatches);
@@ -1241,6 +1327,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {!minimized && showTimeline && selectedNode && (
+        <React.Suspense fallback={null}>
         <KeyframeDrawer
           componentName={selectedNode.componentName}
           dockSide={dockSide}
@@ -1336,6 +1423,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onClose={() => setShowTimeline(false)}
         />
+        </React.Suspense>
       )}
 
       {!minimized && (
@@ -1493,6 +1581,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {showExport && (
+        <React.Suspense fallback={null}>
         <ExportModal
           edits={edits}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
@@ -1513,6 +1602,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onClose={() => setShowExport(false)}
         />
+        </React.Suspense>
       )}
 
       {hmrPrompt && (
