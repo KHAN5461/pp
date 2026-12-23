@@ -10,6 +10,8 @@ import {
 import type { FiberNodeInfo } from '../../types/editor';
 
 interface StitchCompanionProps {
+  open: boolean;
+  onClose: () => void;
   selectedNode: FiberNodeInfo | null;
   activeEditCount: number;
   theme: 'dark' | 'light';
@@ -29,6 +31,8 @@ const PARTNER_CHIPS: Array<{
 ];
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
+  open,
+  onClose,
   selectedNode,
   activeEditCount,
   theme,
@@ -37,7 +41,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenExport,
   onClearSelection,
 }) => {
-  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [lastPrompt, setLastPrompt] = useState<string | null>(null);
 
@@ -45,9 +48,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const surfaceClass = isDark
     ? 'border-white/10 bg-[#1e1e22]/95 text-zinc-100 shadow-[0_12px_40px_rgba(0,0,0,0.45)]'
     : 'border-black/[0.08] bg-[#ececef]/95 text-[#18181b] shadow-[0_12px_36px_rgba(0,0,0,0.12)]';
-  const pillClass = isDark
-    ? 'border-white/10 bg-[#27272c]/95 text-zinc-100 shadow-lg hover:bg-[#303036]'
-    : 'border-black/[0.08] bg-[#ececef]/95 text-[#18181b] shadow-[0_4px_18px_rgba(0,0,0,0.08)] hover:bg-[#e3e3e7]';
   const chipClass = isDark
     ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.11]'
     : 'bg-black/[0.06] text-zinc-800 hover:bg-black/[0.1]';
@@ -64,26 +64,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     setDraft('');
   };
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Open Morph design partner"
-        title="Open Morph Design Partner"
-        className={`pointer-events-auto fixed left-4 top-4 z-[2147483645] flex h-11 w-11 items-center justify-center rounded-2xl border backdrop-blur-xl transition-all hover:scale-[1.03] active:scale-[0.98] ${pillClass}`}
-      >
-        <span className={`flex h-5 w-8 items-center justify-center gap-1.5 rounded-full ${eyePillClass}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-        </span>
-      </button>
-    );
-  }
+  if (!open) return null;
 
   return (
     <div
-      className={`pointer-events-auto morph-enter fixed left-4 top-4 z-[2147483646] flex w-[304px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
+      className={`pointer-events-auto morph-enter fixed left-4 top-16 z-[2147483646] flex w-[304px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
     >
       {/* Top Partner Row */}
       <div className="flex items-center justify-between">
@@ -103,7 +88,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           )}
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={onClose}
             aria-label="Minimize design partner"
             title="Minimize"
             className="flex h-7 w-7 items-center justify-center rounded-full text-current/60 transition-colors hover:bg-black/10 hover:text-current"

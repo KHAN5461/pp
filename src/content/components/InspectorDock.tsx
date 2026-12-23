@@ -63,6 +63,8 @@ interface InspectorDockProps {
   sketchMode: boolean;
   runtimeErrors: RuntimeErrorEntry[];
   onTogglePushCanvas: () => void;
+  partnerOpen?: boolean;
+  onTogglePartner?: () => void;
   onToggleZIndexMap: () => void;
   onToggleOverflowAudit: () => void;
   onToggleRenderFlash: () => void;
@@ -125,6 +127,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   sketchMode,
   runtimeErrors,
   onTogglePushCanvas: _onTogglePushCanvas,
+  partnerOpen = false,
+  onTogglePartner,
   onToggleZIndexMap,
   onToggleOverflowAudit,
   onToggleRenderFlash,
@@ -383,6 +387,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          {onTogglePartner && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onTogglePartner();
+              }}
+              aria-label="Toggle Morph design partner"
+              aria-pressed={partnerOpen}
+              title="Open Morph Design Partner"
+              className={`inline-flex h-5 w-8 shrink-0 items-center justify-center gap-1 rounded-full transition-all ${
+                partnerOpen
+                  ? 'bg-[#2563eb] text-white ring-2 ring-[#2563eb]/30'
+                  : 'bg-ink text-surface hover:opacity-90'
+              }`}
+            >
+              <span className="h-1 w-1 rounded-full bg-current" />
+              <span className="h-1 w-1 rounded-full bg-current" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setAutoPeek((p) => !p)}

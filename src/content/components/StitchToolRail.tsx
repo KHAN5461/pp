@@ -59,7 +59,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   onOpenExport,
   onOpenHelp,
 }) => {
-  const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal');
+  const [dockPos, setDockPos] = useState<'bottom' | 'left' | 'right'>('bottom');
 
   const isDark = theme === 'dark';
   const capsuleClass = isDark
@@ -71,7 +71,15 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
     : 'text-zinc-600 hover:bg-black/[0.07] hover:text-zinc-900';
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
-  const isVertical = orientation === 'vertical';
+  const isVertical = dockPos !== 'bottom';
+  const nextDockPos: 'bottom' | 'left' | 'right' =
+    dockPos === 'bottom' ? 'left' : dockPos === 'left' ? 'right' : 'bottom';
+  const posTitle =
+    dockPos === 'bottom'
+      ? 'Move dock to left rail'
+      : dockPos === 'left'
+      ? 'Move dock to right rail'
+      : 'Move dock to bottom pill';
   const selectActive = activeTool === 'select' && !commentPinMode;
   const textActive = activeTool === 'text' && !commentPinMode;
 
@@ -93,7 +101,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         isDark ? 'ring-1 ring-white/[0.05]' : 'ring-1 ring-black/[0.04]'
       } ${
         isVertical
-          ? 'left-4 top-1/2 max-h-[calc(100vh-112px)] -translate-y-1/2 flex-col gap-0.5 overflow-y-auto px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+          ? `${dockPos === 'right' ? 'right-4' : 'left-4'} inset-y-0 my-auto h-fit max-h-[calc(100vh-32px)] flex-col gap-0.5 overflow-y-auto px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
           : 'bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] flex-row gap-0.5 p-1'
       }`}
     >
@@ -269,9 +277,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
 
       <button
         type="button"
-        onClick={() => setOrientation((o) => (o === 'horizontal' ? 'vertical' : 'horizontal'))}
-        aria-label={isVertical ? 'Dock horizontally' : 'Dock as side rail'}
-        title={isVertical ? 'Transform to bottom pill' : 'Transform to vertical side rail'}
+        onClick={() => setDockPos(nextDockPos)}
+        aria-label={posTitle}
+        title={posTitle}
         className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${idleBtn}`}
       >
         {isVertical ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}

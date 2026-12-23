@@ -126,6 +126,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [partnerOpen, setPartnerOpen] = useState(false);
   const [commentPinMode, setCommentPinMode] = useState(false);
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
 
@@ -1203,6 +1204,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           sketchMode={sketchMode}
           runtimeErrors={runtimeErrors}
           onTogglePushCanvas={() => setPushCanvas((p) => !p)}
+          partnerOpen={partnerOpen}
+          onTogglePartner={() => setPartnerOpen((o) => !o)}
           onToggleZIndexMap={() => setZIndexMap((z) => !z)}
           onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
           onToggleRenderFlash={() => setRenderFlash((r) => !r)}
@@ -1461,6 +1464,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {!minimized && (
         <>
           <StitchCompanion
+            open={partnerOpen}
+            onClose={() => setPartnerOpen(false)}
             selectedNode={selectedNode}
             activeEditCount={edits.filter((e) => e.enabled).length}
             theme={theme}
