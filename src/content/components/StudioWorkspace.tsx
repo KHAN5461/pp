@@ -887,6 +887,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     [commitEdits, snapToScale, viewportMode]
   );
 
+  // Ctrl+Arrow transform nudge for selected component (Shift for 10px step)
+  useEffect(() => {
+    if (!active || !selectedNode) return;
+    const onArrow = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      const target = e.target as HTMLElement | null;
+      const inInput = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+      if (inInput || target?.isContentEditable) return;
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 4;
+      const current = edits.find((ed) => ed.vreId === selectedNode.vreId)?.overrides?.transform || '';
+      const match = current.match(/translate\((-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px\)/);
+      let x = match ? parseFloat(match[1]) : 0;
+      let y = match ? parseFloat(match[2]) : 0;
+      if (e.key === 'ArrowLeft') x -= step;
+      if (e.key === 'ArrowRight') x += step;
+      if (e.key === 'ArrowUp') y -= step;
+      if (e.key === 'ArrowDown') y += step;
+      handleMoveOffset(x, y, false);
+    };
+    window.addEventListener('keydown', onArrow);
+    return () => window.removeEventListener('keydown', onArrow);
+  }, [active, edits, handleMoveOffset, selectedNode]);
+
   const handleFlexReorder = useCallback(
     (reorder: LayoutReorder, orderCss: string) => {
       const node = selectedNodeRef.current;
@@ -1506,10 +1531,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onPanMinimize={() => setMinimized(true)}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onCycleViewport={() => {
-              const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
-              onSetViewportMode(next);
-            }}
+            onSetViewportMode={onSetViewportMode}
             onOpenLens={onSwitchToLens}
             onOpenExport={() => setShowExport(true)}
             onOpenHelp={() => setShowCommandPalette(true)}

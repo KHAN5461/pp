@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
-  Command,
   EyeOff,
   FileCode2,
   FileJson2,
@@ -13,13 +12,9 @@ import {
   LayoutGrid,
   Maximize2,
   Minimize2,
-  Moon,
   PanelLeft,
   PanelRight,
   Pipette,
-  RefreshCw,
-  SlidersHorizontal,
-  Sun,
   Undo2,
   X,
 } from 'lucide-react';
@@ -171,8 +166,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   canUndo,
   showTabOrder,
   compareOriginal,
-  theme = 'dark',
-  onToggleTheme,
+  theme: _theme = 'dark',
+  onToggleTheme: _onToggleTheme,
   onUndo,
   onToggleTabOrder,
   onToggleCompare,
@@ -196,8 +191,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onApplyThemeRemix,
   onSelectVisionFilter,
   onRescan,
-  onOpenStudio,
-  onOpenCommandPalette,
+  onOpenStudio: _onOpenStudio,
+  onOpenCommandPalette: _onOpenCommandPalette,
   onEditInStudio,
   onCopyText,
   onClose,
@@ -464,43 +459,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           <h2 className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
             {snapshot.title || 'Lens Inspector'}
           </h2>
-          {typeof scanScore === 'number' && (
-            <span
-              title="Page UX & craft score"
-              className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
-                scanScore >= 85
-                  ? 'bg-emerald-500/15 text-emerald-400'
-                  : scanScore >= 65
-                  ? 'bg-amber-500/15 text-amber-400'
-                  : 'bg-rose-500/15 text-rose-400'
-              }`}
-            >
-              {scanScore}
-            </span>
-          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={onRescan}
-            aria-label="Rescan page"
-            title="Re-scan current page"
-            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
-          {onToggleTheme && (
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label="Switch inspector theme"
-              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
-            >
-              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            </button>
-          )}
           {!isMobileViewport && (
             <>
               <button
@@ -890,25 +851,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               >
                 <FileJson2 className="h-2.5 w-2.5" />
                 <span>AI JSON</span>
-              </button>
-              {onOpenCommandPalette && (
-                <button
-                  type="button"
-                  onClick={onOpenCommandPalette}
-                  title="Command Palette (Cmd/Ctrl+K)"
-                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted hover:bg-surface-hover hover:text-ink"
-                >
-                  <Command className="h-2.5 w-2.5" />
-                  <span>K</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onOpenStudio}
-                className="inline-flex items-center gap-1 rounded-md border border-blue-500/35 bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-400 hover:bg-blue-500/20"
-              >
-                <SlidersHorizontal className="h-2.5 w-2.5" />
-                <span>Studio</span>
               </button>
             </div>
           </footer>

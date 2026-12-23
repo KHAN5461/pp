@@ -3,7 +3,6 @@ import {
   ArrowUpCircle,
   ChevronDown,
   ChevronUp,
-  Columns2,
   Copy,
   Diamond,
   EyeOff,
@@ -118,14 +117,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   designTokens = [],
   dockSide,
   compactMode,
-  pushCanvas,
+  pushCanvas: _pushCanvas,
   snapToScale,
   zIndexMap,
   overflowAudit,
   renderFlash,
   sketchMode,
   runtimeErrors,
-  onTogglePushCanvas,
+  onTogglePushCanvas: _onTogglePushCanvas,
   onToggleZIndexMap,
   onToggleOverflowAudit,
   onToggleRenderFlash,
@@ -151,7 +150,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onResetProposalPreview,
   onApplyProposal,
   onOpenExport,
-  onSwitchToLens,
+  onSwitchToLens: _onSwitchToLens,
   onChangeDockSide,
   onStyleChange,
   onLoadFont,
@@ -384,17 +383,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onSwitchToLens && (
-            <button
-              type="button"
-              onClick={onSwitchToLens}
-              title="Switch to Visual Lens & Spotlight (design.md, Grab, Audit)"
-              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-400 whitespace-nowrap transition hover:bg-indigo-500/20"
-            >
-              <Sparkles className="h-2.5 w-2.5" />
-              <span>Lens</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setAutoPeek((p) => !p)}
@@ -405,17 +393,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             }`}
           >
             <EyeOff className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePushCanvas}
-            aria-label="Push Canvas"
-            title="Push Canvas (compresses page width so panel never overlaps content)"
-            className={`hidden rounded-md p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
-              pushCanvas ? 'bg-surface-input text-figma-green' : 'text-ink-subtle'
-            }`}
-          >
-            <Columns2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"

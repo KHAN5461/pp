@@ -121,7 +121,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2">
           {snapshot.palette.map((sw) => {
             const formatted = formatSwatchColor(sw.hex, sw.rgb);
             return (
