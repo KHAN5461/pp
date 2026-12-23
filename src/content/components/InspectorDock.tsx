@@ -367,7 +367,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       style={
         isMobileViewport ? { left: 8, right: 8, bottom: 64 } : { left: pos.x, top: pos.y, width: panelWidth }
       }
-      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md transition-opacity duration-150 ${
+      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-[20px] border border-surface-border bg-surface/95 text-ink shadow-[0_12px_36px_rgba(0,0,0,0.2)] backdrop-blur-xl transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
       } ${isMobileViewport ? 'max-h-[40vh]' : 'max-h-[calc(100vh-88px)]'}`}
     >

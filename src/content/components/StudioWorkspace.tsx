@@ -48,7 +48,6 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
-import { BottomToolbar } from './BottomToolbar';
 import { LayersDrawer } from './LayersDrawer';
 import { SketchLayer } from './SketchLayer';
 import { ContextMenu } from './ContextMenu';
@@ -56,7 +55,7 @@ import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import { AgentCanvasWidgets } from './AgentCanvasWidgets';
 import { StitchCompanion } from './StitchCompanion';
-import { StitchToolRail, StitchUtilityCluster } from './StitchToolRail';
+import { StitchToolRail } from './StitchToolRail';
 
 const KeyframeDrawer = React.lazy(() =>
   import('./KeyframeDrawer').then((m) => ({ default: m.KeyframeDrawer }))
@@ -98,16 +97,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialNode,
   initialOverrideRules,
   viewportMode,
-  emulationMode = 'css',
-  compareActive,
+  emulationMode: _emulationMode = 'css',
+  compareActive: _compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
   inspectElementFallback,
   postToBridge,
   onSyncOverrideRules,
   onSetViewportMode,
-  onToggleEmulationMode,
-  onSetCompare,
+  onToggleEmulationMode: _onToggleEmulationMode,
+  onSetCompare: _onSetCompare,
   onToggleTheme,
   onCopyText,
   onSwitchToLens,
@@ -1494,73 +1493,27 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             theme={theme}
             activeTool={activeTool}
             commentPinMode={commentPinMode}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            viewportMode={viewportMode}
+            activeCount={edits.filter((e) => e.enabled).length}
+            mcpConnected={mcpConnected}
             onSelectTool={setActiveTool}
             onToggleCommentPin={() => {
               setCommentPinMode((m) => !m);
               onToast(commentPinMode ? 'Comment Pin off' : 'Click any element to pin comment');
             }}
             onPanMinimize={() => setMinimized(true)}
-          />
-          <StitchUtilityCluster
-            theme={theme}
-            canUndo={canUndo}
-            canRedo={canRedo}
-            viewportMode={viewportMode}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onCycleViewport={() => {
               const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
               onSetViewportMode(next);
             }}
+            onOpenLens={onSwitchToLens}
+            onOpenExport={() => setShowExport(true)}
             onOpenHelp={() => setShowCommandPalette(true)}
           />
-          <BottomToolbar
-          theme={theme}
-          compactMode={compactMode}
-          activeTool={activeTool}
-          commentPinMode={commentPinMode}
-          wireframe={wireframe}
-          showLayers={showLayers}
-          viewportMode={viewportMode}
-          emulationMode={emulationMode}
-          compareActive={compareActive}
-          snapToScale={snapToScale}
-          showTimeline={showTimeline}
-          hasSelection={Boolean(selectedNode)}
-          activeCount={edits.filter((e) => e.enabled).length}
-          canUndo={canUndo}
-          canRedo={canRedo}
-          mcpConnected={mcpConnected}
-          onOpenLens={onSwitchToLens}
-          onSelectTool={setActiveTool}
-          onPinComment={() => {
-            setCommentPinMode((m) => !m);
-            onToast(commentPinMode ? 'Comment Pin off' : 'Click any element to pin comment');
-          }}
-          onToggleTimeline={() => {
-            if (!selectedNode) {
-              onToast('Select an element first to animate');
-              return;
-            }
-            setShowTimeline((t) => !t);
-          }}
-          onSetCompare={onSetCompare}
-          onCycleViewport={() => {
-            const next = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
-            onSetViewportMode(next);
-          }}
-          onToggleEmulationMode={onToggleEmulationMode}
-          onOpenExport={() => setShowExport(true)}
-          onToggleWireframe={() => setWireframe((w) => !w)}
-          onToggleLayers={() => setShowLayers((l) => !l)}
-          onToggleSnap={() => setSnapToScale((s) => !s)}
-          onToggleTheme={onToggleTheme}
-          onToggleCompact={() => setCompactMode((c) => !c)}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onMinimize={() => setMinimized(true)}
-          onCloseEditor={onCloseWorkspace}
-        />
         </>
       )}
 

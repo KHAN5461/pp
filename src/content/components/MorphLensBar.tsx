@@ -52,7 +52,7 @@ export const MorphLensBar: React.FC<MorphLensBarProps> = ({
   return (
     <div
       data-morph-ignore="true"
-      className="pointer-events-auto morph-surface morph-enter fixed inset-x-2 bottom-4 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-16px)] items-center gap-1 rounded-2xl border border-surface-border bg-surface/95 px-2 py-1.5 shadow-xl backdrop-blur-xl sm:gap-1.5 sm:px-2.5"
+      className="pointer-events-auto morph-surface morph-enter fixed inset-x-2 bottom-4 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-16px)] items-center gap-1 rounded-full border border-surface-border bg-surface/95 px-2.5 py-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.18)] backdrop-blur-xl sm:gap-1.5 sm:px-3"
     >
       {/* Calm Morph Brand Book mark (no reload trigger) */}
       <div

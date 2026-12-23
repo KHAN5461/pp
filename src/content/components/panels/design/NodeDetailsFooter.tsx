@@ -29,22 +29,27 @@ export const NodeDetailsFooter: React.FC<NodeDetailsFooterProps> = ({
 
   return (
     <div className="space-y-2.5 p-3">
-      {!compactMode && Object.keys(selectedNode.propsSnapshot).length > 0 && (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-            <Braces className="h-3 w-3 text-figma-violet" />
-            <span>React Props</span>
-          </div>
-          <div className="max-h-20 space-y-0.5 overflow-y-auto rounded-md bg-surface-elevated p-2 font-mono text-[9px]">
-            {Object.entries(selectedNode.propsSnapshot).map(([k, v]) => (
-              <div key={k} className="flex items-baseline justify-between gap-2 truncate">
-                <span className="text-figma-violet">{k}</span>
-                <span className="truncate text-ink-muted">{JSON.stringify(v)}</span>
+      {!compactMode &&
+        (() => {
+          const cleanProps = Object.entries(selectedNode.propsSnapshot).filter(([k]) => !k.startsWith('__'));
+          if (cleanProps.length === 0) return null;
+          return (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
+                <Braces className="h-3 w-3 text-figma-violet" />
+                <span>React Props</span>
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+              <div className="max-h-20 space-y-0.5 overflow-y-auto rounded-lg bg-surface-elevated p-2 font-mono text-[9px]">
+                {cleanProps.map(([k, v]) => (
+                  <div key={k} className="flex items-baseline justify-between gap-2 truncate">
+                    <span className="text-figma-violet">{k}</span>
+                    <span className="truncate text-ink-muted">{JSON.stringify(v)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
       {activeEdit && activeEdit.styleDeltas.length > 0 && (
         <div className="space-y-1">
