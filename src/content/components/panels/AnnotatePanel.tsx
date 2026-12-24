@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, Check, Copy, Eraser, MessageSquarePlus, PenTool, Send } from 'lucide-react';
+import { MorphEmptyState } from '../ui/MorphEmptyState';
 import type { CommentCategory, EditSession, FiberNodeInfo, RuntimeErrorEntry } from '../../../types/editor';
 
 interface AnnotatePanelProps {
@@ -152,7 +153,12 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
           Pins ({allPins.length})
         </div>
         {allPins.length === 0 ? (
-          <p className="py-2 text-[10px] text-ink-muted">No pins dropped yet.</p>
+          <MorphEmptyState
+            compact
+            icon={MessageSquarePlus}
+            title="No pins dropped yet"
+            description="Select any element above or press C to pin review notes directly on the canvas."
+          />
         ) : (
           <div className="space-y-1.5">
             {allPins.map(({ edit, comment }, idx) => (

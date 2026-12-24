@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronRight,
   LocateFixed,
+  Network,
 } from 'lucide-react';
 import type { UxFlowStep, UxIaTreeNode } from '../../../utils/uxTaxonomy';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
+import { MorphEmptyState } from '../ui/MorphEmptyState';
 
 interface IaTreeMapViewProps {
   tree: UxIaTreeNode[];
@@ -42,12 +44,11 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
 
   if (tree.length === 0) {
     return (
-      <div className="rounded-xl border border-surface-border bg-surface-elevated p-5 text-center">
-        <p className="text-[12px] font-medium text-ink">No IA sections detected yet</p>
-        <p className="mt-1 text-[11px] text-ink-muted">
-          Add semantic landmarks or headings to visualize the page architecture tree map.
-        </p>
-      </div>
+      <MorphEmptyState
+        icon={Network}
+        title="No IA sections detected yet"
+        description="Add semantic landmarks or headings to visualize the page architecture tree map."
+      />
     );
   }
 

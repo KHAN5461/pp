@@ -1,21 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   ChevronDown,
   ChevronUp,
+  Code2,
   Copy,
   Diamond,
   EyeOff,
-  GripVertical,
-  Layers,
-  PanelLeft,
-  PanelRight,
+  MousePointerClick,
+  Paintbrush,
+  PlayCircle,
   RotateCcw,
+  ShieldAlert,
   Sliders,
   Sparkles,
   Trash2,
   Type,
+  X,
 } from 'lucide-react';
+import { MorphEmptyState } from './ui/MorphEmptyState';
 import type {
   CommentCategory,
   DesignToken,
@@ -28,7 +31,11 @@ import type {
 } from '../../types/editor';
 import { getContrastRatio } from '../../utils/contrast';
 import type { AiTasteProfile, SlopIssue } from '../../utils/antiSlop';
-import { ModeSwitcher } from './ModeSwitcher';
+import {
+  hasActiveBoxEffect,
+  isFlexOrGridContainer,
+  shouldShowTypography,
+} from '../../utils/shellState';
 import { DevPanel } from './panels/DevPanel';
 import { AnnotatePanel } from './panels/AnnotatePanel';
 import { MotionPanel } from './panels/MotionPanel';
@@ -108,6 +115,7 @@ interface InspectorDockProps {
   onRemoveEdit: (id: string) => void;
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
+  onClose?: () => void;
 }
 
 export const InspectorDock: React.FC<InspectorDockProps> = ({
@@ -155,7 +163,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onApplyProposal,
   onOpenExport,
   onSwitchToLens: _onSwitchToLens,
-  onChangeDockSide,
+  onChangeDockSide: _onChangeDockSide,
   onStyleChange,
   onLoadFont,
   onTextChange,
@@ -172,15 +180,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onRemoveEdit,
   onClearAllEdits,
   onSelectEdit,
+  onClose,
 }) => {
   const [tab, setTab] = useState<'selection' | 'queue'>('selection');
   const [collapsed, setCollapsed] = useState(false);
-  const [showModeSwitcher, setShowModeSwitcher] = useState(false);
+  const [effectsUserOpen, setEffectsUserOpen] = useState<boolean | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     frame: true,
-    layout: true,
+    layout: false,
     style: true,
-    effects: true,
     typography: true,
   });
   const toggleSection = (key: string) =>
@@ -188,17 +196,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
   const [isListening, setIsListening] = useState(false);
-  const [desktopWide, setDesktopWide] = useState(() => window.innerWidth >= 1440);
-  const panelWidth = compactMode ? 216 : desktopWide ? 288 : 268;
-  const [pos, setPos] = useState(() => ({
-    x:
-      dockSide === 'center'
-        ? Math.max(8, Math.round((window.innerWidth - panelWidth) / 2))
-        : dockSide === 'right'
-        ? Math.max(12, window.innerWidth - panelWidth - 12)
-        : 12,
-    y: 64,
-  }));
+  const panelWidth = compactMode ? 264 : 380;
   const [autoPeek, setAutoPeek] = useState(true);
   const [isScrolling, setIsScrolling] = useState(false);
 
@@ -220,66 +218,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
     };
   }, [autoPeek]);
 
-  const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
-
   useEffect(() => {
-    const onResize = () => {
-      const wide = window.innerWidth >= 1440;
-      setDesktopWide(wide);
-      const w = compactMode ? 216 : wide ? 288 : 268;
-      setPos((p) => ({
-        x:
-          dockSide === 'center'
-            ? Math.max(8, Math.round((window.innerWidth - w) / 2))
-            : dockSide === 'right'
-            ? Math.max(12, window.innerWidth - w - 12)
-            : 12,
-        y: Math.max(8, Math.min(window.innerHeight - 60, p.y)),
+    setEffectsUserOpen(null);
+    if (selectedNode) {
+      setOpenSections((prev) => ({
+        ...prev,
+        layout: isFlexOrGridContainer(selectedNode),
       }));
-    };
-    onResize();
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [compactMode, dockSide]);
-
-  const snapDock = (side: 'left' | 'center' | 'right') => {
-    onChangeDockSide(side);
-    setPos({
-      x:
-        side === 'center'
-          ? Math.max(8, Math.round((window.innerWidth - panelWidth) / 2))
-          : side === 'right'
-          ? Math.max(12, window.innerWidth - panelWidth - 12)
-          : 12,
-      y: 12,
-    });
-  };
-
-  const startDrag = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    e.preventDefault();
-    dragStart.current = { mx: e.clientX, my: e.clientY, px: pos.x, py: pos.y };
-
-    const onMove = (ev: MouseEvent) => {
-      if (!dragStart.current) return;
-      const nx = Math.max(
-        8,
-        Math.min(window.innerWidth - 276, dragStart.current.px + (ev.clientX - dragStart.current.mx))
-      );
-      const ny = Math.max(
-        8,
-        Math.min(window.innerHeight - 60, dragStart.current.py + (ev.clientY - dragStart.current.my))
-      );
-      setPos({ x: nx, y: ny });
-    };
-    const onUp = () => {
-      dragStart.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
+    }
+  }, [selectedNode?.vreId]);
 
   const getVal = (prop: string, fallback = ''): string =>
     getNodeStyleVal(selectedNode, activeEdit, prop, fallback);
@@ -365,41 +312,56 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
   const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 640;
 
+  const showTypography = shouldShowTypography(selectedNode);
+  const isContainerFlexGrid = isFlexOrGridContainer(selectedNode);
+  const hasEffect = selectedNode
+    ? hasActiveBoxEffect(getVal('boxShadow'), getVal('opacity'))
+    : false;
+  const effectsOpen = effectsUserOpen ?? hasEffect;
+
+  const isDockedLeft = dockSide === 'left';
+
   return (
-    <div
+    <aside
+      aria-label="Morph Inspector Drawer"
       style={
-        isMobileViewport ? { left: 8, right: 8, bottom: 64 } : { left: pos.x, top: pos.y, width: panelWidth }
+        isMobileViewport
+          ? { left: 8, right: 8, bottom: 72 }
+          : {
+              top: 64,
+              bottom: collapsed ? undefined : 16,
+              width: Math.min(panelWidth, window.innerWidth - 24),
+              ...(isDockedLeft ? { left: 16 } : { right: 16 }),
+            }
       }
-      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-[20px] border border-surface-border bg-surface/95 text-ink shadow-[0_12px_36px_rgba(0,0,0,0.2)] backdrop-blur-xl transition-opacity duration-150 ${
+      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-[24px] bg-surface-sc/96 text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
-      } ${isMobileViewport ? 'max-h-[40vh]' : 'max-h-[calc(100vh-88px)]'}`}
+      } ${isMobileViewport ? 'max-h-[48vh]' : ''}`}
     >
-      {/* Draggable Studio Header */}
-      <div
-        onMouseDown={startDrag}
-        className="flex cursor-grab items-center justify-between border-b border-surface-border px-3 py-2.5 active:cursor-grabbing"
-      >
+      {/* Unified Inspector Header */}
+      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/60 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-          <Diamond className="h-3 w-3 shrink-0 fill-indigo-500 text-indigo-500" />
-          <span className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
-            {selectedNode ? selectedNode.componentName : 'Morph'}
+          <Diamond className="h-3 w-3 shrink-0 fill-primary text-primary" />
+          <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
+            {selectedNode ? selectedNode.componentName : 'Inspector'}
           </span>
+          {isContainerFlexGrid && (
+            <span className="shrink-0 rounded-full bg-primary-container px-1.5 py-0.5 font-mono text-[9px] font-semibold text-on-primary-container">
+              {getVal('display').includes('grid') ? 'grid' : 'flex'}
+            </span>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           {onTogglePartner && (
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onTogglePartner();
-              }}
+              onClick={onTogglePartner}
               aria-label="Toggle Morph design partner"
               aria-pressed={partnerOpen}
-              title="Open Morph Design Partner"
-              className={`inline-flex h-5 w-8 shrink-0 items-center justify-center gap-1 rounded-full transition-all ${
+              title="Ask Morph (/)"
+              className={`inline-flex h-6 w-8 shrink-0 items-center justify-center gap-1 rounded-full transition-all ${
                 partnerOpen
-                  ? 'bg-[#2563eb] text-white ring-2 ring-[#2563eb]/30'
+                  ? 'bg-primary text-white ring-2 ring-primary/30'
                   : 'bg-ink text-surface hover:opacity-90'
               }`}
             >
@@ -411,48 +373,75 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             type="button"
             onClick={() => setAutoPeek((p) => !p)}
             aria-label="Auto-Peek on scroll"
-            title={autoPeek ? 'Auto-Peek ON (dims dock while scrolling)' : 'Auto-Peek OFF'}
-            className={`hidden rounded-md p-1 transition hover:bg-surface-hover hover:text-ink sm:inline-flex ${
-              autoPeek ? 'text-indigo-400' : 'text-ink-subtle'
+            title={autoPeek ? 'Auto-Peek ON (dims drawer while scrolling)' : 'Auto-Peek OFF'}
+            className={`hidden h-7 w-7 items-center justify-center rounded-full transition hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
+              autoPeek ? 'text-primary' : 'text-ink-subtle'
             }`}
           >
             <EyeOff className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => snapDock(dockSide === 'right' ? 'left' : 'right')}
-            aria-label={dockSide === 'right' ? 'Dock Inspector Left' : 'Dock Inspector Right'}
-            title={dockSide === 'right' ? 'Move Inspector to Left Edge' : 'Move Inspector to Right Edge'}
-            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
-          >
-            {dockSide === 'right' ? <PanelLeft className="h-3.5 w-3.5" /> : <PanelRight className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
             onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}
-            title={collapsed ? 'Expand panel' : 'Collapse panel'}
-            className="rounded-md p-1 text-ink-subtle transition hover:bg-surface-hover hover:text-ink"
+            aria-label={collapsed ? 'Expand drawer' : 'Collapse drawer'}
+            title={collapsed ? 'Expand drawer' : 'Collapse drawer'}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-ink-subtle transition hover:bg-surface-sc-high hover:text-ink"
           >
             {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
           </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Inspector"
+              title="Close Inspector (Esc)"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-ink-subtle transition hover:bg-surface-sc-high hover:text-ink"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 
       {!collapsed && (
         <>
-          {(showModeSwitcher || studioMode !== 'design') && (
-            <div className="flex items-center justify-center border-b border-surface-border px-2 py-1">
-              <ModeSwitcher
-                mode={studioMode}
-                onChangeMode={(m) => {
-                  onChangeStudioMode(m);
-                  setShowModeSwitcher(false);
-                }}
-                compact
-              />
+          {/* Inline Design | Dev | Motion Segmented Control (replaces floating ModeSwitcher) */}
+          <div className="border-b border-outline-variant/60 px-3 py-2">
+            <div
+              role="tablist"
+              aria-label="Inspector mode"
+              className="grid w-full grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50"
+            >
+              {(
+                [
+                  { id: 'design', label: 'Design', Icon: Paintbrush },
+                  { id: 'dev', label: 'Dev', Icon: Code2 },
+                  { id: 'motion', label: 'Motion', Icon: PlayCircle },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active =
+                  studioMode === id ||
+                  (id === 'design' && studioMode !== 'dev' && studioMode !== 'motion');
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onChangeStudioMode(id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-ink text-surface-sc-lowest shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <Icon className="h-3 w-3 shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+          </div>
 
           {studioMode === 'dev' ? (
             <div className="flex-1 overflow-y-auto">
@@ -588,13 +577,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               )}
 
               {/* Minimal Selection / Edits Switcher */}
-              <div className="flex items-center gap-1 border-b border-surface-border bg-surface-elevated/40 p-1.5">
+              <div className="flex items-center gap-1 border-b border-outline-variant/60 bg-surface-sc-low/50 px-3 py-1.5">
                 <div className="grid flex-1 grid-cols-2 gap-1">
                   <button
                     type="button"
                     onClick={() => setTab('selection')}
-                    className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition ${
-                      tab === 'selection' ? 'bg-indigo-600 text-white shadow-sm' : 'text-ink-muted hover:text-ink'
+                    className={`flex items-center justify-center gap-1 rounded-full py-1 text-[11px] font-medium transition ${
+                      tab === 'selection'
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
                     }`}
                   >
                     <Sliders className="h-3 w-3" />
@@ -603,26 +594,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   <button
                     type="button"
                     onClick={() => setTab('queue')}
-                    className={`flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium whitespace-nowrap transition ${
-                      tab === 'queue' ? 'bg-indigo-600 text-white shadow-sm' : 'text-ink-muted hover:text-ink'
+                    className={`flex items-center justify-center gap-1 rounded-full py-1 text-[11px] font-medium whitespace-nowrap transition ${
+                      tab === 'queue'
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
                     }`}
                   >
                     <span>{activeCount > 0 ? `Edits (${activeCount})` : 'Edits'}</span>
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowModeSwitcher((s) => !s)}
-                  title="Switch Studio tool mode (Dev, Annotate, Motion, AI)"
-                  aria-label="Toggle Studio modes"
-                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition ${
-                    showModeSwitcher
-                      ? 'border-indigo-500/45 bg-indigo-500/15 text-indigo-400'
-                      : 'border-transparent text-ink-subtle hover:bg-surface-hover hover:text-ink'
-                  }`}
-                >
-                  <Layers className="h-3 w-3" />
-                </button>
               </div>
 
               {/* Inspector Body */}
@@ -636,39 +616,37 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     onClearAllEdits={onClearAllEdits}
                   />
                 ) : !selectedNode ? (
-                  <div className="space-y-3 px-3.5 py-6">
-                    <div className="space-y-1 text-center">
-                      <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl border border-surface-border bg-surface-elevated text-figma-blue">
-                        <Diamond className="h-4 w-4 fill-current" />
+                  <div className="space-y-3 p-3">
+                    <MorphEmptyState
+                      icon={MousePointerClick}
+                      tone="primary"
+                      title="Select any element on canvas"
+                      description="Hover to inspect React hierarchy, click to edit styles, or double-click text."
+                    >
+                      <div className="mt-1 grid w-full grid-cols-1 gap-1.5 border-t border-outline-variant/50 pt-3 text-[11px] text-ink-muted">
+                        <div className="flex items-center justify-between">
+                          <span>Inline text edit</span>
+                          <kbd className="rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[10px] text-ink">T</kbd>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Layout outlines</span>
+                          <kbd className="rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[10px] text-ink">G</kbd>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span>Command palette</span>
+                          <kbd className="rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[10px] text-ink">⌘K</kbd>
+                        </div>
                       </div>
-                      <p className="pt-1 text-[12px] font-semibold text-ink">Select any element on canvas</p>
-                      <p className="text-[11px] text-ink-muted">
-                        Hover to inspect React hierarchy, click to edit styles, or double-click text.
-                      </p>
-                    </div>
+                    </MorphEmptyState>
 
-                    <div className="space-y-1.5 border-t border-surface-border pt-3 text-[11px] text-ink-muted">
-                      <div className="flex items-center justify-between">
-                        <span>Inline text edit</span>
-                        <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">T</kbd>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span>Layout outlines</span>
-                        <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">G</kbd>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span>Command palette</span>
-                        <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink">⌘K</kbd>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => onChangeStudioMode('dev')}
-                        className="rounded-lg border border-surface-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:bg-surface-hover"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-surface-sc-high px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
                       >
-                        Dev Inspector
+                        <Code2 className="h-3.5 w-3.5 text-primary" />
+                        <span>Dev Mode</span>
                       </button>
                       <button
                         type="button"
@@ -676,9 +654,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           onChangeStudioMode('ai');
                           onAnalyzePage('remove-slop');
                         }}
-                        className="rounded-lg border border-surface-border bg-surface-elevated px-2.5 py-1.5 text-[11px] font-medium text-ink transition hover:bg-surface-hover"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-surface-sc-high px-2.5 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
                       >
-                        AI Taste Audit
+                        <ShieldAlert className="h-3.5 w-3.5 text-amber-400" />
+                        <span>Taste Audit</span>
                       </button>
                     </div>
                   </div>
@@ -734,22 +713,25 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
                     {!compactMode && (
                       <EffectsSection
-                        open={Boolean(openSections.effects)}
-                        onToggle={() => toggleSection('effects')}
+                        open={effectsOpen}
+                        hasEffect={hasEffect}
+                        onToggle={() => setEffectsUserOpen((prev) => !(prev ?? hasEffect))}
                         getVal={getVal}
                         onStyleChange={onStyleChange}
                       />
                     )}
 
-                    <TypographySection
-                      open={Boolean(openSections.typography)}
-                      compactMode={compactMode}
-                      onToggle={() => toggleSection('typography')}
-                      getVal={getVal}
-                      onStyleChange={onStyleChange}
-                      onLoadFont={onLoadFont}
-                      onNumericKeyDown={handleNumericKeyDown}
-                    />
+                    {showTypography && (
+                      <TypographySection
+                        open={Boolean(openSections.typography)}
+                        compactMode={compactMode}
+                        onToggle={() => toggleSection('typography')}
+                        getVal={getVal}
+                        onStyleChange={onStyleChange}
+                        onLoadFont={onLoadFont}
+                        onNumericKeyDown={handleNumericKeyDown}
+                      />
+                    )}
 
                     <AutoLayoutSection
                       open={Boolean(openSections.layout)}
@@ -789,6 +771,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           )}
         </>
       )}
-    </div>
+    </aside>
   );
 };

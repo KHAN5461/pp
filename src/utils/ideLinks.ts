@@ -1,6 +1,17 @@
 import type { EditSession } from '../types/editor';
 
-export type IdeProtocol = 'vscode' | 'cursor';
+export type IdeProtocol = 'vscode' | 'cursor' | 'windsurf' | 'zed';
+
+export const IDE_PROTOCOL_OPTIONS: Array<{ id: IdeProtocol; label: string }> = [
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'vscode', label: 'VS Code' },
+  { id: 'windsurf', label: 'Windsurf' },
+  { id: 'zed', label: 'Zed' },
+];
+
+export function formatIdeLabel(protocol: IdeProtocol): string {
+  return IDE_PROTOCOL_OPTIONS.find((p) => p.id === protocol)?.label ?? 'Cursor';
+}
 
 export function buildIdeOpenUrl(
   sourceFile: string,
@@ -18,34 +29,6 @@ export function buildIdeOpenUrl(
   const line = typeof sourceLine === 'number' && sourceLine > 0 ? `:${Math.floor(sourceLine)}` : '';
   const pathPart = fullPath.startsWith('/') ? fullPath : `/${fullPath}`;
   return `${protocol}://file${pathPart}${line}`;
-}
-
-export function getBrandBaselineStorageKey(hostname: string): string {
-  const clean = (hostname || 'default').toLowerCase().trim();
-  return `morph_brand_baseline:${clean}`;
-}
-
-export function loadDomainBrandBaseline(hostname: string, fallback: string): string {
-  try {
-    const saved = localStorage.getItem(getBrandBaselineStorageKey(hostname));
-    if (saved && saved.trim().length > 0) return saved;
-  } catch {
-    // Ignore storage access errors
-  }
-  return fallback;
-}
-
-export function saveDomainBrandBaseline(hostname: string, text: string): void {
-  try {
-    const key = getBrandBaselineStorageKey(hostname);
-    if (text.trim().length === 0) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, text);
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 export interface PrSummaryOptions {

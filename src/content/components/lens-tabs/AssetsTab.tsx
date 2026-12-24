@@ -1,6 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Archive, BookmarkCheck, CheckCircle2, Copy, Download, ListTree, LocateFixed, RotateCcw, Type } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  BookmarkCheck,
+  CheckCircle2,
+  Copy,
+  Download,
+  Heading,
+  ImageOff,
+  ListTree,
+  LocateFixed,
+  RotateCcw,
+  Type,
+} from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
+import { MorphEmptyState } from '../ui/MorphEmptyState';
 import {
   clearDomainBaseline,
   diffSnapshotAgainstBaseline,
@@ -198,20 +212,23 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <button
             type="button"
             onClick={onDownloadAssetZip}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <Archive className="h-3 w-3" />
-            <span>Export Pack (.zip)</span>
+            <span>Export .zip</span>
           </button>
         </div>
       </div>
 
       {extractedAssets.length === 0 ? (
-        <div className="rounded-xl border border-surface-border bg-surface-elevated p-4 text-center text-[11px] text-ink-muted">
-          No inline SVG graphics or rendered images found in visible page sections.
-        </div>
+        <MorphEmptyState
+          compact
+          icon={ImageOff}
+          title="No visual assets found"
+          description="Inline SVGs and rendered images from visible page sections will appear here."
+        />
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="space-y-2">
           {extractedAssets.map((asset) => {
             const previewSrc =
               asset.kind === 'svg'
@@ -303,9 +320,12 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
         </span>
       </div>
       {headingOutline.length === 0 ? (
-        <p className="rounded-xl border border-surface-border bg-surface-elevated p-3 text-[11px] text-ink-muted">
-          No H1–H4 headings found in main document body.
-        </p>
+        <MorphEmptyState
+          compact
+          icon={Heading}
+          title="No headings detected"
+          description="Add H1–H4 headings to inspect document outline and typographic rhythm."
+        />
       ) : (
         <div className="divide-y divide-surface-border overflow-hidden rounded-xl border border-surface-border bg-surface-elevated">
           {headingOutline.map((h) => {

@@ -3,12 +3,15 @@ import { Code2, Copy, Download, GitCompare, Type } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { FONT_PAIRINGS } from '../../../utils/antiSlop';
 import { downloadFile } from '../../../utils/download';
-import { loadDomainBrandBaseline, saveDomainBrandBaseline } from '../../../utils/ideLinks';
 import {
   DEFAULT_BRAND_BASELINE,
   analyzeTokenDrift,
   parseBrandTokensInput,
 } from '../../../utils/tokenDrift';
+import {
+  loadDomainBrandBaseline,
+  saveDomainBrandBaseline,
+} from '../../../utils/tokenMemory';
 import { hexToHslString } from '../../../utils/visualAnalyzer';
 
 interface DesignMdTabProps {

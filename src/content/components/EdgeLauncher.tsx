@@ -3,7 +3,6 @@ import {
   ArrowLeftRight,
   ChevronLeft,
   ChevronRight,
-  Diamond,
   Download,
   GripHorizontal,
   Maximize2,
@@ -11,6 +10,7 @@ import {
   RotateCcw,
   Sun,
 } from 'lucide-react';
+import { MorphLogo } from '../../components/MorphLogo';
 
 interface EdgeLauncherProps {
   side: 'left' | 'right';
@@ -98,9 +98,10 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
           type="button"
           onClick={onExpand}
           title="Open Morph Studio (Cmd/Ctrl + \)"
-          className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-[#2563eb] text-white shadow-sm transition-transform hover:scale-105 hover:bg-[#1d4ed8]"
+          aria-label="Open Morph Studio"
+          className="relative flex h-9 w-9 items-center justify-center rounded-2xl bg-primary text-white shadow-sm transition-transform hover:scale-105 hover:bg-primary-hover"
         >
-          <Diamond className="h-4 w-4 fill-current" />
+          <MorphLogo size={20} variant="mono" title="Morph Studio" />
         </button>
 
         <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">

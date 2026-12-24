@@ -9,7 +9,7 @@ export type PopupStatus =
   | 'stale'
   | 'error';
 
-export type PopupActionKind = 'scan' | 'grab' | 'studio' | 'toggle' | 'reload';
+export type PopupActionKind = 'canvas' | 'scan' | 'grab' | 'bugbot' | 'system' | 'studio' | 'toggle' | 'reload';
 
 export interface LastScanSummary {
   url: string;
@@ -22,6 +22,8 @@ export interface LastScanSummary {
   auditCount: number;
   paletteHexes: string[];
   score?: number;
+  bugBotScore?: number;
+  bugBotOpenCount?: number;
   scannedAt: number;
 }
 
@@ -366,6 +368,15 @@ export function getPrimaryActionMeta(
     };
   }
 
+  if (pendingAction === 'canvas' || pendingAction === 'toggle') {
+    return {
+      label: status === 'active' ? 'Hiding Morph…' : 'Opening Canvas…',
+      shortcut: 'Alt+M',
+      disabled: true,
+      busy: true,
+    };
+  }
+
   if (pendingAction === 'scan') {
     return {
       label: 'Scanning Page…',
@@ -376,9 +387,9 @@ export function getPrimaryActionMeta(
   }
 
   return {
-    label: status === 'active' || hasCurrentScan ? 'Re-scan Page' : 'Scan Page',
+    label: status === 'active' ? 'Hide Morph' : 'Open Canvas',
     shortcut: 'Alt+M',
-    disabled: pendingAction !== null,
+    disabled: pendingAction !== null && !hasCurrentScan && status !== 'active' ? true : pendingAction !== null,
     busy: false,
   };
 }

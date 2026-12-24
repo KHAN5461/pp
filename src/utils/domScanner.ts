@@ -28,7 +28,7 @@ function getColorCanvasContext(): CanvasRenderingContext2D | null {
   }
 }
 
-export function resolveCssColorToRgba(color: string): [number, number, number, number] | null {
+function resolveCssColorToRgba(color: string): [number, number, number, number] | null {
   const s = color.trim().toLowerCase();
   if (!s || s === 'transparent' || s === 'none') return [0, 0, 0, 0];
 
@@ -228,7 +228,7 @@ function classifyRegionRole(el: HTMLElement, componentName: string): VisualRegio
   return 'section';
 }
 
-export function detectPageFramework(): string {
+function detectPageFramework(): string {
   const w = window as unknown as Record<string, unknown>;
   if (document.getElementById('__next') || w.__NEXT_DATA__) return 'Next.js';
   if (w.__REACT_DEVTOOLS_GLOBAL_HOOK__ || document.querySelector('[data-reactroot]')) return 'React';

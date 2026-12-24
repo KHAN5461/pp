@@ -191,6 +191,21 @@ export function installChromeWebShim(): void {
         respond({ active: next, tabId: TAB_ID });
         break;
       }
+      case 'OPEN_SURFACE': {
+        const isActive = message.surface !== 'none';
+        writeStorage({ [TAB_ACTIVE_KEY]: isActive });
+        dispatchToContent({
+          type: 'OPEN_SURFACE',
+          surface: message.surface,
+          vreId: message.vreId,
+        });
+        respond({ ok: true, active: isActive, surface: message.surface, tabId: TAB_ID });
+        break;
+      }
+      case 'UPDATE_BUGBOT_BADGE': {
+        respond({ ok: true });
+        break;
+      }
       case 'SET_STUDIO_MODE': {
         writeStorage({ [TAB_ACTIVE_KEY]: true });
         dispatchToContent({ type: 'EDITOR_STATE_CHANGED', active: true });
@@ -212,6 +227,16 @@ export function installChromeWebShim(): void {
           quickAction: message.quickAction,
           theme: message.theme,
         });
+        respond({ ok: true });
+        break;
+      }
+      case 'RESET_DISMISSED_BUGS': {
+        dispatchToContent({ type: 'RESET_DISMISSED_BUGS' });
+        respond({ ok: true });
+        break;
+      }
+      case 'CLEAR_SITE_OVERRIDES': {
+        dispatchToContent({ type: 'CLEAR_SITE_OVERRIDES' });
         respond({ ok: true });
         break;
       }

@@ -636,9 +636,9 @@ export function generateLocalProposals(
   ];
 }
 
-export const TASTE_STORAGE_PREFIX = 'morph_ai_taste_profile:';
+const TASTE_STORAGE_PREFIX = 'morph_ai_taste_profile:';
 
-export function getTasteStorageKey(origin?: string): string {
+function getTasteStorageKey(origin?: string): string {
   const safeOrigin = (origin || (typeof window !== 'undefined' ? window.location.origin : 'global')).replace(/\/+$/, '');
   return `${TASTE_STORAGE_PREFIX}${safeOrigin}`;
 }

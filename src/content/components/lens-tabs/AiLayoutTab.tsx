@@ -120,50 +120,53 @@ export const AiLayoutTab: React.FC<AiLayoutTabProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Compact AI Taste & Anti-Slop Bar */}
-      <div className="flex flex-col gap-2 rounded-xl border border-surface-border bg-surface-elevated p-3">
+      {/* Compact AI Taste & Anti-Slop Card */}
+      <div className="flex flex-col gap-2.5 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/60">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[11px]">
-            <GraduationCap className="h-3.5 w-3.5 text-indigo-400" />
-            <span className="font-semibold text-ink">AI Taste Profile</span>
+            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-primary-container/60 text-primary-on-container">
+              <GraduationCap className="h-3.5 w-3.5" />
+            </div>
+            <span className="font-semibold text-ink">Taste Profile</span>
             {slopIssues.length > 0 && (
-              <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400">
                 <AlertTriangle className="h-2.5 w-2.5" />
-                <span>{slopIssues.length} slop tell{slopIssues.length === 1 ? '' : 's'}</span>
+                <span>{slopIssues.length} tell{slopIssues.length === 1 ? '' : 's'}</span>
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleRemoveSlopLive}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
             >
               <Eraser className="h-3 w-3" />
-              <span>Remove AI Slop</span>
+              <span>Clean Slop</span>
             </button>
             <button
               type="button"
               onClick={() =>
                 onCopyText(buildTrainedAiInstruction(taste, slopIssues), 'Copied trained AI taste rules')
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[10.5px] font-medium text-ink-muted whitespace-nowrap hover:text-ink"
+              title="Copy Taste rules prompt"
+              className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink-muted whitespace-nowrap transition-colors hover:bg-surface-sc-highest hover:text-ink"
             >
               <Copy className="h-3 w-3" />
-              <span>Copy Rules</span>
+              <span>Rules</span>
             </button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TASTE_PRESETS.filter((p) => p.id !== 'custom').map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => handleSelectPreset(p.id)}
-              className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-medium whitespace-nowrap transition-colors ${
                 taste.preset === p.id
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-surface-input text-ink-muted hover:text-ink'
+                  ? 'bg-ink text-surface-elevated'
+                  : 'bg-surface-sc-high text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
               }`}
             >
               {p.label}
@@ -174,19 +177,19 @@ export const AiLayoutTab: React.FC<AiLayoutTabProps> = ({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-ink-muted">
-          Structural upgrades grounded in the active DOM. Test responsive frames, preview live, or copy CSS.
+          Structural upgrades grounded in the active DOM.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]"
+            className="inline-flex rounded-full bg-surface-sc-high p-0.5 text-[10px]"
             role="group"
             aria-label="Live viewport tester"
           >
             <button
               type="button"
               onClick={() => onSetViewportMode('full')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                viewportMode === 'full' ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                viewportMode === 'full' ? 'bg-ink text-surface-elevated' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Monitor className="h-3 w-3" />
@@ -195,22 +198,22 @@ export const AiLayoutTab: React.FC<AiLayoutTabProps> = ({
             <button
               type="button"
               onClick={() => onSetViewportMode('tablet')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                viewportMode === 'tablet' ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                viewportMode === 'tablet' ? 'bg-ink text-surface-elevated' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Tablet className="h-3 w-3" />
-              <span>768px</span>
+              <span>768</span>
             </button>
             <button
               type="button"
               onClick={() => onSetViewportMode('mobile')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-medium whitespace-nowrap ${
-                viewportMode === 'mobile' ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                viewportMode === 'mobile' ? 'bg-ink text-surface-elevated' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Smartphone className="h-3 w-3" />
-              <span>390px</span>
+              <span>390</span>
             </button>
           </div>
 
@@ -218,61 +221,69 @@ export const AiLayoutTab: React.FC<AiLayoutTabProps> = ({
             <button
               type="button"
               onClick={onClearPreview}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300 whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10.5px] font-medium text-amber-400 whitespace-nowrap hover:bg-amber-500/25"
             >
               <RotateCcw className="h-3 w-3" />
-              <span>Restore Original</span>
+              <span>Restore</span>
             </button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="space-y-2.5">
         {layoutConcepts.map((concept) => {
           const isPreviewing = activePreviewId === concept.id;
           return (
             <article
               key={concept.id}
-              className={`flex flex-col justify-between gap-3 rounded-xl border p-3 transition-colors ${
+              className={`flex flex-col gap-3 rounded-2xl p-3.5 transition-colors ring-1 ${
                 isPreviewing
-                  ? 'border-indigo-500 bg-indigo-500/10'
-                  : 'border-surface-border bg-surface-elevated'
+                  ? 'bg-primary-container/25 ring-primary/60'
+                  : 'bg-surface-sc-low ring-outline-variant/60 hover:ring-outline/50'
               }`}
             >
-              <div className="space-y-2.5">
-                <LayoutDiagramSvg kind={concept.diagramKind} />
-                <div>
-                  <h3 className="text-[12px] font-semibold">{concept.title}</h3>
-                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">{concept.rationale}</p>
+              <div className="flex items-start gap-3">
+                <div className="w-[104px] shrink-0">
+                  <LayoutDiagramSvg kind={concept.diagramKind} />
                 </div>
-                <ul className="space-y-1">
-                  {concept.keyImprovements.map((imp) => (
-                    <li key={imp} className="flex items-center gap-1.5 text-[10px] text-emerald-400">
-                      <Check className="h-3 w-3 shrink-0" />
-                      <span>{imp}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-[12px] font-semibold tracking-[-0.01em] text-ink">
+                    {concept.title}
+                  </h3>
+                  <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+                    {concept.rationale}
+                  </p>
+                </div>
               </div>
 
-              <div className="flex items-center gap-1.5 border-t border-surface-border pt-2.5">
+              <ul className="grid grid-cols-1 gap-1 sm:grid-cols-1">
+                {concept.keyImprovements.map((imp) => (
+                  <li key={imp} className="flex items-center gap-1.5 text-[10.5px] text-emerald-400">
+                    <Check className="h-3 w-3 shrink-0" />
+                    <span>{imp}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <div className="flex items-center gap-1.5 border-t border-outline-variant/50 pt-2.5">
                 <button
                   type="button"
                   onClick={() => (isPreviewing ? onClearPreview() : onPreviewLayout(concept))}
-                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold whitespace-nowrap transition ${
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     isPreviewing
                       ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                      : 'bg-indigo-600 text-white hover:bg-indigo-500'
+                      : 'bg-primary text-white hover:bg-primary-hover'
                   }`}
                 >
                   <Eye className="h-3.5 w-3.5 shrink-0" />
-                  <span>{isPreviewing ? 'Restore' : 'Preview Live'}</span>
+                  <span>{isPreviewing ? 'Restore Original' : 'Preview Live'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onCopyText(buildLayoutCssPatch(concept), `Copied "${concept.title}" CSS`)}
                   title="Copy layout CSS patch"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-surface-input text-indigo-300 hover:bg-surface-hover"
+                  aria-label={`Copy CSS for ${concept.title}`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-sc-high text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
                 >
                   <Code2 className="h-3.5 w-3.5" />
                 </button>
@@ -280,7 +291,8 @@ export const AiLayoutTab: React.FC<AiLayoutTabProps> = ({
                   type="button"
                   onClick={() => onCopyText(concept.codeIntent, `Copied "${concept.title}" prompt`)}
                   title="Copy layout AI prompt"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  aria-label={`Copy AI prompt for ${concept.title}`}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-sc-high text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
                 >
                   <Copy className="h-3.5 w-3.5" />
                 </button>

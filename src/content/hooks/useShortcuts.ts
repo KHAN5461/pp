@@ -7,6 +7,9 @@ interface UseShortcutsOptions {
   showCommandPalette: boolean;
   showExport: boolean;
   showTimeline: boolean;
+  showLayers?: boolean;
+  companionOpen?: boolean;
+  rightDrawerOpen?: boolean;
   hasContextMenu: boolean;
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
@@ -17,11 +20,17 @@ interface UseShortcutsOptions {
   onCloseContextMenu: () => void;
   onCloseExport: () => void;
   onCloseTimeline: () => void;
+  onCloseLayers?: () => void;
+  onCloseCompanion?: () => void;
+  onCloseRightDrawer?: () => void;
   onDeselect: () => void;
   onToggleExport: () => void;
   onToggleTimeline: () => void;
   onToggleLayers: () => void;
   onToggleWireframe: () => void;
+  onToggleCompanion?: () => void;
+  onToggleCommentPin?: () => void;
+  onPeekChange?: (peeking: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
   onDeleteSelected: () => void;
@@ -39,6 +48,9 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     showCommandPalette,
     showExport,
     showTimeline,
+    showLayers = false,
+    companionOpen = false,
+    rightDrawerOpen = false,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -49,11 +61,17 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onCloseContextMenu,
     onCloseExport,
     onCloseTimeline,
+    onCloseLayers,
+    onCloseCompanion,
+    onCloseRightDrawer,
     onDeselect,
     onToggleExport,
     onToggleTimeline,
     onToggleLayers,
     onToggleWireframe,
+    onToggleCompanion,
+    onToggleCommentPin,
+    onPeekChange,
     onUndo,
     onRedo,
     onDeleteSelected,
@@ -67,6 +85,12 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
   useEffect(() => {
     if (!active) return;
 
+    const isEventTyping = (e: KeyboardEvent) => {
+      const target = e.composedPath()[0] as HTMLElement | undefined;
+      const tag = target?.tagName?.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -74,10 +98,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         return;
       }
 
-      const target = e.composedPath()[0] as HTMLElement | undefined;
-      const tag = target?.tagName?.toLowerCase();
-      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable;
-      if (isTyping) return;
+      if (isEventTyping(e)) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
@@ -87,11 +108,25 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
 
       if (minimized) return;
 
+      // Hold Space for Peek Mode (fades all Morph chrome to opacity 0 while held)
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && onPeekChange) {
+        e.preventDefault();
+        if (!e.repeat) onPeekChange(true);
+        return;
+      }
+
+      // Strict layered Escape dismissal:
+      // Command Palette -> Context Menu -> Export -> Bottom Drawer -> Companion -> Right Drawer -> Deselect
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         if (showCommandPalette) onCloseCommandPalette();
         else if (hasContextMenu) onCloseContextMenu();
         else if (showExport) onCloseExport();
         else if (showTimeline) onCloseTimeline();
+        else if (showLayers && onCloseLayers) onCloseLayers();
+        else if (companionOpen && onCloseCompanion) onCloseCompanion();
+        else if (rightDrawerOpen && onCloseRightDrawer) onCloseRightDrawer();
         else onDeselect();
         return;
       }
@@ -141,12 +176,22 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '/' && onToggleCompanion) {
+          e.preventDefault();
+          onToggleCompanion();
+          return;
+        }
         if (e.shiftKey && e.key.toLowerCase() === 'd' && onToggleDevMode) {
           e.preventDefault();
           onToggleDevMode();
           return;
         }
         const lower = e.key.toLowerCase();
+        if (lower === 'c' && !e.shiftKey && onToggleCommentPin) {
+          e.preventDefault();
+          onToggleCommentPin();
+          return;
+        }
         if (lower === 'd' && !e.shiftKey && onToggleSketch) {
           e.preventDefault();
           onToggleSketch();
@@ -202,14 +247,33 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && onPeekChange) {
+        onPeekChange(false);
+      }
+    };
+
+    const onBlur = () => {
+      if (onPeekChange) onPeekChange(false);
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [
     active,
     minimized,
     showCommandPalette,
     showExport,
     showTimeline,
+    showLayers,
+    companionOpen,
+    rightDrawerOpen,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -220,16 +284,24 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onCloseContextMenu,
     onCloseExport,
     onCloseTimeline,
+    onCloseLayers,
+    onCloseCompanion,
+    onCloseRightDrawer,
     onDeselect,
     onToggleExport,
     onToggleTimeline,
     onToggleLayers,
     onToggleWireframe,
+    onToggleCompanion,
+    onToggleCommentPin,
+    onPeekChange,
     onUndo,
     onRedo,
     onDeleteSelected,
     onMoveOffset,
     onSetTool,
+    onToggleDevMode,
+    onToggleSketch,
     onToast,
   ]);
 }

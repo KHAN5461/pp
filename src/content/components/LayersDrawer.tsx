@@ -1,6 +1,7 @@
 import React from 'react';
-import { Diamond, Layers, MessageSquare, X } from 'lucide-react';
+import { Diamond, GitFork, Layers, MessageSquare, X } from 'lucide-react';
 import type { EditSession, FiberNodeInfo } from '../../types/editor';
+import { MorphEmptyState } from './ui/MorphEmptyState';
 
 interface LayersDrawerProps {
   selectedNode: FiberNodeInfo | null;
@@ -39,7 +40,12 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
             Active Hierarchy
           </div>
           {!selectedNode ? (
-            <p className="py-2 text-[10px] text-ink-subtle">Select an element to inspect its React tree.</p>
+            <MorphEmptyState
+              compact
+              icon={GitFork}
+              title="No element selected"
+              description="Click any component on the page to trace its React hierarchy."
+            />
           ) : (
             <div className="space-y-0.5">
               {selectedNode.hierarchy.map((node, idx) => {

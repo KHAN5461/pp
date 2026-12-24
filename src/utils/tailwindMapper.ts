@@ -396,7 +396,7 @@ export function mapCssToTailwind(property: string, value: string, snapToScale = 
   return `[${kebab}:${v.replace(/\s+/g, '_')}]`;
 }
 
-export function getBaselineValue(box: ComputedBox, property: string): string {
+function getBaselineValue(box: ComputedBox, property: string): string {
   switch (property) {
     case 'paddingTop': return box.padding.top;
     case 'paddingRight': return box.padding.right;

@@ -17,7 +17,6 @@ import {
 import {
   buildIdeOpenUrl,
   buildPrSummaryMarkdown,
-  getBrandBaselineStorageKey,
 } from '../ideLinks';
 import {
   LENS_PILLARS,
@@ -28,6 +27,7 @@ import {
   buildBrandBaseline,
   diffSnapshotAgainstBaseline,
   extractHostname,
+  getBrandBaselineStorageKey,
 } from '../tokenMemory';
 import {
   analyzeHeadingOutline,
@@ -52,7 +52,14 @@ import {
   resolvePopupStatus,
 } from '../../popup/popupState';
 import { computeScanDiff } from '../scanDiff';
-import type { ComputedBox, EditSession, PageSkeleton } from '../../types/editor';
+import {
+  buildBugFixAgentPrompt,
+  computeDesignBugScore,
+  detectComponentReuseInCode,
+  promoteFindingToTasteRule,
+  runDesignBugBot,
+} from '../designBugBot';
+import type { ComputedBox, DesignBugFinding, EditSession, PageSkeleton } from '../../types/editor';
 
 const mockBox: ComputedBox = {
   rect: { top: 0, left: 0, width: 320, height: 180, right: 320, bottom: 180 },
@@ -852,7 +859,7 @@ describe('playwrightExporter', () => {
 });
 
 describe('scanTiming', () => {
-  it('syncs progress percentage monotonically across the 2.0s scanner.lottie cycle', () => {
+  it('syncs progress percentage monotonically across the 2.0s scan sweep cycle', () => {
     expect(SCAN_DURATION_MS).toBe(2000);
     expect(SCAN_STAGES).toHaveLength(3);
     expect(getScanProgress(-100)).toBe(0);
@@ -1526,8 +1533,12 @@ describe('popupState state machine & classifiers', () => {
     expect(staleAction.label).toBe('Reload Tab to Attach');
     expect(staleAction.disabled).toBe(false);
 
+    const readyAction = getPrimaryActionMeta('ready', null, false);
+    expect(readyAction.label).toBe('Open Canvas');
+    expect(readyAction.disabled).toBe(false);
+
     const activeAction = getPrimaryActionMeta('active', null, true);
-    expect(activeAction.label).toBe('Re-scan Page');
+    expect(activeAction.label).toBe('Hide Morph');
     expect(activeAction.disabled).toBe(false);
 
     const blockedAction = getPrimaryActionMeta('restricted', null, false);
@@ -1625,6 +1636,151 @@ describe('computeScanDiff', () => {
     expect(unchanged?.chips).toEqual([
       expect.objectContaining({ id: 'unchanged', label: 'No score change', tone: 'neutral' }),
     ]);
+  });
+});
+
+describe('designBugBot', () => {
+  const sampleSnapshot: VisualScanSnapshot = {
+    url: 'http://localhost:3000/dashboard',
+    title: 'Dashboard',
+    viewport: { width: 1440, height: 900 },
+    h1BodyRatio: 2.2,
+    overflowCount: 1,
+    componentsCount: 6,
+    contrastPassCount: 4,
+    contrastTotalCount: 5,
+    palette: [
+      { hex: '#ff00aa', rgb: 'rgb(255, 0, 170)', role: 'accent', usageCount: 2 },
+      { hex: '#0f172a', rgb: 'rgb(15, 23, 42)', role: 'surface', usageCount: 5 },
+    ],
+    typography: [
+      { role: 'h1', fontFamily: '"Inter", sans-serif', fontSize: '36px', fontWeight: '700', lineHeight: '1.15' },
+      { role: 'small', fontFamily: '"Inter", sans-serif', fontSize: '10px', fontWeight: '400', lineHeight: '1.2' },
+    ],
+    spacingScale: ['8px', '16px'],
+    radiiScale: ['8px'],
+    assets: { svgCount: 1, imgCount: 0, fonts: ['Inter', 'Roboto', 'Lato', 'Georgia'] },
+    regions: [],
+    auditIssues: [
+      {
+        id: 'aud-1',
+        vreId: 'vre-10',
+        category: 'contrast',
+        severity: 'high',
+        title: 'Low contrast CTA text',
+        detail: '2.4:1 contrast ratio on primary button',
+        componentName: 'HeroButton',
+        sourceLocation: { fileName: 'src/HeroButton.tsx', lineNumber: 19 },
+        quickFix: { color: '#f8fafc' },
+      },
+    ],
+    scannedAt: 1000,
+  };
+
+  it('computes deterministic weighted scores excluding dismissed and fixed findings', () => {
+    const mk = (id: string, severity: DesignBugFinding['severity'], status: DesignBugFinding['status']): DesignBugFinding => ({
+      id,
+      category: 'contrast',
+      severity,
+      title: id,
+      detail: id,
+      status,
+    });
+    expect(computeDesignBugScore([])).toBe(100);
+    expect(computeDesignBugScore([mk('a', 'critical', 'open'), mk('b', 'warning', 'open'), mk('c', 'suggestion', 'open')])).toBe(
+      100 - 12 - 5 - 2
+    );
+    expect(computeDesignBugScore([mk('a', 'critical', 'dismissed'), mk('b', 'warning', 'fixed')])).toBe(100);
+    expect(computeDesignBugScore([mk('a', 'critical', 'previewing')])).toBe(88);
+    expect(computeDesignBugScore(Array.from({ length: 12 }, (_, i) => mk(`c-${i}`, 'critical', 'open')))).toBe(0);
+  });
+
+  it('aggregates issues, computes previousScore/delta, respects dismissedIds, and attaches Tailwind patches', () => {
+    const first = runDesignBugBot({
+      pageKey: 'http://localhost:3000/dashboard',
+      snapshot: sampleSnapshot,
+      overflows: [
+        { vreId: 'vre-22', componentName: 'GridWrap', overflowX: 18, rect: { top: 0, left: 0, width: 320, height: 100 } },
+      ],
+      runtimeErrors: [
+        { message: 'Hydration failed because the initial UI does not match', source: 'console.error', timestamp: 123 },
+      ],
+    });
+    expect(first.findings.some((f) => f.category === 'contrast')).toBe(true);
+    expect(first.findings.some((f) => f.category === 'layout-overflow')).toBe(true);
+    expect(first.findings.some((f) => f.category === 'typography')).toBe(true);
+    expect(first.findings.some((f) => f.category === 'runtime-error')).toBe(true);
+    const contrast = first.findings.find((f) => f.category === 'contrast');
+    expect(contrast?.sourceLocation).toEqual({ fileName: 'src/HeroButton.tsx', lineNumber: 19 });
+    expect(contrast?.suggestedTailwind?.add.length).toBeGreaterThan(0);
+
+    const dismissedId = contrast!.id;
+    const second = runDesignBugBot({
+      pageKey: 'http://localhost:3000/dashboard',
+      snapshot: sampleSnapshot,
+      overflows: [
+        { vreId: 'vre-22', componentName: 'GridWrap', overflowX: 18, rect: { top: 0, left: 0, width: 320, height: 100 } },
+      ],
+      runtimeErrors: [
+        { message: 'Hydration failed because the initial UI does not match', source: 'console.error', timestamp: 123 },
+      ],
+      previousReport: first,
+      dismissedIds: [dismissedId],
+    });
+    expect(second.previousScore).toBe(first.score);
+    expect(second.score).toBeGreaterThan(first.score);
+    expect(second.delta).toBe(second.score - first.score);
+    expect(second.findings.find((f) => f.id === dismissedId)?.status).toBe('dismissed');
+
+    const prompt = buildBugFixAgentPrompt(contrast!, 'http://localhost:3000/dashboard');
+    expect(prompt).toContain('src/HeroButton.tsx:19');
+    expect(prompt).toContain('Low contrast CTA text');
+  });
+
+  it('promotes a finding into Taste rules without duplicates and exports AGENTS.md / .cursorrules', () => {
+    const finding: DesignBugFinding = {
+      id: 'f-taste',
+      category: 'typography',
+      severity: 'warning',
+      title: 'Button text is 11px (minimum is 12px)',
+      detail: 'Measured 11px on <SaveBtn />',
+      suggestedTasteRule: 'Never use font sizes below 12px on buttons or inputs',
+      status: 'open',
+    };
+    const initialTaste = {
+      preset: TASTE_PRESETS[0].id,
+      antiSlopRules: [...DEFAULT_ANTI_SLOP_RULES],
+      customPrompt: '',
+    };
+    const res1 = promoteFindingToTasteRule(finding, initialTaste, { persist: false });
+    expect(res1.rule).toBe('Never use font sizes below 12px on buttons or inputs');
+    expect(res1.profile.antiSlopRules).toContain(res1.rule);
+    expect(res1.agentsMd).toContain(res1.rule);
+    expect(res1.cursorRules).toContain(res1.rule);
+
+    const res2 = promoteFindingToTasteRule(finding, res1.profile, { persist: false });
+    const occurrences = res2.profile.antiSlopRules.filter((r) => r === res1.rule).length;
+    expect(occurrences).toBe(1);
+  });
+
+  it('detects raw HTML primitives duplicating shared components pinned to exact line numbers', () => {
+    const snippet = [
+      'import React from "react";',
+      'export const Toolbar = () => (',
+      '  <div>',
+      '    <button className="px-3 py-1 bg-indigo-600 text-white">Save</button>',
+      '    <input className="border px-2" placeholder="Name" />',
+      '  </div>',
+      ');',
+    ].join('\n');
+    const hits = detectComponentReuseInCode(snippet, 'src/pages/Toolbar.tsx', ['Button', 'Input']);
+    expect(hits).toHaveLength(2);
+    expect(hits[0].category).toBe('component-reuse');
+    expect(hits[0].sourceLocation?.lineNumber).toBe(4);
+    expect(hits[1].sourceLocation?.lineNumber).toBe(5);
+
+    const selfHits = detectComponentReuseInCode(snippet, 'src/components/Button.tsx', ['Button']);
+    expect(selfHits.some((h) => h.title.includes('<button>'))).toBe(false);
   });
 });
 

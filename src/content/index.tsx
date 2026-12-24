@@ -2,14 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import type {
+  ActiveSurface,
   ComputedBox,
   ContentToPageMessage,
+  DesignBugFinding,
+  DesignBugReport,
   DesignToken,
   ExtensionMessage,
   FiberNodeInfo,
   KeyframeStop,
   PageToContentMessage,
   QuickActionKind,
+  RightDrawerSlot,
+  RuntimeErrorEntry,
   StudioMode,
   VisualAuditIssue,
   VisualScanSnapshot,
@@ -57,17 +62,42 @@ import {
   getScanProgress,
   getScanStageIndex,
 } from '../utils/scanTiming';
-import { MorphLensBar } from './components/MorphLensBar';
 import { VisualScanOverlay } from './components/VisualScanOverlay';
-import { LensCommandPalette } from './components/LensCommandPalette';
+import { BugPinsOverlay } from './components/BugPinsOverlay';
+import { CommandPalette } from './components/CommandPalette';
 import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
+import {
+  buildBugFixAgentPrompt,
+  clearDismissedBugIds,
+  loadDismissedBugIds,
+  normalizePageKey,
+  promoteFindingToTasteRule,
+  runDesignBugBot,
+  saveDismissedBugIds,
+} from '../utils/designBugBot';
+import { appendScoreHistory, toggleSurface } from '../utils/shellState';
+import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile, scanLiveDomSlop, type TastePresetId } from '../utils/antiSlop';
+import { extractHostname, loadDomainBaseline } from '../utils/tokenMemory';
+import { scanLayoutDebugFallback } from '../utils/studioBridge';
+import {
+  DEFAULT_MORPH_SETTINGS,
+  buildMcpEndpoints,
+  loadMorphSettings,
+  resolveEffectiveTheme,
+  saveMorphSettings,
+  subscribeMorphSettings,
+  type MorphSettings,
+} from '../utils/settingsStore';
 
 const StudioWorkspace = React.lazy(() =>
   import('./components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
 );
 const VisualIntelligenceModal = React.lazy(() =>
   import('./components/VisualIntelligenceModal').then((m) => ({ default: m.VisualIntelligenceModal }))
+);
+const DesignBugBotPanel = React.lazy(() =>
+  import('./components/DesignBugBotPanel').then((m) => ({ default: m.DesignBugBotPanel }))
 );
 
 const HOST_ID = 'visual-react-editor-root';
@@ -362,14 +392,22 @@ class StudioErrorBoundary extends React.Component<
 }
 
 const EditorApp: React.FC = () => {
-  const [active, setActive] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    try {
-      return localStorage.getItem('morph_studio_theme') === 'light' ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  const [activeSurface, setActiveSurface] = useState<ActiveSurface>('none');
+  const activeSurfaceRef = useRef<ActiveSurface>('none');
+  activeSurfaceRef.current = activeSurface;
+  const active = activeSurface !== 'none';
+  const setActive = useCallback((next: boolean) => {
+    setActiveSurface((cur) => {
+      if (next) return cur === 'none' ? 'studio' : cur;
+      return 'none';
+    });
+  }, []);
+  const [morphSettings, setMorphSettings] = useState<MorphSettings>(DEFAULT_MORPH_SETTINGS);
+  const morphSettingsRef = useRef<MorphSettings>(DEFAULT_MORPH_SETTINGS);
+  morphSettingsRef.current = morphSettings;
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    resolveEffectiveTheme(DEFAULT_MORPH_SETTINGS.theme)
+  );
 
   const [snapshot, setSnapshot] = useState<VisualScanSnapshot | null>(null);
   const [deepScanReport, setDeepScanReport] = useState<DeepScanReport | null>(null);
@@ -393,7 +431,31 @@ const EditorApp: React.FC = () => {
   const activeActionRef = useRef<QuickActionKind>('design-md');
   activeActionRef.current = activeAction;
 
-  const [spotlightOpen, setSpotlightOpen] = useState(false);
+  // Unified authoritative shell drawer state: strictly max 1 right drawer open at a time
+  const [rightDrawer, setRightDrawer] = useState<RightDrawerSlot>('none');
+  const rightDrawerRef = useRef<RightDrawerSlot>('none');
+  rightDrawerRef.current = rightDrawer;
+  const [peekMode, setPeekMode] = useState(false);
+
+  const spotlightOpen = rightDrawer === 'system';
+  const bugBotOpen = rightDrawer === 'bugbot';
+
+  const setSpotlightOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setRightDrawer((cur) => {
+      const open = typeof next === 'function' ? next(cur === 'system') : next;
+      if (open) return 'system';
+      return cur === 'system' ? 'none' : cur;
+    });
+  }, []);
+
+  const setBugBotOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    setRightDrawer((cur) => {
+      const open = typeof next === 'function' ? next(cur === 'bugbot') : next;
+      if (open) return 'bugbot';
+      return cur === 'bugbot' ? 'none' : cur;
+    });
+  }, []);
+
   const [showLensPalette, setShowLensPalette] = useState(false);
   const [pickMode, setPickMode] = useState(false);
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
@@ -414,8 +476,9 @@ const EditorApp: React.FC = () => {
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
   const [showTabOrder, setShowTabOrder] = useState(false);
   const [compareOriginal, setCompareOriginal] = useState(false);
-  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('lens');
-  const workspaceModeRef = useRef<'lens' | 'studio'>('lens');
+  // Default to Calm Canvas (unified 3-zone workspace)
+  const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
+  const workspaceModeRef = useRef<'lens' | 'studio'>('studio');
   workspaceModeRef.current = workspaceMode;
   const [hoverTarget, setHoverTarget] = useState<HoverHighlightTarget | null>(null);
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
@@ -434,11 +497,386 @@ const EditorApp: React.FC = () => {
   const textOriginalsRef = useRef<Map<string, string>>(new Map());
   const lastFallbackHoverElRef = useRef<HTMLElement | null>(null);
 
+  // Design Bug Bot state
+  const currentPageKey = typeof window !== 'undefined' ? normalizePageKey(window.location.href) : 'default';
+  const [bugBotRunning, setBugBotRunning] = useState(false);
+  const [bugBotReport, setBugBotReport] = useState<DesignBugReport | null>(null);
+  const bugBotReportRef = useRef<DesignBugReport | null>(null);
+  bugBotReportRef.current = bugBotReport;
+  const [previewingBugIds, setPreviewingBugIds] = useState<string[]>([]);
+  const previewingBugIdsRef = useRef<string[]>([]);
+  previewingBugIdsRef.current = previewingBugIds;
+  const [dismissedBugIds, setDismissedBugIds] = useState<string[]>(() => loadDismissedBugIds(currentPageKey));
+  const dismissedBugIdsRef = useRef<string[]>(dismissedBugIds);
+  dismissedBugIdsRef.current = dismissedBugIds;
+  const [autoCheckHmr, setAutoCheckHmr] = useState<boolean>(DEFAULT_MORPH_SETTINGS.bugBotAutoHmr);
+  const autoCheckHmrRef = useRef(autoCheckHmr);
+  autoCheckHmrRef.current = autoCheckHmr;
+  const [lastHmrAt, setLastHmrAt] = useState<number | null>(null);
+  const [bugBotMinimized, setBugBotMinimized] = useState(false);
+  const [bugBotScoreHistory, setBugBotScoreHistory] = useState<number[]>([]);
+  const [focusedBugId, setFocusedBugId] = useState<string | null>(null);
+  const bugBotRuntimeErrorsRef = useRef<RuntimeErrorEntry[]>([]);
+  const [mcpLive, setMcpLive] = useState(false);
+  const fallbackBugPreviewBackupRef = useRef<
+    Map<string, Array<{ prop: string; value: string; priority: string }>>
+  >(new Map());
+
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
   }, []);
+
+  const executeDesignBugBot = useCallback(
+    (
+      overrideSnapshot?: VisualScanSnapshot | null,
+      opts?: { isHmr?: boolean; dismissedOverride?: string[]; previewingOverride?: string[] }
+    ): DesignBugReport => {
+      setBugBotRunning(true);
+      const snap =
+        overrideSnapshot ??
+        snapshotRef.current ??
+        runUniversalVisualScan({
+          getOrAssignVreId: assignFallbackVreId,
+          getFiberComponent: (el) => ({
+            reactName: inferSemanticComponentName(el),
+            isComponentRoot: false,
+          }),
+        });
+      if (!snapshotRef.current) {
+        setSnapshot(snap);
+      }
+      const deep = collectDeepScanReport(document, window);
+      const tasteProfile = loadTasteProfile(typeof window !== 'undefined' ? window.location.origin : undefined);
+      const preferredPreset = morphSettingsRef.current.tastePresetId as TastePresetId;
+      const effectiveTaste =
+        preferredPreset && TASTE_PRESETS.some((p) => p.id === preferredPreset)
+          ? { ...tasteProfile, preset: preferredPreset }
+          : tasteProfile;
+      const slopIssues = scanLiveDomSlop(document, effectiveTaste);
+      const domainBaseline = loadDomainBaseline(extractHostname(snap.url || window.location.href));
+      const { overflows } = scanLayoutDebugFallback(assignFallbackVreId);
+      const report = runDesignBugBot({
+        pageKey: normalizePageKey(snap.url || window.location.href),
+        snapshot: snap,
+        deepScan: deep,
+        domainBaseline,
+        slopIssues,
+        tasteProfile: effectiveTaste,
+        runtimeErrors: bugBotRuntimeErrorsRef.current,
+        overflows,
+        previousReport: bugBotReportRef.current,
+        dismissedIds: opts?.dismissedOverride ?? dismissedBugIdsRef.current,
+        previewingIds: opts?.previewingOverride ?? previewingBugIdsRef.current,
+      });
+      setBugBotReport(report);
+      bugBotReportRef.current = report;
+      setBugBotScoreHistory((prev) => appendScoreHistory(prev, report.score, 6));
+      const openFindings = report.findings.filter((f) => f.status !== 'dismissed');
+      const openCount = openFindings.length;
+      const criticalCount = openFindings.filter((f) => f.severity === 'critical').length;
+      safeSendMessage({
+        type: 'UPDATE_BUGBOT_BADGE',
+        openCount,
+        criticalCount,
+        score: report.score,
+      });
+      try {
+        chrome.storage?.local?.get('morph_last_scan', (existing) => {
+          const prev =
+            existing?.morph_last_scan && typeof existing.morph_last_scan === 'object'
+              ? (existing.morph_last_scan as Record<string, unknown>)
+              : {
+                  url: snap.url,
+                  title: snap.title,
+                  componentsCount: snap.componentsCount,
+                  colorCount: snap.palette.length,
+                  contrastPassCount: snap.contrastPassCount,
+                  contrastTotalCount: snap.contrastTotalCount,
+                  h1BodyRatio: snap.h1BodyRatio,
+                  auditCount: snap.auditIssues.length,
+                  paletteHexes: snap.palette.slice(0, 6).map((p) => p.hex),
+                  scannedAt: snap.scannedAt,
+                };
+          void chrome.storage?.local?.set({
+            morph_last_scan: {
+              ...prev,
+              bugBotScore: report.score,
+              bugBotOpenCount: openCount,
+            },
+          });
+        });
+      } catch {
+        // Ignore storage errors
+      }
+      if (opts?.isHmr) {
+        setLastHmrAt(Date.now());
+      }
+      setBugBotRunning(false);
+      return report;
+    },
+    []
+  );
+
+  // Check MCP server reachability when Bug Bot surface or drawer opens
+  const isBugBotVisible = activeSurface === 'bugbot' || bugBotOpen;
+  useEffect(() => {
+    if (!isBugBotVisible) return;
+    if (typeof chrome !== 'undefined' && chrome.runtime?.id === 'morph-web-studio') {
+      setMcpLive(false);
+      return;
+    }
+    let cancelled = false;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 900);
+    const { healthUrl } = buildMcpEndpoints(morphSettings.mcpPort);
+    fetch(healthUrl, { method: 'GET', signal: ctrl.signal })
+      .then((res) => {
+        if (!cancelled) setMcpLive(res.ok);
+      })
+      .catch(() => {
+        if (!cancelled) setMcpLive(false);
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [isBugBotVisible, morphSettings.mcpPort]);
+
+  const applyFallbackBugPreview = useCallback(
+    (vreId: string, fixedCss: Record<string, string>, enabled: boolean) => {
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (!el) return;
+      const toKebab = (p: string) => (p.startsWith('--') ? p : p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`));
+      if (!enabled) {
+        const backup = fallbackBugPreviewBackupRef.current.get(vreId);
+        if (backup) {
+          for (const item of backup) {
+            if (item.value) el.style.setProperty(item.prop, item.value, item.priority);
+            else el.style.removeProperty(item.prop);
+          }
+          fallbackBugPreviewBackupRef.current.delete(vreId);
+        }
+        return;
+      }
+      if (!fallbackBugPreviewBackupRef.current.has(vreId)) {
+        const keys = [...Object.keys(fixedCss).map(toKebab), 'outline', 'outline-offset'];
+        fallbackBugPreviewBackupRef.current.set(
+          vreId,
+          keys.map((prop) => ({
+            prop,
+            value: el.style.getPropertyValue(prop),
+            priority: el.style.getPropertyPriority(prop),
+          }))
+        );
+      }
+      for (const [rawProp, val] of Object.entries(fixedCss)) {
+        if (val?.trim()) el.style.setProperty(toKebab(rawProp), val, 'important');
+      }
+      el.style.setProperty('outline', '2px dashed #10b981', 'important');
+      el.style.setProperty('outline-offset', '2px', 'important');
+    },
+    []
+  );
+
+  const handleToggleBugPreview = useCallback(
+    (finding: DesignBugFinding) => {
+      if (!finding.vreId || !finding.fixedCss) return;
+      const isActive = previewingBugIdsRef.current.includes(finding.id);
+      const nextEnabled = !isActive;
+      if (bridgeConnectedRef.current) {
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'PREVIEW_BUG_FIX',
+          vreId: finding.vreId,
+          fixedCss: finding.fixedCss,
+          enabled: nextEnabled,
+        });
+      } else {
+        applyFallbackBugPreview(finding.vreId, finding.fixedCss, nextEnabled);
+      }
+      const nextIds = nextEnabled
+        ? Array.from(new Set([...previewingBugIdsRef.current, finding.id]))
+        : previewingBugIdsRef.current.filter((id) => id !== finding.id);
+      setPreviewingBugIds(nextIds);
+      previewingBugIdsRef.current = nextIds;
+      setBugBotReport((prev) =>
+        prev
+          ? {
+              ...prev,
+              findings: prev.findings.map((f) =>
+                f.id === finding.id
+                  ? { ...f, status: f.status === 'dismissed' ? 'dismissed' : nextEnabled ? 'previewing' : 'open' }
+                  : f
+              ),
+            }
+          : prev
+      );
+      showToast(nextEnabled ? 'Previewing Fixed live styles' : 'Restored Current styles');
+    },
+    [applyFallbackBugPreview, showToast]
+  );
+
+  const handleToggleBugDismiss = useCallback(
+    (finding: DesignBugFinding) => {
+      const pageKey = normalizePageKey(window.location.href);
+      const isDismissed = dismissedBugIdsRef.current.includes(finding.id);
+      const nextDismissed = isDismissed
+        ? dismissedBugIdsRef.current.filter((id) => id !== finding.id)
+        : Array.from(new Set([...dismissedBugIdsRef.current, finding.id]));
+      setDismissedBugIds(nextDismissed);
+      dismissedBugIdsRef.current = nextDismissed;
+      saveDismissedBugIds(pageKey, nextDismissed);
+      if (!isDismissed && previewingBugIdsRef.current.includes(finding.id) && finding.vreId && finding.fixedCss) {
+        handleToggleBugPreview(finding);
+      }
+      executeDesignBugBot(snapshotRef.current, { dismissedOverride: nextDismissed });
+      showToast(isDismissed ? 'Restored finding to QA score' : 'Dismissed exception');
+    },
+    [executeDesignBugBot, handleToggleBugPreview, showToast]
+  );
+
+  const handleSaveBugToTaste = useCallback(
+    (finding: DesignBugFinding) => {
+      const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
+      const taste = loadTasteProfile(origin);
+      const result = promoteFindingToTasteRule(finding, taste, { origin, persist: true });
+      try {
+        navigator.clipboard?.writeText(result.agentsMd).catch(() => {});
+      } catch {
+        // Ignore clipboard errors
+      }
+      showToast(`Saved rule to Taste & copied AGENTS.md`);
+    },
+    [showToast]
+  );
+
+  const handleApplyBugToCode = useCallback(
+    async (finding: DesignBugFinding) => {
+      const promptText = buildBugFixAgentPrompt(finding, window.location.href);
+      const canMcpPatch =
+        mcpLive &&
+        finding.sourceLocation?.fileName &&
+        finding.suggestedTailwind &&
+        (finding.suggestedTailwind.add.length > 0 || finding.suggestedTailwind.remove.length > 0);
+      if (canMcpPatch) {
+        try {
+          const settings = morphSettingsRef.current;
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (settings.mcpToken.trim()) headers['X-Morph-Token'] = settings.mcpToken.trim();
+          const { mcpCallUrl } = buildMcpEndpoints(settings.mcpPort);
+          const res = await fetch(mcpCallUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              name: 'apply_simple_patch',
+              arguments: {
+                filePath: finding.sourceLocation!.fileName,
+                lineNumber: finding.sourceLocation!.lineNumber,
+                addTailwindClasses: finding.suggestedTailwind!.add,
+                removeTailwindClasses: finding.suggestedTailwind!.remove,
+              },
+            }),
+          });
+          if (res.ok) {
+            showToast('Applied Tailwind fix via MCP');
+            return;
+          }
+        } catch {
+          // Fall through to prompt copy
+        }
+      }
+      navigator.clipboard
+        ?.writeText(promptText)
+        .then(() => showToast('Copied agent fix prompt'))
+        .catch(() => showToast('Clipboard unavailable'));
+    },
+    [mcpLive, showToast]
+  );
+
+  const handleToggleAutoHmr = useCallback(() => {
+    setAutoCheckHmr((prev) => {
+      const next = !prev;
+      autoCheckHmrRef.current = next;
+      void saveMorphSettings({ bugBotAutoHmr: next });
+      showToast(next ? 'Auto-check on HMR enabled' : 'Auto-check on HMR paused');
+      return next;
+    });
+  }, [showToast]);
+
+  const handlePreviewAllSafeFixes = useCallback(() => {
+    const report = bugBotReportRef.current;
+    if (!report) return;
+    const safeFindings = report.findings.filter(
+      (f) => f.status !== 'dismissed' && f.vreId && f.fixedCss && Object.keys(f.fixedCss).length > 0
+    );
+    if (safeFindings.length === 0) return;
+
+    const currentSet = new Set(previewingBugIdsRef.current);
+    const shouldEnable = !safeFindings.every((f) => currentSet.has(f.id));
+
+    for (const f of safeFindings) {
+      if (!f.vreId || !f.fixedCss) continue;
+      if (bridgeConnectedRef.current) {
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'PREVIEW_BUG_FIX',
+          vreId: f.vreId,
+          fixedCss: f.fixedCss,
+          enabled: shouldEnable,
+        });
+      } else {
+        applyFallbackBugPreview(f.vreId, f.fixedCss, shouldEnable);
+      }
+      if (shouldEnable) currentSet.add(f.id);
+      else currentSet.delete(f.id);
+    }
+
+    const nextIds = Array.from(currentSet);
+    setPreviewingBugIds(nextIds);
+    previewingBugIdsRef.current = nextIds;
+    setBugBotReport((prev) =>
+      prev
+        ? {
+            ...prev,
+            findings: prev.findings.map((f) => {
+              if (f.status === 'dismissed') return f;
+              if (!safeFindings.some((sf) => sf.id === f.id)) return f;
+              return { ...f, status: shouldEnable ? 'previewing' : 'open' };
+            }),
+          }
+        : prev
+    );
+    showToast(
+      shouldEnable
+        ? `Previewing ${safeFindings.length} safe fix${safeFindings.length === 1 ? '' : 'es'}`
+        : 'Restored all Current styles'
+    );
+  }, [applyFallbackBugPreview, showToast]);
+
+  const handleToggleBugBot = useCallback(() => {
+    setActiveSurface((prev) => {
+      const next = toggleSurface(prev, 'bugbot');
+      if (next === 'bugbot') {
+        setBugBotMinimized(false);
+        setPostScanHighlights(false);
+        setPickMode(false);
+        setRightDrawer('none');
+        if (!bugBotReportRef.current) {
+          window.setTimeout(() => {
+            executeDesignBugBot(snapshotRef.current);
+          }, 0);
+        }
+        if (bridgeConnectedRef.current) {
+          postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
+        }
+      }
+      return next;
+    });
+  }, [executeDesignBugBot]);
 
   const persistScanSummary = useCallback((snap: VisualScanSnapshot) => {
     const deep = collectDeepScanReport(document, window);
@@ -466,6 +904,47 @@ const EditorApp: React.FC = () => {
     return { deep, score };
   }, []);
 
+  const ensureSnapshotForSystem = useCallback((): VisualScanSnapshot => {
+    if (snapshotRef.current) return snapshotRef.current;
+    const snap = runUniversalVisualScan({
+      getOrAssignVreId: assignFallbackVreId,
+      getFiberComponent: (el) => ({
+        reactName: inferSemanticComponentName(el),
+        isComponentRoot: false,
+      }),
+    });
+    const { deep, score } = persistScanSummary(snap);
+    setSnapshot(snap);
+    setDeepScanReport(deep);
+    setScanScore(score);
+    executeDesignBugBot(snap);
+    return snap;
+  }, [executeDesignBugBot, persistScanSummary]);
+
+  const handleToggleSystemDrawer = useCallback(() => {
+    setRightDrawer((prev) => {
+      if (prev === 'system') {
+        setHoverTarget(null);
+        return 'none';
+      }
+      ensureSnapshotForSystem();
+      setPostScanHighlights(false);
+      setPickMode(false);
+      return 'system';
+    });
+  }, [ensureSnapshotForSystem]);
+
+  const handleOpenSystemTab = useCallback(
+    (action: QuickActionKind) => {
+      ensureSnapshotForSystem();
+      setActiveAction(action);
+      setPostScanHighlights(false);
+      setPickMode(false);
+      setRightDrawer('system');
+    },
+    [ensureSnapshotForSystem]
+  );
+
   const syncScanToBackend = useCallback(
     async (snap: VisualScanSnapshot, deep: DeepScanReport, score: number) => {
       setDeepScanReport(deep);
@@ -480,16 +959,13 @@ const EditorApp: React.FC = () => {
 
       let statusMsg = `Local scan · Score ${score}/100`;
       try {
+        const settings = morphSettingsRef.current;
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        try {
-          const savedToken = localStorage.getItem('morph_mcp_token');
-          if (savedToken) headers['X-Morph-Token'] = savedToken;
-        } catch {
-          // Ignore storage error
-        }
+        if (settings.mcpToken.trim()) headers['X-Morph-Token'] = settings.mcpToken.trim();
+        const { scanUrl } = buildMcpEndpoints(settings.mcpPort);
         const controller = new AbortController();
         const timer = window.setTimeout(() => controller.abort(), 900);
-        const res = await fetch('http://127.0.0.1:4567/api/scan', {
+        const res = await fetch(scanUrl, {
           method: 'POST',
           headers,
           signal: controller.signal,
@@ -548,24 +1024,53 @@ const EditorApp: React.FC = () => {
     };
   }, [clearScanTimers]);
 
-  // Hydrate theme preference from chrome.storage.local when available so extension & web stay aligned
+  // Hydrate and live-sync centralized MorphSettings across Popup and all tabs
   useEffect(() => {
-    try {
-      chrome.storage?.local?.get('morph_studio_theme', (data) => {
-        if (chrome.runtime?.lastError) return;
-        const stored = data?.morph_studio_theme;
-        if (stored === 'light' || stored === 'dark') {
-          setTheme(stored);
-          try {
-            localStorage.setItem('morph_studio_theme', stored);
-          } catch {
-            // Ignore localStorage error
-          }
+    let mounted = true;
+    const applySettings = (next: MorphSettings, prev?: MorphSettings) => {
+      setMorphSettings(next);
+      morphSettingsRef.current = next;
+      setTheme(resolveEffectiveTheme(next.theme));
+      setAutoCheckHmr(next.bugBotAutoHmr);
+      autoCheckHmrRef.current = next.bugBotAutoHmr;
+
+      if (prev && prev.tastePresetId !== next.tastePresetId && typeof window !== 'undefined') {
+        const origin = window.location.origin;
+        const curTaste = loadTasteProfile(origin);
+        const presetMeta = TASTE_PRESETS.find((p) => p.id === next.tastePresetId);
+        if (presetMeta) {
+          saveTasteProfile(
+            {
+              ...curTaste,
+              preset: presetMeta.id,
+              antiSlopRules: presetMeta.suggestedRules.length > 0 ? presetMeta.suggestedRules : curTaste.antiSlopRules,
+            },
+            origin
+          );
         }
-      });
-    } catch {
-      // Ignore storage error
-    }
+      }
+    };
+
+    void loadMorphSettings().then((s) => {
+      if (mounted) applySettings(s);
+    });
+    const unsub = subscribeMorphSettings((next, prev) => {
+      if (mounted) applySettings(next, prev);
+    });
+
+    const mq = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null;
+    const onSchemeChange = () => {
+      if (mounted && morphSettingsRef.current.theme === 'system') {
+        setTheme(resolveEffectiveTheme('system'));
+      }
+    };
+    mq?.addEventListener?.('change', onSchemeChange);
+
+    return () => {
+      mounted = false;
+      unsub();
+      mq?.removeEventListener?.('change', onSchemeChange);
+    };
   }, []);
 
   const finishScanSequence = useCallback(
@@ -613,6 +1118,7 @@ const EditorApp: React.FC = () => {
       setSnapshot(snap);
       setDeepScanReport(deep);
       setScanScore(score);
+      executeDesignBugBot(snap);
       clearScanTimers();
 
       const prefersReduced =
@@ -747,6 +1253,7 @@ const EditorApp: React.FC = () => {
         return;
       }
 
+      setBugBotOpen(false);
       setPickMode(false);
       setSpotlightOpen(true);
     },
@@ -1008,8 +1515,59 @@ const EditorApp: React.FC = () => {
         });
         return;
       }
+      if (msg.type === 'OPEN_SURFACE') {
+        const nextSurface = msg.surface;
+        clearScanTimers();
+        setScanning(false);
+        setPickMode(false);
+        setPostScanHighlights(false);
+        setShowLensPalette(false);
+        setMotionPlaybackBanner(false);
+        setHoverTarget(null);
+        setFocusedBugId(null);
+
+        if (nextSurface === 'none') {
+          setRightDrawer('none');
+          setViewportMode('full');
+          setActiveSurface('none');
+          return;
+        }
+        if (nextSurface === 'bugbot') {
+          setRightDrawer('none');
+          setBugBotMinimized(false);
+          setActiveSurface('bugbot');
+          if (bridgeConnectedRef.current) {
+            postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
+          }
+          window.setTimeout(() => executeDesignBugBot(snapshotRef.current), 0);
+          showToast('Design Bug Bot ready · Alt+B');
+          return;
+        }
+        if (nextSurface === 'lens') {
+          ensureSnapshotForSystem();
+          setActiveAction('design-md');
+          setRightDrawer('system');
+          setActiveSurface('lens');
+          return;
+        }
+        // 'studio'
+        setWorkspaceMode('studio');
+        setRightDrawer('none');
+        setActiveSurface('studio');
+        if (msg.vreId) {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setGrabbedNode(inspectElementFallback(el));
+          }
+          if (bridgeConnectedRef.current) {
+            postToBridge({ source: 'morph-content-script', type: 'SCROLL_TO_VRE_ID', vreId: msg.vreId });
+            postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId: msg.vreId });
+          }
+        }
+        return;
+      }
       if (msg.type === 'EDITOR_STATE_CHANGED') {
-        setActive(msg.active);
         if (!msg.active) {
           clearScanTimers();
           setScanning(false);
@@ -1019,7 +1577,49 @@ const EditorApp: React.FC = () => {
           setShowLensPalette(false);
           setMotionPlaybackBanner(false);
           setViewportMode('full');
+          setActiveSurface('none');
+        } else if (activeSurfaceRef.current === 'none') {
+          const prefDrawer = morphSettingsRef.current.defaultOpenDrawer;
+          if (prefDrawer === 'bugbot') {
+            setBugBotMinimized(false);
+            setRightDrawer('none');
+            setActiveSurface('bugbot');
+            window.setTimeout(() => executeDesignBugBot(snapshotRef.current), 0);
+          } else if (prefDrawer === 'system') {
+            ensureSnapshotForSystem();
+            setRightDrawer('system');
+            setActiveSurface('lens');
+          } else {
+            setRightDrawer('none');
+            setActiveSurface('studio');
+          }
         }
+      } else if (msg.type === 'RESET_DISMISSED_BUGS') {
+        clearDismissedBugIds(currentPageKey);
+        setDismissedBugIds([]);
+        dismissedBugIdsRef.current = [];
+        executeDesignBugBot(snapshotRef.current, { dismissedOverride: [] });
+        showToast('Reset dismissed findings for this page');
+      } else if (msg.type === 'CLEAR_SITE_OVERRIDES') {
+        try {
+          localStorage.removeItem(getRouteStorageKey());
+          chrome.storage?.local?.remove(getRouteStorageKey());
+        } catch {
+          // Ignore storage errors
+        }
+        setPreviewOverrides([]);
+        setActivePreviewId(null);
+        setActivePreviewTitle(null);
+        setActiveThemeRemixId(null);
+        setActiveVisionFilterId('none');
+        setViewportMode('full');
+        setAppliedFixIds([]);
+        setCompareOriginal(false);
+        postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
+        document.getElementById(OVERRIDE_STYLE_ID)?.remove();
+        document.getElementById(GLOBAL_PREVIEW_STYLE_ID)?.remove();
+        document.getElementById(VIEWPORT_STYLE_ID)?.remove();
+        showToast('Cleared site overrides');
       } else if (msg.type === 'ROUTE_CHANGED') {
         previousMetricsRef.current = null;
         setScanDiff(null);
@@ -1040,16 +1640,19 @@ const EditorApp: React.FC = () => {
         setPickMode(false);
       } else if (msg.type === 'RUN_QUICK_ACTION') {
         if (msg.theme) setTheme(msg.theme);
-        setWorkspaceMode('lens');
-        if (!snapshotRef.current) {
-          startVisualScan(msg.quickAction);
-        } else if (msg.quickAction === 'grab-component') {
+        setWorkspaceMode('studio');
+        if (msg.quickAction === 'grab-component') {
+          clearScanTimers();
+          setScanning(false);
           setActive(true);
-          setActiveAction('grab-component');
-          setSpotlightOpen(false);
-          setPickMode(true);
+          setRightDrawer('none');
+          setPickMode(false);
+          showToast('Calm Canvas ready — click any element');
         } else {
-          startVisualScan(msg.quickAction);
+          setActiveAction(msg.quickAction);
+          ensureSnapshotForSystem();
+          setActive(true);
+          setRightDrawer('system');
         }
       } else if (msg.type === 'SET_STUDIO_MODE') {
         if (msg.theme) setTheme(msg.theme);
@@ -1074,9 +1677,20 @@ const EditorApp: React.FC = () => {
         if (msg.action === 'theme') {
           return;
         }
-        if (msg.action === 'design-md' || msg.action === 'audit') {
-          setWorkspaceMode('lens');
-          startVisualScan(msg.action === 'audit' ? 'page-audit' : 'design-md');
+        if (msg.action === 'bugbot') {
+          setPostScanHighlights(false);
+          setPickMode(false);
+          setRightDrawer('none');
+          setBugBotMinimized(false);
+          setActiveSurface('bugbot');
+          window.setTimeout(() => executeDesignBugBot(snapshotRef.current), 0);
+          return;
+        }
+        if (msg.action === 'system' || msg.action === 'design-md' || msg.action === 'audit') {
+          setActiveAction(msg.action === 'audit' ? 'page-audit' : 'design-md');
+          ensureSnapshotForSystem();
+          setRightDrawer('system');
+          setActiveSurface('lens');
           return;
         }
         // Open full Editor Studio workspace
@@ -1084,7 +1698,7 @@ const EditorApp: React.FC = () => {
         setScanning(false);
         setPickMode(false);
         setSpotlightOpen(false);
-        setActive(true);
+        setActiveSurface('studio');
         setStudioInitialMode(msg.mode || 'design');
         setWorkspaceMode('studio');
         if (msg.action === 'export') {
@@ -1156,12 +1770,30 @@ const EditorApp: React.FC = () => {
             showToast('No inline SVG or image found inside component');
           }
           break;
+        case 'RUNTIME_ERRORS':
+          bugBotRuntimeErrorsRef.current = msg.errors;
+          break;
+        case 'HMR_SETTLED':
+          // Passive Post-HMR QA runs even when no overlay surface is mounted
+          if (autoCheckHmrRef.current) {
+            postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
+            const nextReport = executeDesignBugBot(null, { isHmr: true });
+            if (
+              activeSurfaceRef.current !== 'none' &&
+              typeof nextReport.delta === 'number' &&
+              nextReport.delta !== 0
+            ) {
+              const sign = nextReport.delta > 0 ? `+${nextReport.delta}` : `${nextReport.delta}`;
+              showToast(`HMR settled · Bug Bot ${nextReport.score} (${sign})`);
+            }
+          }
+          break;
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, completeRealScan, pickMode, showToast]);
+  }, [active, completeRealScan, executeDesignBugBot, pickMode, showToast]);
 
   const handleUndo = useCallback(() => {
     setOverrideStack((prev) => {
@@ -1215,10 +1847,40 @@ const EditorApp: React.FC = () => {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        const next = toggleSurface(activeSurfaceRef.current, 'bugbot');
+        clearScanTimers();
+        setScanning(false);
+        setPickMode(false);
+        setPostScanHighlights(false);
+        setShowLensPalette(false);
+        setRightDrawer('none');
+        setActiveSurface(next);
+        if (next === 'bugbot') {
+          setBugBotMinimized(false);
+          if (bridgeConnectedRef.current) {
+            postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
+          }
+          window.setTimeout(() => executeDesignBugBot(snapshotRef.current), 0);
+          safeSendMessage({ type: 'OPEN_SURFACE', surface: 'bugbot' });
+        } else {
+          safeSendMessage({ type: 'OPEN_SURFACE', surface: 'none' });
+        }
+        return;
+      }
       if (e.altKey && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
-        if (!active) {
-          startVisualScan(activeActionRef.current);
+        if (activeSurfaceRef.current !== 'studio') {
+          clearScanTimers();
+          setScanning(false);
+          setPickMode(false);
+          setPostScanHighlights(false);
+          setShowLensPalette(false);
+          setRightDrawer('none');
+          setWorkspaceMode('studio');
+          setActiveSurface('studio');
+          safeSendMessage({ type: 'OPEN_SURFACE', surface: 'studio' });
         } else {
           clearScanTimers();
           setScanning(false);
@@ -1226,12 +1888,19 @@ const EditorApp: React.FC = () => {
           setSpotlightOpen(false);
           setPostScanHighlights(false);
           setShowLensPalette(false);
-          setActive(false);
+          setActiveSurface('none');
           safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
         }
         return;
       }
-      if (workspaceMode !== 'lens') return;
+      if (e.key === 'Escape' && activeSurfaceRef.current === 'bugbot') {
+        e.preventDefault();
+        setFocusedBugId(null);
+        setActiveSurface('none');
+        safeSendMessage({ type: 'OPEN_SURFACE', surface: 'none' });
+        return;
+      }
+      if (activeSurfaceRef.current !== 'lens' && workspaceMode !== 'lens') return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && active) {
         const target = e.target as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
@@ -1266,6 +1935,10 @@ const EditorApp: React.FC = () => {
         setPostScanHighlights(false);
       } else if (spotlightOpen) {
         setSpotlightOpen(false);
+        if (activeSurfaceRef.current === 'lens') {
+          setActiveSurface('none');
+          safeSendMessage({ type: 'OPEN_SURFACE', surface: 'none' });
+        }
       }
     };
 
@@ -1546,6 +2219,7 @@ const EditorApp: React.FC = () => {
     setShowLensPalette(false);
     setMotionPlaybackBanner(false);
     setWorkspaceMode('studio');
+    setActiveSurface('studio');
     showToast('Opened Morph Editor Studio');
   }, [clearScanTimers, showToast]);
 
@@ -1580,24 +2254,26 @@ const EditorApp: React.FC = () => {
       }
       setStudioInitialMode('design');
       setWorkspaceMode('studio');
+      setRightDrawer('none');
+      setActiveSurface('studio');
       showToast(label ? `Editing "${label}" in Studio` : 'Selected in Studio');
     },
     [clearScanTimers, setPreviewOverrides, showToast]
   );
 
+  const handleTweakFindingInStudio = useCallback(
+    (finding: DesignBugFinding) => {
+      if (!finding.vreId) return;
+      setFocusedBugId(null);
+      handleEditInStudio(finding.vreId, undefined, finding.componentName || 'element');
+    },
+    [handleEditInStudio]
+  );
+
   const handleToggleTheme = useCallback(() => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    try {
-      localStorage.setItem('morph_studio_theme', next);
-    } catch {
-      // Ignore localStorage error
-    }
-    try {
-      chrome.storage?.local?.set({ morph_studio_theme: next });
-    } catch {
-      // Ignore chrome.storage error
-    }
+    void saveMorphSettings({ theme: next });
   }, [theme]);
 
   const handleSyncStudioOverrides = useCallback(
@@ -1610,185 +2286,241 @@ const EditorApp: React.FC = () => {
     []
   );
 
-  if (!active) return null;
+  if (activeSurface === 'none') return null;
 
   const activeThemeGlobalCss = THEME_REMIX_OPTIONS.find((o) => o.id === activeThemeRemixId)?.globalCss ?? '';
   const liveCssDiff = compileLiveOverridesCss(previewOverrides, activeThemeGlobalCss);
 
+  // Standalone Design Bug Bot surface — zero Studio/Lens chrome
+  if (activeSurface === 'bugbot') {
+    return (
+      <div data-theme={theme}>
+        <BugPinsOverlay
+          findings={bugBotReport?.findings ?? []}
+          focusedFindingId={focusedBugId}
+          previewingIds={previewingBugIds}
+          onSelectFinding={(finding) => {
+            setFocusedBugId(finding.id);
+            setBugBotMinimized(false);
+            if (finding.vreId) handleLocateElement(finding.vreId);
+          }}
+        />
+        <React.Suspense fallback={null}>
+          <DesignBugBotPanel
+            report={bugBotReport}
+            running={bugBotRunning}
+            autoCheckHmr={autoCheckHmr}
+            lastHmrAt={lastHmrAt}
+            previewingIds={previewingBugIds}
+            mcpConnected={mcpLive}
+            ideProtocol={morphSettings.ideProtocol}
+            repoPath={morphSettings.repoPath}
+            minimized={bugBotMinimized}
+            scoreHistory={bugBotScoreHistory}
+            focusedFindingId={focusedBugId}
+            onToggleMinimize={() => setBugBotMinimized((v) => !v)}
+            onPreviewAllSafeFixes={handlePreviewAllSafeFixes}
+            onTweakInStudio={handleTweakFindingInStudio}
+            onClose={() => {
+              setFocusedBugId(null);
+              setActiveSurface('none');
+              safeSendMessage({ type: 'OPEN_SURFACE', surface: 'none' });
+            }}
+            onRerun={() => {
+              if (bridgeConnectedRef.current) {
+                postToBridge({ source: 'morph-content-script', type: 'REQUEST_RUNTIME_ERRORS' });
+              }
+              const next = executeDesignBugBot(null);
+              showToast(`QA complete · Score ${next.score}/100`);
+            }}
+            onToggleAutoHmr={handleToggleAutoHmr}
+            onTogglePreview={handleToggleBugPreview}
+            onLocateElement={handleLocateElement}
+            onApplyToCode={handleApplyBugToCode}
+            onSaveToTaste={handleSaveBugToTaste}
+            onToggleDismiss={handleToggleBugDismiss}
+            onCopyText={handleCopyText}
+          />
+        </React.Suspense>
+        {toast && (
+          <div
+            role="status"
+            className="pointer-events-none morph-enter fixed inset-x-3 bottom-6 z-[2147483647] mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ring-1 ring-outline-variant/75 backdrop-blur-xl"
+          >
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div data-theme={theme}>
-      {workspaceMode === 'studio' ? (
+      {activeSurface === 'studio' && (
         <React.Suspense fallback={null}>
-        <StudioWorkspace
-          active={active && workspaceMode === 'studio'}
-          theme={theme}
-          bridgeConnected={bridgeConnected}
-          designTokens={designTokens}
-          initialNode={grabbedNode}
-          initialOverrideRules={previewOverrides}
-          viewportMode={viewportMode}
-          emulationMode={emulationMode}
-          compareActive={compareOriginal}
-          initialMode={studioInitialMode}
-          openExportTrigger={studioExportTrigger}
-          inspectElementFallback={inspectElementFallback}
-          postToBridge={postToBridge}
-          onSyncOverrideRules={handleSyncStudioOverrides}
-          onSetViewportMode={setViewportMode}
-          onToggleEmulationMode={() => {
-            setEmulationMode((m) => {
-              const next = m === 'css' ? 'debugger' : 'css';
-              showToast(next === 'debugger' ? 'True Emulation enabled (chrome.debugger)' : 'CSS Frame enabled (no infobar)');
-              return next;
-            });
-          }}
-          onSetCompare={setCompareOriginal}
-          onToggleTheme={handleToggleTheme}
-          onCopyText={handleCopyText}
-          onSwitchToLens={() => {
-            setWorkspaceMode('lens');
-            showToast('Switched to Visual Lens');
-          }}
-          onCloseWorkspace={() => {
-            setWorkspaceMode('lens');
-            setActive(false);
-            safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
-          }}
-          onToast={showToast}
-        />
-        </React.Suspense>
-      ) : (
-        <>
-          <VisualScanOverlay
-            scanning={scanning}
+          <StudioWorkspace
+            active={active}
             theme={theme}
-            scanStageIndex={scanStageIndex}
-            scanProgress={scanProgress}
-            discoveredRegions={snapshot?.regions ?? []}
-            revealedCount={revealedCount}
-            postScanHighlights={postScanHighlights && !spotlightOpen}
-            onGrabRegion={(vreId) => {
-              setPostScanHighlights(false);
-              if (bridgeConnectedRef.current) {
-                postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
-              } else {
-                const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-                if (el) {
-                  const node = inspectElementFallback(el);
-                  setGrabbedNode(node);
-                  setPickMode(false);
-                  setActiveAction('grab-component');
-                  setSpotlightOpen(true);
-                  showToast(`Grabbed <${node.componentName} />`);
-                }
-              }
+            bridgeConnected={bridgeConnected}
+            designTokens={designTokens}
+            initialNode={grabbedNode}
+            initialOverrideRules={previewOverrides}
+            viewportMode={viewportMode}
+            emulationMode={emulationMode}
+            compareActive={compareOriginal}
+            initialMode={studioInitialMode}
+            openExportTrigger={studioExportTrigger}
+            inspectElementFallback={inspectElementFallback}
+            postToBridge={postToBridge}
+            onSyncOverrideRules={handleSyncStudioOverrides}
+            onSetViewportMode={setViewportMode}
+            onToggleEmulationMode={() => {
+              setEmulationMode((m) => {
+                const next = m === 'css' ? 'debugger' : 'css';
+                showToast(next === 'debugger' ? 'True Emulation enabled (chrome.debugger)' : 'CSS Frame enabled (no infobar)');
+                return next;
+              });
             }}
-            onSkipScan={() => finishScanSequence()}
-            onOpenReport={() => {
-              setPostScanHighlights(false);
-              setSpotlightOpen(true);
+            onSetCompare={setCompareOriginal}
+            onToggleTheme={handleToggleTheme}
+            onCopyText={handleCopyText}
+            onSwitchToLens={handleToggleSystemDrawer}
+            rightDrawer={rightDrawer}
+            onChangeRightDrawer={(slot) => {
+              setHoverTarget(null);
+              setRightDrawer(slot);
             }}
-            onDismissHighlights={() => setPostScanHighlights(false)}
-            pickMode={pickMode}
-            hoveredNode={hoveredNode}
-            onCancelPick={() => {
-              setPickMode(false);
-              if (snapshot) setSpotlightOpen(true);
+            onOpenSystemTab={handleOpenSystemTab}
+            peekMode={peekMode}
+            onPeekChange={setPeekMode}
+            bugBotReport={bugBotReport}
+            onRunBugBotForMcp={() => executeDesignBugBot(null)}
+            onCloseWorkspace={() => {
+              setRightDrawer('none');
+              setPeekMode(false);
+              setActiveSurface('none');
+              safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
             }}
-            showAuditPins={activeAction === 'page-audit' && Boolean(snapshot)}
-            auditIssues={snapshot?.auditIssues ?? []}
-            activeAuditIssueId={activeAuditIssueId}
-            onSelectAuditPin={(issue) => {
-              handleLocateIssue(issue);
-              setActiveAction('page-audit');
-              setSpotlightOpen(true);
-            }}
-            showTabOrder={activeAction === 'page-audit' && showTabOrder && Boolean(snapshot)}
-            focusableElements={snapshot?.focusableElements ?? []}
-            hoverTarget={hoverTarget}
+            onToast={showToast}
           />
+        </React.Suspense>
+      )}
 
-          {/* Slim top banner when previewing layout/theme/viewport or playing motion unobstructed */}
-          {!spotlightOpen &&
-            !scanning &&
-            !pickMode &&
-            (activePreviewTitle || motionPlaybackBanner || viewportMode !== 'full') && (
-              <div
-                data-morph-ignore="true"
-                className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-xl border border-indigo-500/35 bg-surface/95 px-3 py-1.5 text-[11px] text-ink backdrop-blur-md"
+      {/* Lightweight CSS scan sweep & hover highlight overlay (hidden in Peek Mode) */}
+      <div className={`transition-opacity duration-150 ${peekMode ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
+        <VisualScanOverlay
+          scanning={scanning}
+          theme={theme}
+          scanStageIndex={scanStageIndex}
+          scanProgress={scanProgress}
+          discoveredRegions={snapshot?.regions ?? []}
+          revealedCount={revealedCount}
+          postScanHighlights={postScanHighlights && rightDrawer === 'none'}
+          onGrabRegion={(vreId) => {
+            setPostScanHighlights(false);
+            if (bridgeConnectedRef.current) {
+              postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
+            } else {
+              const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+              if (el) {
+                const node = inspectElementFallback(el);
+                setGrabbedNode(node);
+                setPickMode(false);
+                setActiveAction('grab-component');
+                setRightDrawer('system');
+                showToast(`Grabbed <${node.componentName} />`);
+              }
+            }
+          }}
+          onSkipScan={() => finishScanSequence()}
+          onOpenReport={() => {
+            setPostScanHighlights(false);
+            setRightDrawer('system');
+          }}
+          onDismissHighlights={() => setPostScanHighlights(false)}
+          pickMode={pickMode}
+          hoveredNode={hoveredNode}
+          onCancelPick={() => setPickMode(false)}
+          showAuditPins={rightDrawer === 'system' && activeAction === 'page-audit' && Boolean(snapshot)}
+          auditIssues={snapshot?.auditIssues ?? []}
+          activeAuditIssueId={activeAuditIssueId}
+          onSelectAuditPin={(issue) => {
+            handleLocateIssue(issue);
+            setActiveAction('page-audit');
+            setRightDrawer('system');
+          }}
+          showTabOrder={rightDrawer === 'system' && activeAction === 'page-audit' && showTabOrder && Boolean(snapshot)}
+          focusableElements={snapshot?.focusableElements ?? []}
+          hoverTarget={hoverTarget}
+        />
+
+        {/* Slim top banner when previewing layout/theme/motion unobstructed */}
+        {rightDrawer === 'none' &&
+          !scanning &&
+          !pickMode &&
+          (activePreviewTitle || motionPlaybackBanner) && (
+            <div
+              data-morph-ignore="true"
+              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl"
+            >
+              <MorphLogo size={16} variant="dual" title="Morph Studio" />
+              <span className="truncate font-medium">
+                {motionPlaybackBanner ? 'Motion Flow Live Preview' : `Live Preview: ${activePreviewTitle}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMotionPlaybackBanner(false);
+                  ensureSnapshotForSystem();
+                  setRightDrawer('system');
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-primary-hover"
               >
-                <MorphLogo size={16} variant="dual" title="Morph Studio" />
-                <span className="truncate font-medium">
-                  {motionPlaybackBanner
-                    ? 'Motion Flow Live Preview'
-                    : activePreviewTitle
-                    ? `Live Preview: ${activePreviewTitle}`
-                    : `Viewport: ${viewportMode === 'tablet' ? '768px' : '390px'} (${emulationMode === 'debugger' ? 'Emulated' : 'CSS Frame'})`}
-                </span>
-                {emulationMode === 'debugger' && viewportMode !== 'full' && (
+                <Eye className="h-3 w-3" />
+                <span>System</span>
+              </button>
+              {liveCssDiff.trim().length > 0 && (
+                <>
                   <button
                     type="button"
-                    onClick={() => {
-                      setEmulationMode('css');
-                      safeSendMessage({ type: 'SET_DEVICE_VIEWPORT', width: null });
-                      showToast('Detached debugger — switched to CSS Frame');
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 whitespace-nowrap hover:bg-amber-500/25"
+                    onClick={() => setCompareOriginal((v) => !v)}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      compareOriginal
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'bg-surface-sc-high text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+                    }`}
                   >
-                    Detach
+                    <GitCompare className="h-3 w-3" />
+                    <span>{compareOriginal ? 'Viewing Original' : 'Compare'}</span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(liveCssDiff, 'Copied live CSS diff')}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 whitespace-nowrap hover:bg-emerald-500/25"
+                  >
+                    <Code2 className="h-3 w-3" />
+                    <span>Copy CSS</span>
+                  </button>
+                </>
+              )}
+              {activePreviewTitle && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMotionPlaybackBanner(false);
-                    setSpotlightOpen(true);
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+                  onClick={handleClearPreview}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] text-ink-muted whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink"
                 >
-                  <Eye className="h-3 w-3" />
-                  <span>Back to Lens</span>
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restore</span>
                 </button>
-                {liveCssDiff.trim().length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setCompareOriginal((v) => !v)}
-                      className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                        compareOriginal
-                          ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
-                          : 'border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
-                      }`}
-                    >
-                      <GitCompare className="h-3 w-3" />
-                      <span>{compareOriginal ? 'Viewing Original' : 'Compare'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyText(liveCssDiff, 'Copied live CSS diff')}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 whitespace-nowrap hover:bg-emerald-500/25"
-                    >
-                      <Code2 className="h-3 w-3" />
-                      <span>Copy CSS</span>
-                    </button>
-                  </>
-                )}
-                {(activePreviewTitle || viewportMode !== 'full') && (
-                  <button
-                    type="button"
-                    onClick={handleClearPreview}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-0.5 text-[11px] text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Restore</span>
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+            </div>
+          )}
 
-          {spotlightOpen && snapshot && !scanning && (
-            <React.Suspense fallback={null}>
+        {/* Zone 2: Right Contextual Drawer — System slot (mutually exclusive with Inspector & Bug Bot) */}
+        {rightDrawer === 'system' && snapshot && !scanning && (
+          <React.Suspense fallback={null}>
             <VisualIntelligenceModal
+              docked
               activeAction={activeAction}
               snapshot={snapshot}
               deepScan={deepScanReport}
@@ -1819,7 +2551,7 @@ const EditorApp: React.FC = () => {
                 setMotionPlaybackBanner(false);
               }}
               onStartPickMode={() => {
-                setSpotlightOpen(false);
+                setRightDrawer('none');
                 setPickMode(true);
               }}
               onGrabLandmark={(vreId) => {
@@ -1832,7 +2564,7 @@ const EditorApp: React.FC = () => {
                     setGrabbedNode(node);
                     setPickMode(false);
                     setActiveAction('grab-component');
-                    setSpotlightOpen(true);
+                    setRightDrawer('system');
                     showToast(`Grabbed <${node.componentName} />`);
                   }
                 }
@@ -1871,55 +2603,38 @@ const EditorApp: React.FC = () => {
               onCopyText={handleCopyText}
               onClose={() => {
                 setHoverTarget(null);
-                setSpotlightOpen(false);
+                setRightDrawer('none');
+                if (activeSurface === 'lens') {
+                  setActiveSurface('none');
+                  safeSendMessage({ type: 'OPEN_SURFACE', surface: 'none' });
+                }
               }}
             />
-            </React.Suspense>
-          )}
+          </React.Suspense>
+        )}
+      </div>
 
-          {showLensPalette && (
-            <LensCommandPalette
-              theme={theme}
-              hasEdits={liveCssDiff.trim().length > 0}
-              compareOriginal={compareOriginal}
-              onSelectAction={(action) => handleSelectAction(action, false)}
-              onRescan={() => startVisualScan(activeAction)}
-              onOpenStudio={handleOpenEditorStudio}
-              onToggleTheme={handleToggleTheme}
-              onToggleCompare={() => setCompareOriginal((v) => !v)}
-              onClose={() => setShowLensPalette(false)}
-            />
-          )}
-
-          <MorphLensBar
-            activeAction={activeAction}
-            spotlightOpen={spotlightOpen}
-            pickMode={pickMode}
-            scanning={scanning}
-            hasSnapshot={Boolean(snapshot)}
-            onSelectAction={(action) => handleSelectAction(action, false)}
-            onOpenStudio={handleOpenEditorStudio}
-            onOpenCommandPalette={() => setShowLensPalette(true)}
-            onCloseStudio={() => {
-              clearScanTimers();
-              setScanning(false);
-              setPickMode(false);
-              setSpotlightOpen(false);
-              setPostScanHighlights(false);
-              setHoverTarget(null);
-              setShowLensPalette(false);
-              setViewportMode('full');
-              setActive(false);
-              safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
-            }}
-          />
-        </>
+      {showLensPalette && (
+        <CommandPalette
+          mode="lens"
+          theme={theme}
+          hasEdits={liveCssDiff.trim().length > 0}
+          compareOriginal={compareOriginal}
+          bugBotOpen={bugBotOpen}
+          onToggleBugBot={handleToggleBugBot}
+          onSelectAction={(action) => handleSelectAction(action, false)}
+          onRescan={() => startVisualScan(activeAction)}
+          onOpenStudio={handleOpenEditorStudio}
+          onToggleTheme={handleToggleTheme}
+          onToggleCompare={() => setCompareOriginal((v) => !v)}
+          onClose={() => setShowLensPalette(false)}
+        />
       )}
 
-      {toast && (
+      {toast && !peekMode && (
         <div
           role="status"
-          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 z-[2147483647] mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full border border-surface-border bg-surface/95 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl backdrop-blur-md"
+          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 z-[2147483647] mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ring-1 ring-outline-variant/75 backdrop-blur-xl"
         >
           {toast}
         </div>

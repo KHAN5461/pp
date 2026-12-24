@@ -3,3 +3,4 @@ dist/
 .morph/
 .DS_Store
 *.log
+.aistudio/

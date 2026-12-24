@@ -1,4 +1,6 @@
 import type { AgentJsonManifest, EditSession, ExtensionMessage } from './types/editor';
+import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
+import { computeBugBotBadgeState } from './utils/shellState';
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
 const SESSION_PREFIX = 'morph_session_';
@@ -181,6 +183,8 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
           safePostToStudioChannel(tabId, channel, { type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId });
         } else if (msg.type === 'GET_RUNTIME_ERRORS') {
           safePostToStudioChannel(tabId, channel, { type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId });
+        } else if (msg.type === 'RUN_DESIGN_BUG_BOT') {
+          safePostToStudioChannel(tabId, channel, { type: 'RUN_DESIGN_BUG_BOT_REQ', requestId: msg.requestId });
         } else if (msg.type === 'SYNC_TASTE_PROFILE') {
           safePostToStudioChannel(tabId, channel, { type: 'SYNC_TASTE_PROFILE', profile: msg.profile });
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
@@ -243,6 +247,8 @@ chrome.runtime.onConnect.addListener((port) => {
       safeWsSend(ws, { type: 'DESIGN_TOKENS_RESULT', requestId: msg.requestId, tokens: msg.tokens });
     } else if (msg.type === 'RUNTIME_ERRORS_RESULT') {
       safeWsSend(ws, { type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors });
+    } else if (msg.type === 'DESIGN_BUG_BOT_RESULT') {
+      safeWsSend(ws, { type: 'DESIGN_BUG_BOT_RESULT', requestId: msg.requestId, report: msg.report });
     } else if (msg.type === 'PUSH_PAGE_SKELETON') {
       safeWsSend(ws, { type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot });
     }
@@ -462,11 +468,18 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
       let active = await getTabActive(tabId);
       if (!active) {
         const stateKey = `${TAB_STATE_PREFIX}${tabId}`;
-        const stored = await chrome.storage.local.get([stateKey, 'morph_auto_attach']);
+        const [stored, settings] = await Promise.all([
+          chrome.storage.local.get([stateKey]),
+          loadMorphSettings(),
+        ]);
         const explicitlyDisabled = stored[stateKey] === false;
-        if (stored.morph_auto_attach === true && !explicitlyDisabled) {
+        if (settings.autoAttach && !explicitlyDisabled) {
           const tab = await chrome.tabs.get(tabId).catch(() => null);
-          if (tab?.url && (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1'))) {
+          if (
+            tab?.url &&
+            (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1')) &&
+            !isHostBlocked(tab.url, settings.blockedHosts)
+          ) {
             active = true;
             await setTabActive(tabId, true);
           }
@@ -575,6 +588,71 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         break;
       }
 
+      case 'OPEN_SURFACE': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        if (!tabId) {
+          sendResponse({ ok: false, error: 'No active tab found' });
+          return;
+        }
+        const isActive = message.surface !== 'none';
+        if (isActive) {
+          await ensurePageBridge(tabId);
+        }
+        const surfaceRes: { ok: boolean; error?: string } = isActive
+          ? await sendMessageWithRetry(tabId, {
+              type: 'OPEN_SURFACE',
+              surface: message.surface,
+              vreId: message.vreId,
+            })
+          : await (async (): Promise<{ ok: boolean; error?: string }> => {
+              try {
+                await chrome.tabs.sendMessage(tabId, {
+                  type: 'OPEN_SURFACE',
+                  surface: 'none',
+                } satisfies ExtensionMessage);
+              } catch {
+                // Ignore if content script is not mounted when closing
+              }
+              return { ok: true };
+            })();
+        if (!surfaceRes.ok && isActive) {
+          await setTabActive(tabId, false);
+          sendResponse({ ok: false, active: false, tabId, error: surfaceRes.error });
+          return;
+        }
+        await setTabActive(tabId, isActive);
+        sendResponse({ ok: true, active: isActive, surface: message.surface, tabId });
+        break;
+      }
+
+      case 'UPDATE_BUGBOT_BADGE': {
+        const tabId = sender.tab?.id ?? message.tabId;
+        if (!tabId) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const badge = computeBugBotBadgeState({
+          openCount: message.openCount,
+          criticalCount: message.criticalCount,
+          score: message.score,
+        });
+        try {
+          await chrome.action.setBadgeText({ tabId, text: badge.text });
+          await chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color });
+          if (typeof chrome.action.setTitle === 'function') {
+            await chrome.action.setTitle({ tabId, title: badge.title });
+          }
+        } catch {
+          // Tab may have closed before badge update
+        }
+        sendResponse({ ok: true, badge });
+        break;
+      }
+
       case 'SET_STUDIO_MODE': {
         let tabId = message.tabId ?? sender.tab?.id;
         if (!tabId) {
@@ -628,6 +706,26 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           theme: message.theme,
         });
         sendResponse(actionRes);
+        break;
+      }
+
+      case 'RESET_DISMISSED_BUGS':
+      case 'CLEAR_SITE_OVERRIDES': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        if (!tabId) {
+          sendResponse({ ok: false, error: 'No active tab found' });
+          return;
+        }
+        try {
+          await chrome.tabs.sendMessage(tabId, { type: message.type });
+          sendResponse({ ok: true });
+        } catch {
+          sendResponse({ ok: false, error: 'Content script not attached on this tab' });
+        }
         break;
       }
 
@@ -704,7 +802,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'CHECK_MCP_HEALTH': {
-        const endpoint = message.endpoint || 'http://127.0.0.1:4567/health';
+        const settings = await loadMorphSettings();
+        const endpoint = message.endpoint || buildMcpEndpoints(settings.mcpPort).healthUrl;
         try {
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), 1000);

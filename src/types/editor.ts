@@ -178,6 +178,25 @@ export interface EditTarget {
 
 export type StudioMode = 'design' | 'dev' | 'annotate' | 'motion' | 'ai';
 
+export type ActiveSurface = 'none' | 'studio' | 'lens' | 'bugbot';
+
+export type RightDrawerSlot = 'none' | 'inspector' | 'bugbot' | 'system';
+export type InspectorSubTab = 'design' | 'dev' | 'motion';
+export type SystemSubTab = 'design-md' | 'assets' | 'audit' | 'ux';
+export type BottomDrawerSlot = 'none' | 'timeline' | 'layers';
+
+export interface MorphShellState {
+  rightDrawer: RightDrawerSlot;
+  inspectorTab: InspectorSubTab;
+  systemTab: SystemSubTab;
+  systemWideView: boolean;
+  companionOpen: boolean;
+  miniToolbarOpen: boolean;
+  peekMode: boolean;
+  commandPaletteOpen: boolean;
+  bottomDrawer: BottomDrawerSlot;
+}
+
 export type QuickActionKind =
   | 'design-md'
   | 'grab-component'
@@ -210,6 +229,7 @@ export interface VisualAuditIssue {
   detail: string;
   vreId?: string;
   componentName?: string;
+  sourceLocation?: SourceLocation | null;
   rect?: RectBox;
   quickFix?: Record<string, string>;
 }
@@ -217,11 +237,49 @@ export interface VisualAuditIssue {
 export interface VisualRegionBox {
   vreId: string;
   componentName: string;
+  sourceLocation?: SourceLocation | null;
   tag: string;
   role: 'navigation' | 'hero' | 'metric' | 'card' | 'cta' | 'section';
   rect: RectBox;
   backgroundColor?: string;
   borderRadius?: string;
+}
+
+export type BugBotSeverity = 'critical' | 'warning' | 'suggestion';
+
+export type BugBotCategory =
+  | 'contrast'
+  | 'layout-overflow'
+  | 'token-drift'
+  | 'anti-slop'
+  | 'typography'
+  | 'component-reuse'
+  | 'runtime-error';
+
+export interface DesignBugFinding {
+  id: string;
+  vreId?: string;
+  selector?: string;
+  componentName?: string;
+  sourceLocation?: SourceLocation;
+  category: BugBotCategory;
+  severity: BugBotSeverity;
+  title: string;
+  detail: string;
+  currentCss?: Record<string, string>;
+  fixedCss?: Record<string, string>;
+  suggestedTailwind?: { add: string[]; remove: string[] };
+  suggestedTasteRule?: string;
+  status: 'open' | 'previewing' | 'fixed' | 'dismissed';
+}
+
+export interface DesignBugReport {
+  score: number;
+  previousScore?: number;
+  delta?: number;
+  timestamp: number;
+  pageKey: string;
+  findings: DesignBugFinding[];
 }
 
 export interface ExtractedAssetItem {
@@ -445,6 +503,7 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'RUNTIME_ERRORS'; errors: RuntimeErrorEntry[] }
   | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
   | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton }
+  | { source: 'morph-page-bridge'; type: 'HMR_SETTLED'; timestamp: number }
   | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot };
 
 export type ContentToPageMessage =
@@ -464,6 +523,7 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'PREVIEW_STAGGER'; vreId: string; delayMs: number; direction: 'first-to-last' | 'center-out' | 'random'; keyframes: KeyframeStop[]; duration: number; easing: string }
   | { source: 'morph-content-script'; type: 'EXTRACT_PAGE_SKELETON'; requestId?: string }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
+  | { source: 'morph-content-script'; type: 'PREVIEW_BUG_FIX'; vreId: string; fixedCss: Record<string, string>; enabled: boolean }
   | { source: 'morph-content-script'; type: 'APPLY_GLOBAL_CSS'; css: string }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
@@ -483,10 +543,14 @@ export type ExtensionMessage =
   | { type: 'GET_TAB_STATE'; tabId?: number }
   | { type: 'PING_CONTENT'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
+  | { type: 'OPEN_SURFACE'; tabId?: number; surface: ActiveSurface; vreId?: string }
+  | { type: 'UPDATE_BUGBOT_BADGE'; tabId?: number; openCount: number; criticalCount: number; score: number }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }
   | { type: 'RUN_QUICK_ACTION'; tabId?: number; quickAction: QuickActionKind; theme?: 'dark' | 'light' }
-  | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' }
+  | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert' | 'bugbot' | 'system'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' | 'windsurf' | 'zed' }
+  | { type: 'RESET_DISMISSED_BUGS'; tabId?: number }
+  | { type: 'CLEAR_SITE_OVERRIDES'; tabId?: number }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }
@@ -512,6 +576,8 @@ export type ExtensionMessage =
   | { type: 'DESIGN_TOKENS_RESULT'; requestId: string; tokens: DesignToken[] }
   | { type: 'GET_RUNTIME_ERRORS_REQ'; requestId: string }
   | { type: 'RUNTIME_ERRORS_RESULT'; requestId: string; errors: RuntimeErrorEntry[] }
+  | { type: 'RUN_DESIGN_BUG_BOT_REQ'; requestId: string }
+  | { type: 'DESIGN_BUG_BOT_RESULT'; requestId: string; report: DesignBugReport | null }
   | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'stripe-crisp' | 'bento-minimal' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };

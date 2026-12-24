@@ -1,6 +1,7 @@
 import React from 'react';
-import { Diamond, Trash2 } from 'lucide-react';
+import { Diamond, History, Trash2 } from 'lucide-react';
 import type { EditSession } from '../../../../types/editor';
+import { MorphEmptyState } from '../../ui/MorphEmptyState';
 
 interface EditsQueueSectionProps {
   stackEdits: EditSession[];
@@ -31,7 +32,12 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
       </div>
     )}
     {stackEdits.length === 0 ? (
-      <p className="py-8 text-center text-[11px] text-ink-subtle">No edits recorded yet.</p>
+      <MorphEmptyState
+        compact
+        icon={History}
+        title="No edits recorded yet"
+        description="Tweak styles, copy, or layout on any element to build your exportable diff queue."
+      />
     ) : (
       stackEdits.map((ed, idx) => (
         <div

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Box,
@@ -12,6 +12,13 @@ import {
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
 import { extractComputedTailwind } from '../../../utils/tailwindMapper';
+import {
+  IDE_PROTOCOL_OPTIONS,
+  buildIdeOpenUrl,
+  formatIdeLabel,
+  type IdeProtocol,
+} from '../../../utils/ideLinks';
+import { loadMorphSettings, saveMorphSettings, subscribeMorphSettings } from '../../../utils/settingsStore';
 
 interface DevPanelProps {
   selectedNode: FiberNodeInfo | null;
@@ -38,22 +45,30 @@ export const DevPanel: React.FC<DevPanelProps> = ({
   onExtractAsset,
   onCopyText,
 }) => {
-  const [ideProtocol, setIdeProtocol] = useState<'cursor' | 'vscode'>(() => {
-    try {
-      return localStorage.getItem('morph_ide_protocol') === 'vscode' ? 'vscode' : 'cursor';
-    } catch {
-      return 'cursor';
-    }
-  });
+  const [ideProtocol, setIdeProtocol] = useState<IdeProtocol>('cursor');
+  const [repoPath, setRepoPath] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const toggleIde = (next: 'cursor' | 'vscode') => {
+  useEffect(() => {
+    let active = true;
+    void loadMorphSettings().then((s) => {
+      if (!active) return;
+      setIdeProtocol(s.ideProtocol);
+      setRepoPath(s.repoPath);
+    });
+    const unsub = subscribeMorphSettings((next) => {
+      setIdeProtocol(next.ideProtocol);
+      setRepoPath(next.repoPath);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const toggleIde = (next: IdeProtocol) => {
     setIdeProtocol(next);
-    try {
-      localStorage.setItem('morph_ide_protocol', next);
-    } catch {
-      // Ignore
-    }
+    void saveMorphSettings({ ideProtocol: next });
   };
 
   const copyWithFeedback = (key: string, label: string, text: string) => {
@@ -71,16 +86,16 @@ export const DevPanel: React.FC<DevPanelProps> = ({
             Layout Debuggers
           </span>
           <div className="flex items-center rounded-md bg-surface-input p-0.5 text-[10px]">
-            {(['cursor', 'vscode'] as const).map((p) => (
+            {IDE_PROTOCOL_OPTIONS.map((p) => (
               <button
-                key={p}
+                key={p.id}
                 type="button"
-                onClick={() => toggleIde(p)}
-                className={`whitespace-nowrap rounded px-2 py-0.5 font-medium transition ${
-                  ideProtocol === p ? 'bg-surface-hover text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
+                onClick={() => toggleIde(p.id)}
+                className={`whitespace-nowrap rounded px-1.5 py-0.5 font-medium transition ${
+                  ideProtocol === p.id ? 'bg-surface-hover text-ink ring-1 ring-surface-border' : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {p === 'cursor' ? 'Cursor' : 'VS Code'}
+                {p.label}
               </button>
             ))}
           </div>
@@ -134,10 +149,17 @@ export const DevPanel: React.FC<DevPanelProps> = ({
               <span>Source &amp; Selector</span>
               {selectedNode.sourceLocation && (
                 <a
-                  href={`${ideProtocol}://file/${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}:${selectedNode.sourceLocation.columnNumber}`}
+                  href={
+                    buildIdeOpenUrl(
+                      selectedNode.sourceLocation.fileName,
+                      selectedNode.sourceLocation.lineNumber,
+                      ideProtocol,
+                      repoPath
+                    ) || '#'
+                  }
                   className="flex items-center gap-1 font-mono text-[10px] text-emerald-400 hover:underline"
                 >
-                  <span>Open in {ideProtocol === 'cursor' ? 'Cursor' : 'VS Code'}</span>
+                  <span>Open in {formatIdeLabel(ideProtocol)}</span>
                   <ExternalLink className="h-2.5 w-2.5" />
                 </a>
               )}

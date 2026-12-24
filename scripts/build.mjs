@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react';
 import { copyFileSync, mkdirSync, rmSync, existsSync } from 'fs';
 import { resolve } from 'path';
 
+// Ensure Vite and @vitejs/plugin-react always emit production jsx transforms
+// even when invoked from a shell with NODE_ENV=development.
+process.env.NODE_ENV = 'production';
+
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
 

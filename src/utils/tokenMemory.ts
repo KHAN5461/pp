@@ -1,6 +1,7 @@
 import type { VisualScanSnapshot } from '../types/editor';
 
-export const TOKEN_BASELINE_STORAGE_PREFIX = 'morph_brand_snapshot:';
+const TOKEN_BASELINE_STORAGE_PREFIX = 'morph_brand_snapshot:';
+const BRAND_BASELINE_TEXT_PREFIX = 'morph_brand_baseline:';
 
 export interface BrandTokenBaseline {
   hostname: string;
@@ -153,5 +154,33 @@ export function clearDomainBaseline(hostname: string): void {
     }
   } catch {
     // ignore
+  }
+}
+
+export function getBrandBaselineStorageKey(hostname: string): string {
+  const clean = (hostname || 'default').toLowerCase().trim();
+  return `${BRAND_BASELINE_TEXT_PREFIX}${clean}`;
+}
+
+export function loadDomainBrandBaseline(hostname: string, fallback: string): string {
+  try {
+    const saved = localStorage.getItem(getBrandBaselineStorageKey(hostname));
+    if (saved && saved.trim().length > 0) return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallback;
+}
+
+export function saveDomainBrandBaseline(hostname: string, text: string): void {
+  try {
+    const key = getBrandBaselineStorageKey(hostname);
+    if (text.trim().length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, text);
+    }
+  } catch {
+    // Ignore storage quota errors
   }
 }
