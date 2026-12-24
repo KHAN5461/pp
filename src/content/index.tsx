@@ -98,6 +98,7 @@ import {
   subscribeMorphSettings,
   type MorphSettings,
 } from '../utils/settingsStore';
+import { useVisualScanSync } from './hooks/useVisualScan';
 
 const StudioWorkspace = React.lazy(() =>
   import('./components/StudioWorkspace').then((m) => ({ default: m.StudioWorkspace }))
@@ -266,7 +267,6 @@ const EditorApp: React.FC = () => {
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const bridgeConnectedRef = useRef(false);
   const scanResolvedRef = useRef(false);
-  const scanTimersRef = useRef<number[]>([]);
   const pendingActionAfterScanRef = useRef<QuickActionKind>('design-md');
   const toastTimerRef = useRef<number | null>(null);
   const hasHydratedRouteOverridesRef = useRef(false);
@@ -722,74 +722,13 @@ const EditorApp: React.FC = () => {
     [ensureSnapshotForSystem]
   );
 
-  const syncScanToBackend = useCallback(
-    async (snap: VisualScanSnapshot, deep: DeepScanReport, score: number) => {
-      setDeepScanReport(deep);
-      setScanScore(score);
-      setScanSynced(false);
-      setScanScoreDelta(null);
-
-      // Standalone Web Sandbox has no local MCP server — avoid noisy ERR_CONNECTION_REFUSED
-      if (typeof chrome !== 'undefined' && chrome.runtime?.id === 'morph-web-studio') {
-        return `Local scan · Score ${score}/100`;
-      }
-
-      let statusMsg = `Local scan · Score ${score}/100`;
-      try {
-        const settings = morphSettingsRef.current;
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (settings.mcpToken.trim()) headers['X-Morph-Token'] = settings.mcpToken.trim();
-        const { scanUrl } = buildMcpEndpoints(settings.mcpPort);
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 900);
-        const res = await fetch(scanUrl, {
-          method: 'POST',
-          headers,
-          signal: controller.signal,
-          body: JSON.stringify({
-            url: snap.url,
-            title: snap.title,
-            score,
-            componentsCount: snap.componentsCount,
-            contrastPassCount: snap.contrastPassCount,
-            contrastTotalCount: snap.contrastTotalCount,
-            overflowCount: snap.overflowCount,
-            h1BodyRatio: snap.h1BodyRatio,
-            auditIssues: snap.auditIssues,
-            deep,
-            scannedAt: snap.scannedAt,
-          }),
-        });
-        window.clearTimeout(timer);
-        if (res.ok) {
-          const data = (await res.json()) as {
-            diff?: { scoreDelta?: number } | null;
-          };
-          const delta = data?.diff?.scoreDelta;
-          setScanSynced(true);
-          if (typeof delta === 'number') setScanScoreDelta(delta);
-          statusMsg =
-            typeof delta === 'number' && delta !== 0
-              ? `Saved to MCP · Score ${score}/100 (${delta > 0 ? '+' : ''}${delta})`
-              : `Saved to MCP · Score ${score}/100`;
-        } else {
-          statusMsg = `Local scan · Score ${score}/100 (MCP ${res.status})`;
-        }
-      } catch {
-        statusMsg = `Local scan · Score ${score}/100 (MCP offline)`;
-      }
-      return statusMsg;
-    },
-    []
-  );
-
-  const clearScanTimers = useCallback(() => {
-    for (const id of scanTimersRef.current) {
-      window.clearTimeout(id);
-      window.clearInterval(id);
-    }
-    scanTimersRef.current = [];
-  }, []);
+  const { scanTimersRef, clearScanTimers, syncScanToBackend } = useVisualScanSync({
+    getSettings: () => morphSettingsRef.current,
+    onSetDeepScanReport: setDeepScanReport,
+    onSetScanScore: setScanScore,
+    onSetScanSynced: setScanSynced,
+    onSetScanScoreDelta: setScanScoreDelta,
+  });
 
   useEffect(() => {
     return () => {
