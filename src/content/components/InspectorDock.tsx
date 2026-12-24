@@ -329,7 +329,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           ? { left: 8, right: 8, bottom: 72 }
           : {
               top: 64,
-              bottom: collapsed ? undefined : 16,
+              bottom: collapsed ? undefined : 68,
               width: Math.min(panelWidth, window.innerWidth - 24),
               ...(isDockedLeft ? { left: 16 } : { right: 16 }),
             }

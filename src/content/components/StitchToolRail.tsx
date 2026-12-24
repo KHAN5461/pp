@@ -80,11 +80,11 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       : 'Desktop (100%) — click for Tablet';
 
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[2147483645] flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center">
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[2147483645] flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center">
       <div
         role="toolbar"
         aria-label="Morph Canvas Controls"
-        className={`pointer-events-auto morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full border p-1 ${capsuleClass}`}
+        className={`pointer-events-auto morph-enter morph-glass flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full border p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${capsuleClass}`}
       >
         {/* 1. Select (V) */}
         <button
@@ -164,12 +164,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           onClick={() => onSetViewportMode(nextViewport)}
           aria-label={`Viewport: ${vpLabel}`}
           title={vpTitle}
-          className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+          className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors sm:px-2.5 ${
             viewportMode !== 'full' ? activeCircle : idleBtn
           }`}
         >
           <ActiveVpIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="font-mono text-[10px]">{vpLabel}</span>
+          <span className="hidden font-mono text-[10px] sm:inline">{vpLabel}</span>
         </button>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />

@@ -216,6 +216,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [active, initialNode]);
 
+  // Clear stale selection overlay when host route/environment changes
+  useEffect(() => {
+    const clearStale = () => {
+      setSelectedNode(null);
+      setContextMenu(null);
+      setMultiSelectedVreIds([]);
+    };
+    window.addEventListener('hashchange', clearStale);
+    window.addEventListener('popstate', clearStale);
+    return () => {
+      window.removeEventListener('hashchange', clearStale);
+      window.removeEventListener('popstate', clearStale);
+    };
+  }, []);
+
   // Keep selected bounding box synced with live DOM during scroll & resize
   useEffect(() => {
     if (!active || !selectedNode?.vreId) return;
@@ -1491,6 +1506,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           selectedNode={selectedNode}
           multiSelectedCount={multiSelectedVreIds.length}
           hasCopiedStyle={Boolean(copiedStyle)}
+          inspectorOpen={false}
           editScope={editScope}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}

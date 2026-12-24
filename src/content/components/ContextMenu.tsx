@@ -106,9 +106,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const [layersOpen, setLayersOpen] = useState(false);
   const menuW = 240;
-  const menuH = 420;
+  const menuH = Math.min(440, window.innerHeight - 16);
   const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, x));
   const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, y));
+  const flipSubmenuLeft = left + menuW + 200 > window.innerWidth;
   const hasParent = node.hierarchy.length > 1;
 
   const run = (fn: () => void) => {
@@ -118,10 +119,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   return (
     <div
-      style={{ left, top, width: menuW }}
+      style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)' }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="morph-surface morph-enter pointer-events-auto fixed z-[2147483647] rounded-xl border border-surface-border bg-surface/95 p-1.5 text-[11px] text-ink backdrop-blur-md"
+      className="morph-surface morph-enter morph-glass pointer-events-auto fixed z-[2147483647] overflow-y-auto rounded-xl border border-surface-border p-1.5 text-[11px] text-ink"
     >
       {/* Component Header */}
       <div className="mb-1 flex items-center justify-between rounded-lg bg-surface-elevated px-2.5 py-1.5">
@@ -207,7 +208,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <ChevronRight className="h-3 w-3 opacity-70" />
           </button>
           {layersOpen && (
-            <div className="morph-surface morph-glass absolute left-full top-0 ml-1 w-48 space-y-0.5 rounded-xl p-1 ring-1 ring-outline-variant/80">
+            <div
+              className={`morph-surface morph-glass absolute top-0 z-10 w-48 space-y-0.5 rounded-xl p-1 ring-1 ring-outline-variant/80 ${
+                flipSubmenuLeft ? 'right-full mr-1' : 'left-full ml-1'
+              }`}
+            >
               {stackedLayers.map((layer) => (
                 <button
                   key={`${layer.vreId}-${layer.depth}`}

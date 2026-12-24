@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
@@ -30,6 +30,7 @@ interface SelectionMiniToolbarProps {
   selectedNode: FiberNodeInfo;
   multiSelectedCount?: number;
   hasCopiedStyle?: boolean;
+  inspectorOpen?: boolean;
   editScope?: 'instance' | 'all-instances';
   onEditText: () => void;
   onApplyQuickStyle: (property: string, value: string) => void;
@@ -65,6 +66,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   selectedNode,
   multiSelectedCount = 0,
   hasCopiedStyle = false,
+  inspectorOpen = false,
   editScope = 'instance',
   onEditText,
   onApplyQuickStyle,
@@ -87,6 +89,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onOpenInspector,
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'position' | 'more'>('none');
+
+  useEffect(() => {
+    setOpenMenu('none');
+  }, [selectedNode.vreId]);
 
   const toggleMenu = (target: 'style' | 'position' | 'more') => {
     setOpenMenu((prev) => (prev === target ? 'none' : target));
@@ -299,8 +305,13 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           type="button"
           onClick={onOpenInspector}
           aria-label="Open Inspector"
+          aria-pressed={inspectorOpen}
           title="Open full Inspector drawer"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-surface-sc-lowest transition-opacity hover:opacity-90"
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+            inspectorOpen
+              ? 'bg-ink text-surface-sc-lowest'
+              : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+          }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>
@@ -442,7 +453,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                   onTidyUp(12);
                   setOpenMenu('none');
                 }}
-                className="flex flex-1 items-center justify-center gap-1 rounded-full bg-surface-sc-high py-1 text-[10.5px] font-medium hover:bg-surface-sc-highest"
+                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-full bg-surface-sc-high text-[10.5px] font-medium hover:bg-surface-sc-highest"
               >
                 <Sparkles className="h-3 w-3 text-emerald-400" />
                 <span>Tidy</span>

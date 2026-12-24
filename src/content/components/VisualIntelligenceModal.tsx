@@ -412,7 +412,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           ? {
               ...(prefs.side === 'left' ? { left: 16 } : { right: 16 }),
               top: 16,
-              bottom: collapsed ? undefined : 16,
+              bottom: collapsed ? undefined : 68,
               width: prefs.wide ? Math.min(640, window.innerWidth - 32) : Math.min(392, window.innerWidth - 24),
             }
           : { left: pos.x, top: pos.y, width: panelWidth }

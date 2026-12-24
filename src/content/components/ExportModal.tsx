@@ -193,7 +193,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const handleCopy = async () => {
     const payload =
-      viewMode === 'json' && includeWrapper
+      viewMode === 'diff'
+        ? patchText
+        : viewMode === 'json' && includeWrapper
         ? `Apply the following UI diff to my codebase:\n\n\`\`\`json\n${jsonText}\n\`\`\``
         : displayCode;
     const ok = await copyToClipboardSafe(payload);
@@ -310,7 +312,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Export Visual Intent</h2>
             <p className="mt-0.5 text-[10.5px] text-ink-muted">
               {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'} compiled to{' '}
-              <span className="rounded-full bg-primary-container/50 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-on-primary-container">
+              <span className="inline-block whitespace-nowrap rounded-full bg-primary-container/50 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-on-primary-container">
                 react-visual-intent/v1
               </span>
             </p>
@@ -395,7 +397,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 }}
                 placeholder="MCP Token"
                 title="Bearer token printed by morph-mcp (X-Morph-Token)"
-                className="ml-auto w-28 rounded-full bg-surface-sc-high px-2.5 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
+                className="ml-auto w-28 rounded-full bg-surface-sc-high px-2.5 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-muted/80"
               />
             </div>
           )}
@@ -411,7 +413,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   void saveMorphSettings({ repoPath: val });
                 }}
                 placeholder="c:/Users/you/Documents/morph"
-                className="min-w-[220px] flex-1 rounded-full bg-surface-sc-high px-3 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
+                className="min-w-[220px] flex-1 rounded-full bg-surface-sc-high px-3 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-muted/80"
               />
             </div>
           )}
@@ -606,7 +608,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied!' : viewMode === 'json' ? 'Copy JSON' : viewMode === 'prompt' ? 'Copy Prompt' : viewMode === 'summary' ? 'Copy Summary' : viewMode === 'patch' ? 'Copy Patch' : 'Copy Config'}
+              {copied
+                ? 'Copied!'
+                : viewMode === 'json'
+                ? 'Copy JSON'
+                : viewMode === 'prompt'
+                ? 'Copy Prompt'
+                : viewMode === 'summary'
+                ? 'Copy Summary'
+                : viewMode === 'diff'
+                ? 'Copy Diff'
+                : viewMode === 'patch'
+                ? 'Copy Patch'
+                : 'Copy Config'}
             </button>
 
             <div className="relative flex items-center">

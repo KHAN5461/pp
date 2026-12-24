@@ -116,7 +116,16 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
         if (!el) continue;
         const rect = el.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
+        if (
+          rect.width === 0 ||
+          rect.height === 0 ||
+          rect.bottom < 0 ||
+          rect.top > window.innerHeight ||
+          rect.right < 0 ||
+          rect.left > window.innerWidth
+        ) {
+          continue;
+        }
         next.push({ vreId: id, top: rect.top, left: rect.right });
       }
       setEditedDots(next);
@@ -677,8 +686,12 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               />
             ))}
 
-            {/* Direct Corner Radius Drag Dot */}
-            {onAdjustRadius && rect.width >= 48 && rect.height >= 32 && (
+            {/* Direct Corner Radius Drag Dot (only on padded card/container boxes so it never covers text) */}
+            {onAdjustRadius &&
+              rect.width >= 96 &&
+              rect.height >= 48 &&
+              ((parseFloat(selectedNode.computedBox.padding.left) || 0) >= 12 ||
+                (parseFloat(selectedNode.computedBox.padding.top) || 0) >= 12) && (
               <div
                 title="Drag to adjust border radius (snaps to Tailwind tokens)"
                 onMouseDown={(e) => {
@@ -700,12 +713,15 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   window.addEventListener('mousemove', onMove);
                   window.addEventListener('mouseup', onUp);
                 }}
-                className="pointer-events-auto absolute left-3 top-3 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-figma-violet bg-white shadow-sm transition-transform hover:scale-125"
+                className="pointer-events-auto absolute left-2.5 top-2.5 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-figma-violet bg-white shadow-sm transition-transform hover:scale-125"
               />
             )}
 
-            {/* Direct Flex/Grid Gap Drag Pill */}
+            {/* Direct Flex/Grid Gap Drag Pill (only on containers >= 120x64 so it never covers button labels or resize squares) */}
             {onAdjustGap &&
+              rect.width >= 120 &&
+              rect.height >= 64 &&
+              !['button', 'a', 'li'].includes(selectedNode.componentName.replace(/Element$/i, '').toLowerCase()) &&
               (selectedNode.computedBox.display.includes('flex') ||
                 selectedNode.computedBox.display.includes('grid')) && (
                 <div
@@ -714,10 +730,12 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     e.preventDefault();
                     e.stopPropagation();
                     onGestureStart();
-                    const startX = e.clientX;
+                    const isCol = selectedNode.computedBox.flexDirection.startsWith('col');
+                    const startPos = isCol ? e.clientY : e.clientX;
                     const baseGap = parseFloat(selectedNode.computedBox.gap) || 0;
                     const onMove = (ev: MouseEvent) => {
-                      const snapped = snapGapToTailwind(baseGap + (ev.clientX - startX) * 0.5);
+                      const delta = (isCol ? ev.clientY : ev.clientX) - startPos;
+                      const snapped = snapGapToTailwind(baseGap + delta * 0.5);
                       setHandleTip(`${snapped.token} · ${snapped.px}px`);
                       onAdjustGap(snapped.px, snapped.token, true);
                     };
@@ -729,7 +747,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     window.addEventListener('mousemove', onMove);
                     window.addEventListener('mouseup', onUp);
                   }}
-                  className="pointer-events-auto absolute bottom-2 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300 shadow-sm backdrop-blur"
+                  className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300 shadow-sm backdrop-blur"
                 >
                   gap {Math.round(parseFloat(selectedNode.computedBox.gap) || 0)}
                 </div>

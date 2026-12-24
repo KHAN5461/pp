@@ -90,7 +90,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         aria-label="Ask Morph"
         title="Ask Morph (/)"
         data-morph-ignore="true"
-        className={`pointer-events-auto morph-enter morph-glass fixed left-4 top-4 z-[2147483645] flex h-9 items-center gap-2 rounded-full border pl-2 pr-2.5 text-[11.5px] font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] ${surfaceClass}`}
+        className={`pointer-events-auto morph-enter morph-glass fixed bottom-[64px] left-3 z-[2147483645] flex h-9 items-center gap-2 rounded-full border pl-2 pr-2.5 text-[11.5px] font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] sm:bottom-4 sm:left-4 ${surfaceClass}`}
       >
         <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${eyePillClass}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
@@ -111,7 +111,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   return (
     <div
       data-morph-ignore="true"
-      className={`pointer-events-auto morph-enter morph-glass fixed left-4 top-4 z-[2147483646] flex w-[308px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 ${surfaceClass}`}
+      className={`pointer-events-auto morph-enter morph-glass fixed bottom-[68px] left-3 z-[2147483646] flex w-[308px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] border p-4 sm:bottom-16 sm:left-4 ${surfaceClass}`}
     >
       {/* Top Partner Row */}
       <div className="flex items-center justify-between">
