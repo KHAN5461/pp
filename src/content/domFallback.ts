@@ -1,0 +1,255 @@
+import type {
+  ComputedBox,
+  ContentToPageMessage,
+  DesignToken,
+  ExtensionMessage,
+  FiberNodeInfo,
+  KeyframeStop,
+} from '../types/editor';
+import {
+  CVD_SVG_MATRICES,
+  type VisionFilterOption,
+} from '../utils/visualAnalyzer';
+import {
+  buildDeterministicSelector,
+  buildFallbackHierarchy,
+  computeElementSiblingGuides,
+} from '../utils/domHelpers';
+import {
+  extractCleanElementHtml,
+  inferSemanticComponentName,
+  resolveEffectiveBackground,
+  rgbTupleToHex,
+} from '../utils/domScanner';
+
+export const HOST_ID = 'visual-react-editor-root';
+export const OVERRIDE_STYLE_ID = 'vre-live-overrides';
+export const GLOBAL_PREVIEW_STYLE_ID = 'vre-global-preview';
+export const VIEWPORT_STYLE_ID = 'vre-viewport';
+export const CVD_SVG_ID = 'morph-cvd-svg-defs';
+export const ROUTE_OVERRIDE_PREFIX = 'morph_route_overrides:';
+
+let fallbackIdCounter = 0;
+
+export function assignFallbackVreId(el: HTMLElement): string {
+  const existing = el.getAttribute('data-vre-id');
+  if (existing) return existing;
+  fallbackIdCounter += 1;
+  const id = `vre-c-${fallbackIdCounter}`;
+  el.setAttribute('data-vre-id', id);
+  return id;
+}
+
+export function buildFallbackComputedBox(el: HTMLElement): ComputedBox {
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const parent = el.parentElement;
+  const parentCs = parent ? getComputedStyle(parent) : null;
+  const siblings = parent ? Array.from(parent.children) : [el];
+  return {
+    rect: {
+      top: rect.top,
+      left: rect.left,
+      width: rect.width,
+      height: rect.height,
+      right: rect.right,
+      bottom: rect.bottom,
+    },
+    margin: { top: cs.marginTop, right: cs.marginRight, bottom: cs.marginBottom, left: cs.marginLeft },
+    padding: { top: cs.paddingTop, right: cs.paddingRight, bottom: cs.paddingBottom, left: cs.paddingLeft },
+    display: cs.display,
+    flexDirection: cs.flexDirection,
+    justifyContent: cs.justifyContent,
+    alignItems: cs.alignItems,
+    gap: cs.gap === 'normal' ? '0px' : cs.gap,
+    backgroundColor: cs.backgroundColor,
+    color: cs.color,
+    borderRadius: cs.borderRadius,
+    borderWidth: cs.borderWidth,
+    borderColor: cs.borderColor,
+    boxShadow: cs.boxShadow,
+    opacity: cs.opacity,
+    fontSize: cs.fontSize,
+    fontWeight: cs.fontWeight,
+    lineHeight: cs.lineHeight,
+    letterSpacing: cs.letterSpacing,
+    width: `${Math.round(rect.width)}px`,
+    height: `${Math.round(rect.height)}px`,
+    parentDisplay: parentCs?.display || 'block',
+    parentFlexDirection: parentCs?.flexDirection || 'row',
+    siblingIndex: Math.max(0, siblings.indexOf(el)),
+    siblingCount: siblings.length,
+  };
+}
+
+export function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
+  const vreId = assignFallbackVreId(el);
+  const componentName = inferSemanticComponentName(el, null);
+  const rawText = el.children.length === 0 ? (el.textContent ?? '').trim() : null;
+  const fallbackSelector = buildDeterministicSelector(el);
+  const hierarchy = buildFallbackHierarchy(el, inferSemanticComponentName, assignFallbackVreId);
+  const siblingGuides = computeElementSiblingGuides(el);
+  return {
+    vreId,
+    componentName,
+    sourceLocation: null,
+    fallbackSelector,
+    propsSnapshot: {
+      __cleanHtml: extractCleanElementHtml(el),
+      __effectiveBg: rgbTupleToHex(resolveEffectiveBackground(el)),
+    },
+    textContent: rawText && rawText.length <= 300 ? rawText : null,
+    computedBox: buildFallbackComputedBox(el),
+    hierarchy,
+    siblingGuides,
+  };
+}
+
+export function getRouteStorageKey(): string {
+  return `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}${window.location.pathname}`;
+}
+
+export function syncCvdSvgFilter(visionId: VisionFilterOption['id']): void {
+  const existing = document.getElementById(CVD_SVG_ID);
+  if (visionId !== 'protanopia' && visionId !== 'deuteranopia' && visionId !== 'tritanopia') {
+    existing?.remove();
+    return;
+  }
+  const matrix = CVD_SVG_MATRICES[visionId];
+  const filterId = `morph-cvd-${visionId}`;
+  const svg = existing || document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.id = CVD_SVG_ID;
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.position = 'absolute';
+  svg.style.width = '0';
+  svg.style.height = '0';
+  svg.style.pointerEvents = 'none';
+  svg.innerHTML = `<defs><filter id="${filterId}" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="${matrix}" /></filter></defs>`;
+  if (!existing) {
+    document.documentElement.appendChild(svg);
+  }
+}
+
+export function harvestTokensFallback(): DesignToken[] {
+  const seen = new Set<string>();
+  const tokens: DesignToken[] = [];
+  try {
+    for (let i = 0; i < document.styleSheets.length; i++) {
+      let rules: CSSRuleList;
+      try {
+        rules = document.styleSheets[i].cssRules;
+      } catch {
+        continue;
+      }
+      for (let j = 0; j < rules.length; j++) {
+        const rule = rules[j];
+        if (rule instanceof CSSStyleRule && rule.selectorText.includes(':root')) {
+          for (let k = 0; k < rule.style.length; k++) {
+            const name = rule.style[k];
+            if (!name.startsWith('--') || name.startsWith('--morph-') || seen.has(name)) continue;
+            const value = rule.style.getPropertyValue(name).trim();
+            if (!value) continue;
+            seen.add(name);
+            tokens.push({
+              name,
+              value,
+              category: name.includes('radius') ? 'radius' : name.includes('space') ? 'spacing' : 'color',
+            });
+          }
+        }
+      }
+    }
+  } catch {
+    // Ignore cross-origin styles
+  }
+  return tokens.slice(0, 48);
+}
+
+export function applyOverridesDirect(rules: Array<{ vreId: string; styles: Record<string, string> }>): void {
+  let styleEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = OVERRIDE_STYLE_ID;
+    document.head.appendChild(styleEl);
+  }
+  const cssBlocks: string[] = [];
+  for (const rule of rules) {
+    const entries = Object.entries(rule.styles).filter(([, v]) => v !== '');
+    if (entries.length === 0) continue;
+    const decls = entries
+      .map(([prop, val]) => `  ${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${val} !important;`)
+      .join('\n');
+    cssBlocks.push(`[data-vre-id="${rule.vreId}"] {\n${decls}\n}`);
+  }
+  styleEl.textContent = cssBlocks.join('\n');
+}
+
+export function applyGlobalCssDirect(css: string): void {
+  const existing = document.getElementById(GLOBAL_PREVIEW_STYLE_ID) as HTMLStyleElement | null;
+  if (!css.trim()) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = GLOBAL_PREVIEW_STYLE_ID;
+  styleEl.textContent = css;
+  if (!existing) document.head.appendChild(styleEl);
+}
+
+export function applyViewportDirect(width: number | null): void {
+  const existing = document.getElementById(VIEWPORT_STYLE_ID);
+  if (!width) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing || document.createElement('style');
+  styleEl.id = VIEWPORT_STYLE_ID;
+  styleEl.textContent = `body { max-width: ${width}px !important; margin-left: auto !important; margin-right: auto !important; box-shadow: 0 0 0 1px rgba(13, 153, 255, 0.45) !important; min-height: 100vh !important; }`;
+  if (!existing) document.head.appendChild(styleEl);
+}
+
+export function playAnimationDirect(
+  vreId: string,
+  keyframes: KeyframeStop[],
+  duration: number,
+  delay: number,
+  easing: string
+): void {
+  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el || keyframes.length < 2) return;
+  el.animate(
+    keyframes
+      .slice()
+      .sort((a, b) => a.offset - b.offset)
+      .map((kf) => ({
+        offset: kf.offset,
+        transform: `translate(${kf.translateX}px, ${kf.translateY}px) scale(${kf.scale}) rotate(${kf.rotate}deg)`,
+        opacity: kf.opacity,
+      })),
+    { duration, delay, easing, fill: 'none' }
+  );
+}
+
+export function postToBridge(msg: ContentToPageMessage): void {
+  window.postMessage(msg, '*');
+}
+
+export function safeSendMessage<T = unknown>(msg: ExtensionMessage, cb?: (res: T) => void): void {
+  try {
+    if (!chrome.runtime?.id) return;
+    if (cb) {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError) return;
+        cb(res as T);
+      });
+    } else {
+      chrome.runtime.sendMessage(msg, () => {
+        void chrome.runtime?.lastError;
+      });
+    }
+  } catch {
+    // Ignore extension reload context
+  }
+}
