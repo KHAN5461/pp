@@ -1,40 +1,35 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CornerDownRight,
   Minimize2,
   Paperclip,
+  ScanSearch,
   Send,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../types/editor';
 
 interface StitchCompanionProps {
   open: boolean;
+  onOpen: () => void;
   onClose: () => void;
   selectedNode: FiberNodeInfo | null;
   activeEditCount: number;
+  openBugCount?: number;
   theme: 'dark' | 'light';
   onSubmitIntent: (prompt: string) => void;
-  onQuickAction: (kind: 'audit' | 'layout' | 'design-md') => void;
+  onQuickAction: (kind: 'bugbot' | 'audit' | 'layout' | 'design-md') => void;
   onOpenExport: () => void;
   onClearSelection?: () => void;
 }
 
-const PARTNER_CHIPS: Array<{
-  id: 'audit' | 'layout' | 'design-md';
-  label: string;
-}> = [
-  { id: 'audit', label: 'Audit this page & fix contrast' },
-  { id: 'layout', label: 'Tighten spacing & align layout' },
-  { id: 'design-md', label: 'Extract design.md & tokens' },
-];
-
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   open,
+  onOpen,
   onClose,
   selectedNode,
   activeEditCount,
+  openBugCount = 0,
   theme,
   onSubmitIntent,
   onQuickAction,
@@ -46,15 +41,38 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
   const isDark = theme === 'dark';
   const surfaceClass = isDark
-    ? 'border-white/10 bg-[#1e1e22]/95 text-zinc-100 shadow-[0_12px_40px_rgba(0,0,0,0.45)]'
-    : 'border-black/[0.08] bg-[#ececef]/95 text-[#18181b] shadow-[0_12px_36px_rgba(0,0,0,0.12)]';
+    ? 'border-white/[0.12] text-zinc-100 shadow-[0_16px_44px_rgba(0,0,0,0.52)]'
+    : 'border-black/[0.1] text-[#18181b] shadow-[0_16px_38px_rgba(15,23,42,0.14)]';
   const chipClass = isDark
     ? 'bg-white/[0.06] text-zinc-200 hover:bg-white/[0.11]'
     : 'bg-black/[0.06] text-zinc-800 hover:bg-black/[0.1]';
-  const eyePillClass = isDark
-    ? 'bg-zinc-100 text-zinc-900'
-    : 'bg-[#18181b] text-white';
+  const eyePillClass = isDark ? 'bg-zinc-100 text-zinc-900' : 'bg-[#18181b] text-white';
   const dotClass = isDark ? 'bg-zinc-900' : 'bg-white';
+
+  const starterChips = useMemo(() => {
+    const chips: Array<{ id: 'bugbot' | 'audit' | 'layout' | 'design-md'; label: string }> = [];
+    if (openBugCount > 0) {
+      chips.push({
+        id: 'bugbot',
+        label: `Fix ${openBugCount} open Bug Bot issue${openBugCount === 1 ? '' : 's'}`,
+      });
+    }
+    if (selectedNode) {
+      chips.push({
+        id: 'layout',
+        label: `Tighten <${selectedNode.componentName} /> spacing & layout`,
+      });
+    } else if (chips.length < 3) {
+      chips.push({ id: 'layout', label: 'Tighten spacing & align layout' });
+    }
+    if (chips.length < 3) {
+      chips.push({ id: 'audit', label: 'Audit page contrast & hierarchy' });
+    }
+    if (chips.length < 3) {
+      chips.push({ id: 'design-md', label: 'Extract design.md & tokens' });
+    }
+    return chips.slice(0, 3);
+  }, [openBugCount, selectedNode]);
 
   const submit = () => {
     const text = draft.trim();
@@ -64,11 +82,36 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     setDraft('');
   };
 
-  if (!open) return null;
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label="Ask Morph"
+        title="Ask Morph (/)"
+        data-morph-ignore="true"
+        className={`pointer-events-auto morph-enter morph-glass fixed left-4 top-4 z-[2147483645] flex h-9 items-center gap-2 rounded-full border pl-2 pr-2.5 text-[11.5px] font-medium transition-transform hover:scale-[1.02] active:scale-[0.98] ${surfaceClass}`}
+      >
+        <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${eyePillClass}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+          <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+        </span>
+        <span className="tracking-[-0.01em]">Ask Morph</span>
+        <kbd
+          className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] leading-none ${
+            isDark ? 'bg-white/10 text-zinc-300' : 'bg-black/[0.06] text-zinc-600'
+          }`}
+        >
+          /
+        </kbd>
+      </button>
+    );
+  }
 
   return (
     <div
-      className={`pointer-events-auto morph-enter fixed left-4 top-16 z-[2147483646] flex w-[304px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 backdrop-blur-xl ${surfaceClass}`}
+      data-morph-ignore="true"
+      className={`pointer-events-auto morph-enter morph-glass fixed left-4 top-4 z-[2147483646] flex w-[308px] max-w-[calc(100vw-32px)] flex-col gap-3 rounded-[24px] border p-4 ${surfaceClass}`}
     >
       {/* Top Partner Row */}
       <div className="flex items-center justify-between">
@@ -81,7 +124,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             <button
               type="button"
               onClick={onOpenExport}
-              className="rounded-full bg-[#2563eb] px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-[#1d4ed8]"
+              className="rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-primary-hover"
             >
               Export · {activeEditCount}
             </button>
@@ -90,7 +133,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Minimize design partner"
-            title="Minimize"
+            title="Minimize (Esc)"
             className="flex h-7 w-7 items-center justify-center rounded-full text-current/60 transition-colors hover:bg-black/10 hover:text-current"
           >
             <Minimize2 className="h-3.5 w-3.5" />
@@ -98,7 +141,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         </div>
       </div>
 
-      {/* Greeting & Last Prompt */}
+      {/* Greeting & Context-Aware Starter Chips */}
       {lastPrompt ? (
         <div className="space-y-2 py-1">
           <div className={`ml-auto max-w-[88%] rounded-2xl px-3 py-2 text-[12px] leading-snug ${chipClass}`}>
@@ -107,7 +150,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           <p className="text-[11.5px] leading-relaxed opacity-75">
             {selectedNode
               ? `Saved intent on <${selectedNode.componentName} />. Ready to tweak more or export to your agent.`
-              : 'Select any element on the page to attach this instruction, or run a quick scan below.'}
+              : 'Select any element on the page to attach this instruction, or run a quick action below.'}
           </p>
         </div>
       ) : (
@@ -120,7 +163,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             here to help
           </h3>
           <div className="space-y-1.5">
-            {PARTNER_CHIPS.map((chip) => (
+            {starterChips.map((chip) => (
               <button
                 key={chip.id}
                 type="button"
@@ -139,7 +182,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       {selectedNode && (
         <div className={`flex items-center justify-between gap-2 rounded-full px-2.5 py-1 text-[10.5px] font-medium ${chipClass}`}>
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <Sparkles className="h-3 w-3 shrink-0 text-[#2563eb]" />
+            <ScanSearch className="h-3 w-3 shrink-0 text-primary" />
             <span className="truncate font-mono">&lt;{selectedNode.componentName} /&gt;</span>
           </span>
           {onClearSelection && (

@@ -149,7 +149,7 @@ export interface AiUxJsonPrompt {
   aiPrompt: string;
 }
 
-export const UX_CATEGORY_META: Record<
+const UX_CATEGORY_META: Record<
   UxComponentCategory,
   { label: string; description: string }
 > = {
@@ -240,8 +240,10 @@ function getAccessibleLabel(el: HTMLElement): string {
     if (parentLabel?.textContent?.trim()) return parentLabel.textContent.trim();
     const title = el.getAttribute('title')?.trim();
     if (title) return title;
-    const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text) return text.slice(0, 48);
+    const rawText = ((el as HTMLElement).innerText || el.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (rawText) return rawText.slice(0, 48);
     const alt = el.getAttribute('alt')?.trim();
     if (alt) return alt;
     const placeholder = el.getAttribute('placeholder')?.trim();
@@ -818,7 +820,7 @@ export function attachFlowStagesToTree(
  * Builds a real hierarchical Information Architecture tree mapping page landmarks ->
  * nested sections -> heading hierarchy (H1-H6) -> mapped user flow stages.
  */
-export function buildIaTree(
+function buildIaTree(
   doc: Document,
   analyzedHeadings: UxHeadingNode[],
   flowSteps: UxFlowStep[]

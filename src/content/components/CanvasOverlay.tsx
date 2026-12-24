@@ -35,6 +35,7 @@ interface CanvasOverlayProps {
   onCopyTailwind: () => void;
   onDeleteSelected: () => void;
   onGestureStart: () => void;
+  hideActionBar?: boolean;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -85,6 +86,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onCopyTailwind,
   onDeleteSelected,
   onGestureStart,
+  hideActionBar = false,
 }) => {
   const [dragMode, setDragMode] = useState<'transform' | 'flex_grid'>('transform');
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
@@ -463,8 +465,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
-            {/* Quick Action Bar (hidden in zero-mutation Dev mode; flips above when KeyframeDrawer occupies bottom half) */}
-            {studioMode !== 'dev' && (
+            {/* Quick Action Bar (suppressed when SelectionMiniToolbar handles quick actions or in Dev mode) */}
+            {studioMode !== 'dev' && !hideActionBar && (
             <div
               className={`pointer-events-auto absolute flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-surface-border bg-surface/95 p-1 shadow-xl backdrop-blur ${
                 showTimeline && rect.bottom > window.innerHeight - 380 && rect.top > 48
@@ -574,33 +576,42 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {commentOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto absolute left-0 top-full z-20 mt-8 w-64 rounded-xl border border-figma-blue bg-surface p-2 shadow-2xl"
+                className="pointer-events-auto morph-surface morph-enter morph-glass absolute left-0 top-full z-20 mt-8 w-[272px] rounded-2xl p-3 text-ink ring-1 ring-outline-variant/85"
               >
-                <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold text-ink">
-                  <span>Agent Comments ({comments.length})</span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
+                    <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
+                    <span>Agent Comments</span>
+                    <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-ink-muted tabular-nums">
+                      {comments.length}
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setCommentOpen(false)}
                     aria-label="Close comment popover"
-                    className="rounded p-0.5 text-ink-subtle hover:text-ink"
+                    className="flex h-6 w-6 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-surface-sc-high hover:text-ink"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
                 {comments.length > 0 && (
-                  <div className="mb-2 max-h-24 space-y-1 overflow-y-auto">
+                  <div className="mb-2 max-h-28 space-y-1.5 overflow-y-auto pr-0.5">
                     {comments.map((c) => (
-                      <div key={c.id} className="rounded bg-surface-elevated px-2 py-1 text-[10px] text-ink-muted">
+                      <div
+                        key={c.id}
+                        className="rounded-xl bg-surface-sc-high/85 px-2.5 py-1.5 text-[11px] leading-snug text-ink"
+                      >
                         {c.text}
                       </div>
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 rounded-full bg-surface-sc-high/90 p-1 ring-1 ring-outline-variant/70 focus-within:ring-primary/60">
                   <input
                     type="text"
                     autoFocus
-                    placeholder="Comment for AI agent..."
+                    placeholder="Add note for AI agent..."
                     value={commentDraft}
                     onChange={(e) => setCommentDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -611,7 +622,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                         setCommentOpen(false);
                       }
                     }}
-                    className="flex-1 rounded bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+                    className="min-w-0 flex-1 bg-transparent px-2.5 py-1 text-[11px] text-ink outline-none placeholder:text-ink-subtle"
                   />
                   <button
                     type="button"
@@ -620,8 +631,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                       onAddComment(commentDraft.trim());
                       setCommentDraft('');
                     }}
+                    disabled={!commentDraft.trim()}
                     aria-label="Send comment"
-                    className="rounded bg-figma-blue p-1 text-white hover:bg-figma-blueHover"
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-white transition-colors hover:bg-primary-hover disabled:opacity-35"
                   >
                     <Send className="h-3 w-3" />
                   </button>

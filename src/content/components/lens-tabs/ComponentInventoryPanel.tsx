@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Boxes,
   Check,
+  CheckCheck,
   Copy,
   LocateFixed,
   RefreshCw,
-  Wand2,
 } from 'lucide-react';
+import { MorphEmptyState } from '../ui/MorphEmptyState';
 import {
   buildUxChecklistMarkdown,
   scanComponentInventory,
@@ -69,16 +71,16 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-surface-border bg-surface-elevated p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/60">
         <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums">
           <span>
-            <strong className="font-mono text-indigo-400">{totalCount}</strong> components
+            <strong className="font-mono text-primary">{totalCount}</strong> components
           </span>
           <span>
             <strong className={`font-mono ${totalIssues > 0 ? 'text-amber-400' : 'text-emerald-400'}`}>
               {totalIssues}
             </strong>{' '}
-            drift/a11y notes
+            notes
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -86,26 +88,26 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
             <button
               type="button"
               onClick={handleStandardizeAll}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
             >
-              <Wand2 className="h-3 w-3" />
+              <CheckCheck className="h-3 w-3" />
               <span>Standardize ({fixableItems.length})</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleCopyChecklist}
-            className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
           >
             <Copy className="h-3 w-3" />
-            <span>Copy Checklist</span>
+            <span>Checklist</span>
           </button>
           <button
             type="button"
             onClick={() => setScanTick((t) => t + 1)}
             aria-label="Rescan components"
             title="Rescan live DOM"
-            className="inline-flex items-center rounded-lg border border-surface-border bg-surface-input p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
           >
             <RefreshCw className="h-3 w-3" />
           </button>
@@ -117,10 +119,10 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
         <button
           type="button"
           onClick={() => setActiveCategory('all')}
-          className={`rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors ${
+          className={`rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
             activeCategory === 'all'
-              ? 'bg-indigo-600 text-white'
-              : 'bg-surface-input text-ink-muted hover:text-ink'
+              ? 'bg-ink text-surface-elevated'
+              : 'bg-surface-sc-high text-ink-muted hover:text-ink'
           }`}
         >
           All ({totalCount})
@@ -130,10 +132,10 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
             key={cat.category}
             type="button"
             onClick={() => setActiveCategory(cat.category)}
-            className={`rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors ${
+            className={`rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
               activeCategory === cat.category
-                ? 'bg-indigo-600 text-white'
-                : 'bg-surface-input text-ink-muted hover:text-ink'
+                ? 'bg-ink text-surface-elevated'
+                : 'bg-surface-sc-high text-ink-muted hover:text-ink'
             }`}
           >
             {cat.label} ({cat.count})
@@ -142,10 +144,19 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
       </div>
 
       <div className="space-y-2.5">
-        {visibleCategories.map((cat) => (
+        {visibleCategories.length === 0 ? (
+          <MorphEmptyState
+            compact
+            icon={Boxes}
+            title="No components mapped"
+            description="Rescan the live DOM to inventory navigation, buttons, forms, and cards."
+            action={{ label: 'Rescan DOM', icon: RefreshCw, variant: 'tonal', onClick: () => setScanTick((t) => t + 1) }}
+          />
+        ) : (
+        visibleCategories.map((cat) => (
           <div
             key={cat.category}
-            className="rounded-xl border border-surface-border bg-surface-elevated p-3"
+            className="rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -237,7 +248,8 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
               </div>
             )}
           </div>
-        ))}
+        ))
+        )}
       </div>
     </div>
   );

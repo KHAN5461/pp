@@ -1,20 +1,17 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Columns2,
-  Hand,
-  HelpCircle,
+  Download,
+  Layers,
   MessageSquare,
   Monitor,
   MousePointer2,
   Redo2,
-  Rows2,
-  ScanEye,
-  Send,
   Smartphone,
   Tablet,
   Type,
   Undo2,
 } from 'lucide-react';
+import { cycleViewportMode } from '../../utils/shellState';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
@@ -23,22 +20,21 @@ interface StitchToolRailProps {
   canUndo: boolean;
   canRedo: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
-  activeCount: number;
+  systemActive?: boolean;
+  activeCount?: number;
   mcpConnected?: boolean;
   onSelectTool: (tool: 'select' | 'text') => void;
   onToggleCommentPin: () => void;
-  onPanMinimize: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
-  onOpenLens: () => void;
+  onToggleSystem?: () => void;
   onOpenExport: () => void;
-  onOpenHelp: () => void;
 }
 
 /**
- * Unified Stitch-inspired floating dock that transforms between a
- * Horizontal Bottom Pill and a Vertical Side Rail with zero clipping or duplication.
+ * Slim Stitch bottom rail:
+ * Select (V), Text (T), Comment (C), Canvas/System toggle, Viewport, Undo/Redo, and Export.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   theme,
@@ -47,45 +43,35 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   canUndo,
   canRedo,
   viewportMode,
-  activeCount,
+  systemActive = false,
+  activeCount = 0,
   mcpConnected = false,
   onSelectTool,
   onToggleCommentPin,
-  onPanMinimize,
   onUndo,
   onRedo,
   onSetViewportMode,
-  onOpenLens,
+  onToggleSystem,
   onOpenExport,
-  onOpenHelp,
 }) => {
-  const [dockPos, setDockPos] = useState<'bottom' | 'left' | 'right'>('bottom');
-
   const isDark = theme === 'dark';
   const capsuleClass = isDark
-    ? 'border-white/10 bg-[#1c1c21]/95 text-zinc-200 shadow-[0_12px_36px_rgba(0,0,0,0.45)]'
-    : 'border-black/[0.08] bg-[#ececef]/95 text-[#18181b] shadow-[0_12px_32px_rgba(0,0,0,0.12)]';
+    ? 'border-white/[0.12] text-zinc-200 shadow-[0_14px_40px_rgba(0,0,0,0.52)]'
+    : 'border-black/[0.1] text-[#18181b] shadow-[0_14px_34px_rgba(15,23,42,0.14)]';
   const activeCircle = isDark ? 'bg-zinc-100 text-zinc-900' : 'bg-[#18181b] text-white';
   const idleBtn = isDark
     ? 'text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
     : 'text-zinc-600 hover:bg-black/[0.07] hover:text-zinc-900';
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
-  const isVertical = dockPos !== 'bottom';
-  const nextDockPos: 'bottom' | 'left' | 'right' =
-    dockPos === 'bottom' ? 'left' : dockPos === 'left' ? 'right' : 'bottom';
-  const posTitle =
-    dockPos === 'bottom'
-      ? 'Move dock to left rail'
-      : dockPos === 'left'
-      ? 'Move dock to right rail'
-      : 'Move dock to bottom pill';
-  const selectActive = activeTool === 'select' && !commentPinMode;
-  const textActive = activeTool === 'text' && !commentPinMode;
+  const selectActive = activeTool === 'select' && !commentPinMode && !systemActive;
+  const textActive = activeTool === 'text' && !commentPinMode && !systemActive;
 
-  const btnSize = 'h-7 w-7';
-  const nextViewport = viewportMode === 'full' ? 'tablet' : viewportMode === 'tablet' ? 'mobile' : 'full';
-  const ActiveVpIcon = viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
+  const nextViewport = cycleViewportMode(viewportMode);
+  const ActiveVpIcon =
+    viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
+  const vpLabel =
+    viewportMode === 'mobile' ? '390px' : viewportMode === 'tablet' ? '768px' : 'Full';
   const vpTitle =
     viewportMode === 'mobile'
       ? 'Mobile (390px) — click for Desktop'
@@ -94,206 +80,146 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       : 'Desktop (100%) — click for Tablet';
 
   return (
-    <div
-      role="toolbar"
-      aria-label="Morph Stitch Dock"
-      className={`pointer-events-auto morph-enter fixed z-[2147483645] flex items-center rounded-full border backdrop-blur-xl transition-all ${capsuleClass} ${
-        isDark ? 'ring-1 ring-white/[0.05]' : 'ring-1 ring-black/[0.04]'
-      } ${
-        isVertical
-          ? `${dockPos === 'right' ? 'right-4' : 'left-4'} inset-y-0 my-auto h-fit max-h-[calc(100vh-32px)] flex-col gap-0.5 overflow-y-auto px-1 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden`
-          : 'bottom-4 inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] flex-row gap-0.5 p-1'
-      }`}
-    >
-      {/* Tools */}
-      <button
-        type="button"
-        onClick={() => {
-          if (commentPinMode) onToggleCommentPin();
-          onSelectTool('select');
-        }}
-        aria-label="Select tool"
-        aria-pressed={selectActive}
-        title="Select & Move (V · Ctrl+Arrows to nudge)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          selectActive ? activeCircle : idleBtn
-        }`}
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[2147483645] flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center">
+      <div
+        role="toolbar"
+        aria-label="Morph Canvas Controls"
+        className={`pointer-events-auto morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full border p-1 ${capsuleClass}`}
       >
-        <MousePointer2 className="h-3.5 w-3.5" />
-      </button>
+        {/* 1. Select (V) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (systemActive && onToggleSystem) onToggleSystem();
+            if (commentPinMode) onToggleCommentPin();
+            onSelectTool('select');
+          }}
+          aria-label="Select tool"
+          aria-pressed={selectActive}
+          title="Canvas — Select & Move (V)"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+            selectActive ? activeCircle : idleBtn
+          }`}
+        >
+          <MousePointer2 className="h-3.5 w-3.5" />
+        </button>
 
-      <button
-        type="button"
-        onClick={onPanMinimize}
-        aria-label="Browse page"
-        title="Browse Page / Minimize Studio"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${idleBtn}`}
-      >
-        <Hand className="h-3.5 w-3.5" />
-      </button>
+        {/* 2. Text (T) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (systemActive && onToggleSystem) onToggleSystem();
+            if (commentPinMode) onToggleCommentPin();
+            onSelectTool('text');
+          }}
+          aria-label="Text edit tool"
+          aria-pressed={textActive}
+          title="Text Edit Tool (T)"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+            textActive ? activeCircle : idleBtn
+          }`}
+        >
+          <Type className="h-3.5 w-3.5" />
+        </button>
 
-      <button
-        type="button"
-        onClick={() => {
-          if (commentPinMode) onToggleCommentPin();
-          onSelectTool('text');
-        }}
-        aria-label="Text edit tool"
-        aria-pressed={textActive}
-        title="Text Edit Tool (T)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          textActive ? activeCircle : idleBtn
-        }`}
-      >
-        <Type className="h-3.5 w-3.5" />
-      </button>
+        {/* 3. Comment (C) */}
+        <button
+          type="button"
+          onClick={onToggleCommentPin}
+          aria-label="Comment pin tool"
+          aria-pressed={commentPinMode}
+          title="Comment Pin Tool (C)"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+            commentPinMode ? activeCircle : idleBtn
+          }`}
+        >
+          <MessageSquare className="h-3.5 w-3.5" />
+        </button>
 
-      <button
-        type="button"
-        onClick={onToggleCommentPin}
-        aria-label="Comment pin tool"
-        aria-pressed={commentPinMode}
-        title="Pin Comment (C)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-          commentPinMode ? activeCircle : idleBtn
-        }`}
-      >
-        <MessageSquare className="h-3.5 w-3.5" />
-      </button>
+        {onToggleSystem && (
+          <>
+            <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
+            {/* 4. System Drawer toggle (moved cleanly from floating top pill) */}
+            <button
+              type="button"
+              onClick={onToggleSystem}
+              aria-label="Toggle Design System"
+              aria-pressed={systemActive}
+              title={systemActive ? 'Back to Canvas' : 'Open Design System, Audit & Remix'}
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+                systemActive ? activeCircle : idleBtn
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">System</span>
+            </button>
+          </>
+        )}
 
-      <div className={isVertical ? `my-0.5 h-px w-4 ${dividerClass}` : `mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-      {/* Undo / Redo */}
-      <button
-        type="button"
-        onClick={onUndo}
-        disabled={!canUndo}
-        aria-label="Undo"
-        title="Undo (Ctrl+Z)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all disabled:opacity-30 ${idleBtn}`}
-      >
-        <Undo2 className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={onRedo}
-        disabled={!canRedo}
-        aria-label="Redo"
-        title="Redo (Ctrl+Shift+Z)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all disabled:opacity-30 ${idleBtn}`}
-      >
-        <Redo2 className="h-3.5 w-3.5" />
-      </button>
-
-      <div className={isVertical ? `my-0.5 h-px w-4 ${dividerClass}` : `mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-
-      {/* Device View Switcher: compact single cycling icon in vertical rail, 3-icon strip in horizontal pill */}
-      {isVertical ? (
+        {/* 5. Single cycling Viewport control */}
         <button
           type="button"
           onClick={() => onSetViewportMode(nextViewport)}
-          aria-label={`Viewport: ${viewportMode}`}
+          aria-label={`Viewport: ${vpLabel}`}
           title={vpTitle}
-          className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
+          className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors ${
             viewportMode !== 'full' ? activeCircle : idleBtn
           }`}
         >
-          <ActiveVpIcon className="h-3.5 w-3.5" />
+          <ActiveVpIcon className="h-3.5 w-3.5 shrink-0" />
+          <span className="font-mono text-[10px]">{vpLabel}</span>
         </button>
-      ) : (
-        <>
+
+        <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
+
+        {/* 6. Undo / Redo */}
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
-            onClick={() => onSetViewportMode('full')}
-            aria-label="Desktop view"
-            aria-pressed={viewportMode === 'full'}
-            title="Desktop (100%)"
-            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-              viewportMode === 'full' ? activeCircle : idleBtn
-            }`}
+            onClick={onUndo}
+            disabled={!canUndo}
+            aria-label="Undo"
+            title="Undo (⌘Z)"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-30 ${idleBtn}`}
           >
-            <Monitor className="h-3.5 w-3.5" />
+            <Undo2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => onSetViewportMode('tablet')}
-            aria-label="Tablet view"
-            aria-pressed={viewportMode === 'tablet'}
-            title="Tablet (768px)"
-            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-              viewportMode === 'tablet' ? activeCircle : idleBtn
-            }`}
+            onClick={onRedo}
+            disabled={!canRedo}
+            aria-label="Redo"
+            title="Redo (⌘⇧Z)"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-30 ${idleBtn}`}
           >
-            <Tablet className="h-3.5 w-3.5" />
+            <Redo2 className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            onClick={() => onSetViewportMode('mobile')}
-            aria-label="Mobile view"
-            aria-pressed={viewportMode === 'mobile'}
-            title="Mobile (390px)"
-            className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${
-              viewportMode === 'mobile' ? activeCircle : idleBtn
-            }`}
-          >
-            <Smartphone className="h-3.5 w-3.5" />
-          </button>
-        </>
-      )}
+        </div>
 
-      <div className={isVertical ? `my-0.5 h-px w-4 ${dividerClass}` : `mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-      {/* Lens / Export / Transform / Help */}
-      <button
-        type="button"
-        onClick={onOpenLens}
-        aria-label="Switch to Visual Lens"
-        title="Open Visual Lens (Shift+E)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${idleBtn}`}
-      >
-        <ScanEye className="h-3.5 w-3.5" />
-      </button>
-
-      <button
-        type="button"
-        onClick={onOpenExport}
-        aria-label="Export edits"
-        title={mcpConnected ? 'MCP Connected — Export edits' : 'Export Prompt, Diff, JSON & Playwright Spec'}
-        className={`relative flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-[#2563eb] text-[10.5px] font-semibold text-white transition-colors hover:bg-[#1d4ed8] ${
-          isVertical ? 'w-7' : 'px-2.5'
-        }`}
-      >
-        {mcpConnected && !isVertical && (
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
-        )}
-        <Send className="h-3 w-3 shrink-0" />
-        {!isVertical && <span className="whitespace-nowrap">{activeCount > 0 ? activeCount : 'Export'}</span>}
-        {isVertical && activeCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-emerald-500 px-0.5 font-mono text-[8.5px] font-bold leading-none text-white shadow">
-            {activeCount}
-          </span>
-        )}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setDockPos(nextDockPos)}
-        aria-label={posTitle}
-        title={posTitle}
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${idleBtn}`}
-      >
-        {isVertical ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}
-      </button>
-
-      <button
-        type="button"
-        onClick={onOpenHelp}
-        aria-label="Command menu & shortcuts"
-        title="Command Menu & Shortcuts (Ctrl+K)"
-        className={`flex ${btnSize} shrink-0 items-center justify-center rounded-full transition-all ${idleBtn}`}
-      >
-        <HelpCircle className="h-3.5 w-3.5" />
-      </button>
+        {/* 7. Export (replaces Cmd+K button on dock; Cmd+K remains keyboard shortcut) */}
+        <button
+          type="button"
+          onClick={onOpenExport}
+          aria-label="Export edits"
+          title="Export edits to Agent JSON, Prompt, Patch, or MCP (⌘K for Commands)"
+          className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white transition-colors hover:bg-primary-hover"
+        >
+          {mcpConnected && (
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
+          )}
+          <Download className="h-3.5 w-3.5 shrink-0" />
+          <span>Export</span>
+          {activeCount > 0 && (
+            <span className="rounded-full bg-white/20 px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-bold">
+              {activeCount}
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 };

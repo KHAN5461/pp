@@ -10,28 +10,54 @@
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 
-  /* Warm Obsidian Studio (Default Dark) */
+  /* Warm Obsidian M3 (Default Dark) */
   --morph-bg: 14 15 18;
-  --morph-panel: 20 22 27;
-  --morph-input: 30 33 40;
-  --morph-hover: 40 44 54;
-  --morph-border: 45 49 60;
-  --morph-text: 248 248 246;
-  --morph-muted: 172 178 190;
-  --morph-subtle: 126 132 146;
+  --morph-panel: 21 22 27;
+  --morph-input: 31 33 41;
+  --morph-hover: 42 45 55;
+  --morph-border: 48 52 63;
+  --morph-text: 245 245 247;
+  --morph-muted: 168 174 186;
+  --morph-subtle: 124 130 144;
+
+  /* Stitch M3 Expressive Tonal Ladder */
+  --morph-sc-lowest: 11 12 15;
+  --morph-sc-low: 17 18 23;
+  --morph-sc: 24 25 31;
+  --morph-sc-high: 32 34 42;
+  --morph-sc-highest: 42 45 55;
+  --morph-outline: 92 98 112;
+  --morph-outline-variant: 48 52 63;
+  --morph-primary: 59 130 246;
+  --morph-primary-hover: 37 99 235;
+  --morph-primary-container: 30 58 138;
+  --morph-on-primary-container: 219 234 254;
   color: rgb(var(--morph-text));
 }
 
 [data-theme='light'] {
-  /* Warm Paper Studio (Light) */
-  --morph-bg: 244 243 239;
-  --morph-panel: 252 252 250;
-  --morph-input: 236 235 230;
-  --morph-hover: 226 225 219;
-  --morph-border: 214 212 205;
-  --morph-text: 20 21 24;
-  --morph-muted: 74 78 88;
-  --morph-subtle: 110 115 126;
+  /* Warm Paper M3 (Light) */
+  --morph-bg: 244 244 246;
+  --morph-panel: 252 252 253;
+  --morph-input: 234 235 239;
+  --morph-hover: 224 226 232;
+  --morph-border: 212 214 222;
+  --morph-text: 20 21 25;
+  --morph-muted: 72 76 86;
+  --morph-subtle: 108 113 124;
+
+  /* Stitch M3 Expressive Tonal Ladder */
+  --morph-sc-lowest: 255 255 255;
+  --morph-sc-low: 247 247 249;
+  --morph-sc: 240 241 244;
+  --morph-sc-high: 232 233 238;
+  --morph-sc-highest: 222 224 230;
+  --morph-outline: 132 138 150;
+  --morph-outline-variant: 208 211 220;
+  --morph-primary: 37 99 235;
+  --morph-primary-hover: 29 78 216;
+  --morph-primary-container: 219 234 254;
+  --morph-on-primary-container: 30 58 138;
   color: rgb(var(--morph-text));
 }
 
@@ -39,16 +65,41 @@
   box-sizing: border-box;
 }
 
+@layer base {
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid rgb(var(--morph-primary) / 0.72);
+    outline-offset: 1px;
+  }
+}
+
 .morph-surface {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 14px 36px rgba(0, 0, 0, 0.42);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px rgba(0, 0, 0, 0.52),
+    0 4px 12px rgba(0, 0, 0, 0.34);
 }
 
 [data-theme='light'] .morph-surface {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 14px 36px rgba(15, 23, 42, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 20px 44px rgba(15, 23, 42, 0.16),
+    0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.morph-glass {
+  background-color: rgb(var(--morph-sc) / 0.94);
+  backdrop-filter: blur(22px) saturate(1.45);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+}
+
+[data-theme='light'] .morph-glass {
+  background-color: rgb(var(--morph-sc-lowest) / 0.94);
+  backdrop-filter: blur(22px) saturate(1.35);
+  -webkit-backdrop-filter: blur(22px) saturate(1.35);
 }
 
 @keyframes morphEnter {

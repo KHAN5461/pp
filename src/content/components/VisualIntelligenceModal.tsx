@@ -1,23 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Code2,
   EyeOff,
-  FileCode2,
   FileJson2,
   GitCompare,
   GripVertical,
-  LayoutGrid,
   Maximize2,
   Minimize2,
   PanelLeft,
   PanelRight,
-  Pipette,
   Undo2,
   X,
 } from 'lucide-react';
+import { ACTION_ICONS, PILLAR_ICONS } from '../icons';
 import type { ScanDiffSummary } from '../../utils/scanDiff';
 import { MorphLogo } from '../../components/MorphLogo';
 import type {
@@ -50,7 +47,6 @@ import {
   LENS_PILLARS,
   getDefaultActionForPillar,
   resolveLensPillar,
-  type LensPillarId,
 } from '../lensRegistry';
 import {
   AiLayoutTab,
@@ -113,14 +109,8 @@ interface VisualIntelligenceModalProps {
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   onCopyText: (text: string, label: string) => void;
   onClose: () => void;
+  docked?: boolean;
 }
-
-const PILLAR_ICONS: Record<LensPillarId, React.FC<{ className?: string }>> = {
-  inspect: Pipette,
-  system: FileCode2,
-  audit: CheckCircle2,
-  remix: LayoutGrid,
-};
 
 const PREFS_KEY = 'morph_lens_inspector_prefs';
 
@@ -196,12 +186,14 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onEditInStudio,
   onCopyText,
   onClose,
+  docked = true,
 }) => {
   const [motionFormat, setMotionFormat] = useState<'framer' | 'css'>('framer');
   const [prefs, setPrefs] = useState(() => loadInspectorPrefs());
   const [collapsed, setCollapsed] = useState(false);
   const [autoPeek, setAutoPeek] = useState(true);
   const [isScrolling, setIsScrolling] = useState(false);
+  const [isDetached, setIsDetached] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
@@ -222,9 +214,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         typeof window === 'undefined'
           ? 24
           : initialPrefs.side === 'left'
-          ? 14
-          : Math.max(14, window.innerWidth - w - 14),
-      y: 16,
+          ? 16
+          : Math.max(16, window.innerWidth - w - 16),
+      y: 64,
     };
   });
 
@@ -244,6 +236,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     const nextPrefs: InspectorPrefs = { side, wide: nextWide, customWidth: prefs.customWidth };
     const w = computePanelWidth(nextPrefs);
     persistPrefs(nextPrefs);
+    setIsDetached(false);
     setPos({
       x: side === 'left' ? 14 : Math.max(14, window.innerWidth - w - 14),
       y: 16,
@@ -338,14 +331,25 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     if (isMobileViewport) return;
     if ((e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
-    dragStart.current = { mx: e.clientX, my: e.clientY, px: pos.x, py: pos.y };
+    const w = computePanelWidth(prefs);
+    const startX = isDetached
+      ? pos.x
+      : docked
+      ? prefs.side === 'left'
+        ? 16
+        : Math.max(16, window.innerWidth - w - 16)
+      : pos.x;
+    const startY = isDetached ? pos.y : docked ? 16 : pos.y;
+    setIsDetached(true);
+    setPos({ x: startX, y: startY });
+    dragStart.current = { mx: e.clientX, my: e.clientY, px: startX, py: startY };
 
     const onMove = (ev: MouseEvent) => {
       if (!dragStart.current) return;
-      const w = computePanelWidth(prefs);
+      const curW = computePanelWidth(prefs);
       const nx = Math.max(
         8,
-        Math.min(window.innerWidth - Math.min(w, 300), dragStart.current.px + (ev.clientX - dragStart.current.mx))
+        Math.min(window.innerWidth - Math.min(curW, 300), dragStart.current.px + (ev.clientX - dragStart.current.mx))
       );
       const ny = Math.max(
         8,
@@ -400,19 +404,28 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   return (
     <aside
       data-morph-ignore="true"
-      aria-label="Morph Lens Inspector"
+      aria-label="Morph System Drawer"
       style={
         isMobileViewport
           ? { left: 8, right: 8, bottom: 72 }
+          : docked && !isDetached
+          ? {
+              ...(prefs.side === 'left' ? { left: 16 } : { right: 16 }),
+              top: 16,
+              bottom: collapsed ? undefined : 16,
+              width: prefs.wide ? Math.min(640, window.innerWidth - 32) : Math.min(392, window.innerWidth - 24),
+            }
           : { left: pos.x, top: pos.y, width: panelWidth }
       }
-      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-2xl border border-surface-border bg-surface/95 text-ink shadow-2xl backdrop-blur-xl transition-opacity duration-150 ${
-        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
+      className={`morph-surface morph-enter morph-glass fixed z-[2147483645] flex flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85 transition-opacity duration-150 ${
+        isScrolling ? 'pointer-events-auto opacity-30' : 'pointer-events-auto opacity-100'
       } ${
         isMobileViewport
           ? 'max-h-[54vh]'
           : collapsed
           ? 'max-h-fit'
+          : docked && !isDetached
+          ? ''
           : 'max-h-[calc(100vh-88px)]'
       }`}
     >
@@ -611,8 +624,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           )}
 
           {/* 4 CLEAN INTENT PILLARS */}
-          <div className="space-y-1.5 border-b border-surface-border bg-surface-elevated/50 px-2.5 py-2">
-            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-4 gap-1">
+          <div className="space-y-2 border-b border-outline-variant/60 bg-surface-sc-low/65 px-3 py-2.5">
+            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-4 gap-1 rounded-full bg-surface-sc-high/80 p-0.5">
               {LENS_PILLARS.map((pillar) => {
                 const Icon = PILLAR_ICONS[pillar.id];
                 const isSelected = activePillar === pillar.id;
@@ -623,18 +636,18 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => onSelectTab(getDefaultActionForPillar(pillar.id))}
-                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10.5px] font-medium whitespace-nowrap transition-all ${
                       isSelected
-                        ? 'bg-indigo-600 text-white shadow-sm'
-                        : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+                        ? 'bg-ink text-surface-elevated shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
                     }`}
                   >
-                    <Icon className="h-3 w-3 shrink-0" />
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{pillar.shortLabel}</span>
                     {pillar.id === 'audit' && snapshot.auditIssues.length > 0 && (
                       <span
-                        className={`rounded px-1 font-mono text-[9.5px] tabular-nums ${
-                          isSelected ? 'bg-white/20 text-white' : 'bg-amber-500/20 text-amber-400'
+                        className={`rounded-full px-1.5 font-mono text-[9px] font-semibold tabular-nums ${
+                          isSelected ? 'bg-surface-elevated/20 text-surface-elevated' : 'bg-amber-500/20 text-amber-400'
                         }`}
                       >
                         {snapshot.auditIssues.length}
@@ -646,47 +659,55 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             </div>
 
             {activePillar === 'system' && (
-              <div className="inline-flex w-full rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]">
+              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high/60 p-0.5 text-[10.5px]">
                 {(
                   [
                     ['design-md', 'Tokens & MD'],
                     ['assets', `Assets (${extractedAssets.length})`],
                   ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onSelectTab(id)}
-                    className={`flex-1 rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ${
-                      activeAction === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ).map(([id, label]) => {
+                  const SubIcon = ACTION_ICONS[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onSelectTab(id)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                        activeAction === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <SubIcon className="h-3 w-3 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {activePillar === 'remix' && (
-              <div className="inline-flex w-full rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]">
+              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high/60 p-0.5 text-[10.5px]">
                 {(
                   [
                     ['ai-layout', 'Layouts'],
                     ['theme-remix', 'Themes'],
                     ['motion-flow', 'Motion'],
                   ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onSelectTab(id)}
-                    className={`flex-1 rounded-md px-2 py-1 font-medium whitespace-nowrap transition-colors ${
-                      activeAction === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ).map(([id, label]) => {
+                  const SubIcon = ACTION_ICONS[id];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onSelectTab(id)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-colors ${
+                        activeAction === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <SubIcon className="h-3 w-3 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

@@ -12,10 +12,12 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { FiberNodeInfo, VisualScanSnapshot } from '../../../types/editor';
-import { buildIdeOpenUrl } from '../../../utils/ideLinks';
+import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../../utils/ideLinks';
 import { buildGrabbedComponentSpec } from '../../../utils/visualAnalyzer';
 import { ComponentInventoryPanel } from './ComponentInventoryPanel';
+import { INSPECT_SUBTAB_ICONS } from '../../icons';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
+import { loadMorphSettings, subscribeMorphSettings } from '../../../utils/settingsStore';
 
 interface GrabComponentTabProps {
   snapshot: VisualScanSnapshot;
@@ -64,22 +66,36 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
     }
   }, [grabbedNode?.vreId, grabbedNode?.textContent]);
 
+  const [repoRoot, setRepoRoot] = useState('');
+  const [preferredIde, setPreferredIde] = useState<IdeProtocol>('cursor');
+
+  useEffect(() => {
+    let active = true;
+    void loadMorphSettings().then((s) => {
+      if (!active) return;
+      setRepoRoot(s.repoPath);
+      setPreferredIde(s.ideProtocol);
+    });
+    const unsub = subscribeMorphSettings((next) => {
+      setRepoRoot(next.repoPath);
+      setPreferredIde(next.ideProtocol);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
   const grabbedSpec = grabbedNode ? buildGrabbedComponentSpec(grabbedNode) : null;
-  const repoRoot = (() => {
-    try {
-      return localStorage.getItem('morph_repo_path') || '';
-    } catch {
-      return '';
-    }
-  })();
 
   const sourceFile = grabbedNode?.sourceLocation?.fileName || null;
   const sourceLine = grabbedNode?.sourceLocation?.lineNumber ?? null;
-  const vscodeUrl = sourceFile
-    ? buildIdeOpenUrl(sourceFile, sourceLine, 'vscode', repoRoot)
+  const preferredIdeUrl = sourceFile
+    ? buildIdeOpenUrl(sourceFile, sourceLine, preferredIde, repoRoot)
     : null;
-  const cursorUrl = sourceFile
-    ? buildIdeOpenUrl(sourceFile, sourceLine, 'cursor', repoRoot)
+  const secondaryIde: IdeProtocol = preferredIde === 'vscode' ? 'cursor' : 'vscode';
+  const secondaryIdeUrl = sourceFile
+    ? buildIdeOpenUrl(sourceFile, sourceLine, secondaryIde, repoRoot)
     : null;
 
   const stateHintSuffix =
@@ -114,27 +130,31 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
         <div
           role="tablist"
           aria-label="Inspect view mode"
-          className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]"
+          className="inline-flex gap-1 rounded-full bg-surface-sc-high/80 p-0.5 text-[10.5px]"
         >
           {(
             [
               ['selected', 'Selected'],
               ['components', 'Components'],
             ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={inspectView === id}
-              onClick={() => setInspectView(id)}
-              className={`rounded-md px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
-                inspectView === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          ).map(([id, label]) => {
+            const SubIcon = INSPECT_SUBTAB_ICONS[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={inspectView === id}
+                onClick={() => setInspectView(id)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-colors ${
+                  inspectView === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <SubIcon className="h-3 w-3 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </div>
         <span className="hidden text-[10.5px] text-ink-subtle sm:inline">
           {inspectView === 'components'
@@ -152,17 +172,17 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
         />
       ) : (
       <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/35 bg-indigo-500/10 p-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-primary-container/30 p-3.5 ring-1 ring-primary/30">
+        <div className="min-w-0 flex-1">
           <h3 className="text-[12px] font-semibold text-ink">Target Lens Picker</h3>
-          <p className="text-[11px] text-ink-muted">
-            Click any live element on the page (press ↑ while hovering to select its parent).
+          <p className="mt-0.5 text-[11px] text-ink-muted">
+            Click any element on the page (press ↑ while hovering to select parent).
           </p>
         </div>
         <button
           type="button"
           onClick={onStartPickMode}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition hover:bg-indigo-500"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
         >
           <Target className="h-3.5 w-3.5" />
           <span>{grabbedSpec ? 'Pick Another' : 'Pick Element'}</span>
@@ -170,7 +190,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
       </div>
 
       {grabbedNode && grabbedSpec ? (
-        <div className="space-y-3 rounded-xl border border-surface-border bg-surface-elevated p-4">
+        <div className="space-y-3 rounded-2xl bg-surface-sc-low p-3.5 ring-1 ring-outline-variant/65">
           {grabbedNode.hierarchy.length > 1 && (
             <nav aria-label="Component parent breadcrumbs" className="flex flex-wrap items-center gap-1 text-[10px]">
               <span className="mr-1 font-mono text-ink-subtle">Tree:</span>
@@ -211,24 +231,24 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <p className="font-mono text-[10px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
-                {vscodeUrl && (
+                {preferredIdeUrl && (
                   <a
-                    href={vscodeUrl}
+                    href={preferredIdeUrl}
                     className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-indigo-400 transition-colors hover:border-indigo-500/50 hover:text-ink"
-                    title="Open source file at line in VS Code"
+                    title={`Open source file at line in ${formatIdeLabel(preferredIde)}`}
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
-                    <span>VS Code</span>
+                    <span>{formatIdeLabel(preferredIde)}</span>
                   </a>
                 )}
-                {cursorUrl && (
+                {secondaryIdeUrl && (
                   <a
-                    href={cursorUrl}
+                    href={secondaryIdeUrl}
                     className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-ink-muted transition-colors hover:border-indigo-500/50 hover:text-ink"
-                    title="Open source file at line in Cursor"
+                    title={`Open source file at line in ${formatIdeLabel(secondaryIde)}`}
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
-                    <span>Cursor</span>
+                    <span>{formatIdeLabel(secondaryIde)}</span>
                   </a>
                 )}
               </div>

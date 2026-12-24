@@ -67,6 +67,19 @@ const pointerEffectControllers = new Map<string, AbortController>();
 const recentErrors: RuntimeErrorEntry[] = [];
 let renderFlashObserver: MutationObserver | null = null;
 let renderFlashEnabled = false;
+let hmrObserver: MutationObserver | null = null;
+let hmrTimer: number | null = null;
+let isApplyingBugPreview = false;
+const previewStyleBackup = new Map<
+  string,
+  {
+    styles: Array<{ prop: string; value: string; priority: string }>;
+    outline: string;
+    outlinePriority: string;
+    outlineOffset: string;
+    outlineOffsetPriority: string;
+  }
+>();
 
 function recordError(message: string, source?: string): void {
   recentErrors.push({ message: message.slice(0, 300), source, timestamp: Date.now() });
@@ -430,8 +443,13 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
         }
         const domTarget = findFirstDomElement(cursor);
         const nodeVreId = domTarget ? getOrAssignVreId(domTarget) : vreId;
+        const rawName = getComponentName(cursor);
+        const displayName =
+          rawName.length <= 2 && domTarget
+            ? inferSemanticComponentName(domTarget, rawName)
+            : rawName;
         hierarchy.unshift({
-          componentName: getComponentName(cursor),
+          componentName: displayName,
           vreId: nodeVreId,
           sourceLocation: extractSourceLocation(cursor),
           fallbackSelector: domTarget ? buildFallbackSelector(domTarget) : buildFallbackSelector(el),
@@ -875,6 +893,143 @@ function revertAll(): void {
     if (el) el.textContent = origText;
   }
   originalTextMap.clear();
+  clearAllBugPreviews();
+}
+
+function camelToKebab(prop: string): string {
+  if (prop.startsWith('--')) return prop;
+  return prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+}
+
+function applyBugFixPreview(vreId: string, fixedCss: Record<string, string>, enabled: boolean): void {
+  const el =
+    vreIdToElement.get(vreId) ||
+    document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el) return;
+
+  isApplyingBugPreview = true;
+  try {
+    if (!enabled) {
+      const backup = previewStyleBackup.get(vreId);
+      if (backup) {
+        for (const item of backup.styles) {
+          if (item.value) {
+            el.style.setProperty(item.prop, item.value, item.priority);
+          } else {
+            el.style.removeProperty(item.prop);
+          }
+        }
+        if (backup.outline) {
+          el.style.setProperty('outline', backup.outline, backup.outlinePriority);
+        } else {
+          el.style.removeProperty('outline');
+        }
+        if (backup.outlineOffset) {
+          el.style.setProperty('outline-offset', backup.outlineOffset, backup.outlineOffsetPriority);
+        } else {
+          el.style.removeProperty('outline-offset');
+        }
+        previewStyleBackup.delete(vreId);
+      }
+      return;
+    }
+
+    if (!previewStyleBackup.has(vreId)) {
+      const styles = Object.keys(fixedCss).map((rawProp) => {
+        const prop = camelToKebab(rawProp);
+        return {
+          prop,
+          value: el.style.getPropertyValue(prop),
+          priority: el.style.getPropertyPriority(prop),
+        };
+      });
+      previewStyleBackup.set(vreId, {
+        styles,
+        outline: el.style.getPropertyValue('outline'),
+        outlinePriority: el.style.getPropertyPriority('outline'),
+        outlineOffset: el.style.getPropertyValue('outline-offset'),
+        outlineOffsetPriority: el.style.getPropertyPriority('outline-offset'),
+      });
+    } else {
+      const backup = previewStyleBackup.get(vreId)!;
+      const recorded = new Set(backup.styles.map((s) => s.prop));
+      for (const rawProp of Object.keys(fixedCss)) {
+        const prop = camelToKebab(rawProp);
+        if (!recorded.has(prop)) {
+          backup.styles.push({
+            prop,
+            value: el.style.getPropertyValue(prop),
+            priority: el.style.getPropertyPriority(prop),
+          });
+        }
+      }
+    }
+
+    for (const [rawProp, val] of Object.entries(fixedCss)) {
+      if (typeof val !== 'string' || !val.trim()) continue;
+      el.style.setProperty(camelToKebab(rawProp), val, 'important');
+    }
+    el.style.setProperty('outline', '2px dashed #10b981', 'important');
+    el.style.setProperty('outline-offset', '2px', 'important');
+  } finally {
+    window.setTimeout(() => {
+      isApplyingBugPreview = false;
+    }, 0);
+  }
+}
+
+function clearAllBugPreviews(): void {
+  const ids = Array.from(previewStyleBackup.keys());
+  for (const id of ids) {
+    applyBugFixPreview(id, {}, false);
+  }
+  previewStyleBackup.clear();
+}
+
+function setHmrObserver(enabled: boolean): void {
+  if (!enabled) {
+    hmrObserver?.disconnect();
+    hmrObserver = null;
+    if (hmrTimer !== null) {
+      window.clearTimeout(hmrTimer);
+      hmrTimer = null;
+    }
+    return;
+  }
+  if (hmrObserver || !document.body) return;
+  hmrObserver = new MutationObserver((mutations) => {
+    if (!isActive || isApplyingBugPreview) return;
+    let hasPageMutation = false;
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (m.type === 'attributes' && m.attributeName?.startsWith('data-vre-')) continue;
+      const target = m.target instanceof HTMLElement ? m.target : m.target.parentElement;
+      if (!target) continue;
+      if (
+        target.id === HOST_ELEMENT_ID ||
+        target.closest(`#${HOST_ELEMENT_ID}`) ||
+        target.closest('[data-morph-ignore="true"]')
+      ) {
+        continue;
+      }
+      hasPageMutation = true;
+      break;
+    }
+    if (!hasPageMutation) return;
+    if (hmrTimer !== null) window.clearTimeout(hmrTimer);
+    hmrTimer = window.setTimeout(() => {
+      hmrTimer = null;
+      if (!isActive || isApplyingBugPreview) return;
+      postToContent({ source: 'morph-page-bridge', type: 'HMR_SETTLED', timestamp: Date.now() });
+    }, 600);
+  });
+  hmrObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class', 'style', 'href', 'src', 'aria-label', 'disabled'],
+    characterData: true,
+  });
 }
 
 window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) => {
@@ -885,9 +1040,11 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
   switch (msg.type) {
     case 'SET_ACTIVE':
       isActive = msg.active;
+      setHmrObserver(isActive);
       if (!isActive) {
         isPickMode = false;
         lastHoveredEl = null;
+        clearAllBugPreviews();
       }
       break;
     case 'SET_PICK_MODE':
@@ -1130,6 +1287,9 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'REHYDRATE_TARGETS':
       rehydrateTargets(msg.targets);
+      break;
+    case 'PREVIEW_BUG_FIX':
+      applyBugFixPreview(msg.vreId, msg.fixedCss, msg.enabled);
       break;
     case 'REVERT_ALL':
       revertAll();
@@ -1387,8 +1547,23 @@ function harvestDesignTokens(): DesignToken[] {
   return tokens.slice(0, 48);
 }
 
+function resolveSourceLocationForVreId(vreId?: string): SourceLocation | null {
+  if (!vreId) return null;
+  const el =
+    vreIdToElement.get(vreId) ||
+    document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  if (!el) return null;
+  const fiber = findFiberFromElement(el);
+  if (!fiber) return null;
+  let owner: ReactFiberLike | null = fiber;
+  while (owner && isInternalWrapper(owner.type)) {
+    owner = owner.return ?? null;
+  }
+  return extractSourceLocation(owner ?? fiber) ?? extractSourceLocation(fiber);
+}
+
 function extractVisualScanSnapshot(): VisualScanSnapshot {
-  return runUniversalVisualScan({
+  const snapshot = runUniversalVisualScan({
     getOrAssignVreId,
     getFiberComponent: (el) => {
       const fiber = findFiberFromElement(el);
@@ -1407,6 +1582,23 @@ function extractVisualScanSnapshot(): VisualScanSnapshot {
       };
     },
   });
+
+  // Enrich scanned regions and audit issues with React Fiber _debugSource line pinning
+  const regionSourceMap = new Map<string, SourceLocation | null>();
+  for (const region of snapshot.regions) {
+    const loc = resolveSourceLocationForVreId(region.vreId);
+    region.sourceLocation = loc;
+    regionSourceMap.set(region.vreId, loc);
+  }
+  for (const issue of snapshot.auditIssues) {
+    if (issue.vreId) {
+      issue.sourceLocation = regionSourceMap.has(issue.vreId)
+        ? regionSourceMap.get(issue.vreId) ?? null
+        : resolveSourceLocationForVreId(issue.vreId);
+    }
+  }
+
+  return snapshot;
 }
 
 const hasReact =

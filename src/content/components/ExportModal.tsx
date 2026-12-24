@@ -303,28 +303,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="morph-surface morph-enter flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-surface-border bg-surface text-ink">
-        <div className="flex items-center justify-between border-b border-surface-border px-4 py-3">
-          <div>
-            <h2 className="text-xs font-semibold text-ink">Export Visual Intent</h2>
-            <p className="text-[10px] text-ink-muted">
+    <div className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
+      <div className="morph-surface morph-enter morph-glass flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85">
+        <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
+          <div className="min-w-0">
+            <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Export Visual Intent</h2>
+            <p className="mt-0.5 text-[10.5px] text-ink-muted">
               {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'} compiled to{' '}
-              <span className="font-mono text-figma-violet">react-visual-intent/v1</span>
+              <span className="rounded-full bg-primary-container/50 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-on-primary-container">
+                react-visual-intent/v1
+              </span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="rounded-md p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated px-4 py-2">
-          <div className="flex flex-wrap items-center gap-0.5 rounded-lg bg-surface p-0.5">
+        <div className="flex flex-col gap-2 border-b border-outline-variant/60 bg-surface-sc-low/80 px-5 py-2.5">
+          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-sc-high/85 p-0.5">
             {(
               [
                 ['json', 'Agent JSON'],
@@ -339,9 +341,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setViewMode(id)}
-                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-[10px] font-medium transition ${
+                className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
                   viewMode === id
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-primary text-white shadow-sm'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -354,12 +356,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           {viewMode === 'json' && (
-            <div className="flex items-center gap-3 text-[10px] text-ink-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-ink-muted">
               <select
                 value={stack}
                 onChange={(e) => setStack(e.target.value as TargetStack)}
                 title="Target Stack Instruction"
-                className="rounded bg-surface-input px-2 py-1 text-[10px] text-ink outline-none"
+                className="rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] text-ink outline-none ring-1 ring-outline-variant/60"
               >
                 <option value="react-tailwind">React + Tailwind</option>
                 <option value="nextjs-framer">Next.js + Framer</option>
@@ -393,13 +395,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 }}
                 placeholder="MCP Token"
                 title="Bearer token printed by morph-mcp (X-Morph-Token)"
-                className="w-24 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-muted"
+                className="ml-auto w-28 rounded-full bg-surface-sc-high px-2.5 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
               />
             </div>
           )}
           {viewMode === 'setup' && (
-            <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink-muted">
-              <label className="text-ink-subtle">Local Repo Path:</label>
+            <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink-muted">
+              <label className="text-ink-subtle">Local Repo Path</label>
               <input
                 type="text"
                 value={repoPath}
@@ -409,13 +411,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   void saveMorphSettings({ repoPath: val });
                 }}
                 placeholder="c:/Users/you/Documents/morph"
-                className="min-w-[220px] flex-1 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-subtle"
+                className="min-w-[220px] flex-1 rounded-full bg-surface-sc-high px-3 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
               />
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border bg-surface-elevated/60 px-4 py-2 font-mono text-[10px] text-ink-muted tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-sc-low/45 px-5 py-2 font-mono text-[10px] text-ink-muted tabular-nums">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-ink">
               {manifest.page_context.breakpoint} · {manifest.page_context.viewport.width}×{manifest.page_context.viewport.height}

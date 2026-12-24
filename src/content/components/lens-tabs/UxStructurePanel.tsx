@@ -21,6 +21,8 @@ import {
   scanComponentInventory,
   scanUxStructure,
 } from '../../../utils/uxTaxonomy';
+import { Landmark, ListTree } from 'lucide-react';
+import { MorphEmptyState } from '../ui/MorphEmptyState';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
 import { IaTreeMapView } from './IaTreeMapView';
 
@@ -126,17 +128,15 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-2.5">
-        <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-ink-muted">
-          <span>
+      <div className="flex flex-col gap-2 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65">
+        <div className="flex flex-wrap items-center gap-2 text-[10.5px] tabular-nums text-ink-muted">
+          <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
             <strong className="font-mono text-ink">{structure.landmarkCount}</strong> landmarks
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            <strong className="font-mono text-ink">{structure.navLinkCount}</strong> nav links
+          <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
+            <strong className="font-mono text-ink">{structure.navLinkCount}</strong> links
           </span>
-          <span aria-hidden="true">·</span>
-          <span>
+          <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
             <strong
               className={`font-mono ${
                 structure.headingWarnings.length > 0 ? 'text-amber-400' : 'text-emerald-400'
@@ -148,32 +148,32 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/50 pt-2">
           {/* Compact List vs IA Tree Map switcher */}
           <div
             role="tablist"
             aria-label="IA visualization mode"
-            className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10.5px]"
+            className="inline-flex rounded-full bg-surface-sc-high/85 p-0.5 text-[10px]"
           >
             <button
               type="button"
               role="tab"
               aria-selected={viewMode === 'treemap'}
               onClick={() => setViewMode('treemap')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                viewMode === 'treemap' ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors ${
+                viewMode === 'treemap' ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <Network className="h-3 w-3" />
-              <span>Tree Map</span>
+              <span>Tree</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={viewMode === 'list'}
               onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                viewMode === 'list' ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors ${
+                viewMode === 'list' ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
               }`}
             >
               <List className="h-3 w-3" />
@@ -184,7 +184,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           <button
             type="button"
             onClick={handleCopyAiJson}
-            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition hover:bg-blue-500"
+            className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <FileJson2 className="h-3 w-3" />
             <span>AI JSON</span>
@@ -195,7 +195,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
             onClick={handleDownloadAiJson}
             aria-label="Download UX analysis JSON"
             title="Download morph-ux-analysis.json"
-            className="inline-flex items-center rounded-lg border border-surface-border bg-surface-input p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
           >
             <Download className="h-3 w-3" />
           </button>
@@ -204,7 +204,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
             type="button"
             onClick={handleCopyChecklist}
             title="Copy Markdown UX checklist"
-            className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
           >
             <Copy className="h-3 w-3" />
             <span>MD</span>
@@ -215,7 +215,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
             onClick={() => setScanTick((t) => t + 1)}
             aria-label="Rescan UX structure"
             title="Rescan page IA & flow"
-            className="inline-flex items-center rounded-lg border border-surface-border bg-surface-input p-1.5 text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
           >
             <RefreshCw className="h-3 w-3" />
           </button>
@@ -297,7 +297,12 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           <span>Information Architecture (Landmarks)</span>
         </div>
         {structure.iaNodes.length === 0 ? (
-          <p className="text-[11px] text-ink-muted">No semantic landmarks found yet.</p>
+          <MorphEmptyState
+            compact
+            icon={Landmark}
+            title="No semantic landmarks yet"
+            description="Use header, nav, main, section, or footer landmarks to map information architecture."
+          />
         ) : (
           <div onMouseLeave={() => onHoverElement?.(null)} className="space-y-1.5">
             {structure.iaNodes.map((node) => (
@@ -376,7 +381,12 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-surface-border bg-surface p-2"
         >
           {structure.headings.length === 0 ? (
-            <p className="text-[11px] text-ink-muted">No headings detected on this page.</p>
+            <MorphEmptyState
+              compact
+              icon={ListTree}
+              title="No headings detected"
+              description="Add H1–H6 headings to verify hierarchy and scanning order."
+            />
           ) : (
             structure.headings.map((h, idx) => (
               <div
