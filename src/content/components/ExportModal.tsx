@@ -554,18 +554,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border bg-surface px-4 py-2.5">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-surface-border bg-surface px-3.5 py-2.5">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
                 onRevertAll();
                 onClose();
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-figma-red/30 bg-figma-red/10 px-3 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[10.5px] font-medium text-figma-red hover:bg-figma-red/20"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Revert Live DOM
+              Revert
             </button>
             <button
               type="button"
@@ -573,11 +573,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 const html = buildShareableHtmlReport(edits, window.location.href, tasteProfile);
                 downloadFile(`morph-critique-${Date.now()}.html`, html, 'text/html;charset=utf-8');
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
               title="Download self-contained shareable HTML critique report"
             >
               <Download className="h-3.5 w-3.5" />
-              HTML Report
+              HTML
             </button>
             <button
               type="button"
@@ -585,11 +585,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 const spec = buildPlaywrightSpec(window.location.href, edits);
                 downloadFile('morph.spec.ts', spec, 'text/typescript;charset=utf-8');
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
               title="Download runnable Playwright regression spec (morph.spec.ts)"
             >
               <FileCode2 className="h-3.5 w-3.5" />
-              morph.spec.ts
+              Spec
             </button>
           </div>
 

@@ -105,11 +105,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onClose,
 }) => {
   const [layersOpen, setLayersOpen] = useState(false);
+  const [submenuTop, setSubmenuTop] = useState(0);
   const menuW = 240;
-  const menuH = Math.min(440, window.innerHeight - 16);
+  const menuH = Math.min(540, window.innerHeight - 16);
   const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, x));
   const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, y));
   const flipSubmenuLeft = left + menuW + 200 > window.innerWidth;
+  const submenuLeft = flipSubmenuLeft ? Math.max(8, left - 196) : Math.min(window.innerWidth - 200, left + menuW + 4);
   const hasParent = node.hierarchy.length > 1;
 
   const run = (fn: () => void) => {
@@ -118,6 +120,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   };
 
   return (
+    <>
     <div
       style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)' }}
       onClick={(e) => e.stopPropagation()}
@@ -191,42 +194,26 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
       {/* 1. Select Layer submenu (from elementsFromPoint) */}
       {stackedLayers.length > 1 && onSelectLayer && (
-        <div
-          className="relative"
-          onMouseEnter={() => setLayersOpen(true)}
-          onMouseLeave={() => setLayersOpen(false)}
+        <button
+          type="button"
+          onMouseEnter={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setSubmenuTop(Math.max(8, Math.min(window.innerHeight - 240, r.top)));
+            setLayersOpen(true);
+          }}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setSubmenuTop(Math.max(8, Math.min(window.innerHeight - 240, r.top)));
+            setLayersOpen((o) => !o);
+          }}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
         >
-          <button
-            type="button"
-            onClick={() => setLayersOpen((o) => !o)}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-          >
-            <span className="flex items-center gap-2">
-              <Layers className="h-3.5 w-3.5" />
-              Select Layer
-            </span>
-            <ChevronRight className="h-3 w-3 opacity-70" />
-          </button>
-          {layersOpen && (
-            <div
-              className={`morph-surface morph-glass absolute top-0 z-10 w-48 space-y-0.5 rounded-xl p-1 ring-1 ring-outline-variant/80 ${
-                flipSubmenuLeft ? 'right-full mr-1' : 'left-full ml-1'
-              }`}
-            >
-              {stackedLayers.map((layer) => (
-                <button
-                  key={`${layer.vreId}-${layer.depth}`}
-                  type="button"
-                  onClick={() => run(() => onSelectLayer(layer.vreId))}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[10.5px] hover:bg-figma-blue hover:text-white"
-                >
-                  <span className="truncate font-mono">{layer.componentName}</span>
-                  <span className="shrink-0 text-[9px] opacity-60">{layer.tagName}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          <span className="flex items-center gap-2">
+            <Layers className="h-3.5 w-3.5" />
+            Select Layer
+          </span>
+          <ChevronRight className="h-3 w-3 opacity-70" />
+        </button>
       )}
 
       {/* 2. Component & Structure */}
@@ -475,5 +462,27 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <kbd className="font-mono text-[9px] opacity-70">Del</kbd>
       </button>
     </div>
+
+    {layersOpen && stackedLayers.length > 1 && onSelectLayer && (
+      <div
+        style={{ left: submenuLeft, top: submenuTop, width: 192 }}
+        onClick={(e) => e.stopPropagation()}
+        onMouseLeave={() => setLayersOpen(false)}
+        className="morph-surface morph-enter morph-glass pointer-events-auto fixed z-[2147483647] max-h-64 space-y-0.5 overflow-y-auto rounded-xl border border-surface-border p-1 text-[11px] text-ink"
+      >
+        {stackedLayers.map((layer) => (
+          <button
+            key={`${layer.vreId}-${layer.depth}`}
+            type="button"
+            onClick={() => run(() => onSelectLayer(layer.vreId))}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[10.5px] hover:bg-figma-blue hover:text-white"
+          >
+            <span className="truncate font-mono">{layer.componentName}</span>
+            <span className="shrink-0 text-[9px] opacity-60">{layer.tagName}</span>
+          </button>
+        ))}
+      </div>
+    )}
+    </>
   );
 };

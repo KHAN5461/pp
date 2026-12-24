@@ -310,7 +310,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             inspectorOpen
               ? 'bg-ink text-surface-sc-lowest'
-              : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+              : 'text-ink hover:bg-surface-sc-high'
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />

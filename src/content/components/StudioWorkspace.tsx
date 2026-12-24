@@ -216,7 +216,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [active, initialNode]);
 
-  // Clear stale selection overlay when host route/environment changes
+  // Clear stale selection overlay when host route/environment changes OR selected DOM node unmounts
   useEffect(() => {
     const clearStale = () => {
       setSelectedNode(null);
@@ -225,9 +225,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     };
     window.addEventListener('hashchange', clearStale);
     window.addEventListener('popstate', clearStale);
+    const mo = new MutationObserver(() => {
+      const cur = selectedNodeRef.current;
+      if (!cur) return;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${cur.vreId}"]`);
+      if (!el || !el.isConnected) {
+        clearStale();
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
     return () => {
       window.removeEventListener('hashchange', clearStale);
       window.removeEventListener('popstate', clearStale);
+      mo.disconnect();
     };
   }, []);
 
@@ -1925,6 +1935,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onRevertAll={() => {
             commitEdits(() => []);
             onSyncOverrideRules([]);
+            postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
             onToast('Reverted all live edits');
           }}
           onChangeSide={setEdgeSide}
