@@ -10,6 +10,7 @@ import type {
   ZIndexBadge,
 } from '../../types/editor';
 import { computeAnyToAnyRedlines } from '../../utils/geometry';
+import { snapGapToTailwind, snapRadiusToTailwind } from '../../utils/canvasMath';
 
 interface CanvasOverlayProps {
   studioMode?: StudioMode;
@@ -30,6 +31,9 @@ interface CanvasOverlayProps {
   onResize: (width: string, height: string, transient?: boolean) => void;
   onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
   onFlexReorder: (reorder: LayoutReorder, orderCss: string) => void;
+  onAdjustRadius?: (px: number, token: string, transient?: boolean) => void;
+  onAdjustGap?: (px: number, token: string, transient?: boolean) => void;
+  multiSelectedRects?: Array<{ vreId: string; rect: { top: number; left: number; width: number; height: number } }>;
   onStartInlineEdit: () => void;
   onAddComment: (text: string) => void;
   onCopyTailwind: () => void;
@@ -81,6 +85,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onResize,
   onMoveOffset,
   onFlexReorder,
+  onAdjustRadius,
+  onAdjustGap,
+  multiSelectedRects = [],
   onStartInlineEdit,
   onAddComment,
   onCopyTailwind,
@@ -92,6 +99,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
+  const [handleTip, setHandleTip] = useState<string | null>(null);
   const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
 
   useEffect(() => {
@@ -647,6 +655,15 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
+            {/* Multi-select subtle outlines on additional selected nodes */}
+            {multiSelectedRects.map((m) => (
+              <div
+                key={`multi-${m.vreId}`}
+                className="pointer-events-none fixed border-[1.5px] border-dashed border-figma-violet bg-figma-violet/5"
+                style={{ top: m.rect.top, left: m.rect.left, width: m.rect.width, height: m.rect.height }}
+              />
+            ))}
+
             {/* 8-Point Figma Resize Handles */}
             {(Object.keys(HANDLE_POSITIONS) as ResizeDir[]).map((dir) => (
               <div
@@ -659,6 +676,71 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 className="pointer-events-auto absolute h-2 w-2 rounded-[1px] border-[1.5px] border-figma-blue bg-white shadow-sm"
               />
             ))}
+
+            {/* Direct Corner Radius Drag Dot */}
+            {onAdjustRadius && rect.width >= 48 && rect.height >= 32 && (
+              <div
+                title="Drag to adjust border radius (snaps to Tailwind tokens)"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onGestureStart();
+                  const startX = e.clientX;
+                  const baseRadius = parseFloat(selectedNode.computedBox.borderRadius) || 0;
+                  const onMove = (ev: MouseEvent) => {
+                    const snapped = snapRadiusToTailwind(baseRadius + (ev.clientX - startX) * 0.6);
+                    setHandleTip(`${snapped.token} · ${snapped.px >= 9999 ? 'full' : `${snapped.px}px`}`);
+                    onAdjustRadius(snapped.px, snapped.token, true);
+                  };
+                  const onUp = () => {
+                    setHandleTip(null);
+                    window.removeEventListener('mousemove', onMove);
+                    window.removeEventListener('mouseup', onUp);
+                  };
+                  window.addEventListener('mousemove', onMove);
+                  window.addEventListener('mouseup', onUp);
+                }}
+                className="pointer-events-auto absolute left-3 top-3 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-figma-violet bg-white shadow-sm transition-transform hover:scale-125"
+              />
+            )}
+
+            {/* Direct Flex/Grid Gap Drag Pill */}
+            {onAdjustGap &&
+              (selectedNode.computedBox.display.includes('flex') ||
+                selectedNode.computedBox.display.includes('grid')) && (
+                <div
+                  title="Drag to adjust flex/grid gap (snaps to Tailwind 4px scale)"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onGestureStart();
+                    const startX = e.clientX;
+                    const baseGap = parseFloat(selectedNode.computedBox.gap) || 0;
+                    const onMove = (ev: MouseEvent) => {
+                      const snapped = snapGapToTailwind(baseGap + (ev.clientX - startX) * 0.5);
+                      setHandleTip(`${snapped.token} · ${snapped.px}px`);
+                      onAdjustGap(snapped.px, snapped.token, true);
+                    };
+                    const onUp = () => {
+                      setHandleTip(null);
+                      window.removeEventListener('mousemove', onMove);
+                      window.removeEventListener('mouseup', onUp);
+                    };
+                    window.addEventListener('mousemove', onMove);
+                    window.addEventListener('mouseup', onUp);
+                  }}
+                  className="pointer-events-auto absolute bottom-2 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300 shadow-sm backdrop-blur"
+                >
+                  gap {Math.round(parseFloat(selectedNode.computedBox.gap) || 0)}
+                </div>
+              )}
+
+            {/* Live Direct-Manipulation Tooltip */}
+            {handleTip && (
+              <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 font-mono text-[10px] font-semibold text-surface-sc-lowest shadow-lg">
+                {handleTip}
+              </div>
+            )}
           </div>
         </>
       )}

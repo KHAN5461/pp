@@ -22,11 +22,14 @@ import type {
   RightDrawerSlot,
   RuntimeErrorEntry,
   SketchStroke,
+  StackedLayerItem,
   StaggerConfig,
+  StructuralIntentType,
   StudioMode,
   ZIndexBadge,
 } from '../../types/editor';
 import { extractComputedTailwind } from '../../utils/tailwindMapper';
+import { createStructuralIntent, extractCopyableStyles } from '../../utils/canvasMath';
 import {
   buildSlopRemediationPatch,
   buildTrainedAiInstruction,
@@ -164,6 +167,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(initialNode);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
   const [savedVibe, setSavedVibe] = useState<Record<string, string> | null>(null);
+  const [copiedStyle, setCopiedStyle] = useState<Record<string, string> | null>(null);
+  const [multiSelectedVreIds, setMultiSelectedVreIds] = useState<string[]>([]);
+  const [stackedLayers, setStackedLayers] = useState<StackedLayerItem[]>([]);
+  const [editScope, setEditScope] = useState<'instance' | 'all-instances'>('instance');
 
   // Motion Timeline state
   const [playhead, setPlayhead] = useState(0);
@@ -634,6 +641,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       } else if (msg.type === 'CONTEXT_SELECT_NODE') {
         setSelectedNode(msg.payload);
         setContextMenu({ x: msg.x, y: msg.y, node: msg.payload });
+        setStackedLayers([]);
+        postToBridge({ source: 'morph-content-script', type: 'QUERY_LAYERS_AT_POINT', x: msg.x, y: msg.y });
+      } else if (msg.type === 'LAYERS_AT_POINT_RESULT') {
+        setStackedLayers(msg.layers);
       } else if (msg.type === 'REFRESH_BOX') {
         setSelectedNode((prev) =>
           prev && prev.vreId === msg.payload.vreId
@@ -1120,6 +1131,199 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     if (res) onToast('Redid Studio change');
   }, [onToast, popRedo]);
 
+  const recordStructuralIntent = useCallback(
+    (
+      node: FiberNodeInfo,
+      type: StructuralIntentType,
+      targetVreIds: string[],
+      instruction: string,
+      meta?: Record<string, string | number | boolean>
+    ) => {
+      const intent = createStructuralIntent(type, targetVreIds, instruction, meta);
+      commitEdits((prev) => {
+        const idx = prev.findIndex((e) => e.vreId === node.vreId);
+        if (idx >= 0) {
+          const next = prev.slice();
+          next[idx] = {
+            ...next[idx],
+            enabled: true,
+            ...(type === 'detach-instance' ? { isDetached: true, applyScope: 'single' } : {}),
+            structuralIntents: [...(next[idx].structuralIntents ?? []), intent],
+            updatedAt: Date.now(),
+          };
+          return next;
+        }
+        return [
+          ...prev,
+          {
+            id: `ed_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            vreId: node.vreId,
+            enabled: true,
+            ...(type === 'detach-instance' ? { isDetached: true, applyScope: 'single' } : {}),
+            structuralIntents: [intent],
+            target: {
+              component_name: node.componentName,
+              source_file: node.sourceLocation?.fileName ?? null,
+              source_line: node.sourceLocation?.lineNumber ?? null,
+              fallback_selector: node.fallbackSelector,
+              props_context: node.propsSnapshot,
+            },
+            userIntentNote: '',
+            styleDeltas: [],
+            layoutReorder: null,
+            motionSpec: null,
+            overrides: {},
+            baselineBox: node.computedBox,
+            updatedAt: Date.now(),
+          },
+        ];
+      });
+    },
+    [commitEdits]
+  );
+
+  const handleSelectAncestor = useCallback(
+    (vreId: string) => {
+      postToBridge({ source: 'morph-content-script', type: 'SELECT_ANCESTOR', vreId });
+    },
+    [postToBridge]
+  );
+
+  const handleToggleEditScope = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const nextScope = editScope === 'instance' ? 'all-instances' : 'instance';
+    setEditScope(nextScope);
+    postToBridge({ source: 'morph-content-script', type: 'SET_EDIT_SCOPE', vreId: node.vreId, scope: nextScope });
+    onToast(nextScope === 'all-instances' ? `Editing all ${node.instanceCount ?? 1} instances` : 'Editing single instance');
+  }, [editScope, onToast, postToBridge]);
+
+  const handleDetachInstance = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    setEditScope('instance');
+    postToBridge({ source: 'morph-content-script', type: 'DETACH_INSTANCE', vreId: node.vreId });
+    recordStructuralIntent(
+      node,
+      'detach-instance',
+      [node.vreId],
+      `Detach <${node.componentName} /> instance so edits apply only to this occurrence.`
+    );
+    onToast(`Detached <${node.componentName} />`);
+  }, [onToast, postToBridge, recordStructuralIntent]);
+
+  const handleUngroupWrapper = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    recordStructuralIntent(
+      node,
+      'ungroup-wrapper',
+      [node.vreId],
+      `Unwrap <${node.componentName} /> and promote its children to its parent.`
+    );
+    postToBridge({ source: 'morph-content-script', type: 'UNGROUP_WRAPPER', vreId: node.vreId });
+    onToast(`Unwrapped <${node.componentName} />`);
+  }, [onToast, postToBridge, recordStructuralIntent]);
+
+  const handleGroupInFlex = useCallback(
+    (direction: 'row' | 'col' = 'row') => {
+      const node = selectedNodeRef.current;
+      const ids = multiSelectedVreIds.length >= 2 ? multiSelectedVreIds : node ? [node.vreId] : [];
+      if (ids.length < 2) {
+        onToast('Shift+Click 2+ sibling elements to group in Flex');
+        return;
+      }
+      if (node) {
+        recordStructuralIntent(
+          node,
+          'group-flex',
+          ids,
+          `Wrap ${ids.length} sibling elements in a flex (${direction}) container with gap-3.`,
+          { direction }
+        );
+      }
+      postToBridge({ source: 'morph-content-script', type: 'GROUP_IN_FLEX', vreIds: ids, direction });
+      setMultiSelectedVreIds([]);
+      onToast(`Grouped ${ids.length} elements in flex-${direction}`);
+    },
+    [multiSelectedVreIds, onToast, postToBridge, recordStructuralIntent]
+  );
+
+  const handleCopyStyle = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const styles = extractCopyableStyles(node.computedBox);
+    setCopiedStyle(styles);
+    onToast(`Copied style from <${node.componentName} /> (⌥⌘V to paste)`);
+  }, [onToast]);
+
+  const handlePasteStyle = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node || !copiedStyle) return;
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_STYLE_SNAPSHOT', vreId: node.vreId, styles: copiedStyle });
+    commitEdits((prev) => {
+      let next = prev;
+      for (const [k, v] of Object.entries(copiedStyle)) {
+        next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+      }
+      return next;
+    });
+    onToast(`Pasted style onto <${node.componentName} />`);
+  }, [commitEdits, copiedStyle, onToast, postToBridge, snapToScale, viewportMode]);
+
+  const handleZOrder = useCallback(
+    (direction: 'forward' | 'backward') => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      const curZ = parseInt(getComputedStyle(document.querySelector(`[data-vre-id="${node.vreId}"]`) || document.body).zIndex, 10) || 0;
+      const nextZ = direction === 'forward' ? curZ + 10 : Math.max(0, curZ - 10);
+      handleStyleChange('position', 'relative');
+      handleStyleChange('zIndex', String(nextZ));
+      recordStructuralIntent(node, 'z-order', [node.vreId], `Move <${node.componentName} /> ${direction} (z-index: ${nextZ}).`, { direction, zIndex: nextZ });
+    },
+    [handleStyleChange, recordStructuralIntent]
+  );
+
+  const handleAlign = useCallback(
+    (align: 'left' | 'center' | 'right') => {
+      const justify = align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
+      const textAlign = align;
+      handleStyleChange('textAlign', textAlign);
+      handleStyleChange('justifyContent', justify);
+      onToast(`Aligned ${align}`);
+    },
+    [handleStyleChange, onToast]
+  );
+
+  const handleTidyUp = useCallback(
+    (gapPx = 12) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      postToBridge({ source: 'morph-content-script', type: 'TIDY_UP_SIBLINGS', vreId: node.vreId, gapPx });
+      recordStructuralIntent(node, 'tidy-up', [node.vreId], `Normalize sibling gap to ${gapPx}px (4px Tailwind scale).`, { gapPx });
+      onToast(`Tidied spacing to ${gapPx}px`);
+    },
+    [onToast, postToBridge, recordStructuralIntent]
+  );
+
+  const handleToggleLock = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const nextLocked = !node.isLocked;
+    setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, isLocked: nextLocked } : prev));
+    postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: node.vreId, locked: nextLocked });
+    onToast(nextLocked ? `Locked <${node.componentName} />` : `Unlocked <${node.componentName} />`);
+  }, [onToast, postToBridge]);
+
+  const handleToggleHide = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const nextHidden = !node.isHidden;
+    setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, isHidden: nextHidden } : prev));
+    postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: node.vreId, hidden: nextHidden });
+    onToast(nextHidden ? `Hidden <${node.componentName} />` : `Shown <${node.componentName} />`);
+  }, [onToast, postToBridge]);
+
   useShortcuts({
     active,
     minimized,
@@ -1178,6 +1382,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       onChangeRightDrawer?.('inspector');
     },
     onToggleSketch: () => setSketchMode((s) => !s),
+    onDetachInstance: handleDetachInstance,
+    onUngroup: handleUngroupWrapper,
+    onGroupInFlex: () => handleGroupInFlex('row'),
+    onCopyStyle: handleCopyStyle,
+    onPasteStyle: handlePasteStyle,
+    onToggleLock: handleToggleLock,
+    onToggleHide: handleToggleHide,
+    onDuplicate: () => {
+      if (selectedNode) postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: selectedNode.vreId });
+    },
     onToast,
   });
 
@@ -1254,6 +1468,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onResize={handleResize}
           onMoveOffset={handleMoveOffset}
           onFlexReorder={handleFlexReorder}
+          onAdjustRadius={(px, _token, transient) =>
+            handleStyleChange('borderRadius', px >= 9999 ? '9999px' : `${px}px`, transient)
+          }
+          onAdjustGap={(px, _token, transient) =>
+            handleStyleChange('gap', `${px}px`, transient)
+          }
           onStartInlineEdit={startInlineEditOnSelected}
           onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
           onCopyTailwind={() => {
@@ -1269,8 +1489,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {showMiniToolbar && selectedNode && (
         <SelectionMiniToolbar
           selectedNode={selectedNode}
+          multiSelectedCount={multiSelectedVreIds.length}
+          hasCopiedStyle={Boolean(copiedStyle)}
+          editScope={editScope}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
+          onSelectAncestor={handleSelectAncestor}
+          onToggleEditScope={handleToggleEditScope}
+          onDetachInstance={handleDetachInstance}
+          onCopyStyle={handleCopyStyle}
+          onPasteStyle={handlePasteStyle}
+          onBringForward={() => handleZOrder('forward')}
+          onSendBackward={() => handleZOrder('backward')}
+          onAlign={handleAlign}
+          onTidyUp={handleTidyUp}
+          onToggleLock={handleToggleLock}
+          onToggleHide={handleToggleHide}
+          onDuplicate={() =>
+            postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: selectedNode.vreId })
+          }
+          onUngroup={handleUngroupWrapper}
+          onGroupInFlex={handleGroupInFlex}
+          onDelete={handleDeleteSelected}
           onAskAgent={() => setPartnerOpen(true)}
           onOpenInspector={() => {
             setStudioMode('design');
@@ -1683,6 +1923,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           hasEdits={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId))}
           hasDeltas={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId)?.styleDeltas.length)}
           hasSavedVibe={Boolean(savedVibe)}
+          stackedLayers={stackedLayers}
+          hasCopiedStyle={Boolean(copiedStyle)}
+          multiSelectedCount={multiSelectedVreIds.length}
+          onSelectLayer={handleSelectAncestor}
+          onGroupInFlex={() => handleGroupInFlex('row')}
+          onUngroup={handleUngroupWrapper}
+          onDetachInstance={handleDetachInstance}
+          onCopyStyle={handleCopyStyle}
+          onPasteStyle={handlePasteStyle}
+          onBringForward={() => handleZOrder('forward')}
+          onSendBackward={() => handleZOrder('backward')}
+          onTidyUp={() => handleTidyUp(12)}
+          onToggleLock={handleToggleLock}
+          onToggleHide={handleToggleHide}
           onEditText={() => {
             const el = document.querySelector<HTMLElement>(`[data-vre-id="${contextMenu.node.vreId}"]`);
             if (bridgeConnected) {

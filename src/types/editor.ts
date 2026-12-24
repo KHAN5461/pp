@@ -64,6 +64,36 @@ export interface SiblingGuide {
   y2: number;
 }
 
+export interface AncestorNode {
+  vreId: string;
+  componentName: string;
+  tagName: string;
+}
+
+export interface StackedLayerItem {
+  vreId: string;
+  componentName: string;
+  tagName: string;
+  depth: number;
+}
+
+export type StructuralIntentType =
+  | 'detach-instance'
+  | 'ungroup-wrapper'
+  | 'group-flex'
+  | 'tidy-up'
+  | 'z-order'
+  | 'swap-component';
+
+export interface StructuralIntent {
+  id: string;
+  type: StructuralIntentType;
+  targetVreIds: string[];
+  instruction: string;
+  meta?: Record<string, string | number | boolean>;
+  createdAt: number;
+}
+
 export interface FiberNodeInfo {
   vreId: string;
   componentName: string;
@@ -73,6 +103,11 @@ export interface FiberNodeInfo {
   textContent: string | null;
   computedBox: ComputedBox;
   hierarchy: HierarchyNode[];
+  ancestors?: AncestorNode[];
+  instanceCount?: number;
+  isDetached?: boolean;
+  isLocked?: boolean;
+  isHidden?: boolean;
   siblingGuides: SiblingGuide[];
 }
 
@@ -387,6 +422,10 @@ export interface EditSession {
   duplicated?: boolean;
   viewportContext?: 'full' | 'tablet' | 'mobile';
   applyScope?: 'single' | 'all_instances';
+  isDetached?: boolean;
+  isLocked?: boolean;
+  isHidden?: boolean;
+  structuralIntents?: StructuralIntent[];
   target: EditTarget;
   userIntentNote: string;
   comments?: ElementComment[];
@@ -457,6 +496,13 @@ export interface AgentJsonManifest {
     action?: 'modify' | 'delete' | 'duplicate';
     viewport_context?: 'full' | 'tablet' | 'mobile';
     scope?: 'single' | 'all_instances';
+    is_detached?: boolean;
+    structural_intents?: Array<{
+      type: StructuralIntentType;
+      target_vre_ids: string[];
+      instruction: string;
+      meta?: Record<string, string | number | boolean>;
+    }>;
     target: EditTarget & { current_tailwind?: string };
     user_intent_note: string;
     design_tokens_used?: string[];
@@ -504,6 +550,7 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
   | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton }
   | { source: 'morph-page-bridge'; type: 'HMR_SETTLED'; timestamp: number }
+  | { source: 'morph-page-bridge'; type: 'LAYERS_AT_POINT_RESULT'; layers: StackedLayerItem[]; x: number; y: number }
   | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot };
 
 export type ContentToPageMessage =
@@ -534,6 +581,17 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_VIEWPORT'; width: number | null }
   | { source: 'morph-content-script'; type: 'SET_COMPARE'; active: boolean }
   | { source: 'morph-content-script'; type: 'DUPLICATE_ELEMENT'; vreId: string }
+  | { source: 'morph-content-script'; type: 'SET_MULTI_SELECT'; vreIds: string[] }
+  | { source: 'morph-content-script'; type: 'SELECT_ANCESTOR'; vreId: string }
+  | { source: 'morph-content-script'; type: 'QUERY_LAYERS_AT_POINT'; x: number; y: number }
+  | { source: 'morph-content-script'; type: 'SET_EDIT_SCOPE'; vreId: string; scope: 'instance' | 'all-instances' }
+  | { source: 'morph-content-script'; type: 'DETACH_INSTANCE'; vreId: string }
+  | { source: 'morph-content-script'; type: 'UNGROUP_WRAPPER'; vreId: string }
+  | { source: 'morph-content-script'; type: 'GROUP_IN_FLEX'; vreIds: string[]; direction?: 'row' | 'col' }
+  | { source: 'morph-content-script'; type: 'APPLY_STYLE_SNAPSHOT'; vreId: string; styles: Record<string, string> }
+  | { source: 'morph-content-script'; type: 'SET_LAYER_LOCK'; vreId: string; locked: boolean }
+  | { source: 'morph-content-script'; type: 'SET_LAYER_VISIBILITY'; vreId: string; hidden: boolean }
+  | { source: 'morph-content-script'; type: 'TIDY_UP_SIBLINGS'; vreId: string; gapPx?: number }
   | { source: 'morph-content-script'; type: 'LOAD_FONT'; fontFamily: string }
   | { source: 'morph-content-script'; type: 'REHYDRATE_TARGETS'; targets: Array<{ vreId: string; selector: string; text?: string }> }
   | { source: 'morph-content-script'; type: 'REVERT_ALL' };

@@ -38,6 +38,14 @@ interface UseShortcutsOptions {
   onSetTool: (tool: 'select' | 'text') => void;
   onToggleDevMode?: () => void;
   onToggleSketch?: () => void;
+  onDetachInstance?: () => void;
+  onUngroup?: () => void;
+  onGroupInFlex?: () => void;
+  onCopyStyle?: () => void;
+  onPasteStyle?: () => void;
+  onToggleLock?: () => void;
+  onToggleHide?: () => void;
+  onDuplicate?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -79,6 +87,14 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onSetTool,
     onToggleDevMode,
     onToggleSketch,
+    onDetachInstance,
+    onUngroup,
+    onGroupInFlex,
+    onCopyStyle,
+    onPasteStyle,
+    onToggleLock,
+    onToggleHide,
+    onDuplicate,
     onToast,
   } = opts;
 
@@ -141,6 +157,49 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         onToggleExport();
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'b' && selectedNode && onDetachInstance) {
+        e.preventDefault();
+        onDetachInstance();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'g' && selectedNode && onUngroup) {
+        e.preventDefault();
+        onUngroup();
+        return;
+      }
+      if (((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'g') || (e.shiftKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'a')) {
+        if (onGroupInFlex) {
+          e.preventDefault();
+          onGroupInFlex();
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'c' && selectedNode && onCopyStyle) {
+        e.preventDefault();
+        onCopyStyle();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.key.toLowerCase() === 'v' && selectedNode && onPasteStyle) {
+        e.preventDefault();
+        onPasteStyle();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l' && selectedNode && onToggleLock) {
+        e.preventDefault();
+        onToggleLock();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'h' && selectedNode && onToggleHide) {
+        e.preventDefault();
+        onToggleHide();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'd' && selectedNode && onDuplicate) {
+        e.preventDefault();
+        onDuplicate();
         return;
       }
 

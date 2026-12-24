@@ -79,6 +79,14 @@ export function buildAgentPrompt(
           `   - Motion: \`${ed.motion_spec.trigger}\` (${ed.motion_spec.duration_ms}ms, \`${ed.motion_spec.easing}\`)`
         );
       }
+      if (ed.structural_intents && ed.structural_intents.length > 0) {
+        lines.push(
+          `   - Structure: ${ed.structural_intents.map((si) => `\`${si.type}\` (${si.instruction})`).join('; ')}`
+        );
+      }
+      if (ed.is_detached) {
+        lines.push(`   - Scope: **Detached instance** — override only this occurrence.`);
+      }
       if (ed.comments && ed.comments.length > 0) {
         lines.push(`   - Notes: ${ed.comments.map((c) => c.text).join(' | ')}`);
       }

@@ -148,6 +148,9 @@ function buildEditSummary(edit: EditSession): string {
     parts.push(edit.layoutReorder.mode === 'flex_grid' ? 'reorder sibling' : 'offset position');
   }
   if (edit.motionSpec) parts.push(`add ${edit.motionSpec.trigger} animation`);
+  if (edit.structuralIntents && edit.structuralIntents.length > 0) {
+    parts.push(...edit.structuralIntents.map((si) => si.type));
+  }
   if (edit.comments && edit.comments.length > 0) parts.push(`${edit.comments.length} comment(s)`);
   if (parts.length === 0 && edit.userIntentNote) parts.push(edit.userIntentNote);
   return `${name}: ${parts.join(', ') || 'inspect / update component'}`;
@@ -191,6 +194,18 @@ export function compileAgentJson(
         ...(action ? { action } : {}),
         ...(edit.viewportContext && edit.viewportContext !== 'full'
           ? { viewport_context: edit.viewportContext }
+          : {}),
+        ...(edit.applyScope ? { scope: edit.applyScope } : {}),
+        ...(edit.isDetached ? { is_detached: true } : {}),
+        ...(edit.structuralIntents && edit.structuralIntents.length > 0
+          ? {
+              structural_intents: edit.structuralIntents.map((si) => ({
+                type: si.type,
+                target_vre_ids: si.targetVreIds,
+                instruction: si.instruction,
+                ...(si.meta ? { meta: si.meta } : {}),
+              })),
+            }
           : {}),
         target: {
           ...edit.target,

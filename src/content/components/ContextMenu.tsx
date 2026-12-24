@@ -1,11 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpCircle,
   Braces,
+  ChevronRight,
   Code2,
   Copy,
   CopyPlus,
   Diamond,
+  Eye,
+  EyeOff,
+  Group,
+  Layers,
+  Lock,
   MessageSquarePlus,
   Paintbrush,
   Pipette,
@@ -13,10 +21,13 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Ungroup,
+  Unlock,
+  Unlink,
   Wand2,
   Wind,
 } from 'lucide-react';
-import type { FiberNodeInfo } from '../../types/editor';
+import type { FiberNodeInfo, StackedLayerItem } from '../../types/editor';
 
 interface ContextMenuProps {
   x: number;
@@ -25,10 +36,24 @@ interface ContextMenuProps {
   hasEdits: boolean;
   hasDeltas: boolean;
   hasSavedVibe: boolean;
+  stackedLayers?: StackedLayerItem[];
+  hasCopiedStyle?: boolean;
+  multiSelectedCount?: number;
   onEditText: () => void;
   onSelectParent: () => void;
+  onSelectLayer?: (vreId: string) => void;
   onOpenMotion: () => void;
   onDuplicate: () => void;
+  onGroupInFlex?: () => void;
+  onUngroup?: () => void;
+  onDetachInstance?: () => void;
+  onCopyStyle?: () => void;
+  onPasteStyle?: () => void;
+  onBringForward?: () => void;
+  onSendBackward?: () => void;
+  onTidyUp?: () => void;
+  onToggleLock?: () => void;
+  onToggleHide?: () => void;
   onFocusComment: () => void;
   onStealVibe: () => void;
   onApplyVibe: () => void;
@@ -49,10 +74,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   hasEdits,
   hasDeltas,
   hasSavedVibe,
+  stackedLayers = [],
+  hasCopiedStyle = false,
+  multiSelectedCount = 0,
   onEditText,
   onSelectParent,
+  onSelectLayer,
   onOpenMotion,
   onDuplicate,
+  onGroupInFlex,
+  onUngroup,
+  onDetachInstance,
+  onCopyStyle,
+  onPasteStyle,
+  onBringForward,
+  onSendBackward,
+  onTidyUp,
+  onToggleLock,
+  onToggleHide,
   onFocusComment,
   onStealVibe,
   onApplyVibe,
@@ -65,8 +104,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDeleteElement,
   onClose,
 }) => {
-  const menuW = 228;
-  const menuH = 310;
+  const [layersOpen, setLayersOpen] = useState(false);
+  const menuW = 240;
+  const menuH = 420;
   const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, x));
   const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, y));
   const hasParent = node.hierarchy.length > 1;
@@ -148,14 +188,192 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <span>Add Comment for Agent</span>
       </button>
 
+      {/* 1. Select Layer submenu (from elementsFromPoint) */}
+      {stackedLayers.length > 1 && onSelectLayer && (
+        <div
+          className="relative"
+          onMouseEnter={() => setLayersOpen(true)}
+          onMouseLeave={() => setLayersOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLayersOpen((o) => !o)}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+          >
+            <span className="flex items-center gap-2">
+              <Layers className="h-3.5 w-3.5" />
+              Select Layer
+            </span>
+            <ChevronRight className="h-3 w-3 opacity-70" />
+          </button>
+          {layersOpen && (
+            <div className="morph-surface morph-glass absolute left-full top-0 ml-1 w-48 space-y-0.5 rounded-xl p-1 ring-1 ring-outline-variant/80">
+              {stackedLayers.map((layer) => (
+                <button
+                  key={`${layer.vreId}-${layer.depth}`}
+                  type="button"
+                  onClick={() => run(() => onSelectLayer(layer.vreId))}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[10.5px] hover:bg-figma-blue hover:text-white"
+                >
+                  <span className="truncate font-mono">{layer.componentName}</span>
+                  <span className="shrink-0 text-[9px] opacity-60">{layer.tagName}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. Component & Structure */}
+      {onDetachInstance && (node.instanceCount ?? 1) > 1 && !node.isDetached && (
+        <button
+          type="button"
+          onClick={() => run(onDetachInstance)}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+        >
+          <span className="flex items-center gap-2">
+            <Unlink className="h-3.5 w-3.5" />
+            Detach Instance
+          </span>
+          <kbd className="font-mono text-[9px] opacity-70">⌥⌘B</kbd>
+        </button>
+      )}
+
+      {onGroupInFlex && multiSelectedCount >= 2 && (
+        <button
+          type="button"
+          onClick={() => run(onGroupInFlex)}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+        >
+          <span className="flex items-center gap-2">
+            <Group className="h-3.5 w-3.5" />
+            Group in Flex
+          </span>
+          <kbd className="font-mono text-[9px] opacity-70">⇧A</kbd>
+        </button>
+      )}
+
+      {onUngroup && (
+        <button
+          type="button"
+          onClick={() => run(onUngroup)}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+        >
+          <span className="flex items-center gap-2">
+            <Ungroup className="h-3.5 w-3.5" />
+            Ungroup Wrapper
+          </span>
+          <kbd className="font-mono text-[9px] opacity-70">⇧⌘G</kbd>
+        </button>
+      )}
+
       <button
         type="button"
         onClick={() => run(onDuplicate)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
       >
-        <CopyPlus className="h-3.5 w-3.5" />
-        <span>Duplicate Element</span>
+        <span className="flex items-center gap-2">
+          <CopyPlus className="h-3.5 w-3.5" />
+          Duplicate Element
+        </span>
+        <kbd className="font-mono text-[9px] opacity-70">⌘D</kbd>
       </button>
+
+      {/* 3. Style & Arrange */}
+      {(onCopyStyle || onPasteStyle) && (
+        <>
+          <div className="my-1 h-px bg-surface-border" />
+          {onCopyStyle && (
+            <button
+              type="button"
+              onClick={() => run(onCopyStyle)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <span className="flex items-center gap-2">
+                <Paintbrush className="h-3.5 w-3.5" />
+                Copy Style
+              </span>
+              <kbd className="font-mono text-[9px] opacity-70">⌥⌘C</kbd>
+            </button>
+          )}
+          {onPasteStyle && hasCopiedStyle && (
+            <button
+              type="button"
+              onClick={() => run(onPasteStyle)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-emerald-400 hover:bg-emerald-600 hover:text-white"
+            >
+              <span className="flex items-center gap-2">
+                <Paintbrush className="h-3.5 w-3.5" />
+                Paste Style
+              </span>
+              <kbd className="font-mono text-[9px] opacity-70">⌥⌘V</kbd>
+            </button>
+          )}
+          {onBringForward && (
+            <button
+              type="button"
+              onClick={() => run(onBringForward)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+              <span>Bring Forward</span>
+            </button>
+          )}
+          {onSendBackward && (
+            <button
+              type="button"
+              onClick={() => run(onSendBackward)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+              <span>Send Backward</span>
+            </button>
+          )}
+          {onTidyUp && (
+            <button
+              type="button"
+              onClick={() => run(onTidyUp)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Tidy Up Spacing</span>
+            </button>
+          )}
+        </>
+      )}
+
+      {/* 4. Layer State */}
+      {(onToggleLock || onToggleHide) && (
+        <>
+          <div className="my-1 h-px bg-surface-border" />
+          {onToggleLock && (
+            <button
+              type="button"
+              onClick={() => run(onToggleLock)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <span className="flex items-center gap-2">
+                {node.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                {node.isLocked ? 'Unlock Layer' : 'Lock Layer'}
+              </span>
+              <kbd className="font-mono text-[9px] opacity-70">⇧⌘L</kbd>
+            </button>
+          )}
+          {onToggleHide && (
+            <button
+              type="button"
+              onClick={() => run(onToggleHide)}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+            >
+              <span className="flex items-center gap-2">
+                {node.isHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                {node.isHidden ? 'Show Layer' : 'Hide Layer'}
+              </span>
+              <kbd className="font-mono text-[9px] opacity-70">⇧⌘H</kbd>
+            </button>
+          )}
+        </>
+      )}
 
       <button
         type="button"

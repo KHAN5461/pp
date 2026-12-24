@@ -1,4 +1,5 @@
 import type {
+  AncestorNode,
   ComputedBox,
   ContentToPageMessage,
   DesignToken,
@@ -13,6 +14,7 @@ import type {
   RuntimeErrorEntry,
   SiblingGuide,
   SourceLocation,
+  StackedLayerItem,
   VisualScanSnapshot,
   ZIndexBadge,
 } from './types/editor';
@@ -482,6 +484,49 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
   const rawText = hasOnlyTextOrInline ? (el.textContent ?? '').trim() : null;
   const textContent = rawText !== null && rawText.length > 0 && rawText.length <= 300 ? rawText : null;
 
+  const ancestors: AncestorNode[] = [];
+  let ancEl: HTMLElement | null = el.parentElement;
+  while (
+    ancEl &&
+    ancEl !== document.body &&
+    ancEl !== document.documentElement &&
+    ancestors.length < 6
+  ) {
+    const ancFiber = findFiberFromElement(ancEl);
+    const ancRawName = ancFiber && !isInternalWrapper(ancFiber.type) ? getComponentName(ancFiber) : null;
+    const ancName = inferSemanticComponentName(ancEl, ancRawName && ancRawName.length > 2 ? ancRawName : null);
+    ancestors.push({
+      vreId: getOrAssignVreId(ancEl),
+      componentName: ancName,
+      tagName: ancEl.tagName.toLowerCase(),
+    });
+    ancEl = ancEl.parentElement;
+  }
+
+  let instanceCount = 1;
+  if (compositeFiber && !detachedVreIds.has(vreId)) {
+    const src = extractSourceLocation(compositeFiber);
+    const scanRoot = el.parentElement?.parentElement?.parentElement || document.body;
+    const candidates = scanRoot.querySelectorAll<HTMLElement>(el.tagName.toLowerCase());
+    let matches = 0;
+    const limit = Math.min(candidates.length, 120);
+    for (let i = 0; i < limit; i++) {
+      const c = candidates[i];
+      if (isEditorElement(c)) continue;
+      const cf = findFiberFromElement(c);
+      if (!cf) continue;
+      if (src) {
+        const cSrc = extractSourceLocation(cf);
+        if (cSrc && cSrc.fileName === src.fileName && cSrc.lineNumber === src.lineNumber) {
+          matches++;
+          continue;
+        }
+      }
+      if (cf.type === compositeFiber.type) matches++;
+    }
+    if (matches > 1) instanceCount = matches;
+  }
+
   return {
     vreId,
     componentName,
@@ -491,8 +536,145 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
     textContent,
     computedBox: computeBox(el),
     hierarchy: compactHierarchy.slice(-6),
+    ancestors,
+    instanceCount,
+    isDetached: detachedVreIds.has(vreId),
+    isLocked: lockedVreIds.has(vreId),
+    isHidden: hiddenVreIds.has(vreId),
     siblingGuides: computeSiblingGuides(el),
   };
+}
+
+const lockedVreIds = new Set<string>();
+const hiddenVreIds = new Set<string>();
+const detachedVreIds = new Set<string>();
+const multiSelectedVreIds = new Set<string>();
+const editScopeMap = new Map<string, 'instance' | 'all-instances'>();
+const unwrappedBackups = new Map<
+  string,
+  { parent: HTMLElement; nextSibling: Node | null; wrapper: HTMLElement; children: Node[] }
+>();
+const groupFlexBackups = new Map<
+  string,
+  { parent: HTMLElement; wrapper: HTMLElement; children: Node[] }
+>();
+
+function getElByVreId(vreId: string): HTMLElement | null {
+  return (
+    vreIdToElement.get(vreId) ||
+    document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`)
+  );
+}
+
+function queryLayersAtPoint(x: number, y: number): StackedLayerItem[] {
+  const els = document.elementsFromPoint(x, y);
+  const layers: StackedLayerItem[] = [];
+  for (let i = 0; i < els.length && layers.length < 12; i++) {
+    const node = els[i];
+    if (!(node instanceof HTMLElement)) continue;
+    if (isEditorElement(node)) continue;
+    if (node === document.body || node === document.documentElement) continue;
+    const fiber = findFiberFromElement(node);
+    const rawName = fiber && !isInternalWrapper(fiber.type) ? getComponentName(fiber) : null;
+    layers.push({
+      vreId: getOrAssignVreId(node),
+      componentName: inferSemanticComponentName(node, rawName && rawName.length > 2 ? rawName : null),
+      tagName: node.tagName.toLowerCase(),
+      depth: layers.length,
+    });
+  }
+  return layers;
+}
+
+function setLayerLock(vreId: string, locked: boolean): void {
+  const el = getElByVreId(vreId);
+  if (locked) {
+    lockedVreIds.add(vreId);
+    if (el) {
+      el.setAttribute('data-vre-locked', 'true');
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+  } else {
+    lockedVreIds.delete(vreId);
+    if (el) {
+      el.removeAttribute('data-vre-locked');
+      el.style.removeProperty('pointer-events');
+    }
+  }
+}
+
+function setLayerVisibility(vreId: string, hidden: boolean): void {
+  const el = getElByVreId(vreId);
+  if (hidden) {
+    hiddenVreIds.add(vreId);
+    if (el) {
+      el.setAttribute('data-vre-hidden', 'true');
+      el.style.setProperty('opacity', '0', 'important');
+      el.style.setProperty('pointer-events', 'none', 'important');
+    }
+  } else {
+    hiddenVreIds.delete(vreId);
+    if (el) {
+      el.removeAttribute('data-vre-hidden');
+      el.style.removeProperty('opacity');
+      if (!lockedVreIds.has(vreId)) el.style.removeProperty('pointer-events');
+    }
+  }
+}
+
+function ungroupWrapper(vreId: string): void {
+  const wrapper = getElByVreId(vreId);
+  const parent = wrapper?.parentElement;
+  if (!wrapper || !parent || wrapper.children.length === 0) return;
+  const children = Array.from(wrapper.childNodes);
+  const nextSibling = wrapper.nextSibling;
+  unwrappedBackups.set(vreId, { parent, nextSibling, wrapper, children });
+  const frag = document.createDocumentFragment();
+  for (const child of children) frag.appendChild(child);
+  parent.insertBefore(frag, wrapper);
+  wrapper.remove();
+  const firstEl = children.find((n): n is HTMLElement => n instanceof HTMLElement);
+  if (firstEl) {
+    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(firstEl) });
+  }
+}
+
+function groupInFlex(vreIds: string[], direction: 'row' | 'col' = 'row'): void {
+  if (vreIds.length < 2) return;
+  const els = vreIds.map(getElByVreId).filter((e): e is HTMLElement => Boolean(e));
+  if (els.length < 2) return;
+  const parent = els[0].parentElement;
+  if (!parent || !els.every((e) => e.parentElement === parent)) return;
+  const wrapper = document.createElement('div');
+  const groupId = getOrAssignVreId(wrapper);
+  wrapper.setAttribute('data-vre-group', 'true');
+  wrapper.style.display = 'flex';
+  wrapper.style.flexDirection = direction === 'col' ? 'column' : 'row';
+  wrapper.style.alignItems = direction === 'col' ? 'stretch' : 'center';
+  wrapper.style.gap = '12px';
+  parent.insertBefore(wrapper, els[0]);
+  for (const el of els) wrapper.appendChild(el);
+  groupFlexBackups.set(groupId, { parent, wrapper, children: els });
+  postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(wrapper) });
+}
+
+function tidyUpSiblings(vreId: string, gapPx = 12): void {
+  const el = getElByVreId(vreId);
+  if (!el) return;
+  const cs = getComputedStyle(el);
+  const target = cs.display.includes('flex') || cs.display.includes('grid') ? el : el.parentElement;
+  if (!target) return;
+  const snapped = Math.max(0, Math.round(gapPx / 4) * 4);
+  target.style.setProperty('gap', `${snapped}px`);
+  postToContent({
+    source: 'morph-page-bridge',
+    type: 'REFRESH_BOX',
+    payload: {
+      vreId: getOrAssignVreId(el),
+      computedBox: computeBox(el),
+      siblingGuides: computeSiblingGuides(el),
+    },
+  });
 }
 
 function isEditorElement(target: EventTarget | null): boolean {
@@ -542,11 +724,20 @@ function handleDblClick(e: MouseEvent): void {
   if (!isActive || !isPickMode) return;
   if (isEditorElement(e.target)) return;
   const el = e.target instanceof HTMLElement ? e.target : null;
-  if (!el || el.children.length > 0) return;
-  const vreId = getOrAssignVreId(el);
+  if (!el) return;
   e.preventDefault();
   e.stopPropagation();
-  startInlineEdit(vreId, 'cursor');
+  if (el.children.length === 0) {
+    const vreId = getOrAssignVreId(el);
+    startInlineEdit(vreId, 'cursor');
+    return;
+  }
+  const child = el.firstElementChild instanceof HTMLElement ? el.firstElementChild : el;
+  postToContent({
+    source: 'morph-page-bridge',
+    type: 'SELECT_NODE',
+    payload: inspectElement(child),
+  });
 }
 
 function handleContextMenu(e: MouseEvent): void {
@@ -893,6 +1084,23 @@ function revertAll(): void {
     if (el) el.textContent = origText;
   }
   originalTextMap.clear();
+  for (const id of Array.from(lockedVreIds)) setLayerLock(id, false);
+  for (const id of Array.from(hiddenVreIds)) setLayerVisibility(id, false);
+  detachedVreIds.clear();
+  multiSelectedVreIds.clear();
+  editScopeMap.clear();
+  for (const backup of unwrappedBackups.values()) {
+    for (const child of backup.children) backup.wrapper.appendChild(child);
+    backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+  }
+  unwrappedBackups.clear();
+  for (const backup of groupFlexBackups.values()) {
+    const frag = document.createDocumentFragment();
+    for (const child of backup.children) frag.appendChild(child);
+    backup.parent.insertBefore(frag, backup.wrapper);
+    backup.wrapper.remove();
+  }
+  groupFlexBackups.clear();
   clearAllBugPreviews();
 }
 
@@ -1281,6 +1489,72 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'DUPLICATE_ELEMENT':
       duplicateElement(msg.vreId);
+      break;
+    case 'SET_MULTI_SELECT':
+      multiSelectedVreIds.clear();
+      for (const id of msg.vreIds) multiSelectedVreIds.add(id);
+      break;
+    case 'SELECT_ANCESTOR': {
+      const anc = getElByVreId(msg.vreId);
+      if (anc) {
+        postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(anc) });
+      }
+      break;
+    }
+    case 'QUERY_LAYERS_AT_POINT':
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'LAYERS_AT_POINT_RESULT',
+        layers: queryLayersAtPoint(msg.x, msg.y),
+        x: msg.x,
+        y: msg.y,
+      });
+      break;
+    case 'SET_EDIT_SCOPE':
+      editScopeMap.set(msg.vreId, msg.scope);
+      if (msg.scope === 'all-instances') detachedVreIds.delete(msg.vreId);
+      break;
+    case 'DETACH_INSTANCE': {
+      detachedVreIds.add(msg.vreId);
+      editScopeMap.set(msg.vreId, 'instance');
+      const detEl = getElByVreId(msg.vreId);
+      if (detEl) {
+        postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(detEl) });
+      }
+      break;
+    }
+    case 'UNGROUP_WRAPPER':
+      ungroupWrapper(msg.vreId);
+      break;
+    case 'GROUP_IN_FLEX':
+      groupInFlex(msg.vreIds, msg.direction);
+      break;
+    case 'APPLY_STYLE_SNAPSHOT': {
+      const snapEl = getElByVreId(msg.vreId);
+      if (snapEl) {
+        for (const [k, v] of Object.entries(msg.styles)) {
+          snapEl.style.setProperty(camelToKebab(k), v);
+        }
+        postToContent({
+          source: 'morph-page-bridge',
+          type: 'REFRESH_BOX',
+          payload: {
+            vreId: msg.vreId,
+            computedBox: computeBox(snapEl),
+            siblingGuides: computeSiblingGuides(snapEl),
+          },
+        });
+      }
+      break;
+    }
+    case 'SET_LAYER_LOCK':
+      setLayerLock(msg.vreId, msg.locked);
+      break;
+    case 'SET_LAYER_VISIBILITY':
+      setLayerVisibility(msg.vreId, msg.hidden);
+      break;
+    case 'TIDY_UP_SIBLINGS':
+      tidyUpSiblings(msg.vreId, msg.gapPx);
       break;
     case 'LOAD_FONT':
       loadFont(msg.fontFamily);
