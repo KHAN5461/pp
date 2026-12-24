@@ -1,7 +1,10 @@
 #!/usr/bin/env node
+import fs from 'fs';
+import path from 'path';
 import http from 'http';
 import crypto from 'crypto';
 import readline from 'readline';
+import { execFileSync } from 'child_process';
 import { createScanStore } from './scan-store.mjs';
 
 const PORT = Number(process.env.MORPH_PORT || 4567);
@@ -117,7 +120,13 @@ function storeManifest(manifest) {
 
 function isAllowedOrigin(origin) {
   if (!origin) return true; // Local CLI / non-browser requests with valid token
-  return origin.startsWith('chrome-extension://');
+  if (origin.startsWith('chrome-extension://')) return true;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+  } catch {
+    return false;
+  }
 }
 
 function isAuthorizedHttp(req) {
@@ -323,12 +332,19 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'POST' && req.url === '/api/mcp-call') {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', async () => {
+    readJsonBody(req, res, async (parsed) => {
       try {
-        const parsed = JSON.parse(body);
+        if (!parsed || typeof parsed.name !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ content: [{ type: 'text', text: 'Missing tool name' }], isError: true }));
+          return;
+        }
         const result = await executeTool(parsed.name, parsed.arguments || {});
+        if (!result) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ content: [{ type: 'text', text: `Unknown tool: ${parsed.name}` }], isError: true }));
+          return;
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(result));
       } catch (err) {
@@ -435,7 +451,8 @@ server.on('upgrade', (req, socket) => {
               parsed?.type === 'SNAPSHOT_RESULT' ||
               parsed?.type === 'PAGE_SKELETON_RESULT' ||
               parsed?.type === 'DESIGN_TOKENS_RESULT' ||
-              parsed?.type === 'RUNTIME_ERRORS_RESULT'
+              parsed?.type === 'RUNTIME_ERRORS_RESULT' ||
+              parsed?.type === 'DESIGN_BUG_BOT_RESULT'
             ) {
               resolvePendingRpc(parsed.requestId, parsed);
             } else if (parsed?.type === 'PUSH_PAGE_SKELETON') {
@@ -466,6 +483,293 @@ server.on('error', (err) => {
   }
   process.stderr.write(`[morph-mcp] Server error: ${err instanceof Error ? err.message : String(err)}\n`);
 });
+
+// ---------- Shared Static Design QA Helpers (zero-dependency) ----------
+const PRIMITIVE_TO_COMPONENT = {
+  button: ['Button', 'IconButton'],
+  input: ['Input', 'TextField', 'SearchInput'],
+  select: ['Select', 'Dropdown'],
+  textarea: ['Textarea', 'TextArea'],
+  dialog: ['Dialog', 'Modal', 'Sheet', 'Drawer'],
+};
+
+const BUG_BOT_WEIGHT = { critical: 12, warning: 5, suggestion: 2 };
+
+function collectSharedComponents(cwd = process.cwd()) {
+  const found = new Set();
+  const roots = ['src/components', 'components'];
+  const walk = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === '__tests__') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.(tsx|jsx)$/.test(entry.name)) {
+        const base = entry.name.replace(/\.(tsx|jsx)$/, '');
+        if (/^[A-Z]/.test(base)) found.add(base);
+        try {
+          const content = fs.readFileSync(full, 'utf8');
+          const exportRe = /export\s+(?:default\s+)?(?:function|const|class)\s+([A-Z][A-Za-z0-9_]*)/g;
+          let m;
+          while ((m = exportRe.exec(content))) found.add(m[1]);
+        } catch {
+          // Ignore unreadable file
+        }
+      }
+    }
+  };
+  for (const r of roots) walk(path.resolve(cwd, r));
+  return Array.from(found).sort();
+}
+
+function detectComponentReuseInText(source, filePath, sharedComponents) {
+  const findings = [];
+  if (!source) return findings;
+  const sharedSet = new Set(sharedComponents);
+  const normalizedPath = String(filePath || 'unknown').replace(/\\/g, '/');
+  const lines = source.split('\n');
+  const rawRe = /<(button|input|select|textarea|dialog)\b[^>]*className=/g;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.trim().startsWith('//') || line.trim().startsWith('*')) continue;
+    rawRe.lastIndex = 0;
+    let m;
+    while ((m = rawRe.exec(line))) {
+      const tag = m[1];
+      const candidates = (PRIMITIVE_TO_COMPONENT[tag] || []).filter((c) => sharedSet.has(c));
+      if (candidates.length === 0) continue;
+      const baseName = path.basename(normalizedPath).replace(/\.(tsx|jsx)$/, '');
+      if (candidates.includes(baseName)) continue;
+      findings.push({
+        id: `reuse:${normalizedPath}:${i + 1}:${tag}`,
+        category: 'component-reuse',
+        severity: 'warning',
+        title: `Raw <${tag}> duplicates shared <${candidates[0]} />`,
+        detail: `${normalizedPath}:${i + 1} uses inline className on <${tag}>; reuse <${candidates[0]} /> from your components library.`,
+        sourceLocation: { fileName: normalizedPath, lineNumber: i + 1 },
+        suggestedTasteRule: `Prefer shared <${candidates[0]} /> instead of raw <${tag} className="...">`,
+        status: 'open',
+      });
+    }
+  }
+  return findings;
+}
+
+function loadRepoTasteRules(cwd = process.cwd()) {
+  const sources = [];
+  const rules = [];
+  const tasteJsonPath = path.join(cwd, '.morph', 'taste.json');
+  if (fs.existsSync(tasteJsonPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(tasteJsonPath, 'utf8'));
+      if (Array.isArray(parsed?.antiSlopRules)) {
+        for (const r of parsed.antiSlopRules) {
+          if (typeof r === 'string' && r.trim()) rules.push(r.trim());
+        }
+      }
+      sources.push('.morph/taste.json');
+    } catch {
+      // Ignore malformed taste.json
+    }
+  }
+  for (const name of ['AGENTS.md', '.cursorrules']) {
+    const fp = path.join(cwd, name);
+    if (!fs.existsSync(fp)) continue;
+    try {
+      const text = fs.readFileSync(fp, 'utf8');
+      sources.push(name);
+      for (const line of text.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith('- ') && trimmed.length > 6 && trimmed.length < 180) {
+          rules.push(trimmed.slice(2));
+        }
+      }
+    } catch {
+      // Ignore unreadable rule file
+    }
+  }
+  return { sources, rules: Array.from(new Set(rules)).slice(0, 40) };
+}
+
+function parseAddedDiffLines(diffText) {
+  const additions = [];
+  let currentFile = null;
+  let newLine = 0;
+  for (const rawLine of String(diffText || '').split('\n')) {
+    if (rawLine.startsWith('+++ b/')) {
+      currentFile = rawLine.slice(6).trim();
+      continue;
+    }
+    if (rawLine.startsWith('@@ ')) {
+      const m = rawLine.match(/\+(\d+)/);
+      if (m) newLine = parseInt(m[1], 10);
+      continue;
+    }
+    if (!currentFile || !/\.(tsx|jsx|css)$/.test(currentFile)) continue;
+    if (rawLine.startsWith('+') && !rawLine.startsWith('+++')) {
+      additions.push({ file: currentFile, line: newLine, text: rawLine.slice(1) });
+      newLine += 1;
+    } else if (!rawLine.startsWith('-')) {
+      newLine += 1;
+    }
+  }
+  return additions;
+}
+
+function runStaticDiffCheck(cwd = process.cwd(), opts = {}) {
+  const commitRef = typeof opts.commitRef === 'string' && /^[A-Za-z0-9._/~^-]+$/.test(opts.commitRef)
+    ? opts.commitRef
+    : null;
+  let diffText = '';
+  let diffError = null;
+  try {
+    const args = commitRef
+      ? ['show', '--unified=0', '--no-color', commitRef, '--', '*.tsx', '*.jsx', '*.css']
+      : ['diff', '--unified=0', '--no-color', '--', '*.tsx', '*.jsx', '*.css'];
+    diffText = execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 5 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (!diffText.trim() && !commitRef) {
+      diffText = execFileSync('git', ['diff', '--cached', '--unified=0', '--no-color', '--', '*.tsx', '*.jsx', '*.css'], {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: 5 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    }
+  } catch (err) {
+    diffError = err instanceof Error ? err.message : String(err);
+  }
+
+  const sharedComponents = collectSharedComponents(cwd);
+  const taste = loadRepoTasteRules(cwd);
+  const additions = parseAddedDiffLines(diffText);
+  const findings = [];
+  const sharedSet = new Set(sharedComponents);
+  const rawPrimitiveRe = /<(button|input|select|textarea|dialog)\b[^>]*className=/g;
+  const tinyTextRe = /text-\[(?:[0-9]|1[01])px\]/;
+  const hardcodedHexRe = /(?:bg|text|border)-\[#[0-9a-fA-F]{3,8}\]/;
+  const slopGradientRe = /from-(?:purple|violet|fuchsia|pink)-\d+.*to-(?:indigo|blue|cyan|pink)-\d+/;
+
+  for (const item of additions) {
+    const t = item.text.trim();
+    if (!t || t.startsWith('//') || t.startsWith('*')) continue;
+
+    // 1. Component reuse
+    if (/\.(tsx|jsx)$/.test(item.file)) {
+      rawPrimitiveRe.lastIndex = 0;
+      let m;
+      while ((m = rawPrimitiveRe.exec(item.text))) {
+        const tag = m[1];
+        const candidates = (PRIMITIVE_TO_COMPONENT[tag] || []).filter((c) => sharedSet.has(c));
+        const baseName = path.basename(item.file).replace(/\.(tsx|jsx)$/, '');
+        if (candidates.length > 0 && !candidates.includes(baseName)) {
+          findings.push({
+            severity: 'warning',
+            category: 'component-reuse',
+            file: item.file,
+            line: item.line,
+            title: `Raw <${tag}> duplicates shared <${candidates[0]} />`,
+          });
+        }
+      }
+    }
+
+    // 2. Tiny illegible text (< 12px)
+    if (tinyTextRe.test(item.text) && !/uppercase|tracking-wider/.test(item.text)) {
+      findings.push({
+        severity: 'critical',
+        category: 'typography',
+        file: item.file,
+        line: item.line,
+        title: 'Text size below 12px floor detected',
+      });
+    }
+
+    // 3. Hardcoded arbitrary hex token
+    if (hardcodedHexRe.test(item.text)) {
+      findings.push({
+        severity: 'warning',
+        category: 'token-drift',
+        file: item.file,
+        line: item.line,
+        title: 'Arbitrary hex utility class bypasses semantic tokens',
+      });
+    }
+
+    // 4. Generic purple/indigo slop gradient
+    if (slopGradientRe.test(item.text)) {
+      findings.push({
+        severity: 'suggestion',
+        category: 'anti-slop',
+        file: item.file,
+        line: item.line,
+        title: 'Generic purple/indigo gradient detected',
+      });
+    }
+  }
+
+  let penalty = 0;
+  for (const f of findings) penalty += BUG_BOT_WEIGHT[f.severity] || 2;
+  const score = Math.max(0, Math.min(100, 100 - penalty));
+  const criticalCount = findings.filter((f) => f.severity === 'critical').length;
+
+  return {
+    score,
+    criticalCount,
+    checkedLines: additions.length,
+    sharedComponentCount: sharedComponents.length,
+    tasteSources: taste.sources,
+    findings,
+    diffError,
+  };
+}
+
+function runCliCheck(argv) {
+  let commitRef = null;
+  let strict = false;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--strict') strict = true;
+    else if (argv[i] === '--commit' && argv[i + 1]) {
+      commitRef = argv[i + 1];
+      i += 1;
+    }
+  }
+  const result = runStaticDiffCheck(process.cwd(), { commitRef, strict });
+  console.log(`Morph Design Bug Bot — Score ${result.score}/100`);
+  console.log(
+    `Checked ${result.checkedLines} added line(s) · ${result.sharedComponentCount} shared component(s) · Taste: ${
+      result.tasteSources.length > 0 ? result.tasteSources.join(', ') : 'default'
+    }`
+  );
+  if (result.diffError) {
+    console.log(`Note: git diff unavailable (${result.diffError.split('\n')[0]})`);
+  }
+  if (result.findings.length === 0) {
+    console.log('✓ No design bugs detected in diff.');
+  } else {
+    for (const f of result.findings) {
+      const tag = f.severity === 'critical' ? 'CRIT' : f.severity === 'warning' ? 'WARN' : 'TIP ';
+      console.log(`[${tag}] ${f.file}:${f.line}  ${f.title} (${f.category})`);
+    }
+  }
+  const exitCode = strict && result.criticalCount > 0 ? 1 : 0;
+  process.exit(exitCode);
+}
+
+if (process.argv[2] === 'check') {
+  runCliCheck(process.argv.slice(3));
+}
 
 server.listen(PORT, '127.0.0.1', () => {
   process.stderr.write(`[morph-mcp] Listening on http://127.0.0.1:${PORT} and ws://127.0.0.1:${PORT}\n`);
@@ -907,6 +1211,123 @@ async function executeTool(name, args = {}) {
     }
   }
 
+  if (name === 'run_design_bug_bot') {
+    const requestedKey = typeof args.pageKey === 'string' && args.pageKey ? args.pageKey : latestPageKey || 'default';
+    const prevSaved = scanStore.getBugBotReport(requestedKey);
+    const liveRes = await requestFromBrowser(requestedKey, 'RUN_DESIGN_BUG_BOT', {}, 12000, null);
+    const runtimeRes = await requestFromBrowser(requestedKey, 'GET_RUNTIME_ERRORS', {}, 4000, null);
+    const runtimeErrors = Array.isArray(runtimeRes?.data?.errors) ? runtimeRes.data.errors : [];
+    const baseReport = liveRes?.ok && liveRes?.data?.report ? liveRes.data.report : null;
+
+    if (!baseReport) {
+      const staticRes = runStaticDiffCheck(process.cwd(), { commitRef: null, strict: false });
+      const fallback = scanStore.saveBugBotReport(requestedKey, {
+        score: staticRes.score,
+        previousScore: prevSaved?.score,
+        timestamp: Date.now(),
+        pageKey: requestedKey,
+        findings: staticRes.findings.map((f, idx) => ({
+          id: `static:${idx}:${f.file}:${f.line}`,
+          category: f.category,
+          severity: f.severity,
+          title: f.title,
+          detail: `${f.file}:${f.line}`,
+          sourceLocation: { fileName: f.file, lineNumber: f.line },
+          status: 'open',
+        })),
+      });
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ source: 'static-fallback', report: fallback }, null, 2) }],
+      };
+    }
+
+    const mergedFindings = Array.isArray(baseReport.findings) ? [...baseReport.findings] : [];
+    const existingIds = new Set(mergedFindings.map((f) => f.id));
+    for (const err of runtimeErrors) {
+      const id = `rt:${(err.message || '').slice(0, 48)}`;
+      if (existingIds.has(id)) continue;
+      mergedFindings.push({
+        id,
+        category: 'runtime-error',
+        severity: /hydration/i.test(err.message || '') ? 'critical' : 'warning',
+        title: (err.message || 'Runtime console error').slice(0, 96),
+        detail: err.source || 'Captured via get_runtime_errors',
+        status: 'open',
+      });
+    }
+    const saved = scanStore.saveBugBotReport(requestedKey, {
+      ...baseReport,
+      previousScore: prevSaved?.score ?? baseReport.previousScore,
+      findings: mergedFindings,
+    });
+    return {
+      content: [{ type: 'text', text: JSON.stringify({ source: 'live-browser', report: saved }, null, 2) }],
+    };
+  }
+
+  if (name === 'check_component_reuse') {
+    const cwd = path.resolve(process.cwd());
+    const sharedComponents = collectSharedComponents(cwd);
+    let findings = [];
+    if (typeof args.diffText === 'string' && args.diffText.trim()) {
+      const additions = parseAddedDiffLines(args.diffText);
+      const byFile = new Map();
+      for (const a of additions) {
+        if (!byFile.has(a.file)) byFile.set(a.file, []);
+        byFile.get(a.file).push(`${a.line}:${a.text}`);
+      }
+      for (const [file, lines] of byFile.entries()) {
+        for (const item of lines) {
+          const sep = item.indexOf(':');
+          const lineNo = Number(item.slice(0, sep));
+          const text = item.slice(sep + 1);
+          for (const f of detectComponentReuseInText(text, file, sharedComponents)) {
+            findings.push({
+              ...f,
+              id: `reuse:${file}:${lineNo}:${f.category}`,
+              detail: `${file}:${lineNo} uses inline className on raw primitive instead of shared component.`,
+              sourceLocation: { fileName: file, lineNumber: lineNo },
+            });
+          }
+        }
+      }
+    } else if (typeof args.filePath === 'string' && args.filePath.trim()) {
+      const targetPath = path.resolve(cwd, args.filePath);
+      if (!targetPath.startsWith(cwd + path.sep) && targetPath !== cwd) {
+        return { content: [{ type: 'text', text: `Refused path outside workspace: ${args.filePath}` }], isError: true };
+      }
+      try {
+        const src = fs.readFileSync(targetPath, 'utf8');
+        findings = detectComponentReuseInText(src, path.relative(cwd, targetPath), sharedComponents);
+      } catch (err) {
+        return {
+          content: [{ type: 'text', text: `Unable to read file: ${err instanceof Error ? err.message : String(err)}` }],
+          isError: true,
+        };
+      }
+    } else {
+      const diffCheck = runStaticDiffCheck(cwd, { commitRef: args.commitRef || null, strict: false });
+      findings = diffCheck.findings.filter((f) => f.category === 'component-reuse');
+    }
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              sharedComponentsCount: sharedComponents.length,
+              sharedComponents: sharedComponents.slice(0, 40),
+              findingsCount: findings.length,
+              findings,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
   return null;
 }
 
@@ -1119,6 +1540,28 @@ rl.on('line', async (line) => {
                 vreId: { type: 'string' },
                 beforeBox: { type: 'object' },
                 pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'run_design_bug_bot',
+            description: 'Run Morph Design Bug Bot against the live browser tab (falling back to static git diff checks), merge runtime errors, persist score history, and return a DesignBugReport.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                pageKey: { type: 'string' },
+              },
+            },
+          },
+          {
+            name: 'check_component_reuse',
+            description: 'Scan src/components/ or components/ for exported React components and flag raw <button|input|select|textarea|dialog className=...> primitives in a file, diffText, or current git diff.',
+            inputSchema: {
+              type: 'object',
+              properties: {
+                filePath: { type: 'string' },
+                diffText: { type: 'string' },
+                commitRef: { type: 'string' },
               },
             },
           },

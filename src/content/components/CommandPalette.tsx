@@ -1,23 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bot,
   Command,
+  Crosshair,
   Expand,
+  FileCode2,
+  GitCompare,
   Grid,
   Layers,
   Minimize2,
   Monitor,
   Moon,
+  Palette,
   PanelLeft,
   PanelRight,
   Redo2,
+  RefreshCw,
   Search,
+  SearchX,
+  ShieldCheck,
   Shrink,
+  SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Sun,
   Tablet,
   Undo2,
   X,
+  Zap,
 } from 'lucide-react';
+import { MorphEmptyState } from './ui/MorphEmptyState';
+import type { QuickActionKind } from '../../types/editor';
 
 export interface CommandItem {
   id: string;
@@ -29,7 +42,8 @@ export interface CommandItem {
   run: () => void;
 }
 
-interface CommandPaletteProps {
+interface StudioPaletteProps {
+  mode?: 'studio';
   theme: 'dark' | 'light';
   compactMode: boolean;
   wireframe: boolean;
@@ -39,6 +53,15 @@ interface CommandPaletteProps {
   dockSide: 'left' | 'center' | 'right';
   canUndo: boolean;
   canRedo: boolean;
+  bugBotOpen?: boolean;
+  onToggleBugBot?: () => void;
+  systemOpen?: boolean;
+  onToggleSystem?: () => void;
+  sketchMode?: boolean;
+  onToggleSketch?: () => void;
+  showTimeline?: boolean;
+  onToggleTimeline?: () => void;
+  onOpenExport?: () => void;
   onToggleWireframe: () => void;
   onToggleLayers: () => void;
   onSetViewport: (mode: 'full' | 'tablet' | 'mobile') => void;
@@ -53,29 +76,24 @@ interface CommandPaletteProps {
   onClose: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  theme,
-  compactMode,
-  wireframe,
-  showLayers,
-  viewportMode,
-  snapToScale,
-  dockSide,
-  canUndo,
-  canRedo,
-  onToggleWireframe,
-  onToggleLayers,
-  onSetViewport,
-  onToggleSnap,
-  onToggleTheme,
-  onToggleCompact,
-  onChangeDockSide,
-  onUndo,
-  onRedo,
-  onMinimize,
-  onCloseEditor,
-  onClose,
-}) => {
+interface LensPaletteProps {
+  mode: 'lens';
+  theme: 'dark' | 'light';
+  hasEdits: boolean;
+  compareOriginal: boolean;
+  bugBotOpen?: boolean;
+  onToggleBugBot?: () => void;
+  onSelectAction: (action: QuickActionKind) => void;
+  onRescan: () => void;
+  onOpenStudio: () => void;
+  onToggleTheme: () => void;
+  onToggleCompare: () => void;
+  onClose: () => void;
+}
+
+export type CommandPaletteProps = StudioPaletteProps | LensPaletteProps;
+
+export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -84,90 +102,248 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     inputRef.current?.focus();
   }, []);
 
-  const items: CommandItem[] = useMemo(
-    () => [
+  const items: CommandItem[] = useMemo(() => {
+    const bugBotItems: CommandItem[] = props.onToggleBugBot
+      ? [
+          {
+            id: 'bug-bot',
+            label: props.bugBotOpen ? 'Hide Design Bug Bot' : 'Open Design Bug Bot (QA)',
+            category: 'Bug Bot',
+            active: props.bugBotOpen,
+            icon: <Bot className="h-3.5 w-3.5 text-emerald-400" />,
+            run: props.onToggleBugBot,
+          },
+        ]
+      : [];
+
+    if (props.mode === 'lens') {
+      const lensItems: CommandItem[] = [
+        {
+          id: 'inspect',
+          label: 'Inspect — Grab Element & Props',
+          category: 'Lens',
+          icon: <Crosshair className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('grab-component'),
+        },
+        {
+          id: 'system-md',
+          label: 'System — design.md & Brand Tokens',
+          category: 'Lens',
+          icon: <FileCode2 className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('design-md'),
+        },
+        {
+          id: 'system-assets',
+          label: 'System — Component Tree & Assets',
+          category: 'Lens',
+          icon: <Layers className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('assets'),
+        },
+        {
+          id: 'audit',
+          label: 'Audit — Score, Contrast & Deep Scan',
+          category: 'Lens',
+          icon: <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('page-audit'),
+        },
+        ...bugBotItems,
+        {
+          id: 'remix-layouts',
+          label: 'Remix — Layout Concepts',
+          category: 'Remix',
+          icon: <Sparkles className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('ai-layout'),
+        },
+        {
+          id: 'remix-themes',
+          label: 'Remix — Theme Switcher',
+          category: 'Remix',
+          icon: <Palette className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('theme-remix'),
+        },
+        {
+          id: 'remix-motion',
+          label: 'Remix — Motion Flow Preview',
+          category: 'Remix',
+          icon: <Zap className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('motion-flow'),
+        },
+        {
+          id: 'studio',
+          label: 'Open Editor Studio',
+          category: 'Studio',
+          icon: <SlidersHorizontal className="h-3.5 w-3.5 text-ink-muted" />,
+          run: props.onOpenStudio,
+        },
+        ...(props.hasEdits
+          ? [
+              {
+                id: 'compare',
+                label: props.compareOriginal ? 'Show Live Edits' : 'Compare Before / After',
+                category: 'Studio',
+                active: props.compareOriginal,
+                icon: <GitCompare className="h-3.5 w-3.5 text-indigo-400" />,
+                run: props.onToggleCompare,
+              },
+            ]
+          : []),
+        {
+          id: 'rescan',
+          label: 'Rescan Current Page',
+          category: 'Lens',
+          icon: <RefreshCw className="h-3.5 w-3.5 text-ink-muted" />,
+          run: props.onRescan,
+        },
+        {
+          id: 'theme',
+          label: props.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+          category: 'Workspace',
+          icon:
+            props.theme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5 text-ink-muted" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 text-ink-muted" />
+            ),
+          run: props.onToggleTheme,
+        },
+      ];
+      return lensItems;
+    }
+
+    return [
+      ...(props.onToggleSystem
+        ? [
+            {
+              id: 'system',
+              label: props.systemOpen ? 'Hide Design System' : 'Open Design System (Tokens, Assets, Audit)',
+              category: 'System',
+              active: props.systemOpen,
+              icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
+              run: props.onToggleSystem,
+            },
+          ]
+        : []),
+      ...bugBotItems,
       {
         id: 'wireframe',
-        label: wireframe ? 'Hide Layout Outlines' : 'Show Layout Outlines',
+        label: props.wireframe ? 'Hide Layout Outlines' : 'Show Layout Outlines',
         category: 'Canvas',
         shortcut: 'G',
-        active: wireframe,
+        active: props.wireframe,
         icon: <Grid className="h-3.5 w-3.5" />,
-        run: onToggleWireframe,
+        run: props.onToggleWireframe,
       },
       {
         id: 'layers',
-        label: showLayers ? 'Hide Component Layers' : 'Show Component Layers',
+        label: props.showLayers ? 'Hide Component Layers' : 'Show Component Layers',
         category: 'Canvas',
         shortcut: 'L',
-        active: showLayers,
+        active: props.showLayers,
         icon: <Layers className="h-3.5 w-3.5" />,
-        run: onToggleLayers,
+        run: props.onToggleLayers,
       },
+      ...(props.onToggleSketch
+        ? [
+            {
+              id: 'sketch',
+              label: props.sketchMode ? 'Disable Freehand Sketch' : 'Freehand Sketch Overlay',
+              category: 'Canvas',
+              shortcut: 'D',
+              active: props.sketchMode,
+              icon: <Palette className="h-3.5 w-3.5" />,
+              run: props.onToggleSketch,
+            },
+          ]
+        : []),
+      ...(props.onToggleTimeline
+        ? [
+            {
+              id: 'timeline',
+              label: props.showTimeline ? 'Close Motion Timeline' : 'Open Motion Timeline',
+              category: 'Canvas',
+              shortcut: 'M',
+              active: props.showTimeline,
+              icon: <Zap className="h-3.5 w-3.5" />,
+              run: props.onToggleTimeline,
+            },
+          ]
+        : []),
+      ...(props.onOpenExport
+        ? [
+            {
+              id: 'export',
+              label: 'Export Prompt, Diff & MCP',
+              category: 'Export',
+              shortcut: '⌘E',
+              icon: <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />,
+              run: props.onOpenExport,
+            },
+          ]
+        : []),
       {
         id: 'vp-full',
         label: 'Viewport: Full Desktop',
         category: 'Responsive',
-        active: viewportMode === 'full',
+        active: props.viewportMode === 'full',
         icon: <Monitor className="h-3.5 w-3.5" />,
-        run: () => onSetViewport('full'),
+        run: () => props.onSetViewport('full'),
       },
       {
         id: 'vp-tablet',
         label: 'Viewport: Tablet (768px)',
         category: 'Responsive',
-        active: viewportMode === 'tablet',
+        active: props.viewportMode === 'tablet',
         icon: <Tablet className="h-3.5 w-3.5" />,
-        run: () => onSetViewport('tablet'),
+        run: () => props.onSetViewport('tablet'),
       },
       {
         id: 'vp-mobile',
         label: 'Viewport: Mobile (390px)',
         category: 'Responsive',
-        active: viewportMode === 'mobile',
+        active: props.viewportMode === 'mobile',
         icon: <Smartphone className="h-3.5 w-3.5" />,
-        run: () => onSetViewport('mobile'),
+        run: () => props.onSetViewport('mobile'),
       },
       {
         id: 'tw-snap',
-        label: snapToScale ? 'Tailwind: Switch to Exact [px]' : 'Tailwind: Snap to Scale',
+        label: props.snapToScale ? 'Tailwind: Switch to Exact [px]' : 'Tailwind: Snap to Scale',
         category: 'Compiler',
-        active: snapToScale,
+        active: props.snapToScale,
         icon: <Command className="h-3.5 w-3.5" />,
-        run: onToggleSnap,
+        run: props.onToggleSnap,
       },
       {
         id: 'theme',
-        label: theme === 'dark' ? 'Switch to Light Studio' : 'Switch to Dark Studio',
+        label: props.theme === 'dark' ? 'Switch to Light Studio' : 'Switch to Dark Studio',
         category: 'Studio',
-        icon: theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />,
-        run: onToggleTheme,
+        icon: props.theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />,
+        run: props.onToggleTheme,
       },
       {
         id: 'compact',
-        label: compactMode ? 'Expanded Inspector Width' : 'Compact Inspector Mode',
+        label: props.compactMode ? 'Expanded Inspector Width' : 'Compact Inspector Mode',
         category: 'Studio',
-        active: compactMode,
-        icon: compactMode ? <Expand className="h-3.5 w-3.5" /> : <Shrink className="h-3.5 w-3.5" />,
-        run: onToggleCompact,
+        active: props.compactMode,
+        icon: props.compactMode ? <Expand className="h-3.5 w-3.5" /> : <Shrink className="h-3.5 w-3.5" />,
+        run: props.onToggleCompact,
       },
       {
         id: 'dock-right',
         label: 'Dock Inspector Right',
         category: 'Studio',
-        active: dockSide === 'right',
+        active: props.dockSide === 'right',
         icon: <PanelRight className="h-3.5 w-3.5" />,
-        run: () => onChangeDockSide('right'),
+        run: () => props.onChangeDockSide('right'),
       },
       {
         id: 'dock-left',
         label: 'Dock Inspector Left',
         category: 'Studio',
-        active: dockSide === 'left',
+        active: props.dockSide === 'left',
         icon: <PanelLeft className="h-3.5 w-3.5" />,
-        run: () => onChangeDockSide('left'),
+        run: () => props.onChangeDockSide('left'),
       },
-      ...(canUndo
+      ...(props.canUndo
         ? [
             {
               id: 'undo',
@@ -175,11 +351,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               category: 'History',
               shortcut: '⌘Z',
               icon: <Undo2 className="h-3.5 w-3.5" />,
-              run: onUndo,
+              run: props.onUndo,
             },
           ]
         : []),
-      ...(canRedo
+      ...(props.canRedo
         ? [
             {
               id: 'redo',
@@ -187,7 +363,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               category: 'History',
               shortcut: '⌘⇧Z',
               icon: <Redo2 className="h-3.5 w-3.5" />,
-              run: onRedo,
+              run: props.onRedo,
             },
           ]
         : []),
@@ -197,39 +373,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         category: 'Studio',
         shortcut: '⌘\\',
         icon: <Minimize2 className="h-3.5 w-3.5" />,
-        run: onMinimize,
+        run: props.onMinimize,
       },
       {
         id: 'exit',
         label: 'Exit Morph Studio',
         category: 'Studio',
         icon: <X className="h-3.5 w-3.5 text-figma-red" />,
-        run: onCloseEditor,
+        run: props.onCloseEditor,
       },
-    ],
-    [
-      wireframe,
-      showLayers,
-      viewportMode,
-      snapToScale,
-      theme,
-      compactMode,
-      dockSide,
-      canUndo,
-      canRedo,
-      onToggleWireframe,
-      onToggleLayers,
-      onSetViewport,
-      onToggleSnap,
-      onToggleTheme,
-      onToggleCompact,
-      onChangeDockSide,
-      onUndo,
-      onRedo,
-      onMinimize,
-      onCloseEditor,
-    ]
-  );
+    ];
+  }, [props]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -246,10 +400,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setCursor(0);
   }, [query]);
 
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        props.onClose();
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey, true);
+    return () => window.removeEventListener('keydown', onGlobalKey, true);
+  }, [props.onClose]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
-      onClose();
+      e.stopPropagation();
+      props.onClose();
       return;
     }
     if (e.key === 'ArrowDown') {
@@ -265,35 +432,66 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     if (e.key === 'Enter' && filtered[cursor]) {
       e.preventDefault();
       filtered[cursor].run();
-      onClose();
+      props.onClose();
     }
   };
 
+  const placeholder =
+    props.mode === 'lens'
+      ? 'Jump to inspect, system, audit, bug bot, remix, or studio...'
+      : 'Search Morph commands (bug bot, wireframe, viewport, theme...)';
+
   return (
     <div
-      className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-start justify-center bg-black/45 px-3 pt-16 backdrop-blur-[2px] sm:pt-24"
+      data-morph-ignore="true"
+      className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-start justify-center bg-black/50 px-3 pt-[14vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) props.onClose();
       }}
     >
-      <div className="morph-surface morph-enter w-full max-w-md overflow-hidden rounded-xl border border-surface-border bg-surface text-ink">
-        <div className="flex items-center gap-2 border-b border-surface-border px-3 py-2.5">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Morph Command Palette"
+        onKeyDown={handleKeyDown}
+        className="morph-surface morph-enter w-full max-w-[468px] overflow-hidden rounded-[24px] bg-surface-sc/96 text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl shadow-2xl"
+      >
+        <div className="flex items-center gap-2.5 border-b border-outline-variant/60 px-4 py-3 transition-colors focus-within:border-primary/65">
           <Search className="h-4 w-4 shrink-0 text-ink-muted" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Search Morph commands (wireframe, viewport, theme...)"
-            className="flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-ink-muted"
+            placeholder={placeholder}
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-ink-muted"
           />
-          <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">Esc</kbd>
+          <button
+            type="button"
+            onClick={props.onClose}
+            aria-label="Close command palette"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <div className="max-h-72 overflow-y-auto p-1.5">
+        <div className="max-h-[340px] overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="px-3 py-6 text-center text-[11px] text-ink-muted">No matching commands</div>
+            <MorphEmptyState
+              compact
+              icon={SearchX}
+              title="No matching commands"
+              description={`No tools or shortcuts match "${query.trim()}".`}
+              action={{
+                label: 'Clear search',
+                variant: 'tonal',
+                onClick: () => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                },
+              }}
+            />
           ) : (
             filtered.map((item, idx) => (
               <button
@@ -302,25 +500,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 onMouseEnter={() => setCursor(idx)}
                 onClick={() => {
                   item.run();
-                  onClose();
+                  props.onClose();
                 }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[11px] transition-colors ${
-                  idx === cursor ? 'bg-figma-blue/15 text-ink' : 'text-ink hover:bg-surface-hover'
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11.5px] transition-colors ${
+                  idx === cursor
+                    ? 'bg-primary-container/55 text-ink'
+                    : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <span className="text-ink-muted">{item.icon}</span>
-                  <span className="font-medium">{item.label}</span>
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span className="shrink-0 text-ink-muted">{item.icon}</span>
+                  <span className="truncate font-medium text-ink">{item.label}</span>
                   {item.active && (
-                    <span className="rounded bg-figma-blue/20 px-1.5 py-0.5 text-[9px] font-semibold text-figma-blue">
+                    <span className="rounded-full bg-primary-container px-2 py-0.5 text-[9px] font-semibold text-on-primary-container">
                       ON
                     </span>
                   )}
                 </span>
-                <span className="flex items-center gap-2">
+                <span className="flex shrink-0 items-center gap-2">
                   <span className="text-[10px] text-ink-subtle">{item.category}</span>
                   {item.shortcut && (
-                    <kbd className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[9px] text-ink-muted">
+                    <kbd className="rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9px] text-ink-muted">
                       {item.shortcut}
                     </kbd>
                   )}
@@ -328,6 +528,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </button>
             ))
           )}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-low/80 px-4 py-2 text-[10px] text-ink-subtle">
+          <span className="inline-flex items-center gap-1">
+            <Command className="h-3 w-3" />K to toggle · Esc to close
+          </span>
+          <span>Arrow keys + Enter</span>
         </div>
       </div>
     </div>

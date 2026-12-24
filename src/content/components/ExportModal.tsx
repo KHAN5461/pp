@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Check, ChevronDown, Copy, Download, FileCode2, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
+import { MorphEmptyState } from './ui/MorphEmptyState';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
@@ -10,6 +11,14 @@ import { buildPrSummaryMarkdown } from '../../utils/ideLinks';
 import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
+import {
+  DEFAULT_MCP_PORT,
+  buildMcpConfigJson,
+  buildMcpEndpoints,
+  loadMorphSettings,
+  subscribeMorphSettings,
+  saveMorphSettings,
+} from '../../utils/settingsStore';
 
 interface ExportModalProps {
   edits: EditSession[];
@@ -39,20 +48,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'summary' | 'diff' | 'patch' | 'setup'>('json');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [mcpToken, setMcpToken] = useState<string>(() => {
-    try {
-      return localStorage.getItem('morph_mcp_token') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [repoPath, setRepoPath] = useState<string>(() => {
-    try {
-      return localStorage.getItem('morph_repo_path') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [mcpToken, setMcpToken] = useState<string>('');
+  const [repoPath, setRepoPath] = useState<string>('');
+  const [mcpPort, setMcpPort] = useState<number>(DEFAULT_MCP_PORT);
   const [bridgeStatus, setBridgeStatus] = useState<{
     state: 'idle' | 'sending' | 'ok' | 'error';
     msg?: string;
@@ -61,13 +59,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     state: 'idle',
   });
   const [mcpHealth, setMcpHealth] = useState<'checking' | 'online' | 'offline'>('offline');
+  const endpoints = buildMcpEndpoints(mcpPort);
 
-  const checkMcpHealth = () => {
+  const checkMcpHealth = (portOverride?: number) => {
     if (!chrome.runtime?.id) return;
     setMcpHealth('checking');
+    const targetHealth = buildMcpEndpoints(portOverride ?? mcpPort).healthUrl;
     try {
       chrome.runtime.sendMessage(
-        { type: 'CHECK_MCP_HEALTH', endpoint: 'http://127.0.0.1:4567/health' } satisfies ExtensionMessage,
+        { type: 'CHECK_MCP_HEALTH', endpoint: targetHealth } satisfies ExtensionMessage,
         (res?: { ok?: boolean }) => {
           setMcpHealth(res?.ok ? 'online' : 'offline');
         }
@@ -76,6 +76,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setMcpHealth('offline');
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    void loadMorphSettings().then((s) => {
+      if (!active) return;
+      setMcpToken(s.mcpToken);
+      setRepoPath(s.repoPath);
+      setMcpPort(s.mcpPort);
+      if (chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
+        checkMcpHealth(s.mcpPort);
+      }
+    });
+    const unsub = subscribeMorphSettings((next) => {
+      setMcpToken(next.mcpToken);
+      setRepoPath(next.repoPath);
+      setMcpPort(next.mcpPort);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -88,11 +110,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  useEffect(() => {
-    if (chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
-      checkMcpHealth();
-    }
-  }, []);
+  // MCP health check runs after settings load above
 
   const responsiveSummary = compileResponsiveSummary(edits);
 
@@ -156,25 +174,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const detectedFw = detectFramework(typeof document !== 'undefined' ? document : null);
   const promptText = buildAgentPrompt(manifest, detectedFw);
   const patchText = generateTailwindCssPatch(edits);
-  const normalizedRepo = repoPath.trim().replace(/[\\/]+$/, '');
-  const mcpScriptArg = normalizedRepo
-    ? `${normalizedRepo}/mcp-server/morph-mcp.mjs`
-    : '<path-to-morph>/mcp-server/morph-mcp.mjs';
-  const mcpSetupConfig = JSON.stringify(
-    {
-      mcpServers: {
-        morph: {
-          command: 'node',
-          args: [mcpScriptArg],
-          env: mcpToken.trim()
-            ? { MORPH_TOKEN: mcpToken.trim() }
-            : { MORPH_NO_AUTH: '1' },
-        },
-      },
-    },
-    null,
-    2
-  );
+  const mcpSetupConfig = buildMcpConfigJson({ repoPath, mcpToken, mcpPort });
   const prSummaryText = buildPrSummaryMarkdown({
     pageUrl: window.location.href,
     edits,
@@ -231,7 +231,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handlePushHttp = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Capturing element snapshots & sending to localhost:4567...', lastTransport: 'http' });
+    setBridgeStatus({ state: 'sending', msg: `Capturing element snapshots & sending to localhost:${endpoints.port}...`, lastTransport: 'http' });
     const screenshots = await captureCroppedScreenshots();
     const payload = screenshots ? { ...manifest, screenshots } : manifest;
     if (!chrome.runtime?.id) {
@@ -242,7 +242,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       chrome.runtime.sendMessage(
       {
         type: 'PUSH_TO_MCP',
-        endpoint: 'http://localhost:4567/api/ui-edits',
+        endpoint: endpoints.uiEditsUrl,
         payload,
         token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
@@ -258,7 +258,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         } else {
           setBridgeStatus({
             state: 'error',
-            msg: res?.error || 'No local MCP server listening on localhost:4567.',
+            msg: res?.error || `No local MCP server listening on localhost:${endpoints.port}.`,
             lastTransport: 'http',
           });
         }
@@ -270,7 +270,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   const handlePushWs = async () => {
-    setBridgeStatus({ state: 'sending', msg: 'Capturing snapshots & connecting ws://localhost:4567...', lastTransport: 'ws' });
+    setBridgeStatus({ state: 'sending', msg: `Capturing snapshots & connecting ${endpoints.wsUrl}...`, lastTransport: 'ws' });
     const screenshots = await captureCroppedScreenshots();
     const payload = screenshots ? { ...manifest, screenshots } : manifest;
     if (!chrome.runtime?.id) {
@@ -281,17 +281,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       chrome.runtime.sendMessage(
       {
         type: 'PUSH_WS_MCP',
-        wsUrl: 'ws://localhost:4567',
+        wsUrl: endpoints.wsUrl,
         payload,
         token: mcpToken.trim() || undefined,
       } satisfies ExtensionMessage,
       (res: { ok?: boolean; error?: string } | undefined) => {
         if (res?.ok) {
-          setBridgeStatus({ state: 'ok', msg: 'Sent over WebSocket to ws://localhost:4567.', lastTransport: 'ws' });
+          setBridgeStatus({ state: 'ok', msg: `Sent over WebSocket to ${endpoints.wsUrl}.`, lastTransport: 'ws' });
         } else {
           setBridgeStatus({
             state: 'error',
-            msg: res?.error || 'WebSocket bridge unavailable at ws://localhost:4567.',
+            msg: res?.error || `WebSocket bridge unavailable at ${endpoints.wsUrl}.`,
             lastTransport: 'ws',
           });
         }
@@ -389,11 +389,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setMcpToken(val);
-                  try {
-                    localStorage.setItem('morph_mcp_token', val);
-                  } catch {
-                    // Ignore storage error
-                  }
+                  void saveMorphSettings({ mcpToken: val });
                 }}
                 placeholder="MCP Token"
                 title="Bearer token printed by morph-mcp (X-Morph-Token)"
@@ -410,11 +406,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 onChange={(e) => {
                   const val = e.target.value;
                   setRepoPath(val);
-                  try {
-                    localStorage.setItem('morph_repo_path', val);
-                  } catch {
-                    // Ignore storage error
-                  }
+                  void saveMorphSettings({ repoPath: val });
                 }}
                 placeholder="c:/Users/you/Documents/morph"
                 className="min-w-[220px] flex-1 rounded bg-surface-input px-2 py-1 font-mono text-[10px] text-ink outline-none placeholder:text-ink-subtle"
@@ -447,7 +439,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={checkMcpHealth}
+            onClick={() => checkMcpHealth()}
             className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition ${
               mcpHealth === 'online'
                 ? 'bg-emerald-500/15 text-emerald-400'
@@ -455,7 +447,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 ? 'bg-blue-500/15 text-blue-400'
                 : 'bg-surface-input text-ink-muted hover:text-ink'
             }`}
-            title="Ping local Morph MCP server on localhost:4567"
+            title={`Ping local Morph MCP server on localhost:${endpoints.port}`}
           >
             <Wifi className="h-2.5 w-2.5" />
             <span>
@@ -468,7 +460,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {viewMode === 'diff' ? (
             <div className="space-y-2.5">
               {edits.length === 0 ? (
-                <p className="text-[11px] text-ink-muted">No edits recorded yet.</p>
+                <MorphEmptyState
+                  icon={FileDiff}
+                  title="No edits recorded yet"
+                  description="Adjust styles, copy, or layout on any element to preview live diffs and export patches."
+                />
               ) : (
                 edits.map((ed) => (
                   <div
@@ -631,7 +627,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </button>
 
               {showMoreMenu && (
-                <div className="morph-surface absolute bottom-full right-0 mb-1.5 w-48 overflow-hidden rounded-lg border border-surface-border bg-surface py-1 shadow-xl">
+                <div className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-48 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 opacity-100 shadow-2xl">
                   <button
                     type="button"
                     onClick={() => {
