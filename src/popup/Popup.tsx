@@ -1,33 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Check,
-  Eye,
-  EyeOff,
-  Loader2,
-  Moon,
-  Pipette,
-  RefreshCw,
-  RotateCcw,
-  ShieldAlert,
-  SlidersHorizontal,
-  Sun,
-} from 'lucide-react';
+import { ArrowLeft, RefreshCw, Settings } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
-import type { ExtensionMessage, QuickActionKind } from '../types/editor';
+import type { ExtensionMessage } from '../types/editor';
+import {
+  DEFAULT_MORPH_SETTINGS,
+  type MorphSettings,
+  buildMcpEndpoints,
+  extractHostFromUrl,
+  isHostBlocked,
+  loadMorphSettings,
+  resolveEffectiveTheme,
+  saveMorphSettings,
+  subscribeMorphSettings,
+  toggleBlockedHost,
+} from '../utils/settingsStore';
 import {
   type LastScanSummary,
   type PopupActionKind,
   type RuntimeErrorClassification,
   classifyPageUrl,
   classifyRuntimeError,
-  extractShortHost,
-  formatRelativeAge,
   getPrimaryActionMeta,
   getStatusPresentation,
   isScanForCurrentPage,
   resolvePopupStatus,
 } from './popupState';
+import { type McpHealthStatus, PopupHome } from './PopupHome';
+import { PopupSettings } from './PopupSettings';
 
 const MESSAGE_TIMEOUT_MS = 4500;
 
@@ -80,6 +79,7 @@ function sendRuntimeMessageWithTimeout<T>(
 
 export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTriggered }) => {
   const mountedRef = useRef(true);
+  const [view, setView] = useState<'home' | 'settings'>('home');
   const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<PopupActionKind | null>(null);
   const [active, setActive] = useState(false);
@@ -87,14 +87,19 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   const [pageUrl, setPageUrl] = useState('');
   const [tabLoading, setTabLoading] = useState(false);
   const [tabDiscarded, setTabDiscarded] = useState(false);
-  const [contentConnected, setContentConnected] = useState<boolean>(true);
+  const [contentConnected, setContentConnected] = useState(true);
   const [hasChromeTabs, setHasChromeTabs] = useState(true);
   const [lastScan, setLastScan] = useState<LastScanSummary | null>(null);
-  const [autoAttach, setAutoAttach] = useState(true);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [settings, setSettings] = useState<MorphSettings>(DEFAULT_MORPH_SETTINGS);
+  const [mcpHealth, setMcpHealth] = useState<McpHealthStatus>('checking');
   const [errorState, setErrorState] = useState<RuntimeErrorClassification | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
+
+  const effectiveTheme = useMemo(
+    () => resolveEffectiveTheme(settings.theme),
+    [settings.theme]
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -111,132 +116,154 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     }, 2200);
   }, []);
 
-  const loadStoredMeta = useCallback(async () => {
-    if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) return;
-    try {
-      const stored = await chrome.storage.local.get([
-        'morph_auto_attach',
-        'morph_studio_theme',
-        'morph_last_scan',
-      ]);
-      if (!mountedRef.current) return;
-      if (typeof stored.morph_auto_attach === 'boolean') setAutoAttach(stored.morph_auto_attach);
-      if (stored.morph_studio_theme === 'light' || stored.morph_studio_theme === 'dark') {
-        setTheme(stored.morph_studio_theme);
-      }
-      if (stored.morph_last_scan && typeof stored.morph_last_scan === 'object') {
-        setLastScan(stored.morph_last_scan as LastScanSummary);
-      }
-    } catch {
-      // Ignore storage read errors in restricted contexts
-    }
+  const checkMcpHealth = useCallback(async (port: number) => {
+    if (!mountedRef.current) return;
+    setMcpHealth('checking');
+    const { healthUrl } = buildMcpEndpoints(port);
+    const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean }>(
+      { type: 'CHECK_MCP_HEALTH', endpoint: healthUrl },
+      1800
+    );
+    if (!mountedRef.current) return;
+    setMcpHealth(res.ok && res.data?.ok ? 'online' : 'offline');
   }, []);
 
-  const inspectActiveTab = useCallback(async (showSpinner = false) => {
-    if (showSpinner && mountedRef.current) setLoading(true);
-    setErrorState(null);
+  const loadStoredMeta = useCallback(async () => {
+    const loadedSettings = await loadMorphSettings();
+    if (!mountedRef.current) return loadedSettings;
+    setSettings(loadedSettings);
 
-    try {
-      await loadStoredMeta();
-      const canQueryTabs = typeof chrome !== 'undefined' && Boolean(chrome.tabs?.query);
-      if (!mountedRef.current) return;
-      setHasChromeTabs(canQueryTabs);
-
-      if (!canQueryTabs) {
-        setActive(false);
-        return;
-      }
-
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!mountedRef.current) return;
-      if (!tab?.id) {
-        setTabId(undefined);
-        setPageUrl('');
-        setActive(false);
-        return;
-      }
-
-      setTabId(tab.id);
-      setPageUrl(tab.url || '');
-      setTabLoading(tab.status === 'loading');
-      setTabDiscarded(Boolean(tab.discarded));
-
-      const pageCheck = classifyPageUrl(tab.url || '', true);
-      if (pageCheck.kind === 'restricted') {
-        setActive(false);
-        return;
-      }
-
-      const stateRes = await sendRuntimeMessageWithTimeout<{
-        active?: boolean;
-        discarded?: boolean;
-        loading?: boolean;
-        connected?: boolean;
-        staleReason?: string;
-      }>({ type: 'GET_TAB_STATE', tabId: tab.id });
-
-      if (!mountedRef.current) return;
-      if (!stateRes.ok) {
-        setActive(false);
-        setContentConnected(false);
-        setErrorState(classifyRuntimeError(stateRes.error || 'Could not check tab state'));
-        return;
-      }
-
-      const isActive = Boolean(stateRes.data?.active);
-      const isDiscarded = Boolean(stateRes.data?.discarded);
-      const isLoading = Boolean(stateRes.data?.loading);
-      let isConnected = stateRes.data?.connected !== false;
-
-      // Single quiet auto-retry ping to absorb transient worker wake-ups before flagging stale
-      if (isActive && !isDiscarded && !isLoading && !isConnected) {
-        await new Promise((r) => window.setTimeout(r, 180));
-        if (!mountedRef.current) return;
-        const retryPing = await sendRuntimeMessageWithTimeout<{
-          ok?: boolean;
-          connected?: boolean;
-          error?: string;
-        }>({ type: 'PING_CONTENT', tabId: tab.id }, 1500);
-        if (!mountedRef.current) return;
-        isConnected = Boolean(retryPing.ok && retryPing.data?.connected !== false);
-        if (!isConnected) {
-          setErrorState(
-            classifyRuntimeError(
-              retryPing.data?.error ||
-                stateRes.data?.staleReason ||
-                'Receiving end does not exist'
-            )
-          );
+    if (typeof chrome !== 'undefined' && chrome.storage?.local?.get) {
+      try {
+        const stored = await chrome.storage.local.get(['morph_last_scan']);
+        if (!mountedRef.current) return loadedSettings;
+        if (stored.morph_last_scan && typeof stored.morph_last_scan === 'object') {
+          setLastScan(stored.morph_last_scan as LastScanSummary);
         }
+      } catch {
+        // Ignore storage read errors in restricted contexts
       }
-
-      setActive(isActive);
-      setContentConnected(isConnected);
-      if (typeof stateRes.data?.discarded === 'boolean') {
-        setTabDiscarded(stateRes.data.discarded);
-      }
-      if (typeof stateRes.data?.loading === 'boolean') {
-        setTabLoading(stateRes.data.loading);
-      }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setErrorState(
-        classifyRuntimeError(err instanceof Error ? err.message : 'Could not inspect active tab')
-      );
-    } finally {
-      if (mountedRef.current) setLoading(false);
     }
-  }, [loadStoredMeta]);
+    return loadedSettings;
+  }, []);
+
+  const inspectActiveTab = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner && mountedRef.current) setLoading(true);
+      setErrorState(null);
+
+      try {
+        const loadedSettings = await loadStoredMeta();
+        void checkMcpHealth(loadedSettings.mcpPort);
+
+        const canQueryTabs = typeof chrome !== 'undefined' && Boolean(chrome.tabs?.query);
+        if (!mountedRef.current) return;
+        setHasChromeTabs(canQueryTabs);
+
+        if (!canQueryTabs) {
+          setActive(false);
+          return;
+        }
+
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!mountedRef.current) return;
+        if (!tab?.id) {
+          setTabId(undefined);
+          setPageUrl('');
+          setActive(false);
+          return;
+        }
+
+        setTabId(tab.id);
+        setPageUrl(tab.url || '');
+        setTabLoading(tab.status === 'loading');
+        setTabDiscarded(Boolean(tab.discarded));
+
+        const pageCheck = classifyPageUrl(tab.url || '', true);
+        if (pageCheck.kind === 'restricted') {
+          setActive(false);
+          return;
+        }
+
+        const stateRes = await sendRuntimeMessageWithTimeout<{
+          active?: boolean;
+          discarded?: boolean;
+          loading?: boolean;
+          connected?: boolean;
+          staleReason?: string;
+        }>({ type: 'GET_TAB_STATE', tabId: tab.id });
+
+        if (!mountedRef.current) return;
+        if (!stateRes.ok) {
+          setActive(false);
+          setContentConnected(false);
+          setErrorState(classifyRuntimeError(stateRes.error || 'Could not check tab state'));
+          return;
+        }
+
+        const isActive = Boolean(stateRes.data?.active);
+        const isDiscarded = Boolean(stateRes.data?.discarded);
+        const isLoading = Boolean(stateRes.data?.loading);
+        let isConnected = stateRes.data?.connected !== false;
+
+        if (isActive && !isDiscarded && !isLoading && !isConnected) {
+          await new Promise((r) => window.setTimeout(r, 180));
+          if (!mountedRef.current) return;
+          const retryPing = await sendRuntimeMessageWithTimeout<{
+            ok?: boolean;
+            connected?: boolean;
+            error?: string;
+          }>({ type: 'PING_CONTENT', tabId: tab.id }, 1500);
+          if (!mountedRef.current) return;
+          isConnected = Boolean(retryPing.ok && retryPing.data?.connected !== false);
+          if (!isConnected) {
+            setErrorState(
+              classifyRuntimeError(
+                retryPing.data?.error ||
+                  stateRes.data?.staleReason ||
+                  'Receiving end does not exist'
+              )
+            );
+          }
+        }
+
+        setActive(isActive);
+        setContentConnected(isConnected);
+        if (typeof stateRes.data?.discarded === 'boolean') {
+          setTabDiscarded(stateRes.data.discarded);
+        }
+        if (typeof stateRes.data?.loading === 'boolean') {
+          setTabLoading(stateRes.data.loading);
+        }
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setErrorState(
+          classifyRuntimeError(err instanceof Error ? err.message : 'Could not inspect active tab')
+        );
+      } finally {
+        if (mountedRef.current) setLoading(false);
+      }
+    },
+    [checkMcpHealth, loadStoredMeta]
+  );
 
   useEffect(() => {
     void inspectActiveTab(true);
   }, [inspectActiveTab]);
 
-  // Listen to storage changes instead of 1s aggressive polling
+  // Live sync settings + scan summary via chrome.storage.onChanged
   useEffect(() => {
     const intervalId = window.setInterval(() => {
       if (mountedRef.current) setNowTick(Date.now());
     }, 15000);
+
+    const unsubSettings = subscribeMorphSettings((next, prev) => {
+      if (!mountedRef.current) return;
+      setSettings(next);
+      if (next.mcpPort !== prev.mcpPort) {
+        void checkMcpHealth(next.mcpPort);
+      }
+    });
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -246,12 +273,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       if (changes.morph_last_scan?.newValue && typeof changes.morph_last_scan.newValue === 'object') {
         setLastScan(changes.morph_last_scan.newValue as LastScanSummary);
         setFeedbackNote(null);
-      }
-      if (typeof changes.morph_auto_attach?.newValue === 'boolean') {
-        setAutoAttach(changes.morph_auto_attach.newValue);
-      }
-      if (changes.morph_studio_theme?.newValue === 'light' || changes.morph_studio_theme?.newValue === 'dark') {
-        setTheme(changes.morph_studio_theme.newValue);
       }
     };
 
@@ -263,19 +284,24 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
     return () => {
       window.clearInterval(intervalId);
+      unsubSettings();
       if (hasStorageEvents) {
         chrome.storage.onChanged.removeListener(onStorageChanged);
       }
     };
-  }, []);
+  }, [checkMcpHealth]);
 
-  // Watch tab completion updates so loading-tab / reload transitions self-recover
+  // Watch tab load completion to recover cleanly from reload/navigation
   useEffect(() => {
     if (typeof chrome === 'undefined' || !chrome.tabs?.onUpdated?.addListener || !tabId) {
       return;
     }
 
-    const onUpdated = (updatedId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+    const onUpdated = (
+      updatedId: number,
+      changeInfo: chrome.tabs.TabChangeInfo,
+      tab: chrome.tabs.Tab
+    ) => {
       if (updatedId !== tabId || !mountedRef.current) return;
       if (changeInfo.url) setPageUrl(changeInfo.url);
       if (changeInfo.status === 'loading') {
@@ -290,14 +316,18 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     };
 
     chrome.tabs.onUpdated.addListener(onUpdated);
-    return () => {
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-    };
+    return () => chrome.tabs.onUpdated.removeListener(onUpdated);
   }, [tabId, inspectActiveTab]);
 
   const pageMeta = useMemo(
     () => classifyPageUrl(pageUrl, hasChromeTabs),
     [pageUrl, hasChromeTabs]
+  );
+
+  const activeHost = useMemo(() => extractHostFromUrl(pageUrl), [pageUrl]);
+  const isSitePaused = useMemo(
+    () => Boolean(activeHost) && isHostBlocked(activeHost, settings.blockedHosts),
+    [activeHost, settings.blockedHosts]
   );
 
   const status = useMemo(
@@ -323,7 +353,12 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   );
 
   const isBlocked = status === 'restricted' || status === 'preview';
-  const isBusy = pendingAction !== null || status === 'checking' || status === 'loading-tab';
+  const canControlSite = !isBlocked && Boolean(activeHost);
+
+  const handleUpdateSettings = useCallback((patch: Partial<MorphSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    void saveMorphSettings(patch);
+  }, []);
 
   const handleReloadTab = useCallback(async () => {
     if (!tabId || typeof chrome === 'undefined' || !chrome.tabs?.reload) {
@@ -336,7 +371,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     setTabDiscarded(false);
     try {
       await chrome.tabs.reload(tabId);
-      // Fallback clear in case onUpdated never fires (e.g. cached reload)
       window.setTimeout(() => {
         if (mountedRef.current) {
           setPendingAction((prev) => (prev === 'reload' ? null : prev));
@@ -354,490 +388,238 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     }
   }, [tabId, inspectActiveTab]);
 
-  const handleRunQuickAction = useCallback(
-    async (quickAction: QuickActionKind, actionKey: PopupActionKind) => {
+  const handleOpenSurface = useCallback(
+    async (surface: 'studio' | 'bugbot' | 'lens') => {
       if (!tabId || isBlocked || pendingAction !== null) return;
-      if (status === 'stale' && actionKey === 'scan') {
-        void handleReloadTab();
-        return;
-      }
-
       setErrorState(null);
-      setPendingAction(actionKey);
+      setPendingAction(surface === 'lens' ? 'system' : surface);
 
-      const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean; error?: string }>({
-        type: 'RUN_QUICK_ACTION',
+      const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean; active?: boolean; error?: string }>({
+        type: 'OPEN_SURFACE',
         tabId,
-        quickAction,
-        theme,
+        surface,
       });
 
       if (!mountedRef.current) return;
       setPendingAction(null);
 
-      if (!res.ok) {
-        setErrorState(classifyRuntimeError(res.error || 'Failed to reach Morph on this page'));
-        return;
-      }
-      if (res.data && res.data.ok === false) {
-        setErrorState(classifyRuntimeError(res.data.error || 'Action failed to run on this page'));
+      if (!res.ok || res.data?.ok === false) {
+        setErrorState(
+          classifyRuntimeError(res.error || res.data?.error || `Could not open ${surface}`)
+        );
         return;
       }
 
       setActive(true);
-      flashNote(actionKey === 'grab' ? 'Element picker active' : 'Scan started on page');
+      flashNote(
+        surface === 'bugbot'
+          ? 'Bug Bot opened'
+          : surface === 'lens'
+            ? 'Lens opened'
+            : 'Studio opened'
+      );
       onActionTriggered?.();
     },
-    [tabId, isBlocked, pendingAction, status, theme, handleReloadTab, flashNote, onActionTriggered]
+    [tabId, isBlocked, pendingAction, flashNote, onActionTriggered]
   );
 
-  const handleOpenStudio = useCallback(async () => {
-    if (!tabId || isBlocked || pendingAction !== null) return;
-    setErrorState(null);
-    setPendingAction('studio');
+  const handleResetDismissed = useCallback(() => {
+    if (!tabId) return;
+    void sendRuntimeMessageWithTimeout({ type: 'RESET_DISMISSED_BUGS', tabId });
+  }, [tabId]);
 
-    const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean; error?: string }>({
-      type: 'SET_STUDIO_MODE',
-      tabId,
-      mode: 'design',
-      theme,
-    });
+  const handleClearSiteOverrides = useCallback(() => {
+    if (!tabId) return;
+    void sendRuntimeMessageWithTimeout({ type: 'CLEAR_SITE_OVERRIDES', tabId });
+  }, [tabId]);
 
-    if (!mountedRef.current) return;
-    setPendingAction(null);
-
-    if (!res.ok) {
-      setErrorState(classifyRuntimeError(res.error || 'Failed to launch Studio'));
-      return;
-    }
-    if (res.data && res.data.ok === false) {
-      setErrorState(classifyRuntimeError(res.data.error || 'Studio failed to attach'));
-      return;
-    }
-
-    setActive(true);
-    flashNote('Studio opened on page');
-    onActionTriggered?.();
-  }, [tabId, isBlocked, pendingAction, theme, flashNote, onActionTriggered]);
-
-  const handleToggleLens = useCallback(async () => {
-    if (!tabId || isBlocked || pendingAction !== null) return;
-    setErrorState(null);
-    setPendingAction('toggle');
-
-    const res = await sendRuntimeMessageWithTimeout<{ active?: boolean; error?: string }>({
-      type: 'TOGGLE_EDITOR',
-      tabId,
-    });
-
-    if (!mountedRef.current) return;
-    setPendingAction(null);
-
-    if (!res.ok) {
-      setErrorState(classifyRuntimeError(res.error || 'Failed to toggle Lens'));
-      return;
-    }
-    if (res.data?.error) {
-      setActive(Boolean(res.data.active));
-      setErrorState(classifyRuntimeError(res.data.error));
-      return;
-    }
-
-    const nextActive = Boolean(res.data?.active);
-    setActive(nextActive);
-    flashNote(nextActive ? 'Lens attached' : 'Lens hidden');
-  }, [tabId, isBlocked, pendingAction, flashNote]);
-
-  const toggleAutoAttach = () => {
-    const next = !autoAttach;
-    setAutoAttach(next);
-    try {
-      if (typeof chrome !== 'undefined') chrome.storage?.local?.set({ morph_auto_attach: next });
-    } catch {
-      // Ignore storage error
-    }
-  };
-
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    try {
-      if (typeof chrome !== 'undefined') chrome.storage?.local?.set({ morph_studio_theme: next });
-    } catch {
-      // Ignore storage error
-    }
-    if (tabId && active && !isBlocked) {
-      void sendRuntimeMessageWithTimeout({
-        type: 'SET_STUDIO_MODE',
-        tabId,
-        mode: 'design',
-        action: 'theme',
-        theme: next,
-      });
-    }
-  };
-
-  // Keyboard shortcut: R to reload when stale
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key.toLowerCase() === 'r' && status === 'stale' && !isBusy) {
+      if (e.key.toLowerCase() === 'r' && status === 'stale' && pendingAction === null && view === 'home') {
         e.preventDefault();
         void handleReloadTab();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [status, isBusy, handleReloadTab]);
+  }, [status, pendingAction, view, handleReloadTab]);
 
-  const isDark = theme === 'dark';
+  const isDark = effectiveTheme === 'dark';
+  const borderCol = isDark ? 'border-[#252833]' : 'border-[#E0DED6]';
+  const mutedText = isDark ? 'text-[#969EAE]' : 'text-[#5C6270]';
   const focusRing =
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 ' +
-    (isDark ? 'focus-visible:ring-offset-[#0E0F12]' : 'focus-visible:ring-offset-[#F4F3EF]');
-  const borderCol = isDark ? 'border-[#262933]' : 'border-[#DFDDD5]';
-  const panelBg = isDark ? 'bg-[#16181D]' : 'bg-white';
-  const mutedText = isDark ? 'text-[#969EAE]' : 'text-[#5A606E]';
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
+    (isDark ? 'focus-visible:ring-offset-[#0D0E12]' : 'focus-visible:ring-offset-[#F5F4F0]');
+
   const logoVariant =
     status === 'launching' || status === 'checking' || status === 'loading-tab'
       ? 'wireframe'
       : status === 'restricted' || status === 'stale'
-      ? 'mono'
-      : 'dual';
-
-  const scanAge = lastScan ? formatRelativeAge(lastScan.scannedAt, nowTick) : '';
-  const contrastLabel =
-    hasCurrentScan && lastScan && lastScan.contrastTotalCount > 0
-      ? `${lastScan.contrastPassCount}/${lastScan.contrastTotalCount} AA`
-      : null;
+        ? 'mono'
+        : 'dual';
 
   return (
     <section
       aria-label="Morph Extension Popup"
       data-popup-status={status}
-      className={`w-[328px] max-w-full p-4 flex flex-col gap-3 font-sans select-none tabular-nums transition-colors ${
-        isDark ? 'bg-[#0E0F12] text-[#F4F3EF]' : 'bg-[#F4F3EF] text-[#14161B]'
+      data-popup-view={view}
+      className={`flex w-[340px] max-w-full flex-col gap-3 p-3.5 font-sans select-none tabular-nums transition-colors ${
+        isDark ? 'bg-[#0D0E12] text-[#F4F3EF]' : 'bg-[#F5F4F0] text-[#14161B]'
       }`}
     >
-      {/* HEADER */}
-      <header className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
+      {/* Unified Header */}
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <div
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${borderCol} ${
-              isDark ? 'bg-[#16181D]' : 'bg-white'
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${borderCol} ${
+              isDark ? 'bg-[#14161B]' : 'bg-white'
             }`}
           >
-            <MorphLogo size={18} variant={logoVariant} title="Morph" />
+            <MorphLogo size={16} variant={logoVariant} title="Morph" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-[14px] font-semibold leading-tight tracking-[-0.015em]">
-                Morph
-              </h1>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 className="text-[13.5px] font-semibold leading-none tracking-[-0.015em]">
+              {view === 'settings' ? 'Settings' : 'Morph'}
+            </h1>
+            {view === 'home' && (
               <span
-                aria-live="polite"
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none ${
-                  isDark
-                    ? `${statusUi.bgClassDark} ${statusUi.textClassDark}`
-                    : `${statusUi.bgClassLight} ${statusUi.textClassLight}`
+                className={`max-w-[116px] truncate rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none ${borderCol} ${
+                  isDark ? 'bg-[#14161B] text-[#B7BDC9]' : 'bg-white text-[#4A505E]'
                 }`}
+                title={pageMeta.hostLabel}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${statusUi.dotClass}`} />
-                {statusUi.label}
+                {pageMeta.hostLabel}
               </span>
-            </div>
-            <p className={`truncate text-[11px] leading-tight mt-0.5 ${mutedText}`}>
-              Visual React Lens & Studio
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={isBlocked || isBusy || status === 'stale'}
-          onClick={handleToggleLens}
-          title={active ? 'Hide Lens overlay on this tab' : 'Show Lens overlay on this tab'}
-          aria-label={active ? 'Turn Lens off' : 'Turn Lens on'}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors disabled:opacity-40 ${focusRing} ${borderCol} ${
-            active
-              ? isDark
-                ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
-                : 'border-emerald-600/30 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-              : `${mutedText} hover:text-current`
-          }`}
-        >
-          {pendingAction === 'toggle' ? (
-            <Loader2 className="h-3 w-3 animate-spin" />
-          ) : active ? (
-            <Eye className="h-3 w-3" />
-          ) : (
-            <EyeOff className="h-3 w-3" />
-          )}
-          <span>{active ? 'Hide' : 'Show'}</span>
-        </button>
-      </header>
-
-      {/* STATE RECOVERY BANNER (STALE / ERROR / RESTRICTED / PREVIEW) */}
-      {(status === 'stale' || status === 'error') && (
-        <div
-          role="alert"
-          className={`flex items-start justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-[11px] leading-snug ${
-            status === 'stale'
-              ? isDark
-                ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-                : 'border-amber-500/40 bg-amber-50 text-amber-900'
-              : isDark
-              ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
-              : 'border-rose-500/35 bg-rose-50 text-rose-900'
-          }`}
-        >
-          <div className="flex min-w-0 items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-90" />
-            <span className="min-w-0">
-              {errorState?.message ||
-                (tabDiscarded
-                  ? 'This tab went to sleep in Chrome. Reload to reconnect Morph.'
-                  : 'Tab needs a quick reload to reconnect Morph.')}
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {status === 'error' && errorState?.canRetry && (
-              <button
-                type="button"
-                onClick={() => void inspectActiveTab(true)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium transition ${focusRing} ${
-                  isDark
-                    ? 'border-rose-400/35 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25'
-                    : 'border-rose-600/30 bg-white text-rose-800 hover:bg-rose-100'
-                }`}
-              >
-                <RotateCcw className="h-3 w-3" />
-                Retry
-              </button>
-            )}
-            {(status === 'stale' || errorState?.canReloadTab) && (
-              <button
-                type="button"
-                disabled={pendingAction === 'reload'}
-                onClick={() => void handleReloadTab()}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium transition disabled:opacity-50 ${focusRing} ${
-                  isDark
-                    ? 'border-amber-400/35 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                    : 'border-amber-600/35 bg-white text-amber-900 hover:bg-amber-100'
-                }`}
-              >
-                <RefreshCw className={`h-3 w-3 ${pendingAction === 'reload' ? 'animate-spin' : ''}`} />
-                Reload
-              </button>
             )}
           </div>
         </div>
-      )}
 
-      {status === 'restricted' && pageMeta.reason && (
-        <div
-          role="status"
-          className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] leading-snug ${borderCol} ${panelBg} ${mutedText}`}
-        >
-          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{pageMeta.reason}</span>
-        </div>
-      )}
-
-      {/* PAGE CONTEXT & FRESH SCAN SUMMARY */}
-      <article className={`flex flex-col gap-2.5 rounded-xl border ${borderCol} ${panelBg} p-3`}>
-        {loading ? (
-          <div className="space-y-2 animate-pulse" aria-label="Checking active tab">
-            <div className={`h-3.5 w-2/3 rounded ${isDark ? 'bg-[#262933]' : 'bg-[#e6e4dc]'}`} />
-            <div className={`h-2.5 w-1/2 rounded ${isDark ? 'bg-[#262933]' : 'bg-[#e6e4dc]'}`} />
-            <div className={`mt-2 h-3 w-4/5 rounded ${isDark ? 'bg-[#262933]' : 'bg-[#e6e4dc]'}`} />
-          </div>
-        ) : (
-          <>
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-semibold leading-snug">
-                  {pageMeta.hostLabel}
-                </p>
-                <p className={`truncate font-mono text-[10.5px] ${mutedText}`}>
-                  {pageMeta.pathLabel}
-                </p>
-              </div>
-              {hasCurrentScan && lastScan && lastScan.paletteHexes.length > 0 && (
-                <div className="flex shrink-0 items-center gap-1 pt-0.5" aria-label="Scanned palette preview">
-                  {lastScan.paletteHexes.slice(0, 4).map((hex) => (
-                    <span
-                      key={hex}
-                      className="h-3 w-3 rounded-[4px] border border-white/15"
-                      style={{ backgroundColor: hex }}
-                      title={hex}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className={`flex items-center justify-between gap-2 border-t pt-2 font-mono text-[10.5px] ${borderCol} ${mutedText}`}>
-              {feedbackNote ? (
-                <span className={isDark ? 'text-emerald-300' : 'text-emerald-700'}>
-                  {feedbackNote}
-                </span>
-              ) : hasCurrentScan && lastScan ? (
-                <span className="truncate">
-                  {typeof lastScan.score === 'number' ? (
-                    <strong className={isDark ? 'text-[#F4F3EF]' : 'text-[#14161B]'}>
-                      {lastScan.score}/100
-                    </strong>
-                  ) : null}
-                  {typeof lastScan.score === 'number' ? ' · ' : ''}
-                  {lastScan.componentsCount} sections · {lastScan.auditCount} issue
-                  {lastScan.auditCount === 1 ? '' : 's'}
-                  {contrastLabel ? ` · ${contrastLabel}` : ''}
-                </span>
-              ) : status === 'loading-tab' ? (
-                <span>Waiting for page load to finish…</span>
-              ) : status === 'stale' ? (
-                <span>Connection paused on this tab</span>
-              ) : status === 'restricted' ? (
-                <span>Inspection disabled on this URL</span>
-              ) : status === 'preview' ? (
-                <span>Standalone preview mode</span>
-              ) : lastScan ? (
-                <span className="truncate">
-                  No scan here · last {extractShortHost(lastScan.url)}
-                </span>
-              ) : (
-                <span>Ready to scan live page</span>
-              )}
-
-              {hasCurrentScan && scanAge && !feedbackNote && (
-                <span className="shrink-0 opacity-75">{scanAge}</span>
-              )}
-            </div>
-
-            {pageMeta.kind === 'file' && !errorState && (
-              <p className={`text-[10px] leading-snug ${mutedText}`}>{pageMeta.reason}</p>
-            )}
-          </>
-        )}
-      </article>
-
-      {/* ACTIONS: 1 PRIMARY + 2 SECONDARY */}
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          disabled={primaryAction.disabled}
-          onClick={() =>
-            status === 'stale'
-              ? void handleReloadTab()
-              : void handleRunQuickAction('page-audit', 'scan')
-          }
-          className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] transition active:scale-[0.99] disabled:opacity-45 ${focusRing} ${
-            status === 'stale'
-              ? 'border-amber-500 bg-amber-600 hover:bg-amber-500'
-              : 'border-blue-500 bg-[#2563EB] hover:bg-blue-500'
-          }`}
-        >
-          <span className="inline-flex items-center gap-2 text-[13px] font-semibold whitespace-nowrap">
-            {primaryAction.busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : status === 'stale' ? (
-              <RefreshCw className="h-4 w-4" />
-            ) : (
-              <MorphLogo size={16} variant="mono" title="Morph" />
-            )}
-            <span>{primaryAction.label}</span>
-          </span>
-          <span className="rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px]">
-            {primaryAction.shortcut}
-          </span>
-        </button>
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={isBlocked || isBusy || status === 'stale'}
-            onClick={() => void handleRunQuickAction('grab-component', 'grab')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-medium transition disabled:opacity-40 ${focusRing} ${borderCol} ${panelBg} ${
-              isDark
-                ? 'hover:border-blue-500/55 hover:bg-[#1C1F26]'
-                : 'hover:border-blue-500/55 hover:bg-[#FAF9F6]'
-            }`}
-          >
-            {pendingAction === 'grab' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
-            ) : (
-              <Pipette className="h-3.5 w-3.5 text-blue-500" />
-            )}
-            <span>{pendingAction === 'grab' ? 'Picking…' : 'Grab Element'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={isBlocked || isBusy || status === 'stale'}
-            onClick={() => void handleOpenStudio()}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-medium transition disabled:opacity-40 ${focusRing} ${borderCol} ${panelBg} ${
-              isDark
-                ? 'hover:border-emerald-500/55 hover:bg-[#1C1F26]'
-                : 'hover:border-emerald-500/55 hover:bg-[#FAF9F6]'
-            }`}
-          >
-            {pendingAction === 'studio' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-            ) : (
-              <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-500" />
-            )}
-            <span>{pendingAction === 'studio' ? 'Opening…' : 'Open Studio'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* QUIET FOOTER */}
-      <footer className={`flex items-center justify-between gap-2 border-t pt-2.5 ${borderCol}`}>
-        <div className="flex items-center gap-2">
-          <span className={`whitespace-nowrap text-[11px] ${mutedText}`}>Auto-attach</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoAttach}
-            aria-label="Auto-attach"
-            onClick={toggleAutoAttach}
-            className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors ${focusRing} ${
-              autoAttach ? 'bg-[#2563EB]' : isDark ? 'bg-[#262933]' : 'bg-[#D4D2CA]'
-            }`}
-          >
-            <span
-              className={`flex h-3 w-3 items-center justify-center rounded-full bg-white text-[#2563EB] transition-transform ${
-                autoAttach ? 'translate-x-3' : 'translate-x-0'
+        <div className="flex shrink-0 items-center gap-1">
+          {view === 'settings' && (
+            <button
+              type="button"
+              onClick={() => void checkMcpHealth(settings.mcpPort)}
+              title={`MCP status on port ${settings.mcpPort} — click to refresh`}
+              aria-label={`MCP status: ${mcpHealth}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-[9.5px] font-medium leading-none transition ${focusRing} ${
+                mcpHealth === 'online'
+                  ? isDark
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
+                    : 'border-emerald-600/30 bg-emerald-50 text-emerald-700'
+                  : mcpHealth === 'checking'
+                    ? isDark
+                      ? 'border-blue-500/30 bg-blue-500/10 text-blue-300'
+                      : 'border-blue-600/25 bg-blue-50 text-blue-700'
+                    : `${borderCol} ${isDark ? 'bg-[#14161B] text-[#969EAE]' : 'bg-white text-[#646A78]'}`
               }`}
             >
-              {autoAttach && <Check className="h-2 w-2" />}
-            </span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => void inspectActiveTab(true)}
-            aria-label="Refresh connection state"
-            title="Re-check tab connection"
-            className={`inline-flex h-6 w-6 items-center justify-center rounded-md ${mutedText} transition-colors hover:text-current disabled:opacity-40 ${focusRing}`}
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  mcpHealth === 'online'
+                    ? 'bg-emerald-400'
+                    : mcpHealth === 'checking'
+                      ? 'animate-pulse bg-blue-400'
+                      : 'bg-zinc-400'
+                }`}
+              />
+              <span>{mcpHealth === 'online' ? 'MCP' : mcpHealth === 'checking' ? '…' : 'Off'}</span>
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label="Switch theme"
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] ${mutedText} transition-colors hover:text-current ${focusRing}`}
+            onClick={() => setView((v) => (v === 'home' ? 'settings' : 'home'))}
+            aria-label={view === 'home' ? 'Open settings' : 'Back to home'}
+            title={view === 'home' ? 'Settings' : 'Back'}
+            className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${focusRing} ${borderCol} ${
+              view === 'settings'
+                ? isDark
+                  ? 'bg-[#222631] text-white'
+                  : 'bg-[#18181B] text-white'
+                : isDark
+                  ? 'bg-[#14161B] text-[#A2AAB9] hover:text-white'
+                  : 'bg-white text-[#525866] hover:text-[#14161B]'
+            }`}
           >
-            {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            <span>{isDark ? 'Light' : 'Dark'}</span>
+            {view === 'settings' ? (
+              <ArrowLeft className="h-3.5 w-3.5" />
+            ) : (
+              <Settings className="h-3.5 w-3.5" />
+            )}
           </button>
         </div>
-      </footer>
+      </header>
+
+      {/* Main View */}
+      {view === 'home' ? (
+        <PopupHome
+          isDark={isDark}
+          loading={loading}
+          status={status}
+          statusUi={statusUi}
+          primaryAction={primaryAction}
+          pageMeta={pageMeta}
+          pendingAction={pendingAction}
+          errorState={errorState}
+          tabDiscarded={tabDiscarded}
+          hasCurrentScan={hasCurrentScan}
+          lastScan={lastScan}
+          nowTick={nowTick}
+          feedbackNote={feedbackNote}
+          mcpHealth={mcpHealth}
+          isSitePaused={isSitePaused}
+          onOpenStudio={() => void handleOpenSurface('studio')}
+          onOpenBugBot={() => void handleOpenSurface('bugbot')}
+          onOpenLens={() => void handleOpenSurface('lens')}
+          onReloadTab={() => void handleReloadTab()}
+          onRetryInspect={() => void inspectActiveTab(true)}
+          onResumeSite={() => {
+            if (!activeHost) return;
+            handleUpdateSettings({
+              blockedHosts: toggleBlockedHost(settings.blockedHosts, activeHost, false),
+            });
+          }}
+        />
+      ) : (
+        <PopupSettings
+          isDark={isDark}
+          settings={settings}
+          activeHost={activeHost}
+          canControlSite={canControlSite}
+          mcpHealth={mcpHealth}
+          onUpdateSettings={handleUpdateSettings}
+          onTestMcpConnection={() => void checkMcpHealth(settings.mcpPort)}
+          onResetDismissed={handleResetDismissed}
+          onClearSiteOverrides={handleClearSiteOverrides}
+        />
+      )}
+
+      {/* Quiet Footer */}
+      {view === 'home' && (
+        <footer className={`flex items-center justify-between gap-2 border-t pt-2 text-[10.5px] ${borderCol} ${mutedText}`}>
+          <span className="inline-flex items-center gap-1.5" aria-live="polite">
+            <span className={`h-1.5 w-1.5 rounded-full ${statusUi.dotClass}`} />
+            <span>{statusUi.label}</span>
+            {settings.autoAttach && !isSitePaused && !isBlocked && (
+              <span className="opacity-65">· Auto</span>
+            )}
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={pendingAction !== null}
+              onClick={() => void inspectActiveTab(true)}
+              aria-label="Refresh connection state"
+              title="Re-check tab and MCP status"
+              className={`inline-flex h-5 w-5 items-center justify-center rounded transition hover:text-current disabled:opacity-40 ${focusRing}`}
+            >
+              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </footer>
+      )}
     </section>
   );
 };
