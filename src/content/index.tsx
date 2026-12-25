@@ -72,6 +72,10 @@ import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
 import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile } from '../utils/antiSlop';
 import {
+  applyViewportMediaShim,
+  restoreViewportMediaShim,
+} from '../utils/viewportMediaShim';
+import {
   DEFAULT_MORPH_SETTINGS,
   loadMorphSettings,
   resolveEffectiveTheme,
@@ -753,6 +757,7 @@ const EditorApp: React.FC = () => {
   useEffect(() => {
     const width = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
     if (emulationMode === 'debugger' && width !== null) {
+      restoreViewportMediaShim();
       applyViewportDirect(null);
       postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width: null });
       safeSendMessage(
@@ -765,11 +770,10 @@ const EditorApp: React.FC = () => {
         (res?: { ok?: boolean }) => {
           if (!res?.ok) {
             setEmulationMode('css');
+            applyViewportMediaShim(width);
+            applyViewportDirect(width);
             postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
-            if (!bridgeConnectedRef.current) {
-              applyViewportDirect(width);
-            }
-            showToast('True Emulation unavailable — using CSS Frame');
+            showToast('True Emulation unavailable — using CSS Responsive');
           }
         }
       );
@@ -777,10 +781,15 @@ const EditorApp: React.FC = () => {
     }
 
     safeSendMessage({ type: 'SET_DEVICE_VIEWPORT', width: null });
+    applyViewportMediaShim(width);
+    applyViewportDirect(width);
     postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
-    if (!bridgeConnectedRef.current) {
-      applyViewportDirect(width);
-    }
+
+    return () => {
+      if (width !== null) {
+        restoreViewportMediaShim();
+      }
+    };
   }, [viewportMode, emulationMode]);
 
   // Isolated-world Target Lens fallback listener for strict-CSP sites where MAIN bridge couldn't inject

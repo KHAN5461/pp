@@ -221,7 +221,26 @@ export function applyViewportDirect(width: number | null): void {
   }
   const styleEl = existing || document.createElement('style');
   styleEl.id = VIEWPORT_STYLE_ID;
-  styleEl.textContent = `body { max-width: ${width}px !important; margin-left: auto !important; margin-right: auto !important; box-shadow: 0 0 0 1px rgba(13, 153, 255, 0.45) !important; min-height: 100vh !important; }`;
+  styleEl.textContent = `
+html {
+  background-color: #0b0c0f !important;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px) !important;
+  background-size: 16px 16px !important;
+  min-height: 100vh !important;
+}
+body {
+  max-width: ${width}px !important;
+  width: 100% !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  position: relative !important;
+  transform: translateZ(0) !important;
+  overflow-x: hidden !important;
+  min-height: 100vh !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.28) !important;
+  border-right: 1px solid rgba(148, 163, 184, 0.28) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55) !important;
+}`;
   if (!existing) document.head.appendChild(styleEl);
 }
 

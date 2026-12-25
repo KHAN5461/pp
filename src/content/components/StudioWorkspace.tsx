@@ -149,7 +149,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialNode,
   initialOverrideRules,
   viewportMode,
-  emulationMode: _emulationMode = 'css',
+  emulationMode,
   compareActive: _compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
@@ -158,7 +158,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   postToBridge,
   onSyncOverrideRules,
   onSetViewportMode,
-  onToggleEmulationMode: _onToggleEmulationMode,
+  onToggleEmulationMode,
   onSetCompare: _onSetCompare,
   onToggleTheme,
   onCopyText,
@@ -194,6 +194,33 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [snapToScale, setSnapToScale] = useState(true);
   const [activeTool, setActiveTool] = useState<'select' | 'text' | 'comment'>('select');
   const [wireframe, setWireframe] = useState(false);
+  const [freezeAnimations] = useState(true);
+
+  // Calm Live Canvas: freeze distracting host animations/transitions while Studio is active
+  // Holding Space (peekMode) temporarily unfreezes them so the user can interact naturally
+  useEffect(() => {
+    const STYLE_ID = 'morph-freeze-noise-style';
+    const shouldFreeze = active && freezeAnimations && !peekMode;
+    const existing = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+    if (!shouldFreeze) {
+      existing?.remove();
+      return;
+    }
+    const el = existing || document.createElement('style');
+    el.id = STYLE_ID;
+    el.textContent = `
+*:not(#visual-react-editor-root):not(#visual-react-editor-root *),
+*:not(#visual-react-editor-root):not(#visual-react-editor-root *)::before,
+*:not(#visual-react-editor-root):not(#visual-react-editor-root *)::after {
+  animation-play-state: paused !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}`;
+    if (!existing) document.head.appendChild(el);
+    return () => {
+      document.getElementById(STYLE_ID)?.remove();
+    };
+  }, [active, freezeAnimations, peekMode]);
   const [showExport, setShowExport] = useState(false);
   const [exportInitialMode, setExportInitialMode] = useState<ExportViewMode>('prompt');
   const [issueFixItems, setIssueFixItems] = useState<IssueFixSummary[]>([]);
@@ -2293,6 +2320,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             canUndo={canUndo}
             canRedo={canRedo}
             viewportMode={viewportMode}
+            emulationMode={emulationMode}
             systemActive={rightDrawer === 'system'}
             activeCount={edits.filter((e) => e.enabled).length}
             mcpConnected={mcpConnected}
@@ -2303,6 +2331,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onUndo={handleUndo}
             onRedo={handleRedo}
             onSetViewportMode={onSetViewportMode}
+            onToggleEmulationMode={onToggleEmulationMode}
             onToggleSystem={onSwitchToLens}
             onOpenExport={() => setShowExport(true)}
           />
