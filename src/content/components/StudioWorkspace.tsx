@@ -54,6 +54,7 @@ import { StitchCompanion, type CompanionSubmission, type CompanionTurnPayload } 
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
+import { FirstLaunchHint } from './FirstLaunchHint';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import {
   DEFAULT_AI_MODELS,
@@ -2146,6 +2147,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onOpenExport={() => setShowExport(true)}
             onClearSelection={() => setSelectedNode(null)}
           />
+
+          {/* 1-time 10s discoverability hint strip */}
+          <FirstLaunchHint />
 
           {/* Zone 3: Slim Bottom Dock (Select, Text, Comment, System, Viewport, Undo/Redo, Export) */}
           <StitchToolRail

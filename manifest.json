@@ -6,10 +6,12 @@
   "permissions": [
     "activeTab",
     "contextMenus",
-    "debugger",
     "scripting",
     "storage",
     "tabs"
+  ],
+  "optional_permissions": [
+    "debugger"
   ],
   "host_permissions": [
     "http://localhost:*/*",
