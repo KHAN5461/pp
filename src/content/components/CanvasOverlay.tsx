@@ -219,8 +219,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         if (
           rect.width === 0 ||
           rect.height === 0 ||
+          rect.top < 56 ||
           rect.bottom < 0 ||
-          rect.top > window.innerHeight ||
+          rect.top > window.innerHeight - 60 ||
           rect.right < 0 ||
           rect.left > window.innerWidth
         ) {
@@ -709,7 +710,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     </React.Fragment>
                   );
                 })}
-                <span className="ml-1 shrink-0 whitespace-nowrap border-l border-surface-border pl-1.5 font-mono text-[10px] text-figma-blue tabular-nums">
+                <span className="ml-1 shrink-0 whitespace-nowrap border-l border-surface-border pl-1.5 font-mono text-[10px] font-semibold text-sky-300 tabular-nums">
                   {Math.round(rect.width)} × {Math.round(rect.height)}
                 </span>
               </div>

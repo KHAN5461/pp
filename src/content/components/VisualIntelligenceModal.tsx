@@ -622,15 +622,18 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{pillar.shortLabel}</span>
-                    {pillar.id === 'audit' && snapshot.auditIssues.length > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 font-mono text-[9px] font-semibold tabular-nums ${
-                          isSelected ? 'bg-surface-elevated/20 text-surface-elevated' : 'bg-amber-500/20 text-amber-400'
-                        }`}
-                      >
-                        {snapshot.auditIssues.length}
-                      </span>
-                    )}
+                    {pillar.id === 'audit' && (() => {
+                      const remaining = snapshot.auditIssues.filter((i) => !appliedFixIds.includes(i.id)).length;
+                      return remaining > 0 ? (
+                        <span
+                          className={`rounded-full px-1.5 font-mono text-[9px] font-semibold tabular-nums ${
+                            isSelected ? 'bg-surface-elevated/20 text-surface-elevated' : 'bg-amber-500/20 text-amber-400'
+                          }`}
+                        >
+                          {remaining}
+                        </span>
+                      ) : null;
+                    })()}
                   </button>
                 );
               })}

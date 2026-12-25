@@ -264,7 +264,7 @@ export function compileAgentJson(
 export function generateTailwindCssPatch(edits: EditSession[]): string {
   const active = edits.filter((e) => e.enabled);
   if (active.length === 0) {
-    return '// No active edits selected.';
+    return '/* No active edits selected. */';
   }
 
   return active
@@ -273,28 +273,41 @@ export function generateTailwindCssPatch(edits: EditSession[]): string {
       const loc = edit.target.source_file
         ? `${edit.target.source_file}:${edit.target.source_line ?? 1}`
         : edit.target.fallback_selector;
-      lines.push(`// <${edit.target.component_name} /> (${loc})`);
+      lines.push(`/* <${edit.target.component_name} /> — ${loc} */`);
       if (edit.userIntentNote) {
-        lines.push(`// Note: ${edit.userIntentNote}`);
+        lines.push(`/* Note: ${edit.userIntentNote} */`);
       }
-      const twClasses = edit.styleDeltas
-        .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
-        .filter(Boolean);
-      if (twClasses.length > 0) {
-        lines.push(`className="... ${twClasses.join(' ')}"`);
+      if (edit.styleDeltas.length > 0) {
+        const selector = edit.target.fallback_selector || `[data-component="${edit.target.component_name}"]`;
+        const twClasses = edit.styleDeltas
+          .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
+          .filter(Boolean);
+        lines.push(`${selector} {`);
+        for (const d of edit.styleDeltas) {
+          const cssProp = d.property.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+          const tw = prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext);
+          lines.push(`  ${cssProp}: ${d.after}; /* ${d.before || 'auto'} -> ${d.after}${tw ? ` | ${tw}` : ''} */`);
+        }
+        lines.push(`}`);
+        if (twClasses.length > 0) {
+          lines.push(`/* Tailwind: ${twClasses.join(' ')} */`);
+        }
+      }
+      if (edit.textDelta) {
+        lines.push(`/* Text: "${edit.textDelta.before}" -> "${edit.textDelta.after}" */`);
       }
       if (edit.layoutReorder) {
         if (edit.layoutReorder.mode === 'flex_grid') {
-          lines.push(`// Reorder child from index ${edit.layoutReorder.fromIndex} -> ${edit.layoutReorder.toIndex}`);
+          lines.push(`/* Reorder child from index ${edit.layoutReorder.fromIndex} -> ${edit.layoutReorder.toIndex} */`);
         } else {
           lines.push(
-            `// Offset translate(${edit.layoutReorder.translateX ?? 0}px, ${edit.layoutReorder.translateY ?? 0}px)`
+            `/* Offset translate(${edit.layoutReorder.translateX ?? 0}px, ${edit.layoutReorder.translateY ?? 0}px) */`
           );
         }
       }
       if (edit.motionSpec) {
         const hint = edit.motionSpec.framer_motion_hint || buildFramerMotionHint(edit.motionSpec);
-        lines.push(`<motion.div ${hint}>`);
+        lines.push(`/* Motion: ${hint} */`);
       }
       return lines.join('\n');
     })

@@ -80,6 +80,17 @@
   textarea.morph-composer-textarea:focus-visible {
     outline: none;
   }
+
+  /* Hide harsh native white browser spinners on dark/light numeric inputs */
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
 }
 
 .morph-surface {

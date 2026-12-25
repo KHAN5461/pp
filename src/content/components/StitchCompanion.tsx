@@ -439,7 +439,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         title="Ask Morph (/)"
         data-morph-ignore="true"
         style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-auto morph-enter morph-pill-surface fixed bottom-[64px] left-3 flex h-9 items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] sm:bottom-4 sm:left-4"
+        className="pointer-events-auto morph-enter morph-pill-surface fixed bottom-[64px] left-3 flex h-9 items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] lg:bottom-4 lg:left-4"
       >
         <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full transition-colors morph-ease ${eyePillClass}`}>
           {eyesVerifiedFlash ? (

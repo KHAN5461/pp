@@ -96,7 +96,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
     <div
       data-morph-ignore="true"
       style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className="morph-surface morph-glass morph-enter pointer-events-auto fixed left-3 top-3 flex max-h-[calc(100vh-88px)] w-60 flex-col overflow-hidden rounded-2xl text-ink"
+      className="morph-surface morph-glass morph-enter pointer-events-auto fixed left-3 top-16 flex max-h-[calc(100vh-140px)] w-60 flex-col overflow-hidden rounded-2xl text-ink"
     >
       <div className="flex items-center justify-between border-b border-surface-border px-3 py-2">
         <div className="flex items-center gap-1.5">
@@ -210,8 +210,18 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
             />
           ) : (
             <div className="space-y-0.5">
-              {selectedNode.hierarchy.map((node, idx) => {
-                const isCurrent = idx === selectedNode.hierarchy.length - 1;
+              {(() => {
+                const items = selectedNode.hierarchy.slice();
+                if (!items.some((n) => n.vreId === selectedNode.vreId)) {
+                  items.push({
+                    componentName: selectedNode.componentName,
+                    vreId: selectedNode.vreId,
+                    sourceLocation: selectedNode.sourceLocation,
+                    fallbackSelector: selectedNode.fallbackSelector,
+                  });
+                }
+                return items.map((node, idx) => {
+                  const isCurrent = idx === items.length - 1;
                 return (
                   <div
                     key={`${node.vreId}-${idx}`}
@@ -233,7 +243,8 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                     {renderRowActions(node.vreId, node.componentName)}
                   </div>
                 );
-              })}
+                });
+              })()}
 
               {/* Direct semantic children indented beneath active node */}
               {children.length > 0 && (

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   AlignCenter,
@@ -90,10 +90,30 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onOpenInspector,
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'position' | 'more'>('none');
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setOpenMenu('none');
   }, [selectedNode.vreId]);
+
+  useEffect(() => {
+    if (openMenu === 'none') return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (rootRef.current && target && !rootRef.current.contains(target)) {
+        setOpenMenu('none');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu('none');
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenu]);
 
   const toggleMenu = (target: 'style' | 'position' | 'more') => {
     setOpenMenu((prev) => (prev === target ? 'none' : target));
@@ -161,6 +181,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
   return (
     <div
+      ref={rootRef}
       data-morph-ignore="true"
       style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
       onMouseDown={(e) => e.stopPropagation()}
@@ -322,7 +343,11 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           onClick={() => toggleMenu('more')}
           aria-expanded={openMenu === 'more'}
           aria-label="More actions"
-          title="Duplicate, Ungroup, Detach, Delete"
+          title={
+            onDetachInstance && instanceCount > 1 && !selectedNode.isDetached
+              ? 'Duplicate, Detach, Ungroup, Delete'
+              : 'Duplicate, Ungroup, Delete'
+          }
           className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             openMenu === 'more'
               ? 'bg-surface-sc-high text-ink'

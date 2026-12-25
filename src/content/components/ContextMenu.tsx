@@ -364,9 +364,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onMouseLeave={scheduleCloseSubmenu}
           style={{
             left: submenuLeft,
-            top: submenuTop,
+            top: Math.max(12, Math.min(submenuTop, window.innerHeight - 360)),
             width: submenuW,
-            maxHeight: 'calc(100vh - 16px)',
+            maxHeight: 'calc(100vh - 88px)',
           }}
           className="morph-surface morph-enter morph-glass pointer-events-auto fixed overflow-y-auto rounded-[16px] p-1.5 text-ink"
         >
