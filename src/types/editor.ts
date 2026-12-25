@@ -603,6 +603,15 @@ export type ExtensionMessage =
       };
       screenshotDataUrl?: string;
       tasteInstruction?: string;
+      designContext?: string;
+      childSlots?: Array<{
+        slot: string;
+        vreId?: string;
+        selector: string;
+        tag: string;
+        text: string;
+        styles: Record<string, string | undefined>;
+      }>;
       settings: {
         aiProvider: 'none' | 'gemini' | 'openai' | 'anthropic';
         aiApiKey: string;

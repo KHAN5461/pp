@@ -1,9 +1,11 @@
 import type { ExtensionMessage, FiberNodeInfo } from '../types/editor';
+import type { ChildSlotSummary } from './aiDesignContext';
 import {
   buildCopyRewrites,
   buildLocalStyleVariants,
   type CopyRewriteCandidate,
   type StyleVariantCandidate,
+  type StyleVariantChildPatch,
 } from './aiIntentParser';
 import type { CompanionFixItem } from './companionCritique';
 import { DEFAULT_AI_MODELS, type MorphAiProvider } from './settingsStore';
@@ -20,6 +22,7 @@ export interface GeneratedStyleVariant {
   summary: string;
   cssOverrides: Record<string, string>;
   tailwindClasses: string[];
+  childPatches?: StyleVariantChildPatch[];
 }
 
 export interface NodeSummaryPayload {
@@ -42,6 +45,8 @@ export interface RemoteVariantRequest {
   nodeSummary: NodeSummaryPayload;
   screenshotDataUrl?: string;
   tasteInstruction?: string;
+  designContext?: string;
+  childSlots?: ChildSlotSummary[];
   settings: AiClientSettings;
 }
 
@@ -129,12 +134,37 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
     const labelRaw = typeof item.label === 'string' ? item.label.trim() : '';
     const summaryRaw = typeof item.summary === 'string' ? item.summary.trim() : '';
     const idRaw = typeof item.id === 'string' ? item.id.trim() : '';
+    let childPatches: StyleVariantChildPatch[] | undefined;
+    if (Array.isArray(item.childPatches)) {
+      const sanitizedPatches: StyleVariantChildPatch[] = [];
+      for (let j = 0; j < item.childPatches.length && sanitizedPatches.length < 6; j++) {
+        const cp = item.childPatches[j] as Record<string, unknown> | null;
+        if (!cp || typeof cp !== 'object') continue;
+        const slot = typeof cp.slot === 'string' ? cp.slot.trim().slice(0, 32) : '';
+        if (!slot) continue;
+        const cpCss = sanitizeCssOverrides(cp.cssOverrides ?? cp.styles);
+        const textOverride =
+          typeof cp.textOverride === 'string' && cp.textOverride.trim()
+            ? cp.textOverride.trim().slice(0, 220)
+            : undefined;
+        if (Object.keys(cpCss).length === 0 && !textOverride) continue;
+        sanitizedPatches.push({
+          slot,
+          ...(typeof cp.vreId === 'string' && cp.vreId.trim() ? { vreId: cp.vreId.trim() } : {}),
+          cssOverrides: cpCss,
+          ...(textOverride ? { textOverride } : {}),
+          tailwindClasses: sanitizeTailwindList(cp.tailwindClasses),
+        });
+      }
+      if (sanitizedPatches.length > 0) childPatches = sanitizedPatches;
+    }
     normalized.push({
       id: idRaw || `variant-${i + 1}`,
-      label: (labelRaw || ['Crisp', 'Editorial', 'Compact'][i] || `Variant ${i + 1}`).slice(0, 28),
+      label: (labelRaw || ['Refined', 'Editorial', 'Bold'][i] || `Variant ${i + 1}`).slice(0, 28),
       summary: (summaryRaw || Object.keys(cssOverrides).slice(0, 3).join(', ')).slice(0, 90),
       cssOverrides,
       tailwindClasses: sanitizeTailwindList(item.tailwindClasses),
+      ...(childPatches ? { childPatches } : {}),
     });
   }
   return normalized;
@@ -200,7 +230,12 @@ export function normalizeCritiqueResponse(rawText: string, vreId?: string): Comp
   return out;
 }
 
-function buildSystemPrompt(task: 'style' | 'critic' | 'copy', tasteInstruction?: string): string {
+function buildSystemPrompt(
+  task: 'style' | 'critic' | 'copy',
+  tasteInstruction?: string,
+  designContext?: string,
+  hasChildSlots = false
+): string {
   const base =
     task === 'copy'
       ? [
@@ -214,12 +249,23 @@ function buildSystemPrompt(task: 'style' | 'critic' | 'copy', tasteInstruction?:
             'Keep max 4 concrete, actionable fixes. Never include url(), @import, javascript:, or expression() in CSS values.',
           ]
         : [
-            'You are a senior UI design engineer generating 3 live style variants labeled Crisp, Editorial, and Compact.',
+            'You are a principal UI design engineer crafting 3 cohesive live style variants with prompt-tailored direction names (not generic labels).',
             'Respond ONLY with strict JSON:',
-            '{"variants":[{"id":"crisp","label":"Crisp","summary":"short rationale","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
-            'Rules: camelCase CSS keys only. Never include url(), @import, javascript:, or expression().',
+            hasChildSlots
+              ? '{"variants":[{"id":"v1","label":"Direction Name","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"24px"},"tailwindClasses":["p-6"],"childPatches":[{"slot":"heading","vreId":"...","cssOverrides":{"fontSize":"28px"},"tailwindClasses":["text-[28px]"]}]}]}'
+              : '{"variants":[{"id":"v1","label":"Direction Name","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
+            'Rules:',
+            '- camelCase CSS keys only. Never include url(), @import, javascript:, or expression().',
+            '- Enforce WCAG AA contrast (>= 4.5:1) and clear typographic hierarchy.',
+            '- Snap spacing and border-radius values to 4px, 8px, 12px, 16px, 24px, 32px.',
+            ...(hasChildSlots
+              ? ['- When childSlots are provided, include childPatches so container, heading, subtext, and CTA button refine cohesively together (include the matching vreId).']
+              : []),
           ];
 
+  if (designContext?.trim()) {
+    base.push(`Strict Host Design System (stay on-brand with these colors, fonts, and radii):\n${designContext.trim().slice(0, 1400)}`);
+  }
   if (tasteInstruction?.trim()) {
     base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 600)}`);
   }
@@ -263,10 +309,16 @@ async function callByokText(
   }
 
   const task = req.task ?? 'style';
-  const systemPrompt = buildSystemPrompt(task, req.tasteInstruction);
+  const systemPrompt = buildSystemPrompt(
+    task,
+    req.tasteInstruction,
+    req.designContext,
+    Boolean(req.childSlots && req.childSlots.length > 0)
+  );
   const userPrompt = JSON.stringify({
     request: req.prompt.trim().slice(0, 450),
     element: req.nodeSummary,
+    ...(req.childSlots && req.childSlots.length > 0 ? { childSlots: req.childSlots } : {}),
   });
   const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
   const img = parseDataUrlParts(req.screenshotDataUrl);
@@ -352,7 +404,10 @@ async function callByokText(
         messages: [{ role: 'user', content: contentBlocks }],
       }),
     });
-    if (!res.ok) return { ok: false, error: `Anthropic HTTP ${res.status}` };
+    if (!res.ok) {
+      const hint = res.status === 401 ? ' (check API key)' : res.status === 403 ? ' (check host permission / key access)' : '';
+      return { ok: false, error: `Anthropic HTTP ${res.status}${hint}` };
+    }
     const data = (await res.json()) as {
       content?: Array<{ type?: string; text?: string }>;
     };
@@ -411,6 +466,7 @@ function toGeneratedVariants(items: StyleVariantCandidate[]): GeneratedStyleVari
     summary: v.summary,
     cssOverrides: v.cssOverrides,
     tailwindClasses: v.tailwindClasses,
+    ...(v.childPatches ? { childPatches: v.childPatches } : {}),
   }));
 }
 
@@ -418,10 +474,12 @@ export async function generateLiveStyleVariants(params: {
   prompt: string;
   node?: FiberNodeInfo | null;
   tasteInstruction?: string;
+  designContext?: string;
+  childSlots?: ChildSlotSummary[];
   screenshotDataUrl?: string;
   settings: AiClientSettings;
 }): Promise<GenerateVariantsResult> {
-  const { prompt, node, tasteInstruction, screenshotDataUrl, settings } = params;
+  const { prompt, node, tasteInstruction, designContext, childSlots, screenshotDataUrl, settings } = params;
   const localFallback = () => toGeneratedVariants(buildLocalStyleVariants(prompt, node));
 
   if (settings.aiProvider === 'none') {
@@ -441,6 +499,8 @@ export async function generateLiveStyleVariants(params: {
         nodeSummary: buildNodeSummary(node),
         screenshotDataUrl,
         tasteInstruction,
+        designContext,
+        childSlots,
         settings,
       };
       const res = (await chrome.runtime.sendMessage(msg)) as
@@ -518,10 +578,12 @@ export async function generateByokCritiqueFixes(params: {
   prompt: string;
   node?: FiberNodeInfo | null;
   tasteInstruction?: string;
+  designContext?: string;
+  childSlots?: ChildSlotSummary[];
   screenshotDataUrl?: string;
   settings: AiClientSettings;
 }): Promise<CompanionFixItem[]> {
-  const { prompt, node, tasteInstruction, screenshotDataUrl, settings } = params;
+  const { prompt, node, tasteInstruction, designContext, childSlots, screenshotDataUrl, settings } = params;
   if (settings.aiProvider === 'none') return [];
   if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') return [];
   try {
@@ -532,6 +594,8 @@ export async function generateByokCritiqueFixes(params: {
       nodeSummary: buildNodeSummary(node),
       screenshotDataUrl,
       tasteInstruction,
+      designContext,
+      childSlots,
       settings,
     };
     const res = (await chrome.runtime.sendMessage(msg)) as

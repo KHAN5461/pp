@@ -9,12 +9,21 @@ export interface ParsedDesignIntent {
   confidence: IntentConfidence;
 }
 
+export interface StyleVariantChildPatch {
+  slot: string;
+  vreId?: string;
+  cssOverrides: Record<string, string>;
+  textOverride?: string;
+  tailwindClasses?: string[];
+}
+
 export interface StyleVariantCandidate {
   id: string;
   label: string;
   summary: string;
   cssOverrides: Record<string, string>;
   tailwindClasses: string[];
+  childPatches?: StyleVariantChildPatch[];
 }
 
 const SPACING_SCALE_PX = [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64] as const;

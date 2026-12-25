@@ -872,6 +872,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           nodeSummary: message.nodeSummary,
           screenshotDataUrl: message.screenshotDataUrl,
           tasteInstruction: message.tasteInstruction,
+          designContext: message.designContext,
+          childSlots: message.childSlots as import('./utils/aiDesignContext').ChildSlotSummary[] | undefined,
           settings: message.settings,
         });
         sendResponse(res);

@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { buildCompactDesignContext } from '../aiDesignContext';
+import { normalizeVariantResponse } from '../aiClient';
+
+describe('aiDesignContext', () => {
+  it('builds a concise DESIGN.md context string even without a DOM element', () => {
+    const ctx = buildCompactDesignContext(null, [
+      { name: '--primary', value: '#3b82f6', category: 'color' },
+      { name: '--radius-card', value: '12px', category: 'radius' },
+    ]);
+    expect(ctx.designContext).toContain('# DESIGN CONTEXT');
+    expect(ctx.designContext).toContain('--primary: #3b82f6');
+    expect(ctx.designContext).toContain('12px');
+    expect(ctx.designContext).toContain('Spacing Scale: 4px, 8px, 12px, 16px, 24px, 32px');
+    expect(ctx.childSlots).toEqual([]);
+  });
+});
+
+describe('normalizeVariantResponse multi-node childPatches', () => {
+  it('preserves valid childPatches and strips unsafe CSS declarations', () => {
+    const raw = JSON.stringify({
+      variants: [
+        {
+          id: 'editorial-cobalt',
+          label: 'Editorial Cobalt',
+          summary: 'Tightens hierarchy and boosts AA contrast',
+          cssOverrides: { padding: '24px', borderRadius: '16px' },
+          tailwindClasses: ['p-6', 'rounded-2xl'],
+          childPatches: [
+            {
+              slot: 'heading',
+              vreId: 'vre-slot-1',
+              cssOverrides: {
+                fontSize: '28px',
+                backgroundImage: 'url(https://evil.test/x.png)',
+                'bad prop!': '12px',
+              },
+              textOverride: 'Build faster with Morph',
+              tailwindClasses: ['text-[28px]'],
+            },
+            {
+              slot: 'subtext',
+              vreId: 'vre-slot-2',
+              cssOverrides: {
+                color: 'javascript:alert(1)',
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    const variants = normalizeVariantResponse(raw);
+    expect(variants).toHaveLength(1);
+    expect(variants[0].label).toBe('Editorial Cobalt');
+    expect(variants[0].childPatches).toHaveLength(1);
+    expect(variants[0].childPatches?.[0]).toEqual({
+      slot: 'heading',
+      vreId: 'vre-slot-1',
+      cssOverrides: { fontSize: '28px' },
+      textOverride: 'Build faster with Morph',
+      tailwindClasses: ['text-[28px]'],
+    });
+  });
+});

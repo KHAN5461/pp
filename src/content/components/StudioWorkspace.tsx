@@ -74,6 +74,7 @@ import {
   generateCopyRewrites,
   generateLiveStyleVariants,
 } from '../../utils/aiClient';
+import { buildCompactDesignContext } from '../../utils/aiDesignContext';
 import {
   runCompanionCritiqueOnDom,
   type CompanionFixItem,
@@ -1852,27 +1853,100 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
                 return;
               }
-              onSyncOverrideRules([
-                ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== selectedNode.vreId),
-                { vreId: selectedNode.vreId, styles: variant.cssOverrides },
-              ]);
+              const childPatches = variant.childPatches ?? [];
+              const affectedIds = new Set<string>([selectedNode.vreId]);
+              for (const cp of childPatches) {
+                if (cp.vreId && Object.keys(cp.cssOverrides).length > 0) affectedIds.add(cp.vreId);
+              }
+              const nextRules = buildOverrideRulesFromSessions(edits).filter(
+                (r) => !affectedIds.has(r.vreId)
+              );
+              nextRules.push({ vreId: selectedNode.vreId, styles: variant.cssOverrides });
+              for (const cp of childPatches) {
+                if (cp.vreId && Object.keys(cp.cssOverrides).length > 0) {
+                  nextRules.push({ vreId: cp.vreId, styles: cp.cssOverrides });
+                }
+              }
+              onSyncOverrideRules(nextRules);
             }}
             onApplyStyleVariant={(variant: StyleVariantCandidate) => {
               if (!selectedNode) return;
+              const childPatches = variant.childPatches ?? [];
               commitEdits((prev) => {
                 let next = prev;
                 for (const [k, v] of Object.entries(variant.cssOverrides)) {
                   next = upsertSessionStyle(next, selectedNode, k, v, viewportMode, snapToScale);
                 }
+                for (const cp of childPatches) {
+                  if (!cp.vreId) continue;
+                  const childEl = document.querySelector<HTMLElement>(`[data-vre-id="${cp.vreId}"]`);
+                  if (!childEl) continue;
+                  const childNode = inspectElementFallback(childEl);
+                  for (const [k, v] of Object.entries(cp.cssOverrides)) {
+                    next = upsertSessionStyle(next, childNode, k, v, viewportMode, snapToScale);
+                  }
+                  if (cp.textOverride) {
+                    const prevText = childNode.textContent ?? '';
+                    const idx = next.findIndex((e) => e.vreId === childNode.vreId);
+                    if (idx >= 0) {
+                      next = next.slice();
+                      next[idx] = {
+                        ...next[idx],
+                        enabled: true,
+                        textDelta: { before: next[idx].textDelta?.before ?? prevText, after: cp.textOverride },
+                        updatedAt: Date.now(),
+                      };
+                    } else {
+                      next = [
+                        ...next,
+                        {
+                          id: `ed_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                          vreId: childNode.vreId,
+                          enabled: true,
+                          target: {
+                            component_name: childNode.componentName,
+                            source_file: childNode.sourceLocation?.fileName ?? null,
+                            source_line: childNode.sourceLocation?.lineNumber ?? null,
+                            fallback_selector: childNode.fallbackSelector,
+                            props_context: childNode.propsSnapshot,
+                          },
+                          userIntentNote: `Refined via "${variant.label}" (${cp.slot})`,
+                          textDelta: { before: prevText, after: cp.textOverride },
+                          styleDeltas: [],
+                          layoutReorder: null,
+                          motionSpec: null,
+                          overrides: {},
+                          baselineBox: childNode.computedBox,
+                          updatedAt: Date.now(),
+                        },
+                      ];
+                    }
+                  }
+                }
                 return next;
               });
+              for (const cp of childPatches) {
+                if (cp.vreId && cp.textOverride) {
+                  postToBridge({
+                    source: 'morph-content-script',
+                    type: 'APPLY_TEXT',
+                    vreId: cp.vreId,
+                    text: cp.textOverride,
+                  });
+                }
+              }
               registerExpectation({
                 id: variant.id,
                 vreId: selectedNode.vreId,
                 selector: selectedNode.fallbackSelector,
                 expectedStyles: variant.cssOverrides,
               });
-              onToast(`Applied "${variant.label}" variant`);
+              const count = childPatches.length;
+              onToast(
+                count > 0
+                  ? `Applied "${variant.label}" (+${count} child slot${count === 1 ? '' : 's'})`
+                  : `Applied "${variant.label}" variant`
+              );
             }}
             onPreviewCopyRewrite={(text: string | null) => {
               if (!selectedNode) return;
@@ -2030,11 +2104,24 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       canUndo = true;
                     }
                   }
+                  let autoShot: string | undefined = pastedImage?.dataUrl || designDiff?.imageDataUrl;
+                  let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
+                  if (aiProvider !== 'none' && selectedNode) {
+                    compactCtx = buildCompactDesignContext(targetEl, designTokens);
+                    if (!autoShot) {
+                      autoShot = await Promise.race([
+                        captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
+                        new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 800)),
+                      ]);
+                    }
+                  }
                   const variantRes = await generateLiveStyleVariants({
                     prompt: cleanedPrompt || 'refine polish and hierarchy',
                     node: selectedNode,
                     tasteInstruction,
-                    screenshotDataUrl: pastedImage?.dataUrl || designDiff?.imageDataUrl,
+                    designContext: compactCtx?.designContext,
+                    childSlots: compactCtx?.childSlots,
+                    screenshotDataUrl: autoShot,
                     settings: activeSettings,
                   });
                   styleVariants =
@@ -2045,6 +2132,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           summary: v.summary,
                           cssOverrides: v.cssOverrides,
                           tailwindClasses: v.tailwindClasses,
+                          ...(v.childPatches ? { childPatches: v.childPatches } : {}),
                         }))
                       : buildLocalStyleVariants(cleanedPrompt, selectedNode);
                   reply = selectedNode
@@ -2061,11 +2149,24 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     componentName: selectedNode?.componentName,
                     pushBackNote: cleanedPrompt,
                   });
+                  let reviewShot: string | undefined = pastedImage?.dataUrl;
+                  let reviewCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
+                  if (aiProvider !== 'none' && selectedNode) {
+                    reviewCtx = buildCompactDesignContext(targetEl, designTokens);
+                    if (!reviewShot) {
+                      reviewShot = await Promise.race([
+                        captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
+                        new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 800)),
+                      ]);
+                    }
+                  }
                   const byokFixes = await generateByokCritiqueFixes({
                     prompt: cleanedPrompt || 'unified UX, copy, a11y, and brand review',
                     node: selectedNode,
                     tasteInstruction,
-                    screenshotDataUrl: pastedImage?.dataUrl,
+                    designContext: reviewCtx?.designContext,
+                    childSlots: reviewCtx?.childSlots,
+                    screenshotDataUrl: reviewShot,
                     settings: activeSettings,
                   });
                   fixItems = [...localFixes, ...byokFixes].slice(0, 6);
