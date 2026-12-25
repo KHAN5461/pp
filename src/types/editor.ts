@@ -549,7 +549,7 @@ export type ExtensionMessage =
   | { type: 'GET_TAB_STATE'; tabId?: number }
   | { type: 'PING_CONTENT'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
-  | { type: 'OPEN_SURFACE'; tabId?: number; surface: ActiveSurface; vreId?: string }
+  | { type: 'OPEN_SURFACE'; tabId?: number; surface: ActiveSurface; vreId?: string; companionCommand?: 'review' }
   | { type: 'LAUNCH_MORPH_LENS_FROM_CONTEXT'; action: 'grab-component' | 'page-audit' | 'design-md' | 'studio'; mediaType?: string; srcUrl?: string }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }

@@ -164,12 +164,24 @@ export function installChromeWebShim(): void {
     switch (message.type) {
       case 'GET_TAB_STATE': {
         const stored = readStorage(TAB_ACTIVE_KEY);
+        let editsCount = 0;
+        try {
+          const routeKey = `morph_overrides_${window.location.origin}${window.location.pathname}`;
+          const raw = window.localStorage.getItem(routeKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) editsCount = parsed.length;
+          }
+        } catch {
+          // ignore
+        }
         respond({
           active: Boolean(stored[TAB_ACTIVE_KEY]),
           tabId: TAB_ID,
           connected: true,
           discarded: false,
           loading: false,
+          editsCount,
         });
         break;
       }
@@ -198,6 +210,7 @@ export function installChromeWebShim(): void {
           type: 'OPEN_SURFACE',
           surface: message.surface,
           vreId: message.vreId,
+          companionCommand: message.companionCommand,
         });
         respond({ ok: true, active: isActive, surface: message.surface, tabId: TAB_ID });
         break;

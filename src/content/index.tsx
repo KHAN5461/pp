@@ -222,6 +222,8 @@ const EditorApp: React.FC = () => {
     UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
   >(() => createUndoStack([]));
   const previewOverrides = overrideStack.present;
+  const previewOverridesRef = useRef(previewOverrides);
+  previewOverridesRef.current = previewOverrides;
   const canUndo = overrideStack.past.length > 0;
   const [appliedFixIds, setAppliedFixIds] = useState<string[]>([]);
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
@@ -234,6 +236,7 @@ const EditorApp: React.FC = () => {
   const [hoverTarget, setHoverTarget] = useState<HoverHighlightTarget | null>(null);
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
+  const [studioReviewTrigger, setStudioReviewTrigger] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
@@ -854,11 +857,15 @@ const EditorApp: React.FC = () => {
       sendResponse?: (response?: unknown) => void
     ) => {
       if (msg.type === 'PING_CONTENT') {
+        const editsCount = previewOverridesRef.current.filter(
+          (r) => r.styles && Object.keys(r.styles).length > 0
+        ).length;
         sendResponse?.({
           ok: true,
           pong: true,
           url: window.location.href,
           hasSnapshot: Boolean(snapshotRef.current),
+          editsCount,
         });
         return;
       }
@@ -920,6 +927,10 @@ const EditorApp: React.FC = () => {
         setWorkspaceMode('studio');
         setRightDrawer('none');
         setActiveSurface('studio');
+        if (msg.companionCommand === 'review') {
+          setLeftDrawer('companion');
+          setStudioReviewTrigger((t) => t + 1);
+        }
         if (msg.vreId) {
           const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
           if (el) {
@@ -1592,6 +1603,7 @@ const EditorApp: React.FC = () => {
             compareActive={compareOriginal}
             initialMode={studioInitialMode}
             openExportTrigger={studioExportTrigger}
+            openReviewTrigger={studioReviewTrigger}
             inspectElementFallback={inspectElementFallback}
             postToBridge={postToBridge}
             onSyncOverrideRules={handleSyncStudioOverrides}

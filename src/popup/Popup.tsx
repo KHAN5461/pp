@@ -87,13 +87,13 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   const [pageUrl, setPageUrl] = useState('');
   const [tabLoading, setTabLoading] = useState(false);
   const [tabDiscarded, setTabDiscarded] = useState(false);
+  const [activeEditsCount, setActiveEditsCount] = useState(0);
   const [contentConnected, setContentConnected] = useState(true);
   const [hasChromeTabs, setHasChromeTabs] = useState(true);
   const [lastScan, setLastScan] = useState<LastScanSummary | null>(null);
   const [settings, setSettings] = useState<MorphSettings>(DEFAULT_MORPH_SETTINGS);
   const [mcpHealth, setMcpHealth] = useState<McpHealthStatus>('checking');
   const [errorState, setErrorState] = useState<RuntimeErrorClassification | null>(null);
-  const [nowTick, setNowTick] = useState(() => Date.now());
   const [feedbackNote, setFeedbackNote] = useState<string | null>(null);
 
   const effectiveTheme = useMemo(
@@ -194,6 +194,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           discarded?: boolean;
           loading?: boolean;
           connected?: boolean;
+          editsCount?: number;
           staleReason?: string;
         }>({ type: 'GET_TAB_STATE', tabId: tab.id });
 
@@ -201,6 +202,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
         if (!stateRes.ok) {
           setActive(false);
           setContentConnected(false);
+          setActiveEditsCount(0);
           setErrorState(classifyRuntimeError(stateRes.error || 'Could not check tab state'));
           return;
         }
@@ -233,6 +235,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
         setActive(isActive);
         setContentConnected(isConnected);
+        setActiveEditsCount(typeof stateRes.data?.editsCount === 'number' ? stateRes.data.editsCount : 0);
         if (typeof stateRes.data?.discarded === 'boolean') {
           setTabDiscarded(stateRes.data.discarded);
         }
@@ -257,10 +260,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
   // Live sync settings + scan summary via chrome.storage.onChanged
   useEffect(() => {
-    const intervalId = window.setInterval(() => {
-      if (mountedRef.current) setNowTick(Date.now());
-    }, 15000);
-
     const unsubSettings = subscribeMorphSettings((next, prev) => {
       if (!mountedRef.current) return;
       setSettings(next);
@@ -289,7 +288,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     }
 
     return () => {
-      window.clearInterval(intervalId);
       unsubSettings();
       if (hasStorageEvents) {
         chrome.storage.onChanged.removeListener(onStorageChanged);
@@ -414,7 +412,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   }, []);
 
   const handleOpenSurface = useCallback(
-    async (surface: 'studio' | 'lens') => {
+    async (surface: 'studio' | 'lens', companionCommand?: 'review') => {
       if (!tabId || isBlocked || pendingAction !== null) return;
       setErrorState(null);
       const granted = await ensureOptionalHostPermission(pageUrl);
@@ -422,12 +420,13 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
         setErrorState(classifyRuntimeError('Permission denied for this origin. Allow access to inspect this site.'));
         return;
       }
-      setPendingAction(surface === 'lens' ? 'system' : surface);
+      setPendingAction(companionCommand === 'review' ? 'review' : surface === 'lens' ? 'system' : surface);
 
       const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean; active?: boolean; error?: string }>({
         type: 'OPEN_SURFACE',
         tabId,
         surface,
+        companionCommand,
       });
 
       if (!mountedRef.current) return;
@@ -441,11 +440,26 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       }
 
       setActive(true);
-      flashNote(surface === 'lens' ? 'Lens opened' : 'Studio opened');
+      flashNote(
+        companionCommand === 'review'
+          ? 'AI Review opened'
+          : surface === 'lens'
+            ? 'Lens opened'
+            : 'Studio opened'
+      );
       onActionTriggered?.();
     },
     [tabId, pageUrl, isBlocked, pendingAction, ensureOptionalHostPermission, flashNote, onActionTriggered]
   );
+
+  const handleTogglePauseHost = useCallback(() => {
+    if (!canControlSite || !activeHost) return;
+    const nextPaused = !isSitePaused;
+    handleUpdateSettings({
+      blockedHosts: toggleBlockedHost(settings.blockedHosts, activeHost, nextPaused),
+    });
+    flashNote(nextPaused ? `Paused on ${activeHost}` : `Resumed on ${activeHost}`);
+  }, [activeHost, canControlSite, flashNote, handleUpdateSettings, isSitePaused, settings.blockedHosts]);
 
   const handleClearSiteOverrides = useCallback(() => {
     if (!tabId) return;
@@ -496,26 +510,59 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           >
             <MorphLogo size={16} variant={logoVariant} title="Morph" />
           </div>
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h1 className="text-[13.5px] font-semibold leading-none tracking-[-0.015em]">
-              {view === 'settings' ? 'Settings' : 'Morph'}
-            </h1>
-            {view === 'home' && (
+          <h1 className="truncate text-[13.5px] font-semibold leading-none tracking-[-0.015em]">
+            {view === 'settings' ? 'Settings' : 'Morph'}
+          </h1>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {view === 'home' && (
+            canControlSite ? (
+              <button
+                type="button"
+                onClick={handleTogglePauseHost}
+                aria-pressed={isSitePaused}
+                aria-label={
+                  isSitePaused
+                    ? `Resume Morph on ${pageMeta.hostLabel}`
+                    : `Pause Morph on ${pageMeta.hostLabel}`
+                }
+                title={
+                  isSitePaused
+                    ? `Paused on ${pageMeta.hostLabel} — click to resume`
+                    : `${statusUi.label} on ${pageMeta.hostLabel} — click to pause on this host`
+                }
+                className={`inline-flex max-w-[144px] items-center gap-1.5 rounded-full px-2.5 py-1.5 font-mono text-[11px] font-medium leading-none transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                  isSitePaused
+                    ? isDark
+                      ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                      : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                    : isDark
+                      ? 'bg-[#17181E] text-[#CBD1DC] hover:bg-[#22252F]'
+                      : 'bg-[#FFFFFF] text-[#3F4552] hover:bg-[#EAEBF0]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    isSitePaused ? 'bg-amber-400' : statusUi.dotClass
+                  }`}
+                />
+                <span className="truncate">{pageMeta.hostLabel}</span>
+              </button>
+            ) : (
               <span
                 aria-live="polite"
-                className={`inline-flex max-w-[144px] items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium leading-none ${
-                  isDark ? 'bg-[#17181E] text-[#B7BDC9]' : 'bg-[#FFFFFF] text-[#4A505E]'
-                }`}
                 title={`${statusUi.label} · ${pageMeta.hostLabel}`}
+                className={`inline-flex max-w-[136px] items-center gap-1.5 rounded-full px-2.5 py-1.5 font-mono text-[11px] font-medium leading-none ${
+                  isDark ? 'bg-[#17181E] text-[#9BA3B3]' : 'bg-[#FFFFFF] text-[#5C6270]'
+                }`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusUi.dotClass}`} />
                 <span className="truncate">{pageMeta.hostLabel}</span>
               </span>
-            )}
-          </div>
-        </div>
+            )
+          )}
 
-        <div className="flex shrink-0 items-center gap-1">
           {view === 'settings' && settings.mcpEnabled && (
             <button
               type="button"
@@ -577,36 +624,28 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           isDark={isDark}
           loading={loading}
           status={status}
-          statusUi={statusUi}
           primaryAction={primaryAction}
           pageMeta={pageMeta}
           pendingAction={pendingAction}
           errorState={errorState}
           tabDiscarded={tabDiscarded}
+          activeEditsCount={activeEditsCount}
           hasCurrentScan={hasCurrentScan}
           lastScan={lastScan}
-          nowTick={nowTick}
           feedbackNote={feedbackNote}
           mcpEnabled={settings.mcpEnabled}
           mcpHealth={mcpHealth}
           mcpPort={settings.mcpPort}
-          isSitePaused={isSitePaused}
           onOpenStudio={() => void handleOpenSurface('studio')}
           onOpenLens={() => void handleOpenSurface('lens')}
+          onOpenAiReview={() => void handleOpenSurface('studio', 'review')}
           onReloadTab={() => void handleReloadTab()}
           onRetryInspect={() => void inspectActiveTab(true)}
-          onResumeSite={() => {
-            if (!activeHost) return;
-            handleUpdateSettings({
-              blockedHosts: toggleBlockedHost(settings.blockedHosts, activeHost, false),
-            });
-          }}
         />
       ) : (
         <PopupSettings
           isDark={isDark}
           settings={settings}
-          activeHost={activeHost}
           canControlSite={canControlSite}
           mcpHealth={mcpHealth}
           onUpdateSettings={handleUpdateSettings}

@@ -87,6 +87,7 @@ interface StitchCompanionProps {
   onCopyPrompt?: (text: string) => void;
   onOpenExport: () => void;
   onClearSelection?: () => void;
+  openReviewTrigger?: number;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
@@ -113,6 +114,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onCopyPrompt,
   onOpenExport,
   onClearSelection,
+  openReviewTrigger = 0,
 }) => {
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
@@ -135,6 +137,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const seenVerifiedIdsRef = useRef<Set<string>>(new Set());
+  const lastReviewTriggerRef = useRef(0);
 
   const isDark = theme === 'dark';
   const eyePillClass = eyesVerifiedFlash
@@ -292,6 +295,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       setPinnedCommand(null);
     }
   };
+
+  useEffect(() => {
+    if (openReviewTrigger > lastReviewTriggerRef.current) {
+      lastReviewTriggerRef.current = openReviewTrigger;
+      setPinnedCommand('review');
+      void dispatchPrompt('@review', 'review');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openReviewTrigger]);
 
   const handleCopyText = (turnId: string, text: string) => {
     onCopyPrompt?.(text);

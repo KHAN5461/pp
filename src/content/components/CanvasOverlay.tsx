@@ -23,7 +23,10 @@ interface CanvasOverlayProps {
   editedVreIds?: string[];
   editedMeta?: Array<{ vreId: string; label: string }>;
   hasTailwindDeltas: boolean;
+  activeTool?: 'select' | 'text' | 'comment';
   openCommentTrigger?: number;
+  closeCommentTrigger?: number;
+  onCommentOpenChange?: (open: boolean) => void;
   onSelectBreadcrumb: (vreId: string) => void;
   onResize: (width: string, height: string, transient?: boolean) => void;
   onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
@@ -74,7 +77,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   editedVreIds = [],
   editedMeta = [],
   hasTailwindDeltas,
+  activeTool = 'select',
   openCommentTrigger = 0,
+  closeCommentTrigger = 0,
+  onCommentOpenChange,
   onSelectBreadcrumb,
   onResize,
   onMoveOffset,
@@ -95,6 +101,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [commentDraft, setCommentDraft] = useState('');
   const [handleTip, setHandleTip] = useState<string | null>(null);
   const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
+
+  const lastHandledTriggerRef = useRef(0);
+  const lastCloseTriggerRef = useRef(0);
+  const prevVreIdRef = useRef<string | null>(selectedNode?.vreId ?? null);
+
+  useEffect(() => {
+    onCommentOpenChange?.(commentOpen);
+  }, [commentOpen, onCommentOpenChange]);
 
   useEffect(() => {
     if (editedVreIds.length === 0) {
@@ -122,26 +136,88 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         }
         next.push({ vreId: id, top: rect.top, left: rect.right });
       }
-      setEditedDots(next);
+      setEditedDots((prev) => {
+        if (
+          prev.length === next.length &&
+          prev.every(
+            (p, i) =>
+              p.vreId === next[i].vreId &&
+              Math.abs(p.top - next[i].top) < 0.5 &&
+              Math.abs(p.left - next[i].left) < 0.5
+          )
+        ) {
+          return prev;
+        }
+        return next;
+      });
     };
     const schedule = () => {
       if (!rafId) rafId = window.requestAnimationFrame(measure);
     };
     measure();
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver((mutations) => {
+            const hasPageChange = mutations.some((m) => {
+              const target = m.target instanceof Element ? m.target : m.target.parentElement;
+              return !target?.closest('[data-morph-ignore="true"], #visual-react-editor-root');
+            });
+            if (hasPageChange) schedule();
+          })
+        : null;
+
+    for (const id of editedVreIds) {
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+      if (el) {
+        ro?.observe(el);
+        mo?.observe(el, {
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+          characterData: true,
+          subtree: true,
+        });
+      }
+    }
     window.addEventListener('scroll', schedule, { capture: true, passive: true });
     window.addEventListener('resize', schedule, { passive: true });
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      mo?.disconnect();
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
   }, [editedVreIds.join('|'), selectedNode?.vreId]);
 
   useEffect(() => {
-    if (openCommentTrigger > 0 && selectedNode) {
+    const curVreId = selectedNode?.vreId ?? null;
+    const hasFreshTrigger = openCommentTrigger > lastHandledTriggerRef.current;
+    const vreIdChanged = curVreId !== prevVreIdRef.current;
+    prevVreIdRef.current = curVreId;
+
+    if (hasFreshTrigger && selectedNode) {
+      lastHandledTriggerRef.current = openCommentTrigger;
       setCommentOpen(true);
+      return;
+    }
+    if (hasFreshTrigger && !selectedNode) {
+      lastHandledTriggerRef.current = openCommentTrigger;
+      setCommentOpen(false);
+      return;
+    }
+    if (vreIdChanged) {
+      setCommentOpen(false);
     }
   }, [openCommentTrigger, selectedNode?.vreId]);
+
+  useEffect(() => {
+    if (closeCommentTrigger > lastCloseTriggerRef.current) {
+      lastCloseTriggerRef.current = closeCommentTrigger;
+      setCommentOpen(false);
+    }
+  }, [closeCommentTrigger]);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -243,7 +319,11 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
 
   return (
-    <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.CANVAS_OVERLAY }}>
+    <div
+      data-active-tool={activeTool}
+      className="pointer-events-none fixed inset-0"
+      style={{ zIndex: Z_LAYERS.CANVAS_OVERLAY }}
+    >
       {/* Z-Index & Overflow Debug Overlays */}
       {zIndices.map((z) => (
         <div
@@ -555,7 +635,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
                     <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
                     <span>Agent Comments</span>
-                    <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-ink-muted tabular-nums">
+                    <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
                       {comments.length}
                     </span>
                   </div>

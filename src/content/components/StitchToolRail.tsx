@@ -16,16 +16,14 @@ import { cycleViewportMode } from '../../utils/shellState';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
-  activeTool: 'select' | 'text';
-  commentPinMode: boolean;
+  activeTool: 'select' | 'text' | 'comment';
   canUndo: boolean;
   canRedo: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
   systemActive?: boolean;
   activeCount?: number;
   mcpConnected?: boolean;
-  onSelectTool: (tool: 'select' | 'text') => void;
-  onToggleCommentPin: () => void;
+  onSelectTool: (tool: 'select' | 'text' | 'comment') => void;
   onUndo: () => void;
   onRedo: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
@@ -40,7 +38,6 @@ interface StitchToolRailProps {
 export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   theme,
   activeTool,
-  commentPinMode,
   canUndo,
   canRedo,
   viewportMode,
@@ -48,7 +45,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   activeCount = 0,
   mcpConnected = false,
   onSelectTool,
-  onToggleCommentPin,
   onUndo,
   onRedo,
   onSetViewportMode,
@@ -62,8 +58,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
     : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
-  const selectActive = activeTool === 'select' && !commentPinMode && !systemActive;
-  const textActive = activeTool === 'text' && !commentPinMode && !systemActive;
+  const selectActive = activeTool === 'select' && !systemActive;
+  const textActive = activeTool === 'text' && !systemActive;
+  const commentActive = activeTool === 'comment' && !systemActive;
 
   const nextViewport = cycleViewportMode(viewportMode);
   const ActiveVpIcon =
@@ -92,7 +89,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           type="button"
           onClick={() => {
             if (systemActive && onToggleSystem) onToggleSystem();
-            if (commentPinMode) onToggleCommentPin();
             onSelectTool('select');
           }}
           aria-label="Select tool"
@@ -110,7 +106,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           type="button"
           onClick={() => {
             if (systemActive && onToggleSystem) onToggleSystem();
-            if (commentPinMode) onToggleCommentPin();
             onSelectTool('text');
           }}
           aria-label="Text edit tool"
@@ -126,12 +121,15 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         {/* 3. Comment (C) */}
         <button
           type="button"
-          onClick={onToggleCommentPin}
+          onClick={() => {
+            if (systemActive && onToggleSystem) onToggleSystem();
+            onSelectTool(commentActive ? 'select' : 'comment');
+          }}
           aria-label="Comment pin tool"
-          aria-pressed={commentPinMode}
+          aria-pressed={commentActive}
           title="Comment Pin Tool (C)"
           className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            commentPinMode ? activeCircle : idleBtn
+            commentActive ? activeCircle : idleBtn
           }`}
         >
           <MessageSquare className="h-4 w-4" strokeWidth={1.75} />

@@ -69,7 +69,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
               e.stopPropagation();
               onToggleHideVreId(vreId, componentName);
             }}
-            className="rounded p-0.5 hover:bg-black/15 dark:hover:bg-white/15"
+            className="rounded p-0.5 hover:bg-surface-sc-highest"
           >
             {isHidden ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}
           </button>
@@ -83,7 +83,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
               e.stopPropagation();
               onToggleLockVreId(vreId, componentName);
             }}
-            className="rounded p-0.5 hover:bg-black/15 dark:hover:bg-white/15"
+            className="rounded p-0.5 hover:bg-surface-sc-highest"
           >
             {isLocked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
           </button>

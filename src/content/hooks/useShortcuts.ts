@@ -9,6 +9,8 @@ interface UseShortcutsOptions {
   showLayers?: boolean;
   companionOpen?: boolean;
   rightDrawerOpen?: boolean;
+  activeTool?: 'select' | 'text' | 'comment';
+  commentPopoverOpen?: boolean;
   hasContextMenu: boolean;
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
@@ -17,6 +19,7 @@ interface UseShortcutsOptions {
   onToggleCommandPalette: () => void;
   onCloseCommandPalette: () => void;
   onCloseContextMenu: () => void;
+  onCloseCommentPopover?: () => void;
   onCloseExport: () => void;
   onCloseLayers?: () => void;
   onCloseCompanion?: () => void;
@@ -32,7 +35,7 @@ interface UseShortcutsOptions {
   onRedo: () => void;
   onDeleteSelected: () => void;
   onMoveOffset: (x: number, y: number) => void;
-  onSetTool: (tool: 'select' | 'text') => void;
+  onSetTool: (tool: 'select' | 'text' | 'comment') => void;
   onToggleDevMode?: () => void;
   onDetachInstance?: () => void;
   onUngroup?: () => void;
@@ -54,6 +57,8 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     showLayers = false,
     companionOpen = false,
     rightDrawerOpen = false,
+    activeTool = 'select',
+    commentPopoverOpen = false,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -62,6 +67,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleCommandPalette,
     onCloseCommandPalette,
     onCloseContextMenu,
+    onCloseCommentPopover,
     onCloseExport,
     onCloseLayers,
     onCloseCompanion,
@@ -124,13 +130,15 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
 
       // Strict layered Escape dismissal:
-      // Command Palette -> Context Menu -> Export -> Bottom Drawer -> Companion -> Right Drawer -> Deselect
+      // Command Palette -> Comment/Context Popover -> Export -> Drawers -> Non-select tool -> Deselect
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         if (showCommandPalette) onCloseCommandPalette();
+        else if (commentPopoverOpen && onCloseCommentPopover) onCloseCommentPopover();
         else if (hasContextMenu) onCloseContextMenu();
         else if (showExport) onCloseExport();
+        else if (activeTool !== 'select') onSetTool('select');
         else if (showLayers && onCloseLayers) onCloseLayers();
         else if (companionOpen && onCloseCompanion) onCloseCompanion();
         else if (rightDrawerOpen && onCloseRightDrawer) onCloseRightDrawer();
@@ -313,6 +321,8 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     showLayers,
     companionOpen,
     rightDrawerOpen,
+    activeTool,
+    commentPopoverOpen,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -321,6 +331,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleCommandPalette,
     onCloseCommandPalette,
     onCloseContextMenu,
+    onCloseCommentPopover,
     onCloseExport,
     onCloseLayers,
     onCloseCompanion,

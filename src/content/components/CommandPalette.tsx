@@ -402,7 +402,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         aria-modal="true"
         aria-label="Morph Command Palette"
         onKeyDown={handleKeyDown}
-        className="morph-surface morph-enter w-full max-w-[468px] overflow-hidden rounded-[24px] bg-surface-sc/96 text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl shadow-2xl"
+        className="morph-surface morph-enter morph-glass w-full max-w-[468px] overflow-hidden rounded-[24px] text-ink ring-1 ring-outline-variant/75 shadow-2xl"
       >
         <div className="flex items-center gap-2.5 border-b border-outline-variant/60 px-4 py-3 transition-colors focus-within:border-primary/65">
           <Search className="h-4 w-4 shrink-0 text-ink-muted" />

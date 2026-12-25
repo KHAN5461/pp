@@ -357,7 +357,7 @@ async function sendTabState(tabId: number, active: boolean): Promise<{ ok: boole
 async function pingContentScript(
   tabId: number,
   timeoutMs = 900
-): Promise<{ connected: boolean; error?: string }> {
+): Promise<{ connected: boolean; editsCount?: number; error?: string }> {
   return new Promise((resolve) => {
     let settled = false;
     const timer = setTimeout(() => {
@@ -367,17 +367,24 @@ async function pingContentScript(
     }, timeoutMs);
 
     try {
-      chrome.tabs.sendMessage(tabId, { type: 'PING_CONTENT' } satisfies ExtensionMessage, (res?: { pong?: boolean; ok?: boolean }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        const lastErr = chrome.runtime?.lastError?.message;
-        if (lastErr) {
-          resolve({ connected: false, error: lastErr });
-          return;
+      chrome.tabs.sendMessage(
+        tabId,
+        { type: 'PING_CONTENT' } satisfies ExtensionMessage,
+        (res?: { pong?: boolean; ok?: boolean; editsCount?: number }) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          const lastErr = chrome.runtime?.lastError?.message;
+          if (lastErr) {
+            resolve({ connected: false, error: lastErr });
+            return;
+          }
+          resolve({
+            connected: Boolean(res?.pong || res?.ok),
+            editsCount: typeof res?.editsCount === 'number' ? res.editsCount : undefined,
+          });
         }
-        resolve({ connected: Boolean(res?.pong || res?.ok) });
-      });
+      );
     } catch (err) {
       if (settled) return;
       settled = true;
@@ -598,6 +605,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         const loading = tabMeta?.status === 'loading';
         let connected = true;
         let staleReason: string | undefined;
+        let editsCount = 0;
 
         if (!discarded && !loading) {
           if (active) {
@@ -605,6 +613,9 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           }
           const ping = await pingContentScript(tabId);
           connected = ping.connected;
+          if (typeof ping.editsCount === 'number') {
+            editsCount = ping.editsCount;
+          }
           if (!connected && active) {
             staleReason = ping.error || 'Receiving end does not exist';
           }
@@ -618,6 +629,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           discarded,
           loading,
           connected,
+          editsCount,
           staleReason,
         });
         break;
@@ -668,6 +680,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
               type: 'OPEN_SURFACE',
               surface: message.surface,
               vreId: message.vreId,
+              companionCommand: message.companionCommand,
             })
           : await (async (): Promise<{ ok: boolean; error?: string }> => {
               try {

@@ -101,6 +101,7 @@ interface StudioWorkspaceProps {
   compareActive: boolean;
   initialMode?: StudioMode;
   openExportTrigger?: number;
+  openReviewTrigger?: number;
   inspectElementFallback: (el: HTMLElement) => FiberNodeInfo;
   postToBridge: (msg: ContentToPageMessage) => void;
   onSyncOverrideRules: (rules: LiveOverrideRule[]) => void;
@@ -145,6 +146,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   compareActive: _compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
+  openReviewTrigger = 0,
   inspectElementFallback,
   postToBridge,
   onSyncOverrideRules,
@@ -183,7 +185,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [compactMode, setCompactMode] = useState(false);
   const pushCanvas = false;
   const [snapToScale, setSnapToScale] = useState(true);
-  const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
+  const [activeTool, setActiveTool] = useState<'select' | 'text' | 'comment'>('select');
   const [wireframe, setWireframe] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [exportInitialMode, setExportInitialMode] = useState<ExportViewMode>('prompt');
@@ -192,8 +194,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [lockedNodes, setLockedNodes] = useState<LayerNodeEntry[]>([]);
   const [hiddenNodes, setHiddenNodes] = useState<LayerNodeEntry[]>([]);
-  const [commentPinMode, setCommentPinMode] = useState(false);
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
+  const [closeCommentTrigger, setCloseCommentTrigger] = useState(0);
+  const [commentPopoverOpen, setCommentPopoverOpen] = useState(false);
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
 
@@ -248,16 +251,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [active, initialNode]);
 
+  const selectedElRef = useRef<HTMLElement | null>(null);
+  const inlineEditElRef = useRef<HTMLElement | null>(null);
+
   // Clear stale selection overlay when host route/environment changes OR selected DOM node unmounts
   useEffect(() => {
     const clearStale = () => {
+      selectedElRef.current = null;
       setSelectedNode(null);
       setContextMenu(null);
       setMultiSelectedVreIds([]);
     };
     window.addEventListener('hashchange', clearStale);
     window.addEventListener('popstate', clearStale);
-    const mo = new MutationObserver(() => {
+    const mo = new MutationObserver((mutations) => {
+      const hasPageMutation = mutations.some((m) => {
+        const target = m.target instanceof Element ? m.target : m.target.parentElement;
+        return !target?.closest('[data-morph-ignore="true"], #visual-react-editor-root');
+      });
+      if (!hasPageMutation) return;
       const cur = selectedNodeRef.current;
       if (!cur) return;
       const el = document.querySelector<HTMLElement>(`[data-vre-id="${cur.vreId}"]`);
@@ -273,31 +285,88 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     };
   }, []);
 
-  // Keep selected bounding box synced with live DOM during scroll & resize
+  // Keep selected bounding box & computed spacing/radius synced at 60fps via ResizeObserver + MutationObserver
   useEffect(() => {
-    if (!active || !selectedNode?.vreId) return;
+    if (!active || !selectedNode?.vreId) {
+      selectedElRef.current = null;
+      return;
+    }
     const vreId = selectedNode.vreId;
     let rafId = 0;
+
+    const resolveSelectedEl = (): HTMLElement | null => {
+      const cached = selectedElRef.current;
+      if (cached && cached.isConnected && cached.getAttribute('data-vre-id') === vreId) {
+        return cached;
+      }
+      const byVre = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      if (byVre) {
+        selectedElRef.current = byVre;
+        return byVre;
+      }
+      const sel = selectedNodeRef.current?.fallbackSelector;
+      if (sel) {
+        try {
+          const bySel = document.querySelector<HTMLElement>(sel);
+          if (bySel && !bySel.closest('[data-morph-ignore="true"], #visual-react-editor-root')) {
+            bySel.setAttribute('data-vre-id', vreId);
+            selectedElRef.current = bySel;
+            return bySel;
+          }
+        } catch {
+          // Ignore invalid fallback selector
+        }
+      }
+      selectedElRef.current = null;
+      return null;
+    };
+
     const remeasure = () => {
       rafId = 0;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      const el = resolveSelectedEl();
       if (!el) return;
       const r = el.getBoundingClientRect();
+      const cs = window.getComputedStyle(el);
+      const nextPad = {
+        top: cs.paddingTop,
+        right: cs.paddingRight,
+        bottom: cs.paddingBottom,
+        left: cs.paddingLeft,
+      };
+      const nextMar = {
+        top: cs.marginTop,
+        right: cs.marginRight,
+        bottom: cs.marginBottom,
+        left: cs.marginLeft,
+      };
+      const nextRadius = cs.borderRadius;
+
       setSelectedNode((prev) => {
         if (!prev || prev.vreId !== vreId) return prev;
-        const old = prev.computedBox.rect;
-        if (
-          Math.abs(old.top - r.top) < 0.5 &&
-          Math.abs(old.left - r.left) < 0.5 &&
-          Math.abs(old.width - r.width) < 0.5 &&
-          Math.abs(old.height - r.height) < 0.5
-        ) {
+        const old = prev.computedBox;
+        const rectSame =
+          Math.abs(old.rect.top - r.top) < 0.5 &&
+          Math.abs(old.rect.left - r.left) < 0.5 &&
+          Math.abs(old.rect.width - r.width) < 0.5 &&
+          Math.abs(old.rect.height - r.height) < 0.5;
+        const padSame =
+          old.padding.top === nextPad.top &&
+          old.padding.right === nextPad.right &&
+          old.padding.bottom === nextPad.bottom &&
+          old.padding.left === nextPad.left;
+        const marSame =
+          old.margin.top === nextMar.top &&
+          old.margin.right === nextMar.right &&
+          old.margin.bottom === nextMar.bottom &&
+          old.margin.left === nextMar.left;
+        const radiusSame = old.borderRadius === nextRadius;
+        if (rectSame && padSame && marSame && radiusSame) {
           return prev;
         }
         return {
           ...prev,
           computedBox: {
-            ...prev.computedBox,
+            ...old,
             rect: {
               top: r.top,
               left: r.left,
@@ -306,13 +375,43 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               right: r.right,
               bottom: r.bottom,
             },
+            padding: nextPad,
+            margin: nextMar,
+            borderRadius: nextRadius,
           },
         };
       });
     };
+
     const schedule = () => {
       if (!rafId) rafId = window.requestAnimationFrame(remeasure);
     };
+
+    const el = resolveSelectedEl();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver((mutations) => {
+            const hasPageChange = mutations.some((m) => {
+              const target = m.target instanceof Element ? m.target : m.target.parentElement;
+              return !target?.closest('[data-morph-ignore="true"], #visual-react-editor-root');
+            });
+            if (hasPageChange) schedule();
+          })
+        : null;
+
+    if (el) {
+      ro?.observe(el);
+      if (el.parentElement) ro?.observe(el.parentElement);
+      mo?.observe(el, {
+        attributes: true,
+        attributeFilter: ['style', 'class'],
+        characterData: true,
+        subtree: true,
+      });
+      el.addEventListener('transitionend', schedule);
+    }
+
     // Re-measure after viewportMode transitions (100% / 768px / 390px)
     schedule();
     const t1 = window.setTimeout(remeasure, 60);
@@ -323,6 +422,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (rafId) window.cancelAnimationFrame(rafId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
+      ro?.disconnect();
+      mo?.disconnect();
+      el?.removeEventListener('transitionend', schedule);
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
@@ -549,6 +651,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [openExportTrigger]);
 
+  const activeToolRef = useRef(activeTool);
+  activeToolRef.current = activeTool;
+
+  const switchTool = useCallback(
+    (nextTool: 'select' | 'text' | 'comment') => {
+      const prev = activeToolRef.current;
+      setContextMenu(null);
+      if (inlineEditElRef.current) {
+        inlineEditElRef.current.contentEditable = 'false';
+        inlineEditElRef.current.blur();
+        inlineEditElRef.current = null;
+      }
+      if (prev === 'comment' && nextTool !== 'comment') {
+        setCloseCommentTrigger((t) => t + 1);
+      }
+      setActiveTool(nextTool);
+    },
+    []
+  );
+
   // Seed initial selected node & live Lens overrides into Studio sessions once upon entering Studio
   useEffect(() => {
     if (!active) {
@@ -678,9 +800,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (msg.payload) {
           setSelectedNode(msg.payload);
           setContextMenu(null);
-          if (commentPinMode) {
+          if (activeToolRef.current === 'comment') {
             setOpenCommentTrigger((t) => t + 1);
-            setCommentPinMode(false);
+            setActiveTool('select');
           }
         }
       } else if (msg.type === 'CONTEXT_SELECT_NODE') {
@@ -750,7 +872,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, commentPinMode, commitEdits, viewportMode]);
+  }, [active, commitEdits, viewportMode]);
 
   // Strict-CSP isolated-world fallback interaction listeners inside Studio
   useEffect(() => {
@@ -780,15 +902,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const node = inspectElementFallback(el);
       setSelectedNode(node);
       setContextMenu(null);
-      if (commentPinMode) {
+      if (activeTool === 'comment') {
         setOpenCommentTrigger((t) => t + 1);
-        setCommentPinMode(false);
-      }
-      if (activeTool === 'text' && node.textContent !== null) {
+        setActiveTool('select');
+      } else if (activeTool === 'text' && node.textContent !== null) {
+        inlineEditElRef.current = el;
         el.contentEditable = 'true';
         el.focus();
         const finish = () => {
           el.contentEditable = 'false';
+          if (inlineEditElRef.current === el) inlineEditElRef.current = null;
           el.removeEventListener('blur', finish);
           const nextTxt = el.textContent ?? '';
           setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, textContent: nextTxt } : prev));
@@ -816,7 +939,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('contextmenu', onContext, true);
     };
-  }, [active, activeTool, bridgeConnected, commentPinMode, inspectElementFallback, minimized]);
+  }, [active, activeTool, bridgeConnected, inspectElementFallback, minimized]);
 
   const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
 
@@ -1328,6 +1451,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     showLayers,
     companionOpen: partnerOpen,
     rightDrawerOpen: rightDrawer !== 'none',
+    activeTool,
+    commentPopoverOpen,
     hasContextMenu: Boolean(contextMenu),
     selectedNode,
     activeEdit,
@@ -1336,6 +1461,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onToggleCommandPalette: () => setShowCommandPalette((p) => !p),
     onCloseCommandPalette: () => setShowCommandPalette(false),
     onCloseContextMenu: () => setContextMenu(null),
+    onCloseCommentPopover: () => setCloseCommentTrigger((t) => t + 1),
     onCloseExport: () => setShowExport(false),
     onCloseLayers: () => onChangeLeftDrawer?.('none'),
     onCloseCompanion: () => onChangeLeftDrawer?.('none'),
@@ -1346,18 +1472,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onToggleWireframe: () => setWireframe((w) => !w),
     onToggleCompanion: () => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion'),
     onToggleCommentPin: () => {
-      setCommentPinMode((m) => {
-        const next = !m;
-        onToast(next ? 'Click any element to pin comment' : 'Comment Pin off');
-        return next;
-      });
+      const next = activeToolRef.current === 'comment' ? 'select' : 'comment';
+      switchTool(next);
+      onToast(next === 'comment' ? 'Click any element to pin comment' : 'Comment Pin off');
     },
     onPeekChange,
     onUndo: handleUndo,
     onRedo: handleRedo,
     onDeleteSelected: handleDeleteSelected,
     onMoveOffset: (x, y) => handleMoveOffset(x, y, false),
-    onSetTool: setActiveTool,
+    onSetTool: switchTool,
     onToggleDevMode: () => {
       setStudioMode((m) => (m === 'dev' ? 'design' : 'dev'));
       onChangeRightDrawer?.('inspector');
@@ -1437,7 +1561,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               } (click to select)`,
             }))}
           hasTailwindDeltas={Boolean(activeEdit?.styleDeltas.length)}
+          activeTool={activeTool}
           openCommentTrigger={openCommentTrigger}
+          closeCommentTrigger={closeCommentTrigger}
+          onCommentOpenChange={setCommentPopoverOpen}
           hideActionBar={showMiniToolbar}
           onSelectBreadcrumb={handleSelectVreId}
           onResize={handleResize}
@@ -1649,6 +1776,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             aiProvider={aiProvider}
             generating={generatingVariants}
             designDiff={designDiff}
+            openReviewTrigger={openReviewTrigger}
             getHmrStatus={getHmrStatus}
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
@@ -1979,17 +2107,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <StitchToolRail
             theme={theme}
             activeTool={activeTool}
-            commentPinMode={commentPinMode}
             canUndo={canUndo}
             canRedo={canRedo}
             viewportMode={viewportMode}
             systemActive={rightDrawer === 'system'}
             activeCount={edits.filter((e) => e.enabled).length}
             mcpConnected={mcpConnected}
-            onSelectTool={setActiveTool}
-            onToggleCommentPin={() => {
-              setCommentPinMode((m) => !m);
-              onToast(commentPinMode ? 'Comment Pin off' : 'Click any element to pin comment');
+            onSelectTool={(tool) => {
+              switchTool(tool);
+              if (tool === 'comment') onToast('Click any element to pin comment');
             }}
             onUndo={handleUndo}
             onRedo={handleRedo}

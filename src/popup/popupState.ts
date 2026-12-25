@@ -9,7 +9,7 @@ export type PopupStatus =
   | 'stale'
   | 'error';
 
-export type PopupActionKind = 'canvas' | 'scan' | 'grab' | 'system' | 'studio' | 'toggle' | 'reload';
+export type PopupActionKind = 'canvas' | 'scan' | 'grab' | 'system' | 'studio' | 'review' | 'toggle' | 'reload';
 
 export interface LastScanSummary {
   url: string;

@@ -8,9 +8,7 @@ import {
   EyeOff,
   LayoutPanelLeft,
   Loader2,
-  Monitor,
   Moon,
-  Palette,
   PictureInPicture2,
   Sparkles,
   Sun,
@@ -25,18 +23,15 @@ import {
   type MorphAiProvider,
   type MorphPanelWindowMode,
   type MorphSettings,
-  type MorphThemePreference,
   buildMcpConfigJson,
-  isHostBlocked,
   normalizeMcpPort,
-  toggleBlockedHost,
+  resolveEffectiveTheme,
 } from '../utils/settingsStore';
 import type { McpHealthStatus } from './PopupHome';
 
 interface PopupSettingsProps {
   isDark: boolean;
   settings: MorphSettings;
-  activeHost: string;
   canControlSite: boolean;
   mcpHealth: McpHealthStatus;
   onUpdateSettings: (patch: Partial<MorphSettings>) => void;
@@ -44,7 +39,7 @@ interface PopupSettingsProps {
   onClearSiteOverrides: () => void;
 }
 
-type SectionKey = 'appearance' | 'ai' | 'mcp';
+type AccordionKey = 'ai' | 'mcp';
 
 const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
   { id: 'none', label: 'Off' },
@@ -56,14 +51,13 @@ const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
 export const PopupSettings: React.FC<PopupSettingsProps> = ({
   isDark,
   settings,
-  activeHost,
   canControlSite,
   mcpHealth,
   onUpdateSettings,
   onTestMcpConnection,
   onClearSiteOverrides,
 }) => {
-  const [openSection, setOpenSection] = useState<SectionKey | null>('appearance');
+  const [openSection, setOpenSection] = useState<AccordionKey | null>(null);
   const [showToken, setShowToken] = useState(false);
   const [showAiKey, setShowAiKey] = useState(false);
   const [portDraft, setPortDraft] = useState(String(settings.mcpPort));
@@ -71,19 +65,17 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const [clearedDone, setClearedDone] = useState(false);
   const [testedOnce, setTestedOnce] = useState(false);
 
+  const effectiveTheme = resolveEffectiveTheme(settings.theme);
   const cardBg = isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]';
   const inputBg = isDark
     ? 'bg-[#21242D] border-transparent text-[#F4F3EF] placeholder:text-[#7C8598] [color-scheme:dark]'
     : 'bg-[#ECEEF3] border-transparent text-[#14161B] placeholder:text-[#7A8191] [color-scheme:light]';
-  const mutedText = isDark ? 'text-[#BAC0CC]' : 'text-[#444954]';
+  const mutedText = isDark ? 'text-[#BAC0CC]' : 'text-[#4A505E]';
   const segTrack = isDark ? 'bg-[#21242D]' : 'bg-[#ECEEF3]';
   const segActive = isDark ? 'bg-[#1E3A8A] text-[#DBEAFE]' : 'bg-[#DBEAFE] text-[#1E3A8A]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
     (isDark ? 'focus-visible:ring-offset-[#17181E]' : 'focus-visible:ring-offset-white');
-
-  const sitePaused =
-    canControlSite && Boolean(activeHost) && isHostBlocked(activeHost, settings.blockedHosts);
 
   const handleCopyConfig = async () => {
     const json = buildMcpConfigJson({
@@ -115,13 +107,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
           checked ? 'translate-x-3.5' : 'translate-x-0'
         }`}
       >
-        {checked && <Check className="h-2 w-2" />}
+        {checked && <Check className="h-2 w-2" strokeWidth={2.5} />}
       </span>
     </button>
   );
 
-  const renderSectionHeader = (
-    key: SectionKey,
+  const renderAccordionHeader = (
+    key: AccordionKey,
     title: string,
     Icon: LucideIcon,
     badgeBgClass: string,
@@ -135,13 +127,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         aria-expanded={isOpen}
         className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors duration-150 active:scale-[0.99] ${focusRing}`}
       >
-        <span className="flex items-center gap-2.5 text-[12px] font-semibold tracking-tight">
+        <span className="flex min-w-0 items-center gap-2.5 text-[12px] font-semibold tracking-tight">
           <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${badgeBgClass}`}>
             <Icon className="h-4 w-4" strokeWidth={1.75} />
           </span>
-          <span>{title}</span>
+          <span className="truncate">{title}</span>
         </span>
-        <span className="flex items-center gap-1.5">
+        <span className="flex shrink-0 items-center gap-1.5">
           {badge && (
             <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] leading-none ${segTrack} ${mutedText}`}>
               {badge}
@@ -160,105 +152,73 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 
   return (
     <div
-      className="flex max-h-[420px] flex-col gap-2 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
+      className="flex max-h-[420px] flex-col gap-2.5 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
       style={{
         scrollbarColor: isDark ? '#2E3342 transparent' : '#CFCBC0 transparent',
       }}
     >
-      {/* 1. Appearance & Window */}
-      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
-        {renderSectionHeader(
-          'appearance',
-          'Appearance & Window',
-          Palette,
-          isDark ? 'bg-[#1E3A8A]/70 text-[#DBEAFE]' : 'bg-[#DBEAFE] text-[#1E3A8A]',
-          settings.theme
-        )}
-        {openSection === 'appearance' && (
-          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Theme</span>
-              <div className={`inline-flex rounded-full p-0.5 text-[11px] ${segTrack}`}>
-                {(
-                  [
-                    ['system', 'System', Monitor],
-                    ['dark', 'Dark', Moon],
-                    ['light', 'Light', Sun],
-                  ] as Array<[MorphThemePreference, string, LucideIcon]>
-                ).map(([id, label, Icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={settings.theme === id}
-                    onClick={() => onUpdateSettings({ theme: id })}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                      settings.theme === id ? segActive : `${mutedText} hover:text-current`
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Window</span>
-              <div className={`inline-flex rounded-full p-0.5 text-[11px] ${segTrack}`}>
-                {(
-                  [
-                    ['side', 'Side', LayoutPanelLeft],
-                    ['floating', 'Floating', PictureInPicture2],
-                  ] as Array<[MorphPanelWindowMode, string, LucideIcon]>
-                ).map(([id, label, Icon]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={settings.panelWindowMode === id}
-                    onClick={() => onUpdateSettings({ panelWindowMode: id })}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                      settings.panelWindowMode === id ? segActive : `${mutedText} hover:text-current`
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Auto-attach on localhost</span>
-              {renderSwitch(settings.autoAttach, 'Auto-attach on localhost', () =>
-                onUpdateSettings({ autoAttach: !settings.autoAttach })
-              )}
-            </div>
-
-            <div className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-2 ${segTrack}`}>
-              <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium">Pause on this site</p>
-                <p className={`truncate font-mono text-[11px] ${mutedText}`}>
-                  {canControlSite && activeHost ? activeHost : 'Unavailable'}
-                </p>
-              </div>
-              {renderSwitch(
-                sitePaused,
-                'Pause Morph on this site',
-                () => {
-                  if (!activeHost) return;
-                  const nextBlocked = toggleBlockedHost(settings.blockedHosts, activeHost, !sitePaused);
-                  onUpdateSettings({ blockedHosts: nextBlocked });
-                },
-                !canControlSite || !activeHost
-              )}
-            </div>
+      {/* Pinned Top Segmented Pills: Theme (Dark | Light) & Inspector (Side | Float) */}
+      <section className={`relative z-10 flex flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`text-[11.5px] font-medium ${mutedText}`}>Theme</span>
+          <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+            {(
+              [
+                ['dark', 'Dark', Moon],
+                ['light', 'Light', Sun],
+              ] as Array<['dark' | 'light', string, LucideIcon]>
+            ).map(([id, label, Icon]) => {
+              const selected = effectiveTheme === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onUpdateSettings({ theme: id })}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                    selected ? segActive : `${mutedText} hover:text-current`
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
-        )}
+        </div>
+
+        <div className="flex items-center justify-between gap-2">
+          <span className={`text-[11.5px] font-medium ${mutedText}`}>Inspector</span>
+          <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+            {(
+              [
+                ['side', 'Side', LayoutPanelLeft],
+                ['floating', 'Float', PictureInPicture2],
+              ] as Array<[MorphPanelWindowMode, string, LucideIcon]>
+            ).map(([id, label, Icon]) => {
+              const selected = settings.panelWindowMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onUpdateSettings({ panelWindowMode: id })}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                    selected ? segActive : `${mutedText} hover:text-current`
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
-      {/* 2. AI Partner (Optional BYOK) */}
+      {/* Accordion 1: AI Partner (Optional BYOK) */}
       <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
-        {renderSectionHeader(
+        {renderAccordionHeader(
           'ai',
           'AI Partner',
           Sparkles,
@@ -331,7 +291,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                       onClick={() => setShowAiKey((v) => !v)}
                       className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
                     >
-                      {showAiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                      {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
                     </button>
                   </div>
                 </div>
@@ -355,9 +315,9 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         )}
       </section>
 
-      {/* 3. Developer / MCP */}
+      {/* Accordion 2: Developer / MCP */}
       <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
-        {renderSectionHeader(
+        {renderAccordionHeader(
           'mcp',
           'Developer / MCP',
           Terminal,
@@ -366,6 +326,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         )}
         {openSection === 'mcp' && (
           <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11px] ${mutedText}`}>Auto-attach on localhost</span>
+              {renderSwitch(settings.autoAttach, 'Auto-attach on localhost', () =>
+                onUpdateSettings({ autoAttach: !settings.autoAttach })
+              )}
+            </div>
+
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-medium">Enable local MCP Bridge</p>
@@ -442,7 +409,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         onClick={() => setShowToken((v) => !v)}
                         className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
                       >
-                        {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {showToken ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
                       </button>
                     </div>
                   </div>

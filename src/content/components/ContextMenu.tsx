@@ -130,11 +130,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div className="mb-1 flex items-center justify-between rounded-lg bg-surface-elevated px-2.5 py-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <Diamond className="h-2.5 w-2.5 shrink-0 fill-figma-violet text-figma-violet" />
-          <span className="truncate font-mono text-[10px] font-semibold text-figma-violet">
+          <span className="truncate font-mono text-[11px] font-semibold text-figma-violet">
             {node.componentName}
           </span>
         </div>
-        <span className="ml-2 shrink-0 font-mono text-[9px] text-ink-subtle">
+        <span className="ml-2 shrink-0 font-mono text-[11px] text-ink-subtle">
           {Math.round(node.computedBox.rect.width)}×{Math.round(node.computedBox.rect.height)}
         </span>
       </div>
@@ -150,7 +150,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <Type className="h-3.5 w-3.5" />
             Edit Text
           </span>
-          <kbd className="font-mono text-[9px] opacity-70">T</kbd>
+          <kbd className="font-mono text-[11px] opacity-70">T</kbd>
         </button>
       )}
 
@@ -164,7 +164,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <ArrowUpCircle className="h-3.5 w-3.5" />
             Select Parent
           </span>
-          <span className="truncate pl-2 font-mono text-[9px] opacity-70">
+          <span className="truncate pl-2 font-mono text-[11px] opacity-70">
             {node.hierarchy[node.hierarchy.length - 2].componentName}
           </span>
         </button>
@@ -214,7 +214,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <Unlink className="h-3.5 w-3.5" />
             Detach Instance
           </span>
-          <kbd className="font-mono text-[9px] opacity-70">⌥⌘B</kbd>
+          <kbd className="font-mono text-[11px] opacity-70">⌥⌘B</kbd>
         </button>
       )}
 
@@ -228,7 +228,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <Group className="h-3.5 w-3.5" />
             Group in Flex
           </span>
-          <kbd className="font-mono text-[9px] opacity-70">⇧A</kbd>
+          <kbd className="font-mono text-[11px] opacity-70">⇧A</kbd>
         </button>
       )}
 
@@ -242,7 +242,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <Ungroup className="h-3.5 w-3.5" />
             Ungroup Wrapper
           </span>
-          <kbd className="font-mono text-[9px] opacity-70">⇧⌘G</kbd>
+          <kbd className="font-mono text-[11px] opacity-70">⇧⌘G</kbd>
         </button>
       )}
 
@@ -255,7 +255,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <CopyPlus className="h-3.5 w-3.5" />
           Duplicate Element
         </span>
-        <kbd className="font-mono text-[9px] opacity-70">⌘D</kbd>
+        <kbd className="font-mono text-[11px] opacity-70">⌘D</kbd>
       </button>
 
       {/* 3. Style & Arrange */}
@@ -272,7 +272,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <Paintbrush className="h-3.5 w-3.5" />
                 Copy Style
               </span>
-              <kbd className="font-mono text-[9px] opacity-70">⌥⌘C</kbd>
+              <kbd className="font-mono text-[11px] opacity-70">⌥⌘C</kbd>
             </button>
           )}
           {onPasteStyle && hasCopiedStyle && (
@@ -285,7 +285,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <Paintbrush className="h-3.5 w-3.5" />
                 Paste Style
               </span>
-              <kbd className="font-mono text-[9px] opacity-70">⌥⌘V</kbd>
+              <kbd className="font-mono text-[11px] opacity-70">⌥⌘V</kbd>
             </button>
           )}
           {onBringForward && (
@@ -335,7 +335,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 {node.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
                 {node.isLocked ? 'Unlock Layer' : 'Lock Layer'}
               </span>
-              <kbd className="font-mono text-[9px] opacity-70">⇧⌘L</kbd>
+              <kbd className="font-mono text-[11px] opacity-70">⇧⌘L</kbd>
             </button>
           )}
           {onToggleHide && (
@@ -348,7 +348,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 {node.isHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                 {node.isHidden ? 'Show Layer' : 'Hide Layer'}
               </span>
-              <kbd className="font-mono text-[9px] opacity-70">⇧⌘H</kbd>
+              <kbd className="font-mono text-[11px] opacity-70">⇧⌘H</kbd>
             </button>
           )}
         </>
@@ -446,7 +446,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <Trash2 className="h-3.5 w-3.5" />
           Hide / Delete
         </span>
-        <kbd className="font-mono text-[9px] opacity-70">Del</kbd>
+        <kbd className="font-mono text-[11px] opacity-70">Del</kbd>
       </button>
     </div>
 
@@ -462,10 +462,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             key={`${layer.vreId}-${layer.depth}`}
             type="button"
             onClick={() => run(() => onSelectLayer(layer.vreId))}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[10.5px] hover:bg-figma-blue hover:text-white"
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11px] hover:bg-figma-blue hover:text-white"
           >
             <span className="truncate font-mono">{layer.componentName}</span>
-            <span className="shrink-0 text-[9px] opacity-60">{layer.tagName}</span>
+            <span className="shrink-0 text-[11px] opacity-60">{layer.tagName}</span>
           </button>
         ))}
       </div>
