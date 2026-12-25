@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { autoHealCssOverrides } from '../aiAutoHeal';
+import { getContrastRatio } from '../contrast';
+
+describe('aiAutoHeal', () => {
+  it('snaps off-grid px spacing and radius values to the 4px grid while preserving 9999px pills', () => {
+    const res = autoHealCssOverrides({
+      padding: '15px',
+      gap: '11px',
+      borderRadius: '13px',
+    });
+    expect(res.cssOverrides.padding).toBe('16px');
+    expect(res.cssOverrides.gap).toBe('12px');
+    expect(res.cssOverrides.borderRadius).toBe('12px');
+    expect(res.healedReasons).toContain('4px-grid');
+
+    const pill = autoHealCssOverrides({ borderRadius: '9999px', padding: '0px' });
+    expect(pill.cssOverrides.borderRadius).toBe('9999px');
+    expect(pill.cssOverrides.padding).toBe('0px');
+    expect(pill.healedReasons).not.toContain('4px-grid');
+  });
+
+  it('auto-fixes low-contrast foreground text to meet WCAG AA (>= 4.5:1)', () => {
+    const res = autoHealCssOverrides({
+      backgroundColor: '#111827',
+      color: '#374151',
+    });
+    expect(res.healedReasons).toContain('contrast');
+    const ratio = getContrastRatio(res.cssOverrides.color, res.cssOverrides.backgroundColor);
+    expect(ratio).not.toBeNull();
+    expect(ratio!.ratio).toBeGreaterThanOrEqual(4.5);
+
+    const onLight = autoHealCssOverrides({
+      backgroundColor: '#f8fafc',
+      color: '#cbd5e1',
+    });
+    expect(onLight.healedReasons).toContain('contrast');
+    const lightRatio = getContrastRatio(onLight.cssOverrides.color, onLight.cssOverrides.backgroundColor);
+    expect(lightRatio!.ratio).toBeGreaterThanOrEqual(4.5);
+  });
+});

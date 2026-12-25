@@ -25,10 +25,34 @@ export interface ChildSlotSummary {
   };
 }
 
+export interface ParentContextSummary {
+  display: string;
+  flexDirection: string;
+  gridTemplateColumns?: string;
+  gap?: string;
+  overflow?: string;
+  padding?: string;
+  size?: string;
+}
+
+export interface SiblingStyleSummary {
+  tag: string;
+  height?: string;
+  borderRadius?: string;
+  border?: string;
+  fontSize?: string;
+  fontWeight?: string;
+  padding?: string;
+  backgroundColor?: string;
+}
+
 export interface CompactDesignContext {
   designContext: string;
   childSlots: ChildSlotSummary[];
   polarity: 'dark' | 'light';
+  parentContext?: ParentContextSummary;
+  siblingStyle?: SiblingStyleSummary;
+  repoClasses: string[];
 }
 
 function parseRgbLuminance(color: string): number | null {
@@ -174,6 +198,80 @@ function collectChildSlots(rootEl: HTMLElement | null): ChildSlotSummary[] {
   return slots;
 }
 
+const SEMANTIC_TW_RE =
+  /^(bg-|text-|border-|ring-|rounded|gap-|p[xytrbl]?-|m[xytrbl]?-|shadow|font-|tracking-|leading-|flex|grid|items-|justify-)/;
+
+function collectParentContext(rootEl: HTMLElement | null): ParentContextSummary | undefined {
+  const parent = rootEl?.parentElement;
+  if (!parent || typeof window === 'undefined') return undefined;
+  const cs = window.getComputedStyle(parent);
+  const rect = parent.getBoundingClientRect?.();
+  return {
+    display: cs.display,
+    flexDirection: cs.flexDirection,
+    ...(cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none'
+      ? { gridTemplateColumns: cs.gridTemplateColumns }
+      : {}),
+    ...(cs.gap && cs.gap !== 'normal' && cs.gap !== '0px' ? { gap: cs.gap } : {}),
+    ...(cs.overflow && cs.overflow !== 'visible' ? { overflow: cs.overflow } : {}),
+    ...(cs.padding && cs.padding !== '0px' ? { padding: cs.padding } : {}),
+    ...(rect && rect.width > 0 ? { size: `${Math.round(rect.width)}x${Math.round(rect.height)}px` } : {}),
+  };
+}
+
+function collectSiblingStyle(rootEl: HTMLElement | null): SiblingStyleSummary | undefined {
+  const parent = rootEl?.parentElement;
+  if (!rootEl || !parent || typeof window === 'undefined') return undefined;
+  const sibling = Array.from(parent.children).find(
+    (c): c is HTMLElement =>
+      c !== rootEl &&
+      c instanceof HTMLElement &&
+      !c.closest('[data-morph-ignore="true"]') &&
+      (c.tagName === rootEl.tagName || c.getAttribute('role') === rootEl.getAttribute('role'))
+  );
+  if (!sibling) return undefined;
+  const cs = window.getComputedStyle(sibling);
+  const rect = sibling.getBoundingClientRect?.();
+  return {
+    tag: sibling.tagName.toLowerCase(),
+    ...(rect && rect.height > 0 ? { height: `${Math.round(rect.height)}px` } : {}),
+    ...(cs.borderRadius && cs.borderRadius !== '0px' ? { borderRadius: cs.borderRadius } : {}),
+    ...(cs.borderWidth && cs.borderWidth !== '0px' ? { border: `${cs.borderWidth} ${rgbToHexShort(cs.borderColor)}` } : {}),
+    fontSize: cs.fontSize,
+    fontWeight: cs.fontWeight,
+    ...(cs.padding && cs.padding !== '0px' ? { padding: cs.padding } : {}),
+    ...(cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)'
+      ? { backgroundColor: rgbToHexShort(cs.backgroundColor) }
+      : {}),
+  };
+}
+
+function collectRepoClasses(rootEl: HTMLElement | null): string[] {
+  if (typeof document === 'undefined') return [];
+  const scope = rootEl?.parentElement?.parentElement || document.body;
+  if (!scope) return [];
+  const nodes = scope.querySelectorAll<HTMLElement>('[class]');
+  const counts = new Map<string, number>();
+  const limit = Math.min(nodes.length, 120);
+  for (let i = 0; i < limit; i++) {
+    const el = nodes[i];
+    if (el.closest('[data-morph-ignore="true"]')) continue;
+    const raw = typeof el.className === 'string' ? el.className : '';
+    for (const token of raw.split(/\s+/)) {
+      if (!token || token.length > 40 || !SEMANTIC_TW_RE.test(token)) continue;
+      counts.set(token, (counts.get(token) ?? 0) + 1);
+    }
+  }
+  const prioritize = (cls: string) =>
+    /^(bg-card|bg-background|bg-muted|text-foreground|text-muted-foreground|border-border|ring-)/.test(cls)
+      ? 100
+      : 0;
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] + prioritize(b[0]) - (a[1] + prioritize(a[0])))
+    .slice(0, 22)
+    .map(([cls]) => cls);
+}
+
 /**
  * Builds a concise (~20-line) Stitch-style DESIGN.md summary from the live page
  * plus cached domain token baseline, and maps up to 6 semantic child slots.
@@ -249,9 +347,37 @@ export function buildCompactDesignContext(
     }
   }
 
+  const parentContext = collectParentContext(rootEl);
+  if (parentContext) {
+    lines.push(
+      `Parent Constraints: display=${parentContext.display}, dir=${parentContext.flexDirection}${
+        parentContext.gridTemplateColumns ? `, cols=${parentContext.gridTemplateColumns}` : ''
+      }${parentContext.gap ? `, gap=${parentContext.gap}` : ''}${
+        parentContext.overflow ? `, overflow=${parentContext.overflow}` : ''
+      }`
+    );
+  }
+
+  const siblingStyle = collectSiblingStyle(rootEl);
+  if (siblingStyle) {
+    lines.push(
+      `Sibling Mirror (<${siblingStyle.tag}>): h=${siblingStyle.height || 'auto'}, r=${
+        siblingStyle.borderRadius || '0px'
+      }, fs=${siblingStyle.fontSize || 'auto'}, bg=${siblingStyle.backgroundColor || 'transparent'}`
+    );
+  }
+
+  const repoClasses = collectRepoClasses(rootEl);
+  if (repoClasses.length > 0) {
+    lines.push(`Repo Tailwind Vocabulary: ${repoClasses.join(' ')}`);
+  }
+
   return {
     designContext: lines.join('\n'),
     childSlots,
     polarity,
+    ...(parentContext ? { parentContext } : {}),
+    ...(siblingStyle ? { siblingStyle } : {}),
+    repoClasses,
   };
 }

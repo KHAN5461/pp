@@ -76,6 +76,11 @@ import {
 } from '../../utils/aiClient';
 import { buildCompactDesignContext } from '../../utils/aiDesignContext';
 import {
+  formatTastePrompt,
+  loadTasteProfile as loadPassiveTasteProfile,
+  recordTasteSignal,
+} from '../../utils/tasteMemory';
+import {
   runCompanionCritiqueOnDom,
   type CompanionFixItem,
 } from '../../utils/companionCritique';
@@ -994,6 +999,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         (prev) => upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale),
         transient
       );
+      if (
+        !transient &&
+        typeof window !== 'undefined' &&
+        /^(padding|paddingTop|gap|borderRadius|borderWidth|boxShadow|backgroundColor)$/i.test(property)
+      ) {
+        void recordTasteSignal(window.location.hostname, {
+          kind: 'styles',
+          styles: { [property]: value },
+        });
+      }
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
       }
@@ -1941,11 +1956,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 selector: selectedNode.fallbackSelector,
                 expectedStyles: variant.cssOverrides,
               });
+              if (typeof window !== 'undefined') {
+                void recordTasteSignal(window.location.hostname, {
+                  kind: 'styles',
+                  styles: variant.cssOverrides,
+                });
+              }
               const count = childPatches.length;
+              const healNote =
+                variant.healedReasons && variant.healedReasons.length > 0
+                  ? ` · auto-fixed ${variant.healedReasons.join(', ')}`
+                  : '';
               onToast(
                 count > 0
-                  ? `Applied "${variant.label}" (+${count} child slot${count === 1 ? '' : 's'})`
-                  : `Applied "${variant.label}" variant`
+                  ? `Applied "${variant.label}" (+${count} child slot${count === 1 ? '' : 's'})${healNote}`
+                  : `Applied "${variant.label}" variant${healNote}`
               );
             }}
             onPreviewCopyRewrite={(text: string | null) => {
@@ -2106,8 +2131,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   }
                   let autoShot: string | undefined = pastedImage?.dataUrl || designDiff?.imageDataUrl;
                   let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
+                  let mergedTaste = tasteInstruction;
                   if (aiProvider !== 'none' && selectedNode) {
                     compactCtx = buildCompactDesignContext(targetEl, designTokens);
+                    const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
+                    const passiveLine = formatTastePrompt(passiveTaste);
+                    if (passiveLine) {
+                      mergedTaste = mergedTaste ? `${mergedTaste}\n${passiveLine}` : passiveLine;
+                    }
                     if (!autoShot) {
                       autoShot = await Promise.race([
                         captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
@@ -2118,7 +2149,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   const variantRes = await generateLiveStyleVariants({
                     prompt: cleanedPrompt || 'refine polish and hierarchy',
                     node: selectedNode,
-                    tasteInstruction,
+                    tasteInstruction: mergedTaste,
                     designContext: compactCtx?.designContext,
                     childSlots: compactCtx?.childSlots,
                     screenshotDataUrl: autoShot,
@@ -2130,6 +2161,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           id: v.id,
                           label: v.label,
                           summary: v.summary,
+                          ...(v.diagnosis ? { diagnosis: v.diagnosis } : {}),
+                          ...(v.plan ? { plan: v.plan } : {}),
+                          ...(v.healedReasons ? { healedReasons: v.healedReasons } : {}),
                           cssOverrides: v.cssOverrides,
                           tailwindClasses: v.tailwindClasses,
                           ...(v.childPatches ? { childPatches: v.childPatches } : {}),

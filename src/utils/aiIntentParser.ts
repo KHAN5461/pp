@@ -21,6 +21,9 @@ export interface StyleVariantCandidate {
   id: string;
   label: string;
   summary: string;
+  diagnosis?: string;
+  plan?: string;
+  healedReasons?: string[];
   cssOverrides: Record<string, string>;
   tailwindClasses: string[];
   childPatches?: StyleVariantChildPatch[];

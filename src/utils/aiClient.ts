@@ -1,5 +1,6 @@
 import type { ExtensionMessage, FiberNodeInfo } from '../types/editor';
 import type { ChildSlotSummary } from './aiDesignContext';
+import { autoHealCssOverrides } from './aiAutoHeal';
 import {
   buildCopyRewrites,
   buildLocalStyleVariants,
@@ -20,6 +21,9 @@ export interface GeneratedStyleVariant {
   id: string;
   label: string;
   summary: string;
+  diagnosis?: string;
+  plan?: string;
+  healedReasons?: string[];
   cssOverrides: Record<string, string>;
   tailwindClasses: string[];
   childPatches?: StyleVariantChildPatch[];
@@ -129,10 +133,15 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
   for (let i = 0; i < rawList.length && normalized.length < 3; i++) {
     const item = rawList[i] as Record<string, unknown> | null;
     if (!item || typeof item !== 'object') continue;
-    const cssOverrides = sanitizeCssOverrides(item.cssOverrides ?? item.styles);
-    if (Object.keys(cssOverrides).length === 0) continue;
+    const rawCss = sanitizeCssOverrides(item.cssOverrides ?? item.styles);
+    if (Object.keys(rawCss).length === 0) continue;
+    const healedRoot = autoHealCssOverrides(rawCss);
+    const cssOverrides = healedRoot.cssOverrides;
+    const healedReasons = new Set<string>(healedRoot.healedReasons);
     const labelRaw = typeof item.label === 'string' ? item.label.trim() : '';
     const summaryRaw = typeof item.summary === 'string' ? item.summary.trim() : '';
+    const diagnosisRaw = typeof item.diagnosis === 'string' ? item.diagnosis.trim().slice(0, 100) : '';
+    const planRaw = typeof item.plan === 'string' ? item.plan.trim().slice(0, 100) : '';
     const idRaw = typeof item.id === 'string' ? item.id.trim() : '';
     let childPatches: StyleVariantChildPatch[] | undefined;
     if (Array.isArray(item.childPatches)) {
@@ -142,16 +151,18 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
         if (!cp || typeof cp !== 'object') continue;
         const slot = typeof cp.slot === 'string' ? cp.slot.trim().slice(0, 32) : '';
         if (!slot) continue;
-        const cpCss = sanitizeCssOverrides(cp.cssOverrides ?? cp.styles);
+        const cpRawCss = sanitizeCssOverrides(cp.cssOverrides ?? cp.styles);
+        const cpHealed = autoHealCssOverrides(cpRawCss);
+        for (const r of cpHealed.healedReasons) healedReasons.add(r);
         const textOverride =
           typeof cp.textOverride === 'string' && cp.textOverride.trim()
             ? cp.textOverride.trim().slice(0, 220)
             : undefined;
-        if (Object.keys(cpCss).length === 0 && !textOverride) continue;
+        if (Object.keys(cpHealed.cssOverrides).length === 0 && !textOverride) continue;
         sanitizedPatches.push({
           slot,
           ...(typeof cp.vreId === 'string' && cp.vreId.trim() ? { vreId: cp.vreId.trim() } : {}),
-          cssOverrides: cpCss,
+          cssOverrides: cpHealed.cssOverrides,
           ...(textOverride ? { textOverride } : {}),
           tailwindClasses: sanitizeTailwindList(cp.tailwindClasses),
         });
@@ -162,6 +173,9 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
       id: idRaw || `variant-${i + 1}`,
       label: (labelRaw || ['Refined', 'Editorial', 'Bold'][i] || `Variant ${i + 1}`).slice(0, 28),
       summary: (summaryRaw || Object.keys(cssOverrides).slice(0, 3).join(', ')).slice(0, 90),
+      ...(diagnosisRaw ? { diagnosis: diagnosisRaw } : {}),
+      ...(planRaw ? { plan: planRaw } : {}),
+      ...(healedReasons.size > 0 ? { healedReasons: Array.from(healedReasons) } : {}),
       cssOverrides,
       tailwindClasses: sanitizeTailwindList(item.tailwindClasses),
       ...(childPatches ? { childPatches } : {}),
@@ -252,8 +266,8 @@ function buildSystemPrompt(
             'You are a principal UI design engineer crafting 3 cohesive live style variants with prompt-tailored direction names (not generic labels).',
             'Respond ONLY with strict JSON:',
             hasChildSlots
-              ? '{"variants":[{"id":"v1","label":"Direction Name","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"24px"},"tailwindClasses":["p-6"],"childPatches":[{"slot":"heading","vreId":"...","cssOverrides":{"fontSize":"28px"},"tailwindClasses":["text-[28px]"]}]}]}'
-              : '{"variants":[{"id":"v1","label":"Direction Name","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
+              ? '{"variants":[{"id":"v1","label":"Direction Name","diagnosis":"<=12 words on what looks weak","plan":"<=12 words on hierarchy/spacing fix","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"24px"},"tailwindClasses":["p-6"],"childPatches":[{"slot":"heading","vreId":"...","cssOverrides":{"fontSize":"28px"},"tailwindClasses":["text-[28px]"]}]}]}'
+              : '{"variants":[{"id":"v1","label":"Direction Name","diagnosis":"<=12 words on what looks weak","plan":"<=12 words on hierarchy/spacing fix","summary":"<=10 words on hierarchy & WCAG AA contrast","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
             'Rules:',
             '- camelCase CSS keys only. Never include url(), @import, javascript:, or expression().',
             '- Enforce WCAG AA contrast (>= 4.5:1) and clear typographic hierarchy.',
@@ -460,14 +474,20 @@ export async function requestRemoteVariants(
 }
 
 function toGeneratedVariants(items: StyleVariantCandidate[]): GeneratedStyleVariant[] {
-  return items.map((v) => ({
-    id: v.id,
-    label: v.label,
-    summary: v.summary,
-    cssOverrides: v.cssOverrides,
-    tailwindClasses: v.tailwindClasses,
-    ...(v.childPatches ? { childPatches: v.childPatches } : {}),
-  }));
+  return items.map((v) => {
+    const healed = autoHealCssOverrides(v.cssOverrides);
+    return {
+      id: v.id,
+      label: v.label,
+      summary: v.summary,
+      ...(v.diagnosis ? { diagnosis: v.diagnosis } : {}),
+      ...(v.plan ? { plan: v.plan } : {}),
+      ...(healed.healedReasons.length > 0 ? { healedReasons: healed.healedReasons } : {}),
+      cssOverrides: healed.cssOverrides,
+      tailwindClasses: v.tailwindClasses,
+      ...(v.childPatches ? { childPatches: v.childPatches } : {}),
+    };
+  });
 }
 
 export async function generateLiveStyleVariants(params: {

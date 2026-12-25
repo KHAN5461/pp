@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
+import { recordTasteSignal } from '../../utils/tasteMemory';
 import {
   AtSign,
   Check,
@@ -613,7 +614,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                               setAppliedVariantId(variant.id);
                               onApplyStyleVariant?.(variant);
                             }}
-                            title={variant.summary}
+                            title={
+                              variant.healedReasons && variant.healedReasons.length > 0
+                                ? `${variant.summary} · Auto-fixed: ${variant.healedReasons.join(', ')}`
+                                : variant.summary
+                            }
                             className={`morph-press flex h-9 flex-col items-center justify-center rounded-[14px] px-2 text-[11px] font-semibold ${
                               isApplied
                                 ? 'morph-pill-active'
@@ -691,9 +696,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                             <button
                               type="button"
                               aria-label="Dismiss fix"
-                              onClick={() =>
-                                setDismissedFixIds((prev) => new Set(prev).add(item.id))
-                              }
+                              onClick={() => {
+                                setDismissedFixIds((prev) => new Set(prev).add(item.id));
+                                if (typeof window !== 'undefined') {
+                                  void recordTasteSignal(window.location.hostname, {
+                                    kind: 'dismiss-rule',
+                                    ruleId: item.id,
+                                  });
+                                }
+                              }}
                               className="morph-press absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc-highest hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
                             >
                               <X className="h-3.5 w-3.5" strokeWidth={1.75} />

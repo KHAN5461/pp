@@ -13,6 +13,33 @@ describe('aiDesignContext', () => {
     expect(ctx.designContext).toContain('12px');
     expect(ctx.designContext).toContain('Spacing Scale: 4px, 8px, 12px, 16px, 24px, 32px');
     expect(ctx.childSlots).toEqual([]);
+    expect(ctx.repoClasses).toEqual([]);
+  });
+
+  it('normalizes diagnosis and plan fields alongside healed multi-node patches', () => {
+    const raw = JSON.stringify({
+      variants: [
+        {
+          id: 'crisp-contrast',
+          label: 'Crisp Contrast',
+          diagnosis: 'Padding feels tight and text contrast is too low',
+          plan: 'Snap padding to 24px and boost text contrast',
+          summary: 'Airy padding with WCAG AA foreground',
+          cssOverrides: {
+            padding: '23px',
+            backgroundColor: '#0f172a',
+            color: '#334155',
+          },
+          tailwindClasses: ['p-6'],
+        },
+      ],
+    });
+    const out = normalizeVariantResponse(raw);
+    expect(out[0].diagnosis).toContain('Padding feels tight');
+    expect(out[0].plan).toContain('Snap padding to 24px');
+    expect(out[0].cssOverrides.padding).toBe('24px');
+    expect(out[0].healedReasons).toContain('4px-grid');
+    expect(out[0].healedReasons).toContain('contrast');
   });
 });
 
