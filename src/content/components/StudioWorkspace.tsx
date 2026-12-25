@@ -57,6 +57,7 @@ import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
 import { FirstLaunchHint } from './FirstLaunchHint';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
+import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
 import {
   DEFAULT_AI_MODELS,
   buildMcpEndpoints,
@@ -1815,6 +1816,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
       {/* Zone 2: Right Contextual Drawer — Inspector slot (mutually exclusive with System) */}
       {!minimized && rightDrawer === 'inspector' && (
+        <SurfaceErrorBoundary
+          name="Inspector Drawer"
+          onReset={() => onChangeRightDrawer?.('none')}
+        >
         <InspectorDock
           studioMode={studioMode}
           onChangeStudioMode={setStudioMode}
@@ -1930,9 +1935,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onSelectEdit={handleSelectVreId}
         />
+        </SurfaceErrorBoundary>
       )}
 
       {!minimized && showLayers && (
+        <SurfaceErrorBoundary
+          name="Layers Drawer"
+          onReset={() => onChangeLeftDrawer?.('none')}
+        >
         <LayersDrawer
           selectedNode={selectedNode}
           edits={edits}
@@ -1945,6 +1955,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onShowAll={handleShowAll}
           onClose={() => onChangeLeftDrawer?.('none')}
         />
+        </SurfaceErrorBoundary>
       )}
 
       {!minimized && (
@@ -1957,6 +1968,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           />
 
           {/* Zone 4: Quiet Left AI Companion (Stitch x Floto @mention Design Partner) */}
+          <SurfaceErrorBoundary
+            name="AI Companion"
+            onReset={() => onChangeLeftDrawer?.('none')}
+          >
           <StitchCompanion
             open={partnerOpen}
             onOpen={() => onChangeLeftDrawer?.('companion')}
@@ -2412,6 +2427,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onOpenExport={() => setShowExport(true)}
             onClearSelection={() => setSelectedNode(null)}
           />
+          </SurfaceErrorBoundary>
 
           {/* 1-time 10s discoverability hint strip */}
           <FirstLaunchHint />
@@ -2437,6 +2453,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onToggleEmulationMode={onToggleEmulationMode}
             onToggleSystem={onSwitchToLens}
             onOpenExport={() => setShowExport(true)}
+            onCloseStudio={onCloseWorkspace}
           />
         </>
       )}
@@ -2585,6 +2602,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {showExport && (
+        <SurfaceErrorBoundary
+          name="Export Modal"
+          onReset={() => {
+            setShowExport(false);
+            setExportInitialMode('prompt');
+          }}
+        >
         <React.Suspense fallback={null}>
         <ExportModal
           edits={edits}
@@ -2612,6 +2636,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
         />
         </React.Suspense>
+        </SurfaceErrorBoundary>
       )}
 
       {hmrPrompt && (

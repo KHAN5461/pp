@@ -12,6 +12,7 @@ import {
   Tablet,
   Type,
   Undo2,
+  X,
 } from 'lucide-react';
 import { cycleViewportMode } from '../../utils/shellState';
 
@@ -32,6 +33,7 @@ interface StitchToolRailProps {
   onToggleEmulationMode?: () => void;
   onToggleSystem?: () => void;
   onOpenExport: () => void;
+  onCloseStudio?: () => void;
 }
 
 /**
@@ -55,6 +57,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   onToggleEmulationMode,
   onToggleSystem,
   onOpenExport,
+  onCloseStudio,
 }) => {
   const isDark = theme === 'dark';
   const activeCircle = 'morph-pill-active';
@@ -254,6 +257,21 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
             </span>
           )}
         </button>
+
+        {onCloseStudio && (
+          <>
+            <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
+            <button
+              type="button"
+              onClick={onCloseStudio}
+              aria-label="Close Morph Studio"
+              title="Close Morph (Alt+M)"
+              className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${idleBtn}`}
+            >
+              <X className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

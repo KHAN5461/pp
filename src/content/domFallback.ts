@@ -270,20 +270,39 @@ export function postToBridge(msg: ContentToPageMessage): void {
   window.postMessage(msg, '*');
 }
 
+let contextInvalidatedDispatched = false;
+
+function notifyContextInvalidated(): void {
+  if (contextInvalidatedDispatched || typeof window === 'undefined') return;
+  contextInvalidatedDispatched = true;
+  window.dispatchEvent(new CustomEvent('morph:context-invalidated'));
+}
+
 export function safeSendMessage<T = unknown>(msg: ExtensionMessage, cb?: (res: T) => void): void {
   try {
-    if (!chrome.runtime?.id) return;
+    if (!chrome.runtime?.id) {
+      notifyContextInvalidated();
+      return;
+    }
     if (cb) {
       chrome.runtime.sendMessage(msg, (res) => {
-        if (chrome.runtime.lastError) return;
+        const lastErr = chrome.runtime?.lastError;
+        if (lastErr) {
+          if (/context invalidated/i.test(lastErr.message || '')) notifyContextInvalidated();
+          return;
+        }
         cb(res as T);
       });
     } else {
       chrome.runtime.sendMessage(msg, () => {
-        void chrome.runtime?.lastError;
+        const lastErr = chrome.runtime?.lastError;
+        if (lastErr && /context invalidated/i.test(lastErr.message || '')) {
+          notifyContextInvalidated();
+        }
       });
     }
-  } catch {
-    // Ignore extension reload context
+  } catch (err) {
+    const msgText = err instanceof Error ? err.message : String(err ?? '');
+    if (/context invalidated/i.test(msgText)) notifyContextInvalidated();
   }
 }

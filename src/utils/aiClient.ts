@@ -354,7 +354,7 @@ async function callByokText(
           generationConfig: { responseMimeType: 'application/json', temperature: 0.55 },
         }),
       });
-      if (!res.ok) return { ok: false, error: `Gemini HTTP ${res.status}` };
+      if (!res.ok) return { ok: false, error: formatAiHttpError('Gemini', res.status) };
       const data = (await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
@@ -385,7 +385,7 @@ async function callByokText(
           ],
         }),
       });
-      if (!res.ok) return { ok: false, error: `OpenAI HTTP ${res.status}` };
+      if (!res.ok) return { ok: false, error: formatAiHttpError('OpenAI', res.status) };
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
@@ -419,8 +419,7 @@ async function callByokText(
       }),
     });
     if (!res.ok) {
-      const hint = res.status === 401 ? ' (check API key)' : res.status === 403 ? ' (check host permission / key access)' : '';
-      return { ok: false, error: `Anthropic HTTP ${res.status}${hint}` };
+      return { ok: false, error: formatAiHttpError('Anthropic', res.status) };
     }
     const data = (await res.json()) as {
       content?: Array<{ type?: string; text?: string }>;
@@ -438,6 +437,20 @@ async function callByokText(
   } finally {
     clearTimeout(timer);
   }
+}
+
+function formatAiHttpError(provider: string, status: number): string {
+  const hint =
+    status === 401
+      ? ' (invalid API key)'
+      : status === 403
+        ? ' (check host permission or key access)'
+        : status === 429
+          ? ' (rate limit reached — try again shortly)'
+          : status >= 500
+            ? ' (provider temporarily unavailable)'
+            : '';
+  return `${provider} HTTP ${status}${hint}`;
 }
 
 /**

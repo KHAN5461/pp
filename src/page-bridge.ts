@@ -1545,6 +1545,7 @@ postToContent({ source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact });
 
 if (!(window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG]) {
   (window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG] = true;
+  (window as unknown as Record<string, unknown>).__MORPH_BRIDGE_VERSION__ = 1;
   bootstrapMorphPageBridge();
 } else {
   const hasReact =

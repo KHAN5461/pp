@@ -310,17 +310,29 @@ async function ensurePageBridge(tabId: number): Promise<void> {
   }
 }
 
+const inFlightInjections = new Map<number, Promise<void>>();
+
+async function injectContentScriptOnce(tabId: number): Promise<void> {
+  const existing = inFlightInjections.get(tabId);
+  if (existing) return existing;
+  const promise = chrome.scripting
+    .executeScript({ target: { tabId }, files: ['content.js'] })
+    .then(() => undefined)
+    .finally(() => {
+      inFlightInjections.delete(tabId);
+    });
+  inFlightInjections.set(tabId, promise);
+  return promise;
+}
+
 async function sendMessageWithRetry(tabId: number, msg: ExtensionMessage): Promise<{ ok: boolean; error?: string }> {
   try {
     await chrome.tabs.sendMessage(tabId, msg);
     return { ok: true };
   } catch {
-    // Tab may not have content.js injected yet; inject and retry with backoff
+    // Tab may not have content.js injected yet; deduplicate injection and retry with backoff
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: ['content.js'],
-      });
+      await injectContentScriptOnce(tabId);
     } catch (err) {
       return {
         ok: false,
@@ -356,7 +368,7 @@ async function sendTabState(tabId: number, active: boolean): Promise<{ ok: boole
 
 async function pingContentScript(
   tabId: number,
-  timeoutMs = 900
+  timeoutMs = 1500
 ): Promise<{ connected: boolean; editsCount?: number; error?: string }> {
   return new Promise((resolve) => {
     let settled = false;

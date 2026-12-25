@@ -543,6 +543,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   icon={FileDiff}
                   title="No edits recorded yet"
                   description="Adjust styles, copy, or layout on any element to preview live diffs and export patches."
+                  action={{ label: 'Back to Canvas', onClick: onClose, variant: 'tonal' }}
                 />
               ) : (
                 edits.map((ed) => (

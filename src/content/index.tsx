@@ -70,6 +70,7 @@ import {
 } from '../utils/scanTiming';
 import { VisualScanOverlay, type LensActionCardData } from './components/VisualScanOverlay';
 import { CommandPalette } from './components/CommandPalette';
+import { SurfaceErrorBoundary } from './components/ui/SurfaceErrorBoundary';
 import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
 import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile } from '../utils/antiSlop';
@@ -272,6 +273,20 @@ const EditorApp: React.FC = () => {
     window.addEventListener('contextmenu', onContextPoint, true);
     return () => window.removeEventListener('contextmenu', onContextPoint, true);
   }, []);
+
+  // Surface a single actionable reload toast when the extension is reloaded mid-tab
+  useEffect(() => {
+    const onInvalidated = () => {
+      showToast({
+        message: 'Morph updated — reload this tab to reconnect',
+        tone: 'warning',
+        actionLabel: 'Reload',
+        onAction: () => window.location.reload(),
+      });
+    };
+    window.addEventListener('morph:context-invalidated', onInvalidated);
+    return () => window.removeEventListener('morph:context-invalidated', onInvalidated);
+  }, [showToast]);
 
   const openLensActionCardForNode = useCallback(async (node: FiberNodeInfo) => {
     setGrabbedNode(node);
@@ -1849,6 +1864,13 @@ const EditorApp: React.FC = () => {
 
         {/* Zone 2: Right Contextual Drawer — System slot (mutually exclusive with Inspector & Bug Bot) */}
         {rightDrawer === 'system' && snapshot && !scanning && (
+          <SurfaceErrorBoundary
+            name="Morph System Drawer"
+            onReset={() => {
+              setHoverTarget(null);
+              setRightDrawer('none');
+            }}
+          >
           <React.Suspense fallback={null}>
             <VisualIntelligenceModal
               docked
@@ -1932,6 +1954,7 @@ const EditorApp: React.FC = () => {
               }}
             />
           </React.Suspense>
+          </SurfaceErrorBoundary>
         )}
       </div>
 
@@ -1978,11 +2001,36 @@ const EditorApp: React.FC = () => {
   );
 };
 
+const MORPH_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+// Synchronous top-level ping listener registered before React mounts so background.ts
+// gets an immediate pong on attempt #1 (< 50ms) during fresh injection.
+try {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
+      if (msg?.type === 'PING_CONTENT') {
+        sendResponse({ ok: true, pong: true, connected: true, bootId: MORPH_BOOT_ID });
+      }
+      return false;
+    });
+  }
+} catch {
+  // Ignore when running inside standalone web sandbox
+}
+
 function mountShadowEditor() {
-  if (document.getElementById(HOST_ID)) return;
+  const existing = document.getElementById(HOST_ID);
+  if (existing) {
+    if (existing.dataset.morphBootId === MORPH_BOOT_ID) return;
+    // Clean up stale zombie host left by a previous extension reload/injection
+    existing.remove();
+  }
 
   const host = document.createElement('div');
   host.id = HOST_ID;
+  host.dataset.morphRuntimeId =
+    (typeof chrome !== 'undefined' && chrome.runtime?.id) || 'local';
+  host.dataset.morphBootId = MORPH_BOOT_ID;
   host.style.position = 'fixed';
   host.style.inset = '0';
   host.style.zIndex = '2147483647';
