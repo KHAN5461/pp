@@ -91,6 +91,9 @@ describe('settingsStore', () => {
     const settings = await loadMorphSettings();
     expect(settings).toEqual(DEFAULT_MORPH_SETTINGS);
     expect(settings.mcpPort).toBe(4567);
+    expect(settings.mcpEnabled).toBe(false);
+    expect(settings.panelWindowMode).toBe('side');
+    expect(settings.hasSeenOnboarding).toBe(false);
     expect(settings.blockedHosts).toEqual([]);
   });
 
@@ -141,8 +144,27 @@ describe('settingsStore', () => {
     expect(listener.mock.calls[0][0].mcpPort).toBe(5555);
 
     unsub();
-    await saveMorphSettings({ bugBotAutoHmr: false });
+    await saveMorphSettings({ mcpEnabled: true });
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists panelWindowMode, floatingBounds, and hasSeenOnboarding', async () => {
+    const mem = createMemoryStorage();
+    (globalThis as unknown as { chrome: unknown }).chrome = mem.chrome;
+
+    const saved = await saveMorphSettings({
+      panelWindowMode: 'floating',
+      floatingBounds: { x: 40, y: 80, width: 320, height: 520 },
+      hasSeenOnboarding: true,
+    });
+    expect(saved.panelWindowMode).toBe('floating');
+    expect(saved.floatingBounds).toEqual({ x: 40, y: 80, width: 320, height: 520 });
+    expect(saved.hasSeenOnboarding).toBe(true);
+
+    const reloaded = await loadMorphSettings();
+    expect(reloaded.panelWindowMode).toBe('floating');
+    expect(reloaded.floatingBounds).toEqual({ x: 40, y: 80, width: 320, height: 520 });
+    expect(reloaded.hasSeenOnboarding).toBe(true);
   });
 
   it('migrates legacy chrome.storage and localStorage keys on first load', async () => {
@@ -154,7 +176,6 @@ describe('settingsStore', () => {
     localStorage.setItem('morph_ide_protocol', 'windsurf');
     localStorage.setItem('morph_repo_path', '/work/my-app');
     localStorage.setItem('morph_mcp_token', 'tok_123');
-    localStorage.setItem('morph_bug_bot_auto_hmr', 'false');
     localStorage.setItem('morph_ai_taste_profile', JSON.stringify({ preset: 'vercel-mono' }));
 
     const settings = await loadMorphSettings();
@@ -163,7 +184,6 @@ describe('settingsStore', () => {
     expect(settings.ideProtocol).toBe('windsurf');
     expect(settings.repoPath).toBe('/work/my-app');
     expect(settings.mcpToken).toBe('tok_123');
-    expect(settings.bugBotAutoHmr).toBe(false);
     expect(settings.tastePresetId).toBe('vercel-mono');
     expect(mem.data.has(MORPH_SETTINGS_KEY)).toBe(true);
   });

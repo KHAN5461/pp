@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SHELL_STATE,
-  appendScoreHistory,
-  computeBugBotBadgeState,
+  clampFloatingBounds,
   cycleViewportMode,
   dismissTopLayer,
   hasActiveBoxEffect,
@@ -69,17 +68,18 @@ describe('MorphShellState transitions', () => {
     expect(DEFAULT_SHELL_STATE.bottomDrawer).toBe('none');
   });
 
-  it('enforces mutual exclusion on right drawers and closes mini-toolbar for bugbot/system', () => {
+  it('enforces mutual exclusion on right drawers and closes mini-toolbar for inspector/system', () => {
     const withMini = selectCanvasElement(DEFAULT_SHELL_STATE);
     expect(withMini.miniToolbarOpen).toBe(true);
     expect(withMini.rightDrawer).toBe('none');
 
-    const withBugBot = openRightDrawer(withMini, 'bugbot');
-    expect(withBugBot.rightDrawer).toBe('bugbot');
-    expect(withBugBot.miniToolbarOpen).toBe(false);
+    const withInspector = openRightDrawer(withMini, 'inspector');
+    expect(withInspector.rightDrawer).toBe('inspector');
+    expect(withInspector.miniToolbarOpen).toBe(true);
 
-    const withSystem = openRightDrawer(withBugBot, 'system', { systemTab: 'audit', systemWideView: true });
+    const withSystem = openRightDrawer(withInspector, 'system', { systemTab: 'audit', systemWideView: true });
     expect(withSystem.rightDrawer).toBe('system');
+    expect(withSystem.miniToolbarOpen).toBe(false);
     expect(withSystem.systemTab).toBe('audit');
     expect(withSystem.systemWideView).toBe(true);
 
@@ -99,9 +99,9 @@ describe('MorphShellState transitions', () => {
     let state: import('../../types/editor').MorphShellState = {
       ...DEFAULT_SHELL_STATE,
       commandPaletteOpen: true,
-      bottomDrawer: 'timeline',
+      bottomDrawer: 'layers',
       companionOpen: true,
-      rightDrawer: 'bugbot',
+      rightDrawer: 'inspector',
       miniToolbarOpen: true,
     };
 
@@ -166,41 +166,34 @@ describe('Inspector progressive disclosure helpers', () => {
   });
 });
 
-describe('Standalone ActiveSurface routing & Bug Bot badge helpers', () => {
-  it('toggles standalone surfaces cleanly without coupling to Studio', () => {
-    expect(toggleSurface('none', 'bugbot')).toBe('bugbot');
-    expect(toggleSurface('bugbot', 'bugbot')).toBe('none');
-    expect(toggleSurface('bugbot', 'studio')).toBe('studio');
+describe('2-surface ActiveSurface routing & floating bounds clamping', () => {
+  it('toggles Studio and Lens surfaces cleanly', () => {
+    expect(toggleSurface('none', 'studio')).toBe('studio');
+    expect(toggleSurface('studio', 'studio')).toBe('none');
     expect(toggleSurface('studio', 'lens')).toBe('lens');
     expect(toggleSurface('lens', 'lens')).toBe('none');
-    expect(openSurface('bugbot')).toBe('bugbot');
+    expect(openSurface('lens')).toBe('lens');
   });
 
-  it('tracks rolling HMR score history capped at 6 entries and clamped 0-100', () => {
-    let history: number[] = [];
-    for (const s of [72, 76, 81, 84, 88, 91, 95]) {
-      history = appendScoreHistory(history, s, 6);
-    }
-    expect(history).toEqual([76, 81, 84, 88, 91, 95]);
-    expect(appendScoreHistory(history, 140, 6).at(-1)).toBe(100);
-    expect(appendScoreHistory(history, -5, 6).at(-1)).toBe(0);
-  });
+  it('clamps floating panel bounds safely inside viewport with minimum dimensions', () => {
+    const clamped = clampFloatingBounds(
+      { x: 2000, y: -50, width: 120, height: 100 },
+      1280,
+      720
+    );
+    expect(clamped.width).toBe(264);
+    expect(clamped.height).toBe(280);
+    expect(clamped.x).toBe(1280 - 264 - 12);
+    expect(clamped.y).toBe(12);
 
-  it('computes rose/amber/emerald toolbar badge states accurately', () => {
-    const critical = computeBugBotBadgeState({ openCount: 4, criticalCount: 2, score: 62 });
-    expect(critical.color).toBe('#E11D48');
-    expect(critical.text).toBe('4');
-
-    const warning = computeBugBotBadgeState({ openCount: 3, criticalCount: 0, score: 84 });
-    expect(warning.color).toBe('#D97706');
-    expect(warning.text).toBe('3');
-
-    const clear = computeBugBotBadgeState({ openCount: 0, criticalCount: 0, score: 100 });
-    expect(clear.color).toBe('#059669');
-    expect(clear.text).toBe('✓');
-
-    const capped = computeBugBotBadgeState({ openCount: 150, criticalCount: 1, score: 40 });
-    expect(capped.text).toBe('99+');
+    const oversized = clampFloatingBounds(
+      { x: 10, y: 10, width: 2000, height: 1500 },
+      800,
+      600
+    );
+    expect(oversized.width).toBe(800 - 24);
+    expect(oversized.height).toBe(600 - 24);
+    expect(oversized.x).toBe(12);
+    expect(oversized.y).toBe(12);
   });
 });
-

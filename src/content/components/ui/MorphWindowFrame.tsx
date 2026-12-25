@@ -1,0 +1,192 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { clampFloatingBounds, type WindowBounds } from '../../../utils/shellState';
+import type { MorphPanelWindowMode } from '../../../utils/settingsStore';
+
+interface MorphWindowFrameProps {
+  mode: MorphPanelWindowMode;
+  collapsed?: boolean;
+  sideClassName?: string;
+  sideStyle?: React.CSSProperties;
+  floatingClassName?: string;
+  floatingBounds?: WindowBounds;
+  defaultWidth?: number;
+  defaultHeight?: number;
+  ariaLabel?: string;
+  onSaveFloatingBounds?: (bounds: WindowBounds) => void;
+  onBoundsChange?: (bounds: WindowBounds) => void;
+  className?: string;
+  children: (ctx: {
+    dragHandleProps: {
+      onPointerDown: (e: React.PointerEvent) => void;
+      style?: React.CSSProperties;
+      className: string;
+    };
+    isFloating: boolean;
+  }) => React.ReactNode;
+}
+
+function computeDefaultFloatingBounds(defaultWidth: number, defaultHeight: number): WindowBounds {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const width = Math.min(defaultWidth, vw - 32);
+  const height = Math.min(defaultHeight, vh - 96);
+  return clampFloatingBounds(
+    {
+      x: vw - width - 16,
+      y: 64,
+      width,
+      height,
+    },
+    vw,
+    vh
+  );
+}
+
+/**
+ * Supports seamless Side Dock <-> Floating Window mode for Morph Inspector.
+ * In floating mode, users can drag from the header handle and resize from the bottom-right corner;
+ * bounds are clamped to the viewport and persisted on pointerup.
+ */
+export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
+  mode,
+  collapsed = false,
+  sideClassName = 'fixed top-16 right-4 bottom-4',
+  sideStyle,
+  floatingClassName = '',
+  floatingBounds,
+  defaultWidth = 288,
+  defaultHeight = 620,
+  ariaLabel,
+  onSaveFloatingBounds,
+  onBoundsChange,
+  className = '',
+  children,
+}) => {
+  const isFloating = mode === 'floating';
+  const [bounds, setBounds] = useState<WindowBounds>(() =>
+    floatingBounds
+      ? clampFloatingBounds(
+          floatingBounds,
+          typeof window !== 'undefined' ? window.innerWidth : 1280,
+          typeof window !== 'undefined' ? window.innerHeight : 800
+        )
+      : computeDefaultFloatingBounds(defaultWidth, defaultHeight)
+  );
+  const dragRef = useRef<{
+    kind: 'move' | 'resize';
+    startX: number;
+    startY: number;
+    origin: WindowBounds;
+  } | null>(null);
+  const latestBoundsRef = useRef<WindowBounds>(bounds);
+  latestBoundsRef.current = bounds;
+
+  useEffect(() => {
+    if (floatingBounds) {
+      setBounds(
+        clampFloatingBounds(floatingBounds, window.innerWidth, window.innerHeight)
+      );
+    }
+  }, [floatingBounds?.x, floatingBounds?.y, floatingBounds?.width, floatingBounds?.height]);
+
+  useEffect(() => {
+    if (!isFloating) return;
+    const onResize = () => {
+      setBounds((prev) => clampFloatingBounds(prev, window.innerWidth, window.innerHeight));
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, [isFloating]);
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const dx = e.clientX - drag.startX;
+      const dy = e.clientY - drag.startY;
+      const next =
+        drag.kind === 'move'
+          ? {
+              ...drag.origin,
+              x: drag.origin.x + dx,
+              y: drag.origin.y + dy,
+            }
+          : {
+              ...drag.origin,
+              width: drag.origin.width + dx,
+              height: drag.origin.height + dy,
+            };
+      setBounds(clampFloatingBounds(next, window.innerWidth, window.innerHeight));
+    };
+
+    const onPointerUp = () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      onSaveFloatingBounds?.(latestBoundsRef.current);
+      onBoundsChange?.(latestBoundsRef.current);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [onBoundsChange, onSaveFloatingBounds]);
+
+  const startDrag = (kind: 'move' | 'resize') => (e: React.PointerEvent) => {
+    if (!isFloating || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (kind === 'move' && target?.closest('button, input, select, textarea, a')) return;
+    e.preventDefault();
+    dragRef.current = {
+      kind,
+      startX: e.clientX,
+      startY: e.clientY,
+      origin: latestBoundsRef.current,
+    };
+  };
+
+  const floatingStyle: React.CSSProperties | undefined = isFloating
+    ? {
+        left: bounds.x,
+        top: bounds.y,
+        width: bounds.width,
+        height: collapsed ? 'auto' : bounds.height,
+        right: 'auto',
+        bottom: 'auto',
+      }
+    : sideStyle;
+
+  return (
+    <aside
+      data-morph-ignore="true"
+      aria-label={ariaLabel}
+      style={floatingStyle}
+      className={`${isFloating ? `fixed ${floatingClassName}` : sideClassName} ${className}`}
+    >
+      {children({
+        isFloating,
+        dragHandleProps: {
+          onPointerDown: startDrag('move'),
+          className: isFloating ? 'cursor-grab active:cursor-grabbing select-none' : '',
+        },
+      })}
+      {isFloating && !collapsed && (
+        <div
+          role="separator"
+          aria-label="Resize floating panel"
+          onPointerDown={startDrag('resize')}
+          title="Drag to resize"
+          className="absolute right-0.5 bottom-0.5 z-20 flex h-5 w-5 cursor-nwse-resize items-end justify-end p-1 text-ink-subtle/70 hover:text-ink"
+        >
+          <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
+            <path d="M7 1L1 7M7 4L4 7" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+          </svg>
+        </div>
+      )}
+    </aside>
+  );
+};

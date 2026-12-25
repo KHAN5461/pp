@@ -1,5 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Diamond, Target, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Code2,
+  Diamond,
+  Palette,
+  Send,
+  ShieldCheck,
+  SlidersHorizontal,
+  Target,
+  X,
+} from 'lucide-react';
 import type {
   FiberNodeInfo,
   FocusableOrderItem,
@@ -8,15 +18,23 @@ import type {
   VisualRegionBox,
 } from '../../types/editor';
 import { buildLayoutBadgeText } from '../../utils/domHelpers';
+import { normalizeMarqueeRect, type MarqueeRect } from '../../utils/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
-import { WaveReveal } from '../../components/motion/wave-reveal';
 
-const WAVE_COLORS_DARK = ['#6366f1', '#818cf8', '#22d3ee', '#a855f7', '#38bdf8'];
-const WAVE_COLORS_LIGHT = ['#4f46e5', '#6366f1', '#0ea5e9', '#8b5cf6', '#06b6d4'];
+export interface LensActionCardData {
+  vreId?: string;
+  label: string;
+  sourceLabel?: string | null;
+  rect: RectBox;
+  thumbnailUrl?: string | null;
+  reactTailwindSnippet?: string;
+}
 
 interface VisualScanOverlayProps {
   scanning: boolean;
   theme?: 'dark' | 'light';
+  /** Origin point (viewport px) for Google-Lens radial wave sweep. */
+  waveOrigin?: { x: number; y: number } | null;
   scanStageIndex?: number;
   scanProgress?: number;
   discoveredRegions: VisualRegionBox[];
@@ -27,6 +45,17 @@ interface VisualScanOverlayProps {
   onDismissHighlights?: () => void;
   onSkipScan?: () => void;
   pickMode: boolean;
+  /** Enables drag-to-box marquee selection during Google-Lens capture mode. */
+  marqueeEnabled?: boolean;
+  onMarqueeSelect?: (rect: MarqueeRect) => void;
+  /** Floating Google-Lens action card anchored beside a grabbed element/region. */
+  lensActionCard?: LensActionCardData | null;
+  onDismissActionCard?: () => void;
+  onLensCopyReact?: (data: LensActionCardData) => void;
+  onLensExtractTokens?: (data: LensActionCardData) => void;
+  onLensAuditSection?: (data: LensActionCardData) => void;
+  onLensTweakInStudio?: (data: LensActionCardData) => void;
+  onLensAskPrompt?: (prompt: string, data: LensActionCardData) => void;
   hoveredNode: FiberNodeInfo | null;
   onCancelPick: () => void;
   showAuditPins: boolean;
@@ -38,15 +67,43 @@ interface VisualScanOverlayProps {
   hoverTarget?: HoverHighlightTarget | null;
 }
 
+function computeActionCardPosition(rect: RectBox, vw: number, vh: number): React.CSSProperties {
+  const cardW = 304;
+  const cardH = 228;
+  const gap = 14;
+  let left = rect.right + gap;
+  if (left + cardW > vw - 12) {
+    left = rect.left - cardW - gap;
+  }
+  if (left < 12) {
+    left = Math.max(12, Math.min(vw - cardW - 12, rect.left));
+  }
+  let top = rect.top;
+  if (top + cardH > vh - 12) {
+    top = Math.max(56, vh - cardH - 12);
+  }
+  return { left: Math.round(left), top: Math.round(top), width: cardW };
+}
+
 export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   scanning,
   theme = 'dark',
+  waveOrigin = null,
   discoveredRegions,
   postScanHighlights = false,
   onGrabRegion,
   onOpenReport,
   onDismissHighlights,
   pickMode,
+  marqueeEnabled = false,
+  onMarqueeSelect,
+  lensActionCard = null,
+  onDismissActionCard,
+  onLensCopyReact,
+  onLensExtractTokens,
+  onLensAuditSection,
+  onLensTweakInStudio,
+  onLensAskPrompt,
   hoveredNode,
   onCancelPick,
   showAuditPins,
@@ -61,19 +118,15 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   const [liveFocusRects, setLiveFocusRects] = useState<Record<string, RectBox | null>>({});
   const [liveRegionRects, setLiveRegionRects] = useState<Record<string, RectBox | null>>({});
   const [liveHoverRect, setLiveHoverRect] = useState<RectBox | null>(null);
-  const [waveRevealed, setWaveRevealed] = useState(false);
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [askDraft, setAskDraft] = useState('');
+  const [copiedCard, setCopiedCard] = useState(false);
+  const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    if (!scanning) {
-      setWaveRevealed(false);
-      return;
-    }
-    setWaveRevealed(false);
-    const rafId = requestAnimationFrame(() => {
-      setWaveRevealed(true);
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [scanning]);
+    setAskDraft('');
+    setCopiedCard(false);
+  }, [lensActionCard?.vreId, lensActionCard?.rect.top, lensActionCard?.rect.left]);
 
   const refreshOverlayRects = useCallback(() => {
     if (showAuditPins && auditIssues.length > 0) {
@@ -218,6 +271,55 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
     };
   }, [hoverTarget?.vreId]);
 
+  // Drag-to-box marquee selection listener (Google-Lens style)
+  useEffect(() => {
+    if (!pickMode || !marqueeEnabled || !onMarqueeSelect) {
+      marqueeStartRef.current = null;
+      setMarquee(null);
+      return;
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      const path = e.composedPath();
+      if (path.some((n) => n instanceof HTMLElement && n.getAttribute('data-morph-ignore') === 'true')) {
+        return;
+      }
+      marqueeStartRef.current = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const start = marqueeStartRef.current;
+      if (!start) return;
+      const rect = normalizeMarqueeRect(start.x, start.y, e.clientX, e.clientY);
+      if (rect.width >= 10 || rect.height >= 10) {
+        setMarquee(rect);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const start = marqueeStartRef.current;
+      marqueeStartRef.current = null;
+      if (!start) return;
+      const rect = normalizeMarqueeRect(start.x, start.y, e.clientX, e.clientY);
+      setMarquee(null);
+      if (rect.width >= 18 && rect.height >= 18) {
+        e.preventDefault();
+        e.stopPropagation();
+        onMarqueeSelect(rect);
+      }
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+    };
+  }, [pickMode, marqueeEnabled, onMarqueeSelect]);
+
   const activeIssue = activeAuditIssueId
     ? auditIssues.find((a) => a.id === activeAuditIssueId) ?? null
     : null;
@@ -236,27 +338,34 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         .filter((x): x is FocusableOrderItem => x !== null)
     : [];
 
+  const originX = waveOrigin?.x ?? (typeof window !== 'undefined' ? Math.round(window.innerWidth / 2) : 640);
+  const originY = waveOrigin?.y ?? (typeof window !== 'undefined' ? Math.round(window.innerHeight / 2) : 360);
+  const isLight = theme === 'light';
+
   return (
     <div className="pointer-events-none fixed inset-0 z-[2147483641]">
-      {/* 1. EXACT @beui/wave-reveal SCAN (theme-matched colors, Esc skips) */}
+      {/* 1. Pure-CSS Google-Lens radial wave radiating from right-click origin */}
       {scanning && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 h-full w-full"
-        >
-          <WaveReveal
-            revealed={waveRevealed}
-            colors={theme === 'light' ? WAVE_COLORS_LIGHT : WAVE_COLORS_DARK}
-            className="h-full w-full"
-            revealedContent={<div className="h-full w-full bg-transparent" />}
-          >
-            <div className="h-full w-full bg-transparent" />
-          </WaveReveal>
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+          <div
+            className="morph-lens-wave fixed inset-0"
+            style={{
+              ['--lens-origin-x' as string]: `${originX}px`,
+              ['--lens-origin-y' as string]: `${originY}px`,
+              background: isLight
+                ? 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.28) 0%, rgba(14,165,233,0.14) 36%, rgba(99,102,241,0.06) 62%, transparent 78%)'
+                : 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(96,165,250,0.34) 0%, rgba(56,189,248,0.16) 36%, rgba(129,140,248,0.08) 62%, transparent 78%)',
+            }}
+          />
+          <div
+            className="morph-lens-ring fixed h-[360px] w-[360px] rounded-full border-2 border-sky-400/70 shadow-[0_0_48px_rgba(56,189,248,0.45)]"
+            style={{ left: `${originX}px`, top: `${originY}px` }}
+          />
         </div>
       )}
 
-      {/* 1b. POST-SCAN INTERACTIVE COMPONENT HIGHLIGHTS (live-tracked rects) */}
-      {!scanning && postScanHighlights && !pickMode && discoveredRegions.length > 0 && (
+      {/* 1b. Post-scan interactive component highlights */}
+      {!scanning && postScanHighlights && !pickMode && !lensActionCard && discoveredRegions.length > 0 && (
         <>
           {discoveredRegions.slice(0, 14).map((reg) => {
             const hasLive = Object.prototype.hasOwnProperty.call(liveRegionRects, reg.vreId);
@@ -326,27 +435,48 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         </>
       )}
 
-      {/* 2. TARGET LENS PICKER + SIBLING SPACING REDLINES */}
+      {/* 2. Minimal Google-Lens HUD + Marquee Drag Box */}
       {!scanning && pickMode && (
         <>
-          <div className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-xl border border-violet-500/45 bg-surface/95 px-3 py-1.5 text-[12px] text-ink backdrop-blur-md">
-            <Target className="h-3.5 w-3.5 shrink-0 text-violet-400" />
-            <span className="font-medium">Click to grab component</span>
-            <span className="hidden rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted sm:inline">
-              ↑ Parent
+          <div
+            data-morph-ignore="true"
+            className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full border border-sky-500/40 bg-surface/95 px-3.5 py-1.5 text-[11.5px] text-ink backdrop-blur-md"
+          >
+            <Target className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span className="font-medium">
+              Click a component or drag a box to scan with Morph Lens
             </span>
-            <button
-              type="button"
-              onClick={onCancelPick}
-              aria-label="Cancel component pick"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-surface-input px-2 py-0.5 text-[11px] font-medium text-ink-muted whitespace-nowrap transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              <X className="h-3 w-3" />
-              <span>Cancel</span>
-            </button>
           </div>
 
-          {guides.length > 0 && (
+          <button
+            type="button"
+            data-morph-ignore="true"
+            onClick={onCancelPick}
+            aria-label="Close Morph Lens"
+            title="Close (Esc)"
+            className="pointer-events-auto morph-surface fixed right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-surface-border bg-surface/95 text-ink-muted transition-colors hover:text-ink"
+          >
+            <X className="h-4 w-4" />
+          </button>
+
+          {marquee && (
+            <div
+              aria-hidden="true"
+              style={{
+                left: marquee.x,
+                top: marquee.y,
+                width: marquee.width,
+                height: marquee.height,
+              }}
+              className="fixed rounded-lg border-2 border-sky-400 bg-sky-400/12 shadow-[0_0_0_1px_rgba(255,255,255,0.28)_inset]"
+            >
+              <span className="absolute -bottom-5 right-0 rounded bg-sky-600 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold text-white tabular-nums">
+                {Math.round(marquee.width)}×{Math.round(marquee.height)}
+              </span>
+            </div>
+          )}
+
+          {guides.length > 0 && !marquee && (
             <svg className="fixed inset-0 h-full w-full pointer-events-none" aria-hidden="true">
               {guides.map((g, i) => {
                 const mx = (g.x1 + g.x2) / 2;
@@ -362,14 +492,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                       strokeWidth="1.25"
                       strokeDasharray="3 3"
                     />
-                    <rect
-                      x={mx - 18}
-                      y={my - 9}
-                      width="36"
-                      height="18"
-                      rx="4"
-                      fill="#be123c"
-                    />
+                    <rect x={mx - 18} y={my - 9} width="36" height="18" rx="4" fill="#be123c" />
                     <text
                       x={mx}
                       y={my + 3.5}
@@ -387,7 +510,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             </svg>
           )}
 
-          {hoveredNode && (
+          {hoveredNode && !marquee && (
             <div
               className={`fixed rounded-md transition-all duration-75 ${
                 hoveredLayoutBadge
@@ -423,7 +546,133 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         </>
       )}
 
-      {/* 3. AUDIT ISSUE NUMBERED PINS & ACTIVE LOCATE FRAME */}
+      {/* 2b. Floating Google-Lens Action Card beside grabbed element/region */}
+      {!scanning && lensActionCard && (
+        <>
+          <div
+            aria-hidden="true"
+            style={{
+              top: lensActionCard.rect.top,
+              left: lensActionCard.rect.left,
+              width: lensActionCard.rect.width,
+              height: lensActionCard.rect.height,
+            }}
+            className="fixed rounded-lg border-2 border-sky-400 bg-sky-400/[0.06] shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]"
+          />
+          <div
+            data-morph-ignore="true"
+            style={computeActionCardPosition(
+              lensActionCard.rect,
+              typeof window !== 'undefined' ? window.innerWidth : 1280,
+              typeof window !== 'undefined' ? window.innerHeight : 800
+            )}
+            className="pointer-events-auto morph-surface morph-enter fixed z-[2147483646] flex flex-col gap-2.5 rounded-2xl border border-surface-border bg-surface/96 p-3 text-ink backdrop-blur-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate font-mono text-[11.5px] font-semibold text-ink">
+                  &lt;{lensActionCard.label} /&gt;
+                </div>
+                {lensActionCard.sourceLabel && (
+                  <div className="truncate font-mono text-[9.5px] text-ink-subtle">
+                    {lensActionCard.sourceLabel}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onDismissActionCard}
+                aria-label="Dismiss Lens card"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-hover hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {lensActionCard.thumbnailUrl && (
+              <div className="overflow-hidden rounded-lg border border-surface-border bg-black/20">
+                <img
+                  src={lensActionCard.thumbnailUrl}
+                  alt={`Snapshot of ${lensActionCard.label}`}
+                  className="max-h-24 w-full object-contain"
+                />
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = askDraft.trim();
+                if (!q || !onLensAskPrompt) return;
+                onLensAskPrompt(q, lensActionCard);
+                setAskDraft('');
+              }}
+              className="flex items-center gap-1 rounded-xl border border-surface-border bg-surface-input px-2 py-1"
+            >
+              <input
+                type="text"
+                value={askDraft}
+                onChange={(e) => setAskDraft(e.target.value)}
+                placeholder="Ask Morph about this…"
+                className="min-w-0 flex-1 bg-transparent text-[11px] text-ink outline-none placeholder:text-ink-subtle"
+              />
+              <button
+                type="submit"
+                disabled={!askDraft.trim()}
+                aria-label="Submit Lens prompt"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-primary text-white disabled:opacity-35"
+              >
+                <Send className="h-3 w-3" />
+              </button>
+            </form>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onLensCopyReact?.(lensActionCard);
+                  setCopiedCard(true);
+                  window.setTimeout(() => setCopiedCard(false), 1400);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover"
+              >
+                {copiedCard ? (
+                  <Check className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <Code2 className="h-3 w-3 text-sky-400" />
+                )}
+                <span className="truncate">{copiedCard ? 'Copied!' : 'Copy React + TW'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onLensExtractTokens?.(lensActionCard)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover"
+              >
+                <Palette className="h-3 w-3 text-indigo-400" />
+                <span className="truncate">Extract Tokens</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onLensAuditSection?.(lensActionCard)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink transition-colors hover:bg-surface-hover"
+              >
+                <ShieldCheck className="h-3 w-3 text-amber-400" />
+                <span className="truncate">Audit Section</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onLensTweakInStudio?.(lensActionCard)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-2 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-primary-hover"
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span className="truncate">Tweak in Studio</span>
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* 3. Audit issue numbered pins & active locate frame */}
       {!scanning && showAuditPins && (
         <>
           {activeRect && (
@@ -471,7 +720,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         </>
       )}
 
-      {/* 4. KEYBOARD FOCUS / TAB-ORDER OVERLAY */}
+      {/* 4. Keyboard focus / tab-order overlay */}
       {!scanning && showTabOrder && resolvedFocusNodes.length > 0 && (
         <>
           <svg className="fixed inset-0 h-full w-full pointer-events-none" aria-hidden="true">
@@ -509,8 +758,8 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         </>
       )}
 
-      {/* 5. LIST HOVER HIGHLIGHT (subtle dashed outline + compact floating tag) */}
-      {!scanning && !pickMode && hoverTarget && liveHoverRect && (
+      {/* 5. List hover highlight */}
+      {!scanning && !pickMode && !lensActionCard && hoverTarget && liveHoverRect && (
         <div
           aria-hidden="true"
           data-morph-hover-highlight={hoverTarget.vreId}

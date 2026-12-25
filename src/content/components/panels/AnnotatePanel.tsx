@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
-import { AlertCircle, Check, Copy, Eraser, MessageSquarePlus, PenTool, Send } from 'lucide-react';
+import { AlertCircle, Check, Copy, MessageSquarePlus, Send } from 'lucide-react';
 import { MorphEmptyState } from '../ui/MorphEmptyState';
 import type { CommentCategory, EditSession, FiberNodeInfo, RuntimeErrorEntry } from '../../../types/editor';
 
 interface AnnotatePanelProps {
   selectedNode: FiberNodeInfo | null;
   edits: EditSession[];
-  sketchMode: boolean;
   runtimeErrors: RuntimeErrorEntry[];
-  onToggleSketchMode: () => void;
-  onClearSketches: () => void;
   onAddComment: (text: string, category: CommentCategory) => void;
   onRemoveComment: (vreId: string, commentId: string) => void;
   onSelectEdit: (vreId: string) => void;
@@ -21,10 +18,7 @@ const CATEGORIES: CommentCategory[] = ['Layout', 'Polish', 'Bug', 'Copy'];
 export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
   selectedNode,
   edits,
-  sketchMode,
   runtimeErrors,
-  onToggleSketchMode,
-  onClearSketches,
   onAddComment,
   onRemoveComment,
   onSelectEdit,
@@ -43,11 +37,11 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
 
   return (
     <div className="divide-y divide-surface-border">
-      {/* Sketch & Bundle Controls */}
+      {/* Review Bundle Controls */}
       <div className="space-y-2 p-3">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold text-ink">
-            Annotate &amp; Sketch
+            Annotate &amp; Pins
           </span>
           {runtimeErrors.length > 0 && (
             <span className="flex items-center gap-1 rounded bg-figma-red/15 px-1.5 py-0.5 text-[9px] font-semibold text-figma-red tabular-nums">
@@ -56,40 +50,19 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onToggleSketchMode}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 text-[10px] font-semibold transition ${
-              sketchMode ? 'bg-amber-500 text-white' : 'bg-surface-input text-ink-muted hover:text-ink'
-            }`}
-          >
-            <PenTool className="h-3 w-3" />
-            <span>{sketchMode ? 'Drawing (D)' : 'Sketch (D)'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClearSketches}
-            aria-label="Clear sketches on selected element"
-            title="Clear sketches on selected element"
-            className="rounded-md bg-surface-input p-1.5 text-ink-muted hover:text-ink"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onCopyMarkdownBundle();
-              setCopiedMd(true);
-              window.setTimeout(() => setCopiedMd(false), 1500);
-            }}
-            title="Copy Markdown PR / Linear Issue Bundle"
-            className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink-muted hover:text-ink"
-          >
-            {copiedMd ? <Check className="h-3 w-3 text-figma-green" /> : <Copy className="h-3 w-3" />}
-            <span>PR Bundle</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onCopyMarkdownBundle();
+            setCopiedMd(true);
+            window.setTimeout(() => setCopiedMd(false), 1500);
+          }}
+          title="Copy Markdown PR / Linear Issue Bundle"
+          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink-muted hover:text-ink"
+        >
+          {copiedMd ? <Check className="h-3 w-3 text-figma-green" /> : <Copy className="h-3 w-3" />}
+          <span>{copiedMd ? 'Copied PR Bundle' : 'Copy PR Bundle'}</span>
+        </button>
       </div>
 
       {/* Add Comment to Selected Element */}

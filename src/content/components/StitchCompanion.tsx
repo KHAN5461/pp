@@ -15,10 +15,9 @@ interface StitchCompanionProps {
   onClose: () => void;
   selectedNode: FiberNodeInfo | null;
   activeEditCount: number;
-  openBugCount?: number;
   theme: 'dark' | 'light';
   onSubmitIntent: (prompt: string) => void;
-  onQuickAction: (kind: 'bugbot' | 'audit' | 'layout' | 'design-md') => void;
+  onQuickAction: (kind: 'audit' | 'layout' | 'design-md') => void;
   onOpenExport: () => void;
   onClearSelection?: () => void;
 }
@@ -29,7 +28,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onClose,
   selectedNode,
   activeEditCount,
-  openBugCount = 0,
   theme,
   onSubmitIntent,
   onQuickAction,
@@ -50,29 +48,19 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const dotClass = isDark ? 'bg-zinc-900' : 'bg-white';
 
   const starterChips = useMemo(() => {
-    const chips: Array<{ id: 'bugbot' | 'audit' | 'layout' | 'design-md'; label: string }> = [];
-    if (openBugCount > 0) {
-      chips.push({
-        id: 'bugbot',
-        label: `Fix ${openBugCount} open Bug Bot issue${openBugCount === 1 ? '' : 's'}`,
-      });
-    }
+    const chips: Array<{ id: 'audit' | 'layout' | 'design-md'; label: string }> = [];
     if (selectedNode) {
       chips.push({
         id: 'layout',
         label: `Tighten <${selectedNode.componentName} /> spacing & layout`,
       });
-    } else if (chips.length < 3) {
+    } else {
       chips.push({ id: 'layout', label: 'Tighten spacing & align layout' });
     }
-    if (chips.length < 3) {
-      chips.push({ id: 'audit', label: 'Audit page contrast & hierarchy' });
-    }
-    if (chips.length < 3) {
-      chips.push({ id: 'design-md', label: 'Extract design.md & tokens' });
-    }
+    chips.push({ id: 'audit', label: 'Audit page contrast & hierarchy' });
+    chips.push({ id: 'design-md', label: 'Extract design.md & tokens' });
     return chips.slice(0, 3);
-  }, [openBugCount, selectedNode]);
+  }, [selectedNode]);
 
   const submit = () => {
     const text = draft.trim();

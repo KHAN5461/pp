@@ -1,13 +1,24 @@
 import type { IdeProtocol } from './ideLinks';
 
 export type MorphThemePreference = 'system' | 'dark' | 'light';
-export type MorphDefaultDrawer = 'none' | 'bugbot' | 'system';
+export type MorphDefaultDrawer = 'none' | 'system';
+export type MorphPanelWindowMode = 'side' | 'floating';
+
+export interface FloatingBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export interface MorphSettings {
   theme: MorphThemePreference;
   autoAttach: boolean;
   defaultOpenDrawer: MorphDefaultDrawer;
-  bugBotAutoHmr: boolean;
+  panelWindowMode: MorphPanelWindowMode;
+  floatingBounds?: FloatingBounds;
+  hasSeenOnboarding: boolean;
+  mcpEnabled: boolean;
   tastePresetId: string;
   customTasteRules: string;
   ideProtocol: IdeProtocol;
@@ -24,7 +35,9 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   theme: 'dark',
   autoAttach: true,
   defaultOpenDrawer: 'none',
-  bugBotAutoHmr: true,
+  panelWindowMode: 'side',
+  hasSeenOnboarding: false,
+  mcpEnabled: false,
   tastePresetId: 'linear-craft',
   customTasteRules: '',
   ideProtocol: 'cursor',
@@ -35,13 +48,13 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
 };
 
 const VALID_THEMES = new Set<MorphThemePreference>(['system', 'dark', 'light']);
-const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'bugbot', 'system']);
+const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'system']);
+const VALID_WINDOW_MODES = new Set<MorphPanelWindowMode>(['side', 'floating']);
 const VALID_IDES = new Set<IdeProtocol>(['vscode', 'cursor', 'windsurf', 'zed']);
 
 const LEGACY_STORAGE_KEYS = {
   theme: 'morph_studio_theme',
   autoAttach: 'morph_auto_attach',
-  bugBotAutoHmr: 'morph_bug_bot_auto_hmr',
   ideProtocol: 'morph_ide_protocol',
   repoPath: 'morph_repo_path',
   mcpToken: 'morph_mcp_token',
@@ -140,6 +153,29 @@ export function toggleBlockedHost(
   });
 }
 
+function normalizeFloatingBounds(raw: unknown): FloatingBounds | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const b = raw as Partial<FloatingBounds>;
+  if (
+    typeof b.x !== 'number' ||
+    typeof b.y !== 'number' ||
+    typeof b.width !== 'number' ||
+    typeof b.height !== 'number' ||
+    !Number.isFinite(b.x) ||
+    !Number.isFinite(b.y) ||
+    !Number.isFinite(b.width) ||
+    !Number.isFinite(b.height)
+  ) {
+    return undefined;
+  }
+  return {
+    x: Math.round(b.x),
+    y: Math.round(b.y),
+    width: Math.max(240, Math.round(b.width)),
+    height: Math.max(240, Math.round(b.height)),
+  };
+}
+
 export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const src = raw && typeof raw === 'object' ? (raw as Partial<MorphSettings>) : {};
   const theme = VALID_THEMES.has(src.theme as MorphThemePreference)
@@ -148,6 +184,10 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const defaultOpenDrawer = VALID_DRAWERS.has(src.defaultOpenDrawer as MorphDefaultDrawer)
     ? (src.defaultOpenDrawer as MorphDefaultDrawer)
     : DEFAULT_MORPH_SETTINGS.defaultOpenDrawer;
+  const panelWindowMode = VALID_WINDOW_MODES.has(src.panelWindowMode as MorphPanelWindowMode)
+    ? (src.panelWindowMode as MorphPanelWindowMode)
+    : DEFAULT_MORPH_SETTINGS.panelWindowMode;
+  const floatingBounds = normalizeFloatingBounds(src.floatingBounds);
   const ideProtocol = VALID_IDES.has(src.ideProtocol as IdeProtocol)
     ? (src.ideProtocol as IdeProtocol)
     : DEFAULT_MORPH_SETTINGS.ideProtocol;
@@ -156,8 +196,14 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     theme,
     autoAttach: typeof src.autoAttach === 'boolean' ? src.autoAttach : DEFAULT_MORPH_SETTINGS.autoAttach,
     defaultOpenDrawer,
-    bugBotAutoHmr:
-      typeof src.bugBotAutoHmr === 'boolean' ? src.bugBotAutoHmr : DEFAULT_MORPH_SETTINGS.bugBotAutoHmr,
+    panelWindowMode,
+    ...(floatingBounds ? { floatingBounds } : {}),
+    hasSeenOnboarding:
+      typeof src.hasSeenOnboarding === 'boolean'
+        ? src.hasSeenOnboarding
+        : DEFAULT_MORPH_SETTINGS.hasSeenOnboarding,
+    mcpEnabled:
+      typeof src.mcpEnabled === 'boolean' ? src.mcpEnabled : DEFAULT_MORPH_SETTINGS.mcpEnabled,
     tastePresetId:
       typeof src.tastePresetId === 'string' && src.tastePresetId.trim().length > 0
         ? src.tastePresetId.trim()
@@ -252,10 +298,6 @@ function readLegacyFromLocalStorage(): Partial<MorphSettings> {
     const legacyAutoAttach = localStorage.getItem(LEGACY_STORAGE_KEYS.autoAttach);
     if (legacyAutoAttach === 'true' || legacyAutoAttach === 'false') {
       patch.autoAttach = legacyAutoAttach === 'true';
-    }
-    const legacyAutoHmr = localStorage.getItem(LEGACY_STORAGE_KEYS.bugBotAutoHmr);
-    if (legacyAutoHmr === 'true' || legacyAutoHmr === 'false') {
-      patch.bugBotAutoHmr = legacyAutoHmr === 'true';
     }
     const legacyIde = localStorage.getItem(LEGACY_STORAGE_KEYS.ideProtocol);
     if (legacyIde && VALID_IDES.has(legacyIde as IdeProtocol)) {

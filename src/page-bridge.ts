@@ -5,12 +5,10 @@ import type {
   DesignToken,
   FiberNodeInfo,
   HierarchyNode,
-  KeyframeStop,
   OverflowCulprit,
   PageSkeleton,
   PageSkeletonNode,
   PageToContentMessage,
-  PointerEffect,
   RuntimeErrorEntry,
   SiblingGuide,
   SourceLocation,
@@ -64,24 +62,9 @@ let inlineEditingEl: HTMLElement | null = null;
 const elementToVreId = new WeakMap<HTMLElement, string>();
 const vreIdToElement = new Map<string, HTMLElement>();
 const originalTextMap = new Map<string, string>();
-const scrubAnimationMap = new Map<string, { anim: Animation; sig: string }>();
-const pointerEffectControllers = new Map<string, AbortController>();
 const recentErrors: RuntimeErrorEntry[] = [];
 let renderFlashObserver: MutationObserver | null = null;
 let renderFlashEnabled = false;
-let hmrObserver: MutationObserver | null = null;
-let hmrTimer: number | null = null;
-let isApplyingBugPreview = false;
-const previewStyleBackup = new Map<
-  string,
-  {
-    styles: Array<{ prop: string; value: string; priority: string }>;
-    outline: string;
-    outlinePriority: string;
-    outlineOffset: string;
-    outlineOffsetPriority: string;
-  }
->();
 
 function recordError(message: string, source?: string): void {
   recentErrors.push({ message: message.slice(0, 300), source, timestamp: Date.now() });
@@ -107,13 +90,6 @@ window.addEventListener('unhandledrejection', (ev) => {
   if (/\b(?:chrome|moz|safari-web)-extension:\/\//.test(stack)) return;
   recordError(String(ev.reason || 'Unhandled promise rejection'), 'unhandledrejection');
 });
-let activeScrollPreview: {
-  vreId: string;
-  keyframes: KeyframeStop[];
-  easing: string;
-  mode: 'view' | 'page';
-} | null = null;
-let scrollRafId = 0;
 
 function postToContent(msg: PageToContentMessage): void {
   window.postMessage(msg, '*');
@@ -793,108 +769,6 @@ function applyGlobalCss(css: string): void {
   if (!existing) document.head.appendChild(styleEl);
 }
 
-function toWaapiFrames(keyframes: KeyframeStop[]): Keyframe[] {
-  return keyframes
-    .slice()
-    .sort((a, b) => a.offset - b.offset)
-    .map((kf) => ({
-      offset: kf.offset,
-      transform: `translate(${kf.translateX}px, ${kf.translateY}px) scale(${kf.scale}) rotate(${kf.rotate}deg)`,
-      opacity: kf.opacity,
-      ...(kf.blur !== undefined ? { filter: `blur(${kf.blur}px)` } : {}),
-      ...(kf.boxShadow ? { boxShadow: kf.boxShadow } : {}),
-      ...(kf.backgroundColor ? { backgroundColor: kf.backgroundColor } : {}),
-      ...(kf.color ? { color: kf.color } : {}),
-    }));
-}
-
-function previewAnimation(
-  vreId: string,
-  keyframes: KeyframeStop[],
-  duration: number,
-  delay: number,
-  easing: string
-): void {
-  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!el || keyframes.length < 2) return;
-
-  // Cancel any active scrub animation so full playback is unobstructed
-  clearScrubAnimation(vreId);
-
-  el.animate(toWaapiFrames(keyframes), {
-    duration,
-    delay,
-    easing,
-    fill: 'none',
-  });
-}
-
-function clearScrubAnimation(vreId: string): void {
-  const existing = scrubAnimationMap.get(vreId);
-  if (existing) {
-    existing.anim.cancel();
-    scrubAnimationMap.delete(vreId);
-  }
-}
-
-function scrubAnimation(
-  vreId: string,
-  keyframes: KeyframeStop[],
-  easing: string,
-  progress: number | null
-): void {
-  if (progress === null || keyframes.length < 2) {
-    clearScrubAnimation(vreId);
-    return;
-  }
-  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!el) return;
-
-  const sig = JSON.stringify({ keyframes, easing });
-  let entry = scrubAnimationMap.get(vreId);
-  if (!entry || entry.sig !== sig) {
-    clearScrubAnimation(vreId);
-    const anim = el.animate(toWaapiFrames(keyframes), {
-      duration: 1000,
-      easing,
-      fill: 'both',
-    });
-    anim.pause();
-    entry = { anim, sig };
-    scrubAnimationMap.set(vreId, entry);
-  }
-  const clamped = Math.max(0, Math.min(1, progress));
-  entry.anim.currentTime = clamped * 1000;
-}
-
-function updateScrollPreviewFrame(): void {
-  if (!activeScrollPreview) return;
-  const { vreId, keyframes, easing, mode } = activeScrollPreview;
-  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!el) return;
-
-  let progress = 0;
-  if (mode === 'page') {
-    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-    progress = window.scrollY / maxScroll;
-  } else {
-    const rect = el.getBoundingClientRect();
-    const totalTravel = window.innerHeight + rect.height;
-    progress = totalTravel > 0 ? (window.innerHeight - rect.top) / totalTravel : 0;
-  }
-  scrubAnimation(vreId, keyframes, easing, Math.max(0, Math.min(1, progress)));
-}
-
-window.addEventListener(
-  'scroll',
-  () => {
-    if (!activeScrollPreview) return;
-    if (scrollRafId) cancelAnimationFrame(scrollRafId);
-    scrollRafId = requestAnimationFrame(updateScrollPreviewFrame);
-  },
-  { passive: true, capture: true }
-);
-
 function applyText(vreId: string, text: string): void {
   const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
   if (!el) return;
@@ -1074,10 +948,6 @@ function revertAll(): void {
   if (vpEl) vpEl.remove();
   const pushEl = document.getElementById(PUSH_CANVAS_STYLE_ID);
   if (pushEl) pushEl.remove();
-  for (const ac of pointerEffectControllers.values()) {
-    ac.abort();
-  }
-  pointerEffectControllers.clear();
   document.querySelectorAll('[data-vre-clone="true"]').forEach((node) => node.remove());
   for (const [vreId, origText] of originalTextMap.entries()) {
     const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
@@ -1101,143 +971,11 @@ function revertAll(): void {
     backup.wrapper.remove();
   }
   groupFlexBackups.clear();
-  clearAllBugPreviews();
 }
 
 function camelToKebab(prop: string): string {
   if (prop.startsWith('--')) return prop;
   return prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-}
-
-function applyBugFixPreview(vreId: string, fixedCss: Record<string, string>, enabled: boolean): void {
-  const el =
-    vreIdToElement.get(vreId) ||
-    document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!el) return;
-
-  isApplyingBugPreview = true;
-  try {
-    if (!enabled) {
-      const backup = previewStyleBackup.get(vreId);
-      if (backup) {
-        for (const item of backup.styles) {
-          if (item.value) {
-            el.style.setProperty(item.prop, item.value, item.priority);
-          } else {
-            el.style.removeProperty(item.prop);
-          }
-        }
-        if (backup.outline) {
-          el.style.setProperty('outline', backup.outline, backup.outlinePriority);
-        } else {
-          el.style.removeProperty('outline');
-        }
-        if (backup.outlineOffset) {
-          el.style.setProperty('outline-offset', backup.outlineOffset, backup.outlineOffsetPriority);
-        } else {
-          el.style.removeProperty('outline-offset');
-        }
-        previewStyleBackup.delete(vreId);
-      }
-      return;
-    }
-
-    if (!previewStyleBackup.has(vreId)) {
-      const styles = Object.keys(fixedCss).map((rawProp) => {
-        const prop = camelToKebab(rawProp);
-        return {
-          prop,
-          value: el.style.getPropertyValue(prop),
-          priority: el.style.getPropertyPriority(prop),
-        };
-      });
-      previewStyleBackup.set(vreId, {
-        styles,
-        outline: el.style.getPropertyValue('outline'),
-        outlinePriority: el.style.getPropertyPriority('outline'),
-        outlineOffset: el.style.getPropertyValue('outline-offset'),
-        outlineOffsetPriority: el.style.getPropertyPriority('outline-offset'),
-      });
-    } else {
-      const backup = previewStyleBackup.get(vreId)!;
-      const recorded = new Set(backup.styles.map((s) => s.prop));
-      for (const rawProp of Object.keys(fixedCss)) {
-        const prop = camelToKebab(rawProp);
-        if (!recorded.has(prop)) {
-          backup.styles.push({
-            prop,
-            value: el.style.getPropertyValue(prop),
-            priority: el.style.getPropertyPriority(prop),
-          });
-        }
-      }
-    }
-
-    for (const [rawProp, val] of Object.entries(fixedCss)) {
-      if (typeof val !== 'string' || !val.trim()) continue;
-      el.style.setProperty(camelToKebab(rawProp), val, 'important');
-    }
-    el.style.setProperty('outline', '2px dashed #10b981', 'important');
-    el.style.setProperty('outline-offset', '2px', 'important');
-  } finally {
-    window.setTimeout(() => {
-      isApplyingBugPreview = false;
-    }, 0);
-  }
-}
-
-function clearAllBugPreviews(): void {
-  const ids = Array.from(previewStyleBackup.keys());
-  for (const id of ids) {
-    applyBugFixPreview(id, {}, false);
-  }
-  previewStyleBackup.clear();
-}
-
-function setHmrObserver(enabled: boolean): void {
-  if (!enabled) {
-    hmrObserver?.disconnect();
-    hmrObserver = null;
-    if (hmrTimer !== null) {
-      window.clearTimeout(hmrTimer);
-      hmrTimer = null;
-    }
-    return;
-  }
-  if (hmrObserver || !document.body) return;
-  hmrObserver = new MutationObserver((mutations) => {
-    if (!isActive || isApplyingBugPreview) return;
-    let hasPageMutation = false;
-    for (let i = 0; i < mutations.length; i++) {
-      const m = mutations[i];
-      if (m.type === 'attributes' && m.attributeName?.startsWith('data-vre-')) continue;
-      const target = m.target instanceof HTMLElement ? m.target : m.target.parentElement;
-      if (!target) continue;
-      if (
-        target.id === HOST_ELEMENT_ID ||
-        target.closest(`#${HOST_ELEMENT_ID}`) ||
-        target.closest('[data-morph-ignore="true"]')
-      ) {
-        continue;
-      }
-      hasPageMutation = true;
-      break;
-    }
-    if (!hasPageMutation) return;
-    if (hmrTimer !== null) window.clearTimeout(hmrTimer);
-    hmrTimer = window.setTimeout(() => {
-      hmrTimer = null;
-      if (!isActive || isApplyingBugPreview) return;
-      postToContent({ source: 'morph-page-bridge', type: 'HMR_SETTLED', timestamp: Date.now() });
-    }, 600);
-  });
-  hmrObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['class', 'style', 'href', 'src', 'aria-label', 'disabled'],
-    characterData: true,
-  });
 }
 
 window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) => {
@@ -1248,11 +986,9 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
   switch (msg.type) {
     case 'SET_ACTIVE':
       isActive = msg.active;
-      setHmrObserver(isActive);
       if (!isActive) {
         isPickMode = false;
         lastHoveredEl = null;
-        clearAllBugPreviews();
       }
       break;
     case 'SET_PICK_MODE':
@@ -1427,14 +1163,6 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       postToContent({ source: 'morph-page-bridge', type: 'RUNTIME_ERRORS', errors: recentErrors.slice() });
       break;
     }
-    case 'SET_POINTER_EFFECT': {
-      setPointerEffect(msg.vreId, msg.effect);
-      break;
-    }
-    case 'PREVIEW_STAGGER': {
-      previewStagger(msg.vreId, msg.delayMs, msg.direction, msg.keyframes, msg.duration, msg.easing);
-      break;
-    }
     case 'EXTRACT_PAGE_SKELETON': {
       postToContent({
         source: 'morph-page-bridge',
@@ -1455,28 +1183,6 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'START_INLINE_EDIT':
       startInlineEdit(msg.vreId, msg.mode, msg.initialChar);
-      break;
-    case 'PREVIEW_ANIMATION':
-      previewAnimation(msg.vreId, msg.keyframes, msg.duration, msg.delay, msg.easing);
-      break;
-    case 'SCRUB_ANIMATION':
-      scrubAnimation(msg.vreId, msg.keyframes, msg.easing, msg.progress);
-      break;
-    case 'SET_SCROLL_PREVIEW':
-      if (msg.enabled) {
-        activeScrollPreview = {
-          vreId: msg.vreId,
-          keyframes: msg.keyframes,
-          easing: msg.easing,
-          mode: msg.mode,
-        };
-        updateScrollPreviewFrame();
-      } else {
-        if (activeScrollPreview) {
-          clearScrubAnimation(activeScrollPreview.vreId);
-        }
-        activeScrollPreview = null;
-      }
       break;
     case 'SET_WIREFRAME':
       setWireframe(msg.enabled);
@@ -1562,9 +1268,6 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     case 'REHYDRATE_TARGETS':
       rehydrateTargets(msg.targets);
       break;
-    case 'PREVIEW_BUG_FIX':
-      applyBugFixPreview(msg.vreId, msg.fixedCss, msg.enabled);
-      break;
     case 'REVERT_ALL':
       revertAll();
       break;
@@ -1632,92 +1335,6 @@ function setRenderFlash(enabled: boolean): void {
       characterData: true,
     });
   }
-}
-
-function setPointerEffect(vreId: string, effect: PointerEffect): void {
-  const existing = pointerEffectControllers.get(vreId);
-  if (existing) {
-    existing.abort();
-    pointerEffectControllers.delete(vreId);
-  }
-  const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!el || effect === 'none') {
-    if (el) {
-      el.style.transform = '';
-      el.style.backgroundImage = '';
-    }
-    return;
-  }
-
-  const ac = new AbortController();
-  pointerEffectControllers.set(vreId, ac);
-  const prevTransition = el.style.transition;
-  el.style.transition = 'transform 160ms cubic-bezier(0.22, 1, 0.36, 1)';
-
-  el.addEventListener(
-    'mousemove',
-    (e: MouseEvent) => {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) return;
-      const nx = (e.clientX - r.left) / r.width - 0.5;
-      const ny = (e.clientY - r.top) / r.height - 0.5;
-      if (effect === 'tilt-3d') {
-        el.style.transform = `perspective(800px) rotateX(${(-ny * 14).toFixed(2)}deg) rotateY(${(nx * 14).toFixed(2)}deg) scale(1.02)`;
-      } else if (effect === 'magnetic') {
-        el.style.transform = `translate(${(nx * 18).toFixed(1)}px, ${(ny * 18).toFixed(1)}px)`;
-      } else if (effect === 'spotlight') {
-        const px = ((e.clientX - r.left) / r.width) * 100;
-        const py = ((e.clientY - r.top) / r.height) * 100;
-        el.style.backgroundImage = `radial-gradient(240px circle at ${px.toFixed(1)}% ${py.toFixed(1)}%, rgba(99, 102, 241, 0.22), transparent 70%)`;
-      }
-    },
-    { signal: ac.signal }
-  );
-
-  el.addEventListener(
-    'mouseleave',
-    () => {
-      el.style.transform = '';
-      if (effect === 'spotlight') el.style.backgroundImage = '';
-    },
-    { signal: ac.signal }
-  );
-
-  ac.signal.addEventListener('abort', () => {
-    el.style.transform = '';
-    el.style.transition = prevTransition;
-    if (effect === 'spotlight') el.style.backgroundImage = '';
-  });
-}
-
-function previewStagger(
-  vreId: string,
-  delayMs: number,
-  direction: 'first-to-last' | 'center-out' | 'random',
-  keyframes: KeyframeStop[],
-  duration: number,
-  easing: string
-): void {
-  const parent = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-  if (!parent || keyframes.length < 2) return;
-  const children = Array.from(parent.children).filter(
-    (c): c is HTMLElement => c instanceof HTMLElement && c.id !== HOST_ELEMENT_ID
-  );
-  if (children.length === 0) return;
-
-  const frames = toWaapiFrames(keyframes);
-  const mid = (children.length - 1) / 2;
-  children.forEach((child, idx) => {
-    let order = idx;
-    if (direction === 'center-out') order = Math.abs(idx - mid);
-    else if (direction === 'random') order = Math.random() * children.length;
-    child.animate(frames, {
-      duration,
-      delay: Math.round(order * delayMs),
-      easing,
-      fill: 'none',
-    });
-  });
 }
 
 function extractPageSkeleton(): PageSkeleton {

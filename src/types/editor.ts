@@ -211,14 +211,14 @@ export interface EditTarget {
   props_context: Record<string, unknown>;
 }
 
-export type StudioMode = 'design' | 'dev' | 'annotate' | 'motion' | 'ai';
+export type StudioMode = 'design' | 'dev' | 'annotate' | 'ai';
 
-export type ActiveSurface = 'none' | 'studio' | 'lens' | 'bugbot';
+export type ActiveSurface = 'none' | 'studio' | 'lens';
 
-export type RightDrawerSlot = 'none' | 'inspector' | 'bugbot' | 'system';
-export type InspectorSubTab = 'design' | 'dev' | 'motion';
+export type RightDrawerSlot = 'none' | 'inspector' | 'system';
+export type InspectorSubTab = 'design' | 'dev';
 export type SystemSubTab = 'design-md' | 'assets' | 'audit' | 'ux';
-export type BottomDrawerSlot = 'none' | 'timeline' | 'layers';
+export type BottomDrawerSlot = 'none' | 'layers';
 
 export interface MorphShellState {
   rightDrawer: RightDrawerSlot;
@@ -235,11 +235,8 @@ export interface MorphShellState {
 export type QuickActionKind =
   | 'design-md'
   | 'grab-component'
-  | 'ai-layout'
   | 'page-audit'
-  | 'motion-flow'
-  | 'assets'
-  | 'theme-remix';
+  | 'assets';
 
 export interface VisualColorSwatch {
   hex: string;
@@ -278,43 +275,6 @@ export interface VisualRegionBox {
   rect: RectBox;
   backgroundColor?: string;
   borderRadius?: string;
-}
-
-export type BugBotSeverity = 'critical' | 'warning' | 'suggestion';
-
-export type BugBotCategory =
-  | 'contrast'
-  | 'layout-overflow'
-  | 'token-drift'
-  | 'anti-slop'
-  | 'typography'
-  | 'component-reuse'
-  | 'runtime-error';
-
-export interface DesignBugFinding {
-  id: string;
-  vreId?: string;
-  selector?: string;
-  componentName?: string;
-  sourceLocation?: SourceLocation;
-  category: BugBotCategory;
-  severity: BugBotSeverity;
-  title: string;
-  detail: string;
-  currentCss?: Record<string, string>;
-  fixedCss?: Record<string, string>;
-  suggestedTailwind?: { add: string[]; remove: string[] };
-  suggestedTasteRule?: string;
-  status: 'open' | 'previewing' | 'fixed' | 'dismissed';
-}
-
-export interface DesignBugReport {
-  score: number;
-  previousScore?: number;
-  delta?: number;
-  timestamp: number;
-  pageKey: string;
-  findings: DesignBugFinding[];
 }
 
 export interface ExtractedAssetItem {
@@ -388,13 +348,6 @@ export interface ElementComment {
   createdAt: number;
 }
 
-export interface SketchStroke {
-  id: string;
-  tool: 'pen' | 'rect' | 'arrow';
-  color: string;
-  points: Array<{ x: number; y: number }>;
-}
-
 export interface RuntimeErrorEntry {
   message: string;
   source?: string;
@@ -429,7 +382,6 @@ export interface EditSession {
   target: EditTarget;
   userIntentNote: string;
   comments?: ElementComment[];
-  sketchStrokes?: SketchStroke[];
   textDelta?: { before: string; after: string } | null;
   styleDeltas: StyleDelta[];
   layoutReorder: LayoutReorder | null;
@@ -549,7 +501,6 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'RUNTIME_ERRORS'; errors: RuntimeErrorEntry[] }
   | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
   | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton }
-  | { source: 'morph-page-bridge'; type: 'HMR_SETTLED'; timestamp: number }
   | { source: 'morph-page-bridge'; type: 'LAYERS_AT_POINT_RESULT'; layers: StackedLayerItem[]; x: number; y: number }
   | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot };
 
@@ -566,17 +517,11 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_PUSH_CANVAS'; enabled: boolean; side: 'left' | 'right' | 'center'; widthPx: number }
   | { source: 'morph-content-script'; type: 'EXTRACT_ASSET'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_RUNTIME_ERRORS' }
-  | { source: 'morph-content-script'; type: 'SET_POINTER_EFFECT'; vreId: string; effect: PointerEffect }
-  | { source: 'morph-content-script'; type: 'PREVIEW_STAGGER'; vreId: string; delayMs: number; direction: 'first-to-last' | 'center-out' | 'random'; keyframes: KeyframeStop[]; duration: number; easing: string }
   | { source: 'morph-content-script'; type: 'EXTRACT_PAGE_SKELETON'; requestId?: string }
   | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
-  | { source: 'morph-content-script'; type: 'PREVIEW_BUG_FIX'; vreId: string; fixedCss: Record<string, string>; enabled: boolean }
   | { source: 'morph-content-script'; type: 'APPLY_GLOBAL_CSS'; css: string }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
-  | { source: 'morph-content-script'; type: 'PREVIEW_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; duration: number; delay: number; easing: string }
-  | { source: 'morph-content-script'; type: 'SCRUB_ANIMATION'; vreId: string; keyframes: KeyframeStop[]; easing: string; progress: number | null }
-  | { source: 'morph-content-script'; type: 'SET_SCROLL_PREVIEW'; enabled: boolean; vreId: string; keyframes: KeyframeStop[]; easing: string; mode: 'view' | 'page' }
   | { source: 'morph-content-script'; type: 'SET_WIREFRAME'; enabled: boolean }
   | { source: 'morph-content-script'; type: 'SET_VIEWPORT'; width: number | null }
   | { source: 'morph-content-script'; type: 'SET_COMPARE'; active: boolean }
@@ -602,12 +547,11 @@ export type ExtensionMessage =
   | { type: 'PING_CONTENT'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'OPEN_SURFACE'; tabId?: number; surface: ActiveSurface; vreId?: string }
-  | { type: 'UPDATE_BUGBOT_BADGE'; tabId?: number; openCount: number; criticalCount: number; score: number }
+  | { type: 'LAUNCH_MORPH_LENS_FROM_CONTEXT'; action: 'grab-component' | 'page-audit' | 'design-md' | 'studio'; mediaType?: string; srcUrl?: string }
   | { type: 'EDITOR_STATE_CHANGED'; active: boolean }
   | { type: 'ROUTE_CHANGED'; url: string }
   | { type: 'RUN_QUICK_ACTION'; tabId?: number; quickAction: QuickActionKind; theme?: 'dark' | 'light' }
-  | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert' | 'bugbot' | 'system'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' | 'windsurf' | 'zed' }
-  | { type: 'RESET_DISMISSED_BUGS'; tabId?: number }
+  | { type: 'SET_STUDIO_MODE'; tabId?: number; mode: StudioMode; action?: 'export' | 'audit' | 'theme' | 'design-md' | 'revert' | 'system'; theme?: 'dark' | 'light'; ideProtocol?: 'cursor' | 'vscode' | 'windsurf' | 'zed' }
   | { type: 'CLEAR_SITE_OVERRIDES'; tabId?: number }
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
@@ -634,8 +578,6 @@ export type ExtensionMessage =
   | { type: 'DESIGN_TOKENS_RESULT'; requestId: string; tokens: DesignToken[] }
   | { type: 'GET_RUNTIME_ERRORS_REQ'; requestId: string }
   | { type: 'RUNTIME_ERRORS_RESULT'; requestId: string; errors: RuntimeErrorEntry[] }
-  | { type: 'RUN_DESIGN_BUG_BOT_REQ'; requestId: string }
-  | { type: 'DESIGN_BUG_BOT_RESULT'; requestId: string; report: DesignBugReport | null }
   | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'stripe-crisp' | 'bento-minimal' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };

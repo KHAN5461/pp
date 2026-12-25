@@ -276,7 +276,7 @@ export const DemoSandbox: React.FC = () => {
     };
   }, [preset]);
 
-  const triggerScan = (action: 'ai-layout' | 'design-md' | 'page-audit') => {
+  const triggerScan = (action: 'design-md' | 'page-audit') => {
     chrome.runtime?.sendMessage?.({
       type: 'RUN_QUICK_ACTION',
       quickAction: action,
@@ -386,7 +386,7 @@ export const DemoSandbox: React.FC = () => {
         <AuditLabSite onQuickScan={() => triggerScan('page-audit')} />
       ) : (
         <main id="top" className="mx-auto max-w-6xl space-y-10 px-6 py-10 pb-24">
-          <HeroBanner onQuickScan={() => triggerScan('ai-layout')} />
+          <HeroBanner onQuickScan={() => triggerScan('design-md')} />
 
           {/* Metrics Row */}
           <section id="metrics" className="space-y-4">

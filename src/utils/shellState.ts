@@ -32,7 +32,7 @@ export function openRightDrawer(
     inspectorTab: opts?.inspectorTab ?? state.inspectorTab,
     systemTab: opts?.systemTab ?? state.systemTab,
     systemWideView: opts?.systemWideView ?? (slot === 'system' ? state.systemWideView : false),
-    miniToolbarOpen: slot === 'bugbot' || slot === 'system' ? false : state.miniToolbarOpen,
+    miniToolbarOpen: slot === 'system' ? false : state.miniToolbarOpen,
   };
 }
 
@@ -121,14 +121,11 @@ export function mapSystemTabToAction(tab: SystemSubTab): QuickActionKind {
 export function mapActionToSystemTab(action: QuickActionKind): SystemSubTab {
   switch (action) {
     case 'design-md':
-    case 'theme-remix':
       return 'design-md';
     case 'assets':
       return 'assets';
     case 'page-audit':
       return 'audit';
-    case 'ai-layout':
-    case 'motion-flow':
     case 'grab-component':
       return 'ux';
   }
@@ -187,49 +184,36 @@ export function openSurface(target: ActiveSurface): ActiveSurface {
   return target;
 }
 
-export function appendScoreHistory(
-  history: number[],
-  nextScore: number,
-  maxLen = 6
-): number[] {
-  const clamped = Math.max(0, Math.min(100, Math.round(nextScore)));
-  const safeMax = Math.max(1, maxLen);
-  return [...history, clamped].slice(-safeMax);
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
-export interface BugBotBadgeState {
-  text: string;
-  color: string;
-  title: string;
+export const FLOATING_PANEL_MIN_WIDTH = 264;
+export const FLOATING_PANEL_MIN_HEIGHT = 280;
+export const FLOATING_PANEL_MARGIN = 12;
+
+export function clampFloatingBounds(
+  bounds: WindowBounds,
+  viewportWidth: number,
+  viewportHeight: number
+): WindowBounds {
+  const safeVw = Math.max(FLOATING_PANEL_MIN_WIDTH + FLOATING_PANEL_MARGIN * 2, viewportWidth);
+  const safeVh = Math.max(FLOATING_PANEL_MIN_HEIGHT + FLOATING_PANEL_MARGIN * 2, viewportHeight);
+
+  const maxW = Math.max(FLOATING_PANEL_MIN_WIDTH, safeVw - FLOATING_PANEL_MARGIN * 2);
+  const maxH = Math.max(FLOATING_PANEL_MIN_HEIGHT, safeVh - FLOATING_PANEL_MARGIN * 2);
+
+  const width = Math.round(Math.max(FLOATING_PANEL_MIN_WIDTH, Math.min(bounds.width, maxW)));
+  const height = Math.round(Math.max(FLOATING_PANEL_MIN_HEIGHT, Math.min(bounds.height, maxH)));
+
+  const maxX = Math.max(FLOATING_PANEL_MARGIN, safeVw - width - FLOATING_PANEL_MARGIN);
+  const maxY = Math.max(FLOATING_PANEL_MARGIN, safeVh - height - FLOATING_PANEL_MARGIN);
+
+  const x = Math.round(Math.max(FLOATING_PANEL_MARGIN, Math.min(bounds.x, maxX)));
+  const y = Math.round(Math.max(FLOATING_PANEL_MARGIN, Math.min(bounds.y, maxY)));
+
+  return { x, y, width, height };
 }
-
-export function computeBugBotBadgeState(input: {
-  openCount: number;
-  criticalCount: number;
-  score: number;
-}): BugBotBadgeState {
-  const openCount = Math.max(0, Math.floor(input.openCount));
-  const criticalCount = Math.max(0, Math.floor(input.criticalCount));
-  const score = Math.max(0, Math.min(100, Math.round(input.score)));
-
-  if (criticalCount > 0) {
-    return {
-      text: openCount > 99 ? '99+' : String(openCount),
-      color: '#E11D48',
-      title: `Morph Bug Bot · Score ${score} (${criticalCount} critical, ${openCount} open)`,
-    };
-  }
-  if (openCount > 0) {
-    return {
-      text: openCount > 99 ? '99+' : String(openCount),
-      color: '#D97706',
-      title: `Morph Bug Bot · Score ${score} (${openCount} open)`,
-    };
-  }
-  return {
-    text: '✓',
-    color: '#059669',
-    title: `Morph Bug Bot · Score ${score} (All clear)`,
-  };
-}
-

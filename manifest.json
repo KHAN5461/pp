@@ -5,6 +5,7 @@
   "description": "In-situ visual design editor for React apps with Shadow DOM isolation, Tailwind reverse-mapping, and AI JSON prompt export.",
   "permissions": [
     "activeTab",
+    "contextMenus",
     "debugger",
     "scripting",
     "storage",
@@ -12,7 +13,9 @@
   ],
   "host_permissions": [
     "http://localhost:*/*",
-    "http://127.0.0.1:*/*",
+    "http://127.0.0.1:*/*"
+  ],
+  "optional_host_permissions": [
     "https://*/*",
     "http://*/*"
   ],

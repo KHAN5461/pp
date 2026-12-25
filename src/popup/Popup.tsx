@@ -154,7 +154,11 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
       try {
         const loadedSettings = await loadStoredMeta();
-        void checkMcpHealth(loadedSettings.mcpPort);
+        if (loadedSettings.mcpEnabled) {
+          void checkMcpHealth(loadedSettings.mcpPort);
+        } else {
+          setMcpHealth('offline');
+        }
 
         const canQueryTabs = typeof chrome !== 'undefined' && Boolean(chrome.tabs?.query);
         if (!mountedRef.current) return;
@@ -260,7 +264,9 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     const unsubSettings = subscribeMorphSettings((next, prev) => {
       if (!mountedRef.current) return;
       setSettings(next);
-      if (next.mcpPort !== prev.mcpPort) {
+      if (!next.mcpEnabled) {
+        setMcpHealth('offline');
+      } else if (next.mcpPort !== prev.mcpPort || (!prev.mcpEnabled && next.mcpEnabled)) {
         void checkMcpHealth(next.mcpPort);
       }
     });
@@ -388,10 +394,34 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     }
   }, [tabId, inspectActiveTab]);
 
+  const ensureOptionalHostPermission = useCallback(async (url: string): Promise<boolean> => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        return true;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true;
+      const originPattern = `${parsed.origin}/*`;
+      if (typeof chrome === 'undefined' || !chrome.permissions?.contains || !chrome.permissions?.request) {
+        return true;
+      }
+      const already = await chrome.permissions.contains({ origins: [originPattern] });
+      if (already) return true;
+      return await chrome.permissions.request({ origins: [originPattern] });
+    } catch {
+      return true;
+    }
+  }, []);
+
   const handleOpenSurface = useCallback(
-    async (surface: 'studio' | 'bugbot' | 'lens') => {
+    async (surface: 'studio' | 'lens') => {
       if (!tabId || isBlocked || pendingAction !== null) return;
       setErrorState(null);
+      const granted = await ensureOptionalHostPermission(pageUrl);
+      if (!granted) {
+        setErrorState(classifyRuntimeError('Permission denied for this origin. Allow access to inspect this site.'));
+        return;
+      }
       setPendingAction(surface === 'lens' ? 'system' : surface);
 
       const res = await sendRuntimeMessageWithTimeout<{ ok?: boolean; active?: boolean; error?: string }>({
@@ -411,22 +441,11 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       }
 
       setActive(true);
-      flashNote(
-        surface === 'bugbot'
-          ? 'Bug Bot opened'
-          : surface === 'lens'
-            ? 'Lens opened'
-            : 'Studio opened'
-      );
+      flashNote(surface === 'lens' ? 'Lens opened' : 'Studio opened');
       onActionTriggered?.();
     },
-    [tabId, isBlocked, pendingAction, flashNote, onActionTriggered]
+    [tabId, pageUrl, isBlocked, pendingAction, ensureOptionalHostPermission, flashNote, onActionTriggered]
   );
-
-  const handleResetDismissed = useCallback(() => {
-    if (!tabId) return;
-    void sendRuntimeMessageWithTimeout({ type: 'RESET_DISMISSED_BUGS', tabId });
-  }, [tabId]);
 
   const handleClearSiteOverrides = useCallback(() => {
     if (!tabId) return;
@@ -496,7 +515,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {view === 'settings' && (
+          {view === 'settings' && settings.mcpEnabled && (
             <button
               type="button"
               onClick={() => void checkMcpHealth(settings.mcpPort)}
@@ -567,10 +586,11 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           lastScan={lastScan}
           nowTick={nowTick}
           feedbackNote={feedbackNote}
+          mcpEnabled={settings.mcpEnabled}
           mcpHealth={mcpHealth}
+          mcpPort={settings.mcpPort}
           isSitePaused={isSitePaused}
           onOpenStudio={() => void handleOpenSurface('studio')}
-          onOpenBugBot={() => void handleOpenSurface('bugbot')}
           onOpenLens={() => void handleOpenSurface('lens')}
           onReloadTab={() => void handleReloadTab()}
           onRetryInspect={() => void inspectActiveTab(true)}
@@ -590,7 +610,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           mcpHealth={mcpHealth}
           onUpdateSettings={handleUpdateSettings}
           onTestMcpConnection={() => void checkMcpHealth(settings.mcpPort)}
-          onResetDismissed={handleResetDismissed}
           onClearSiteOverrides={handleClearSiteOverrides}
         />
       )}

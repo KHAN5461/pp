@@ -26,14 +26,8 @@ import type {
 } from '../../types/editor';
 import { downloadFile } from '../../utils/download';
 import {
-  generateIdeatedLayouts,
-  generateMotionChoreography,
   synthesizeCssVariables,
   synthesizeDesignMd,
-  type IdeatedLayoutConcept,
-  type MotionChoreographyItem,
-  type ThemeRemixOption,
-  type VisionFilterOption,
 } from '../../utils/visualAnalyzer';
 import { createZipBlob } from '../../utils/zipPackager';
 import type { DeepScanReport } from '../../utils/deepScan';
@@ -49,13 +43,10 @@ import {
   resolveLensPillar,
 } from '../lensRegistry';
 import {
-  AiLayoutTab,
   AssetsTab,
   DesignMdTab,
   GrabComponentTab,
-  MotionFlowTab,
   PageAuditTab,
-  ThemeRemixTab,
 } from './lens-tabs';
 
 interface VisualIntelligenceModalProps {
@@ -70,10 +61,6 @@ interface VisualIntelligenceModalProps {
   designTokens: DesignToken[];
   grabbedNode: FiberNodeInfo | null;
   liveCssDiff: string;
-  activePreviewId: string | null;
-  activeThemeRemixId: string | null;
-  activeVisionFilterId: VisionFilterOption['id'];
-  viewportMode: 'full' | 'tablet' | 'mobile';
   appliedFixIds: string[];
   activeAuditIssueId: string | null;
   canUndo: boolean;
@@ -93,16 +80,9 @@ interface VisualIntelligenceModalProps {
   onApplyElementText: (vreId: string, text: string) => void;
   onResetElement: (vreId: string) => void;
   onExtractSvgAsset: (vreId: string) => void;
-  onPreviewLayout: (concept: IdeatedLayoutConcept) => void;
-  onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
-  onClearPreview: () => void;
   onLocateIssue: (issue: VisualAuditIssue) => void;
   onApplyAuditFix: (issue: VisualAuditIssue) => void;
   onFixAllAuditIssues: (issues: VisualAuditIssue[]) => void;
-  onPlayMotion: (item: MotionChoreographyItem) => void;
-  onPlayAllMotion: (items: MotionChoreographyItem[]) => void;
-  onApplyThemeRemix: (option: ThemeRemixOption) => void;
-  onSelectVisionFilter: (visionId: VisionFilterOption['id']) => void;
   onRescan: () => void;
   onOpenStudio: () => void;
   onOpenCommandPalette?: () => void;
@@ -147,10 +127,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   designTokens,
   grabbedNode,
   liveCssDiff,
-  activePreviewId,
-  activeThemeRemixId,
-  activeVisionFilterId,
-  viewportMode,
   appliedFixIds,
   activeAuditIssueId,
   canUndo,
@@ -170,16 +146,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onApplyElementText,
   onResetElement,
   onExtractSvgAsset,
-  onPreviewLayout,
-  onSetViewportMode,
-  onClearPreview,
   onLocateIssue,
   onApplyAuditFix,
   onFixAllAuditIssues,
-  onPlayMotion,
-  onPlayAllMotion,
-  onApplyThemeRemix,
-  onSelectVisionFilter,
   onRescan,
   onOpenStudio: _onOpenStudio,
   onOpenCommandPalette: _onOpenCommandPalette,
@@ -188,7 +157,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onClose,
   docked = true,
 }) => {
-  const [motionFormat, setMotionFormat] = useState<'framer' | 'css'>('framer');
   const [prefs, setPrefs] = useState(() => loadInspectorPrefs());
   const [collapsed, setCollapsed] = useState(false);
   const [autoPeek, setAutoPeek] = useState(true);
@@ -369,8 +337,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   const activePillar = resolveLensPillar(activeAction);
   const designMdText = synthesizeDesignMd(snapshot, designTokens);
   const cssVarsText = synthesizeCssVariables(snapshot, designTokens);
-  const layoutConcepts = generateIdeatedLayouts(snapshot);
-  const motionItems = generateMotionChoreography(snapshot);
   const unfixedAutoIssues = snapshot.auditIssues.filter(
     (i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id)
   );
@@ -623,9 +589,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             </div>
           )}
 
-          {/* 4 CLEAN INTENT PILLARS */}
+          {/* 3 CLEAN INTENT PILLARS */}
           <div className="space-y-2 border-b border-outline-variant/60 bg-surface-sc-low/65 px-3 py-2.5">
-            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-4 gap-1 rounded-full bg-surface-sc-high/80 p-0.5">
+            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-sc-high/80 p-0.5">
               {LENS_PILLARS.map((pillar) => {
                 const Icon = PILLAR_ICONS[pillar.id];
                 const isSelected = activePillar === pillar.id;
@@ -683,33 +649,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 })}
               </div>
             )}
-
-            {activePillar === 'remix' && (
-              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high/60 p-0.5 text-[10.5px]">
-                {(
-                  [
-                    ['ai-layout', 'Layouts'],
-                    ['theme-remix', 'Themes'],
-                    ['motion-flow', 'Motion'],
-                  ] as const
-                ).map(([id, label]) => {
-                  const SubIcon = ACTION_ICONS[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => onSelectTab(id)}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-colors ${
-                        activeAction === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <SubIcon className="h-3 w-3 shrink-0" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {/* SCROLLABLE INSPECTOR BODY */}
@@ -738,19 +677,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 onResetElement={onResetElement}
                 onExtractSvgAsset={onExtractSvgAsset}
                 onEditInStudio={onEditInStudio}
-                onCopyText={onCopyText}
-              />
-            )}
-
-            {activeAction === 'ai-layout' && (
-              <AiLayoutTab
-                snapshot={snapshot}
-                layoutConcepts={layoutConcepts}
-                activePreviewId={activePreviewId}
-                viewportMode={viewportMode}
-                onSetViewportMode={onSetViewportMode}
-                onPreviewLayout={onPreviewLayout}
-                onClearPreview={onClearPreview}
                 onCopyText={onCopyText}
               />
             )}
@@ -788,27 +714,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 onDownloadFile={downloadFile}
                 onLocateElement={onLocateElement}
                 onCopyText={onCopyText}
-              />
-            )}
-
-            {activeAction === 'motion-flow' && (
-              <MotionFlowTab
-                motionItems={motionItems}
-                motionFormat={motionFormat}
-                onSetMotionFormat={setMotionFormat}
-                onPlayMotion={onPlayMotion}
-                onPlayAllMotion={onPlayAllMotion}
-                onCopyText={onCopyText}
-              />
-            )}
-
-            {activeAction === 'theme-remix' && (
-              <ThemeRemixTab
-                activeThemeRemixId={activeThemeRemixId}
-                activeVisionFilterId={activeVisionFilterId}
-                onSelectVisionFilter={onSelectVisionFilter}
-                onApplyThemeRemix={onApplyThemeRemix}
-                onClearPreview={onClearPreview}
               />
             )}
           </div>

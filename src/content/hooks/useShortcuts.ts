@@ -6,7 +6,6 @@ interface UseShortcutsOptions {
   minimized: boolean;
   showCommandPalette: boolean;
   showExport: boolean;
-  showTimeline: boolean;
   showLayers?: boolean;
   companionOpen?: boolean;
   rightDrawerOpen?: boolean;
@@ -19,13 +18,11 @@ interface UseShortcutsOptions {
   onCloseCommandPalette: () => void;
   onCloseContextMenu: () => void;
   onCloseExport: () => void;
-  onCloseTimeline: () => void;
   onCloseLayers?: () => void;
   onCloseCompanion?: () => void;
   onCloseRightDrawer?: () => void;
   onDeselect: () => void;
   onToggleExport: () => void;
-  onToggleTimeline: () => void;
   onToggleLayers: () => void;
   onToggleWireframe: () => void;
   onToggleCompanion?: () => void;
@@ -37,7 +34,6 @@ interface UseShortcutsOptions {
   onMoveOffset: (x: number, y: number) => void;
   onSetTool: (tool: 'select' | 'text') => void;
   onToggleDevMode?: () => void;
-  onToggleSketch?: () => void;
   onDetachInstance?: () => void;
   onUngroup?: () => void;
   onGroupInFlex?: () => void;
@@ -55,7 +51,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     minimized,
     showCommandPalette,
     showExport,
-    showTimeline,
     showLayers = false,
     companionOpen = false,
     rightDrawerOpen = false,
@@ -68,13 +63,11 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onCloseCommandPalette,
     onCloseContextMenu,
     onCloseExport,
-    onCloseTimeline,
     onCloseLayers,
     onCloseCompanion,
     onCloseRightDrawer,
     onDeselect,
     onToggleExport,
-    onToggleTimeline,
     onToggleLayers,
     onToggleWireframe,
     onToggleCompanion,
@@ -86,7 +79,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onMoveOffset,
     onSetTool,
     onToggleDevMode,
-    onToggleSketch,
     onDetachInstance,
     onUngroup,
     onGroupInFlex,
@@ -139,7 +131,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         if (showCommandPalette) onCloseCommandPalette();
         else if (hasContextMenu) onCloseContextMenu();
         else if (showExport) onCloseExport();
-        else if (showTimeline) onCloseTimeline();
         else if (showLayers && onCloseLayers) onCloseLayers();
         else if (companionOpen && onCloseCompanion) onCloseCompanion();
         else if (rightDrawerOpen && onCloseRightDrawer) onCloseRightDrawer();
@@ -251,16 +242,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
           onToggleCommentPin();
           return;
         }
-        if (lower === 'd' && !e.shiftKey && onToggleSketch) {
-          e.preventDefault();
-          onToggleSketch();
-          return;
-        }
-        if (lower === 'm' && selectedNode) {
-          e.preventDefault();
-          onToggleTimeline();
-          return;
-        }
         if (lower === 'l') {
           e.preventDefault();
           onToggleLayers();
@@ -329,7 +310,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     minimized,
     showCommandPalette,
     showExport,
-    showTimeline,
     showLayers,
     companionOpen,
     rightDrawerOpen,
@@ -342,13 +322,11 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onCloseCommandPalette,
     onCloseContextMenu,
     onCloseExport,
-    onCloseTimeline,
     onCloseLayers,
     onCloseCompanion,
     onCloseRightDrawer,
     onDeselect,
     onToggleExport,
-    onToggleTimeline,
     onToggleLayers,
     onToggleWireframe,
     onToggleCompanion,
@@ -360,7 +338,14 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onMoveOffset,
     onSetTool,
     onToggleDevMode,
-    onToggleSketch,
+    onDetachInstance,
+    onUngroup,
+    onGroupInFlex,
+    onCopyStyle,
+    onPasteStyle,
+    onToggleLock,
+    onToggleHide,
+    onDuplicate,
     onToast,
   ]);
 }

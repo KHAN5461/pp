@@ -1,6 +1,6 @@
 import type { QuickActionKind } from '../types/editor';
 
-export type LensPillarId = 'inspect' | 'system' | 'audit' | 'remix';
+export type LensPillarId = 'inspect' | 'system' | 'audit';
 
 export interface LensPillarMeta {
   id: LensPillarId;
@@ -36,14 +36,6 @@ export const LENS_PILLARS: readonly LensPillarMeta[] = [
     defaultAction: 'page-audit',
     actions: ['page-audit'],
   },
-  {
-    id: 'remix',
-    label: 'Remix',
-    shortLabel: 'Remix',
-    description: 'AI layouts, theme remixes & motion flow',
-    defaultAction: 'ai-layout',
-    actions: ['ai-layout', 'theme-remix', 'motion-flow'],
-  },
 ] as const;
 
 export function resolveLensPillar(action: QuickActionKind): LensPillarId {
@@ -55,10 +47,6 @@ export function resolveLensPillar(action: QuickActionKind): LensPillarId {
       return 'system';
     case 'page-audit':
       return 'audit';
-    case 'ai-layout':
-    case 'theme-remix':
-    case 'motion-flow':
-      return 'remix';
   }
 }
 

@@ -42,7 +42,6 @@ interface ContextMenuProps {
   onEditText: () => void;
   onSelectParent: () => void;
   onSelectLayer?: (vreId: string) => void;
-  onOpenMotion: () => void;
   onDuplicate: () => void;
   onGroupInFlex?: () => void;
   onUngroup?: () => void;
@@ -80,7 +79,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onEditText,
   onSelectParent,
   onSelectLayer,
-  onOpenMotion,
   onDuplicate,
   onGroupInFlex,
   onUngroup,
@@ -170,18 +168,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           </span>
         </button>
       )}
-
-      <button
-        type="button"
-        onClick={() => run(onOpenMotion)}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <span className="flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5" />
-          Motion &amp; Scroll
-        </span>
-        <kbd className="font-mono text-[9px] opacity-70">M</kbd>
-      </button>
 
       <button
         type="button"

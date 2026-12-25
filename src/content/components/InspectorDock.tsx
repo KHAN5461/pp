@@ -7,18 +7,20 @@ import {
   Copy,
   Diamond,
   EyeOff,
+  LayoutPanelLeft,
   MousePointerClick,
   Paintbrush,
-  PlayCircle,
+  PictureInPicture2,
   RotateCcw,
   ShieldAlert,
   Sliders,
-  Sparkles,
   Trash2,
   Type,
   X,
 } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
+import { MorphWindowFrame } from './ui/MorphWindowFrame';
+import type { FloatingBounds, MorphPanelWindowMode } from '../../utils/settingsStore';
 import type {
   CommentCategory,
   DesignToken,
@@ -38,7 +40,6 @@ import {
 } from '../../utils/shellState';
 import { DevPanel } from './panels/DevPanel';
 import { AnnotatePanel } from './panels/AnnotatePanel';
-import { MotionPanel } from './panels/MotionPanel';
 import { AiLayoutPanel } from './panels/AiLayoutPanel';
 import {
   AutoLayoutSection,
@@ -67,8 +68,11 @@ interface InspectorDockProps {
   zIndexMap: boolean;
   overflowAudit: boolean;
   renderFlash: boolean;
-  sketchMode: boolean;
   runtimeErrors: RuntimeErrorEntry[];
+  panelWindowMode?: MorphPanelWindowMode;
+  floatingBounds?: FloatingBounds;
+  onToggleWindowMode?: () => void;
+  onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
   onTogglePushCanvas: () => void;
   partnerOpen?: boolean;
   onTogglePartner?: () => void;
@@ -77,8 +81,6 @@ interface InspectorDockProps {
   onToggleRenderFlash: () => void;
   onExtractAsset: () => void;
   onCopyText: (label: string, text: string) => void;
-  onToggleSketchMode: () => void;
-  onClearSketches: () => void;
   onAddCategorizedComment: (text: string, category: CommentCategory) => void;
   onRemoveAnyComment: (vreId: string, commentId: string) => void;
   onCopyMarkdownBundle: () => void;
@@ -106,7 +108,6 @@ interface InspectorDockProps {
   onRemoveComment: (commentId: string) => void;
   onStartInlineEdit: () => void;
   onSelectParent: () => void;
-  onOpenMotion: () => void;
   onCopyTailwind: () => void;
   onResetSelected: () => void;
   onDeleteSelected: () => void;
@@ -132,8 +133,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   zIndexMap,
   overflowAudit,
   renderFlash,
-  sketchMode,
   runtimeErrors,
+  panelWindowMode = 'side',
+  floatingBounds,
+  onToggleWindowMode,
+  onSaveFloatingBounds,
   onTogglePushCanvas: _onTogglePushCanvas,
   partnerOpen = false,
   onTogglePartner,
@@ -142,8 +146,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onToggleRenderFlash,
   onExtractAsset,
   onCopyText,
-  onToggleSketchMode,
-  onClearSketches,
   onAddCategorizedComment,
   onRemoveAnyComment,
   onCopyMarkdownBundle,
@@ -171,7 +173,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onRemoveComment,
   onStartInlineEdit,
   onSelectParent,
-  onOpenMotion,
   onCopyTailwind,
   onResetSelected,
   onDeleteSelected,
@@ -320,26 +321,42 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const effectsOpen = effectsUserOpen ?? hasEffect;
 
   const isDockedLeft = dockSide === 'left';
+  const effectiveWindowMode: MorphPanelWindowMode = isMobileViewport ? 'side' : panelWindowMode;
+
+  const sideStyle: React.CSSProperties = isMobileViewport
+    ? { left: 8, right: 8, bottom: 72 }
+    : {
+        top: 64,
+        bottom: collapsed ? undefined : 68,
+        width: Math.min(panelWidth, window.innerWidth - 24),
+        ...(isDockedLeft ? { left: 16 } : { right: 16 }),
+      };
 
   return (
-    <aside
-      aria-label="Morph Inspector Drawer"
-      style={
-        isMobileViewport
-          ? { left: 8, right: 8, bottom: 72 }
-          : {
-              top: 64,
-              bottom: collapsed ? undefined : 68,
-              width: Math.min(panelWidth, window.innerWidth - 24),
-              ...(isDockedLeft ? { left: 16 } : { right: 16 }),
-            }
-      }
-      className={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-[24px] bg-surface-sc/96 text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl transition-opacity duration-150 ${
+    <MorphWindowFrame
+      mode={effectiveWindowMode}
+      collapsed={collapsed}
+      ariaLabel="Morph Inspector Drawer"
+      floatingBounds={floatingBounds}
+      onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
+      defaultWidth={Math.min(panelWidth, typeof window !== 'undefined' ? window.innerWidth - 24 : 380)}
+      sideStyle={sideStyle}
+      sideClassName={`morph-surface morph-enter fixed z-[2147483645] flex flex-col overflow-hidden rounded-[24px] bg-surface-sc/96 text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
       } ${isMobileViewport ? 'max-h-[48vh]' : ''}`}
+      floatingClassName={`morph-surface morph-enter flex flex-col overflow-hidden rounded-[22px] bg-surface-sc/96 text-ink shadow-2xl ring-1 ring-outline-variant/85 backdrop-blur-xl transition-opacity duration-150 ${
+        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
+      }`}
     >
+      {({ dragHandleProps }) => (
+        <>
       {/* Unified Inspector Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/60 px-3.5 py-2.5">
+      <div
+        {...dragHandleProps}
+        className={`flex items-center justify-between gap-2 border-b border-outline-variant/60 px-3.5 py-2.5 ${
+          effectiveWindowMode === 'floating' ? 'cursor-grab select-none active:cursor-grabbing' : ''
+        }`}
+      >
         <div className="flex min-w-0 items-center gap-2">
           <Diamond className="h-3 w-3 shrink-0 fill-primary text-primary" />
           <span className="truncate text-[12.5px] font-semibold tracking-[-0.01em] text-ink">
@@ -367,6 +384,23 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             >
               <span className="h-1 w-1 rounded-full bg-current" />
               <span className="h-1 w-1 rounded-full bg-current" />
+            </button>
+          )}
+          {onToggleWindowMode && !isMobileViewport && (
+            <button
+              type="button"
+              onClick={onToggleWindowMode}
+              aria-label={effectiveWindowMode === 'floating' ? 'Dock to side window' : 'Float window'}
+              title={effectiveWindowMode === 'floating' ? 'Dock to side panel' : 'Detach into floating window'}
+              className={`hidden h-7 w-7 items-center justify-center rounded-full transition hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
+                effectiveWindowMode === 'floating' ? 'text-primary' : 'text-ink-subtle'
+              }`}
+            >
+              {effectiveWindowMode === 'floating' ? (
+                <LayoutPanelLeft className="h-3.5 w-3.5" />
+              ) : (
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+              )}
             </button>
           )}
           <button
@@ -405,23 +439,22 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
       {!collapsed && (
         <>
-          {/* Inline Design | Dev | Motion Segmented Control (replaces floating ModeSwitcher) */}
+          {/* Inline Design | Dev Segmented Control */}
           <div className="border-b border-outline-variant/60 px-3 py-2">
             <div
               role="tablist"
               aria-label="Inspector mode"
-              className="grid w-full grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50"
+              className="grid w-full grid-cols-2 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50"
             >
               {(
                 [
                   { id: 'design', label: 'Design', Icon: Paintbrush },
                   { id: 'dev', label: 'Dev', Icon: Code2 },
-                  { id: 'motion', label: 'Motion', Icon: PlayCircle },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const active =
                   studioMode === id ||
-                  (id === 'design' && studioMode !== 'dev' && studioMode !== 'motion');
+                  (id === 'design' && studioMode !== 'dev');
                 return (
                   <button
                     key={id}
@@ -463,22 +496,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               <AnnotatePanel
                 selectedNode={selectedNode}
                 edits={edits}
-                sketchMode={sketchMode}
                 runtimeErrors={runtimeErrors}
-                onToggleSketchMode={onToggleSketchMode}
-                onClearSketches={onClearSketches}
                 onAddComment={onAddCategorizedComment}
                 onRemoveComment={onRemoveAnyComment}
                 onSelectEdit={onSelectEdit}
                 onCopyMarkdownBundle={onCopyMarkdownBundle}
-              />
-            </div>
-          ) : studioMode === 'motion' ? (
-            <div className="flex-1 overflow-y-auto">
-              <MotionPanel
-                selectedNode={selectedNode}
-                motionSpec={activeEdit?.motionSpec ?? null}
-                onOpenTimeline={onOpenMotion}
               />
             </div>
           ) : studioMode === 'ai' ? (
@@ -541,15 +563,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         <span>Edit Text</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={onOpenMotion}
-                      title="Animation Layer (M)"
-                      className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-hover hover:text-ink"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      <span>Motion</span>
-                    </button>
                     <div className="ml-auto flex items-center gap-0.5">
                       {activeEdit && (
                         <button
@@ -771,6 +784,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           )}
         </>
       )}
-    </aside>
+        </>
+      )}
+    </MorphWindowFrame>
   );
 };

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bot,
   Command,
   Crosshair,
   Expand,
@@ -11,7 +10,6 @@ import {
   Minimize2,
   Monitor,
   Moon,
-  Palette,
   PanelLeft,
   PanelRight,
   Redo2,
@@ -22,12 +20,10 @@ import {
   Shrink,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Sun,
   Tablet,
   Undo2,
   X,
-  Zap,
 } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import type { QuickActionKind } from '../../types/editor';
@@ -53,14 +49,8 @@ interface StudioPaletteProps {
   dockSide: 'left' | 'center' | 'right';
   canUndo: boolean;
   canRedo: boolean;
-  bugBotOpen?: boolean;
-  onToggleBugBot?: () => void;
   systemOpen?: boolean;
   onToggleSystem?: () => void;
-  sketchMode?: boolean;
-  onToggleSketch?: () => void;
-  showTimeline?: boolean;
-  onToggleTimeline?: () => void;
   onOpenExport?: () => void;
   onToggleWireframe: () => void;
   onToggleLayers: () => void;
@@ -81,8 +71,6 @@ interface LensPaletteProps {
   theme: 'dark' | 'light';
   hasEdits: boolean;
   compareOriginal: boolean;
-  bugBotOpen?: boolean;
-  onToggleBugBot?: () => void;
   onSelectAction: (action: QuickActionKind) => void;
   onRescan: () => void;
   onOpenStudio: () => void;
@@ -103,19 +91,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   }, []);
 
   const items: CommandItem[] = useMemo(() => {
-    const bugBotItems: CommandItem[] = props.onToggleBugBot
-      ? [
-          {
-            id: 'bug-bot',
-            label: props.bugBotOpen ? 'Hide Design Bug Bot' : 'Open Design Bug Bot (QA)',
-            category: 'Bug Bot',
-            active: props.bugBotOpen,
-            icon: <Bot className="h-3.5 w-3.5 text-emerald-400" />,
-            run: props.onToggleBugBot,
-          },
-        ]
-      : [];
-
     if (props.mode === 'lens') {
       const lensItems: CommandItem[] = [
         {
@@ -145,28 +120,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           category: 'Lens',
           icon: <ShieldCheck className="h-3.5 w-3.5 text-indigo-400" />,
           run: () => props.onSelectAction('page-audit'),
-        },
-        ...bugBotItems,
-        {
-          id: 'remix-layouts',
-          label: 'Remix — Layout Concepts',
-          category: 'Remix',
-          icon: <Sparkles className="h-3.5 w-3.5 text-indigo-400" />,
-          run: () => props.onSelectAction('ai-layout'),
-        },
-        {
-          id: 'remix-themes',
-          label: 'Remix — Theme Switcher',
-          category: 'Remix',
-          icon: <Palette className="h-3.5 w-3.5 text-indigo-400" />,
-          run: () => props.onSelectAction('theme-remix'),
-        },
-        {
-          id: 'remix-motion',
-          label: 'Remix — Motion Flow Preview',
-          category: 'Remix',
-          icon: <Zap className="h-3.5 w-3.5 text-indigo-400" />,
-          run: () => props.onSelectAction('motion-flow'),
         },
         {
           id: 'studio',
@@ -223,7 +176,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
             },
           ]
         : []),
-      ...bugBotItems,
       {
         id: 'wireframe',
         label: props.wireframe ? 'Hide Layout Outlines' : 'Show Layout Outlines',
@@ -242,32 +194,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         icon: <Layers className="h-3.5 w-3.5" />,
         run: props.onToggleLayers,
       },
-      ...(props.onToggleSketch
-        ? [
-            {
-              id: 'sketch',
-              label: props.sketchMode ? 'Disable Freehand Sketch' : 'Freehand Sketch Overlay',
-              category: 'Canvas',
-              shortcut: 'D',
-              active: props.sketchMode,
-              icon: <Palette className="h-3.5 w-3.5" />,
-              run: props.onToggleSketch,
-            },
-          ]
-        : []),
-      ...(props.onToggleTimeline
-        ? [
-            {
-              id: 'timeline',
-              label: props.showTimeline ? 'Close Motion Timeline' : 'Open Motion Timeline',
-              category: 'Canvas',
-              shortcut: 'M',
-              active: props.showTimeline,
-              icon: <Zap className="h-3.5 w-3.5" />,
-              run: props.onToggleTimeline,
-            },
-          ]
-        : []),
       ...(props.onOpenExport
         ? [
             {
@@ -438,8 +364,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
 
   const placeholder =
     props.mode === 'lens'
-      ? 'Jump to inspect, system, audit, bug bot, remix, or studio...'
-      : 'Search Morph commands (bug bot, wireframe, viewport, theme...)';
+      ? 'Jump to inspect, system, audit, or studio...'
+      : 'Search Morph commands (wireframe, layers, viewport, theme...)';
 
   return (
     <div

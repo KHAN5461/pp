@@ -202,7 +202,9 @@ export function installChromeWebShim(): void {
         respond({ ok: true, active: isActive, surface: message.surface, tabId: TAB_ID });
         break;
       }
-      case 'UPDATE_BUGBOT_BADGE': {
+      case 'LAUNCH_MORPH_LENS_FROM_CONTEXT': {
+        writeStorage({ [TAB_ACTIVE_KEY]: true });
+        dispatchToContent(message);
         respond({ ok: true });
         break;
       }
@@ -227,11 +229,6 @@ export function installChromeWebShim(): void {
           quickAction: message.quickAction,
           theme: message.theme,
         });
-        respond({ ok: true });
-        break;
-      }
-      case 'RESET_DISMISSED_BUGS': {
-        dispatchToContent({ type: 'RESET_DISMISSED_BUGS' });
         respond({ ok: true });
         break;
       }

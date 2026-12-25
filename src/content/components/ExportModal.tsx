@@ -51,6 +51,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [mcpToken, setMcpToken] = useState<string>('');
   const [repoPath, setRepoPath] = useState<string>('');
   const [mcpPort, setMcpPort] = useState<number>(DEFAULT_MCP_PORT);
+  const [mcpEnabled, setMcpEnabled] = useState<boolean>(false);
   const [bridgeStatus, setBridgeStatus] = useState<{
     state: 'idle' | 'sending' | 'ok' | 'error';
     msg?: string;
@@ -84,7 +85,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setMcpToken(s.mcpToken);
       setRepoPath(s.repoPath);
       setMcpPort(s.mcpPort);
-      if (chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
+      setMcpEnabled(s.mcpEnabled);
+      if (s.mcpEnabled && chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
         checkMcpHealth(s.mcpPort);
       }
     });
@@ -92,6 +94,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setMcpToken(next.mcpToken);
       setRepoPath(next.repoPath);
       setMcpPort(next.mcpPort);
+      setMcpEnabled(next.mcpEnabled);
+      if (next.mcpEnabled && chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
+        checkMcpHealth(next.mcpPort);
+      } else {
+        setMcpHealth('offline');
+      }
     });
     return () => {
       active = false;
@@ -190,6 +198,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       : viewMode === 'patch'
       ? patchText
       : mcpSetupConfig;
+
+  const handleCopyPrompt = async () => {
+    const ok = await copyToClipboardSafe(promptText);
+    if (ok) {
+      setCopied(true);
+      setBridgeStatus({ state: 'ok', msg: 'Copied AI-ready prompt to clipboard.' });
+      setTimeout(() => setCopied(false), 1800);
+    } else {
+      setBridgeStatus({ state: 'error', msg: 'Clipboard unavailable — select and copy manually.' });
+    }
+  };
 
   const handleCopy = async () => {
     const payload =
@@ -441,23 +460,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </>
             )}
           </div>
-          <button
-            type="button"
-            onClick={() => checkMcpHealth()}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition ${
-              mcpHealth === 'online'
-                ? 'bg-emerald-500/15 text-emerald-400'
-                : mcpHealth === 'checking'
-                ? 'bg-blue-500/15 text-blue-400'
-                : 'bg-surface-input text-ink-muted hover:text-ink'
-            }`}
-            title={`Ping local Morph MCP server on localhost:${endpoints.port}`}
-          >
-            <Wifi className="h-2.5 w-2.5" />
-            <span>
-              {mcpHealth === 'online' ? 'MCP Online' : mcpHealth === 'checking' ? 'Pinging...' : 'MCP Offline · Ping'}
-            </span>
-          </button>
+          {(mcpEnabled || mcpHealth === 'online') && (
+            <button
+              type="button"
+              onClick={() => checkMcpHealth()}
+              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium whitespace-nowrap transition ${
+                mcpHealth === 'online'
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : mcpHealth === 'checking'
+                  ? 'bg-blue-500/15 text-blue-400'
+                  : 'bg-surface-input text-ink-muted hover:text-ink'
+              }`}
+              title={`Ping local Morph MCP server on localhost:${endpoints.port}`}
+            >
+              <Wifi className="h-2.5 w-2.5" />
+              <span>
+                {mcpHealth === 'online' ? 'MCP Online' : mcpHealth === 'checking' ? 'Pinging...' : 'MCP Offline · Ping'}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-auto bg-[#161616] p-4">
@@ -624,14 +645,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </button>
 
             <div className="relative flex items-center">
-              <button
-                type="button"
-                onClick={handlePushHttp}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
-              >
-                <Send className="h-3.5 w-3.5" />
-                Push to MCP
-              </button>
+              {mcpEnabled ? (
+                <button
+                  type="button"
+                  onClick={handlePushHttp}
+                  className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Push to MCP
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCopyPrompt}
+                  className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? 'Copied Prompt' : 'Copy Prompt'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((v) => !v)}
@@ -644,6 +676,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
               {showMoreMenu && (
                 <div className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-48 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 opacity-100 shadow-2xl">
+                  {!mcpEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        handlePushHttp();
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                    >
+                      <Send className="h-3.5 w-3.5 text-primary" />
+                      Push to MCP
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

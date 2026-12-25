@@ -3,7 +3,6 @@ import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '.
 import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
 import { getContrastRatio } from '../contrast';
 import { computeAnyToAnyRedlines } from '../geometry';
-import { sampleSpringCurve } from '../spring';
 import {
   DEFAULT_ANTI_SLOP_RULES,
   TASTE_PRESETS,
@@ -52,14 +51,8 @@ import {
   resolvePopupStatus,
 } from '../../popup/popupState';
 import { computeScanDiff } from '../scanDiff';
-import {
-  buildBugFixAgentPrompt,
-  computeDesignBugScore,
-  detectComponentReuseInCode,
-  promoteFindingToTasteRule,
-  runDesignBugBot,
-} from '../designBugBot';
-import type { ComputedBox, DesignBugFinding, EditSession, PageSkeleton } from '../../types/editor';
+import { findMarqueeLcaIndex } from '../geometry';
+import type { ComputedBox, EditSession, PageSkeleton } from '../../types/editor';
 
 const mockBox: ComputedBox = {
   rect: { top: 0, left: 0, width: 320, height: 180, right: 320, bottom: 180 },
@@ -265,16 +258,10 @@ describe('jsonCompiler', () => {
     expect(nested.some((s) => s.distance === 24)).toBe(true);
   });
 
-  it('samples spring ODE dynamically and emits Framer Motion spring hint', () => {
-    const stiff = sampleSpringCurve(280, 24, 1);
-    const bouncy = sampleSpringCurve(180, 8, 1);
-    expect(stiff.durationMs).toBeGreaterThan(150);
-    expect(bouncy.durationMs).toBeGreaterThan(stiff.durationMs);
-    expect(bouncy.samples[bouncy.samples.length - 1].value).toBe(1);
-
+  it('emits Framer Motion spring hint cleanly', () => {
     const springHint = buildFramerMotionHint({
       trigger: 'onHover',
-      duration_ms: stiff.durationMs,
+      duration_ms: 360,
       delay_ms: 0,
       easing: 'linear',
       spring: { enabled: true, stiffness: 280, damping: 24, mass: 1 },
@@ -943,19 +930,15 @@ describe('ideLinks and PR summary', () => {
 });
 
 describe('lensRegistry', () => {
-  it('collapses all 7 quick actions into 4 clear intent pillars', () => {
-    expect(LENS_PILLARS.map((p) => p.id)).toEqual(['inspect', 'system', 'audit', 'remix']);
+  it('organizes the 4 lean quick actions into 3 clear intent pillars', () => {
+    expect(LENS_PILLARS.map((p) => p.id)).toEqual(['inspect', 'system', 'audit']);
     expect(resolveLensPillar('grab-component')).toBe('inspect');
     expect(resolveLensPillar('design-md')).toBe('system');
     expect(resolveLensPillar('assets')).toBe('system');
     expect(resolveLensPillar('page-audit')).toBe('audit');
-    expect(resolveLensPillar('ai-layout')).toBe('remix');
-    expect(resolveLensPillar('theme-remix')).toBe('remix');
-    expect(resolveLensPillar('motion-flow')).toBe('remix');
     expect(getDefaultActionForPillar('inspect')).toBe('grab-component');
     expect(getDefaultActionForPillar('system')).toBe('design-md');
     expect(getDefaultActionForPillar('audit')).toBe('page-audit');
-    expect(getDefaultActionForPillar('remix')).toBe('ai-layout');
   });
 });
 
@@ -1639,150 +1622,32 @@ describe('computeScanDiff', () => {
   });
 });
 
-describe('designBugBot', () => {
-  const sampleSnapshot: VisualScanSnapshot = {
-    url: 'http://localhost:3000/dashboard',
-    title: 'Dashboard',
-    viewport: { width: 1440, height: 900 },
-    h1BodyRatio: 2.2,
-    overflowCount: 1,
-    componentsCount: 6,
-    contrastPassCount: 4,
-    contrastTotalCount: 5,
-    palette: [
-      { hex: '#ff00aa', rgb: 'rgb(255, 0, 170)', role: 'accent', usageCount: 2 },
-      { hex: '#0f172a', rgb: 'rgb(15, 23, 42)', role: 'surface', usageCount: 5 },
-    ],
-    typography: [
-      { role: 'h1', fontFamily: '"Inter", sans-serif', fontSize: '36px', fontWeight: '700', lineHeight: '1.15' },
-      { role: 'small', fontFamily: '"Inter", sans-serif', fontSize: '10px', fontWeight: '400', lineHeight: '1.2' },
-    ],
-    spacingScale: ['8px', '16px'],
-    radiiScale: ['8px'],
-    assets: { svgCount: 1, imgCount: 0, fonts: ['Inter', 'Roboto', 'Lato', 'Georgia'] },
-    regions: [],
-    auditIssues: [
-      {
-        id: 'aud-1',
-        vreId: 'vre-10',
-        category: 'contrast',
-        severity: 'high',
-        title: 'Low contrast CTA text',
-        detail: '2.4:1 contrast ratio on primary button',
-        componentName: 'HeroButton',
-        sourceLocation: { fileName: 'src/HeroButton.tsx', lineNumber: 19 },
-        quickFix: { color: '#f8fafc' },
-      },
-    ],
-    scannedAt: 1000,
-  };
+describe('findMarqueeLcaIndex', () => {
+  const candidates = [
+    // 0: section root
+    { rect: { top: 0, left: 0, right: 600, bottom: 400, width: 600, height: 400 }, parentIndex: -1, depth: 0 },
+    // 1: card
+    { rect: { top: 20, left: 20, right: 320, bottom: 220, width: 300, height: 200 }, parentIndex: 0, depth: 1 },
+    // 2: card title
+    { rect: { top: 40, left: 40, right: 200, bottom: 70, width: 160, height: 30 }, parentIndex: 1, depth: 2 },
+    // 3: card button
+    { rect: { top: 150, left: 40, right: 160, bottom: 190, width: 120, height: 40 }, parentIndex: 1, depth: 2 },
+    // 4: sibling footer outside card
+    { rect: { top: 300, left: 20, right: 320, bottom: 360, width: 300, height: 60 }, parentIndex: 0, depth: 1 },
+  ];
 
-  it('computes deterministic weighted scores excluding dismissed and fixed findings', () => {
-    const mk = (id: string, severity: DesignBugFinding['severity'], status: DesignBugFinding['status']): DesignBugFinding => ({
-      id,
-      category: 'contrast',
-      severity,
-      title: id,
-      detail: id,
-      status,
-    });
-    expect(computeDesignBugScore([])).toBe(100);
-    expect(computeDesignBugScore([mk('a', 'critical', 'open'), mk('b', 'warning', 'open'), mk('c', 'suggestion', 'open')])).toBe(
-      100 - 12 - 5 - 2
-    );
-    expect(computeDesignBugScore([mk('a', 'critical', 'dismissed'), mk('b', 'warning', 'fixed')])).toBe(100);
-    expect(computeDesignBugScore([mk('a', 'critical', 'previewing')])).toBe(88);
-    expect(computeDesignBugScore(Array.from({ length: 12 }, (_, i) => mk(`c-${i}`, 'critical', 'open')))).toBe(0);
+  it('returns the lowest common ancestor when marquee covers multiple children inside a card', () => {
+    const idx = findMarqueeLcaIndex({ x: 35, y: 35, width: 180, height: 165 }, candidates);
+    expect(idx).toBe(1);
   });
 
-  it('aggregates issues, computes previousScore/delta, respects dismissedIds, and attaches Tailwind patches', () => {
-    const first = runDesignBugBot({
-      pageKey: 'http://localhost:3000/dashboard',
-      snapshot: sampleSnapshot,
-      overflows: [
-        { vreId: 'vre-22', componentName: 'GridWrap', overflowX: 18, rect: { top: 0, left: 0, width: 320, height: 100 } },
-      ],
-      runtimeErrors: [
-        { message: 'Hydration failed because the initial UI does not match', source: 'console.error', timestamp: 123 },
-      ],
-    });
-    expect(first.findings.some((f) => f.category === 'contrast')).toBe(true);
-    expect(first.findings.some((f) => f.category === 'layout-overflow')).toBe(true);
-    expect(first.findings.some((f) => f.category === 'typography')).toBe(true);
-    expect(first.findings.some((f) => f.category === 'runtime-error')).toBe(true);
-    const contrast = first.findings.find((f) => f.category === 'contrast');
-    expect(contrast?.sourceLocation).toEqual({ fileName: 'src/HeroButton.tsx', lineNumber: 19 });
-    expect(contrast?.suggestedTailwind?.add.length).toBeGreaterThan(0);
-
-    const dismissedId = contrast!.id;
-    const second = runDesignBugBot({
-      pageKey: 'http://localhost:3000/dashboard',
-      snapshot: sampleSnapshot,
-      overflows: [
-        { vreId: 'vre-22', componentName: 'GridWrap', overflowX: 18, rect: { top: 0, left: 0, width: 320, height: 100 } },
-      ],
-      runtimeErrors: [
-        { message: 'Hydration failed because the initial UI does not match', source: 'console.error', timestamp: 123 },
-      ],
-      previousReport: first,
-      dismissedIds: [dismissedId],
-    });
-    expect(second.previousScore).toBe(first.score);
-    expect(second.score).toBeGreaterThan(first.score);
-    expect(second.delta).toBe(second.score - first.score);
-    expect(second.findings.find((f) => f.id === dismissedId)?.status).toBe('dismissed');
-
-    const prompt = buildBugFixAgentPrompt(contrast!, 'http://localhost:3000/dashboard');
-    expect(prompt).toContain('src/HeroButton.tsx:19');
-    expect(prompt).toContain('Low contrast CTA text');
+  it('returns a single matched element when only one child lies inside the marquee', () => {
+    const idx = findMarqueeLcaIndex({ x: 38, y: 148, width: 130, height: 48 }, candidates);
+    expect(idx).toBe(3);
   });
 
-  it('promotes a finding into Taste rules without duplicates and exports AGENTS.md / .cursorrules', () => {
-    const finding: DesignBugFinding = {
-      id: 'f-taste',
-      category: 'typography',
-      severity: 'warning',
-      title: 'Button text is 11px (minimum is 12px)',
-      detail: 'Measured 11px on <SaveBtn />',
-      suggestedTasteRule: 'Never use font sizes below 12px on buttons or inputs',
-      status: 'open',
-    };
-    const initialTaste = {
-      preset: TASTE_PRESETS[0].id,
-      antiSlopRules: [...DEFAULT_ANTI_SLOP_RULES],
-      customPrompt: '',
-    };
-    const res1 = promoteFindingToTasteRule(finding, initialTaste, { persist: false });
-    expect(res1.rule).toBe('Never use font sizes below 12px on buttons or inputs');
-    expect(res1.profile.antiSlopRules).toContain(res1.rule);
-    expect(res1.agentsMd).toContain(res1.rule);
-    expect(res1.cursorRules).toContain(res1.rule);
-
-    const res2 = promoteFindingToTasteRule(finding, res1.profile, { persist: false });
-    const occurrences = res2.profile.antiSlopRules.filter((r) => r === res1.rule).length;
-    expect(occurrences).toBe(1);
-  });
-
-  it('detects raw HTML primitives duplicating shared components pinned to exact line numbers', () => {
-    const snippet = [
-      'import React from "react";',
-      'export const Toolbar = () => (',
-      '  <div>',
-      '    <button className="px-3 py-1 bg-indigo-600 text-white">Save</button>',
-      '    <input className="border px-2" placeholder="Name" />',
-      '  </div>',
-      ');',
-    ].join('\n');
-    const hits = detectComponentReuseInCode(snippet, 'src/pages/Toolbar.tsx', ['Button', 'Input']);
-    expect(hits).toHaveLength(2);
-    expect(hits[0].category).toBe('component-reuse');
-    expect(hits[0].sourceLocation?.lineNumber).toBe(4);
-    expect(hits[1].sourceLocation?.lineNumber).toBe(5);
-
-    const selfHits = detectComponentReuseInCode(snippet, 'src/components/Button.tsx', ['Button']);
-    expect(selfHits.some((h) => h.title.includes('<button>'))).toBe(false);
+  it('falls back to deepest containing element when marquee is tiny inside a card', () => {
+    const idx = findMarqueeLcaIndex({ x: 250, y: 100, width: 12, height: 12 }, candidates);
+    expect(idx).toBe(1);
   });
 });
-
-
-

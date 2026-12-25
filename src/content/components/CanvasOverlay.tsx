@@ -3,7 +3,6 @@ import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy, MessageSquarePlus, S
 import type {
   ElementComment,
   FiberNodeInfo,
-  KeyframeStop,
   LayoutReorder,
   OverflowCulprit,
   StudioMode,
@@ -24,9 +23,6 @@ interface CanvasOverlayProps {
   editedMeta?: Array<{ vreId: string; label: string }>;
   hasTailwindDeltas: boolean;
   openCommentTrigger?: number;
-  showTimeline?: boolean;
-  motionKeyframes?: KeyframeStop[];
-  onMoveMotionKey?: (translateX: number, translateY: number) => void;
   onSelectBreadcrumb: (vreId: string) => void;
   onResize: (width: string, height: string, transient?: boolean) => void;
   onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
@@ -78,9 +74,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   editedMeta = [],
   hasTailwindDeltas,
   openCommentTrigger = 0,
-  showTimeline = false,
-  motionKeyframes = [],
-  onMoveMotionKey,
   onSelectBreadcrumb,
   onResize,
   onMoveOffset,
@@ -214,9 +207,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       const dx = Math.round(ev.clientX - startX);
       const dy = Math.round(ev.clientY - startY);
 
-      if (showTimeline && onMoveMotionKey) {
-        onMoveMotionKey(dx, dy);
-      } else if (activeMode === 'flex_grid') {
+      if (activeMode === 'flex_grid') {
         const isRow = parentFlexDirection.startsWith('row');
         const deltaSteps = Math.round((isRow ? dx : dy) / 48);
         const targetIdx = Math.max(0, Math.min(siblingCount - 1, siblingIndex + deltaSteps));
@@ -373,40 +364,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       {/* Active Selection Box */}
       {selectedNode && rect && (
         <>
-          {/* Visual A -> B Motion Path SVG Overlay when Animation Layer is open */}
-          {showTimeline && motionKeyframes.length >= 2 && (() => {
-            const sorted = motionKeyframes.slice().sort((a, b) => a.offset - b.offset);
-            const first = sorted[0];
-            const last = sorted[sorted.length - 1];
-            const cx = rect.left + rect.width / 2;
-            const cy = rect.top + rect.height / 2;
-            const x1 = cx + first.translateX;
-            const y1 = cy + first.translateY;
-            const x2 = cx + last.translateX;
-            const y2 = cy + last.translateY;
-            if (x1 === x2 && y1 === y2) return null;
-            return (
-              <svg className="pointer-events-none fixed inset-0 h-full w-full">
-                <defs>
-                  <marker id="morph-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-                    <path d="M0,0 L0,6 L6,3 z" fill="#8b5cf6" />
-                  </marker>
-                </defs>
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="#8b5cf6"
-                  strokeWidth="2"
-                  strokeDasharray="5 4"
-                  markerEnd="url(#morph-arrow)"
-                />
-                <circle cx={x1} cy={y1} r="4" fill="#8b5cf6" />
-              </svg>
-            );
-          })()}
-
           {/* Figma Red Sibling Distance Guides */}
           {selectedNode.siblingGuides.map((g, i) => {
             const isVert = g.direction === 'top' || g.direction === 'bottom';
@@ -486,9 +443,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {studioMode !== 'dev' && !hideActionBar && (
             <div
               className={`pointer-events-auto absolute flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-surface-border bg-surface/95 p-1 shadow-xl backdrop-blur ${
-                showTimeline && rect.bottom > window.innerHeight - 380 && rect.top > 48
-                  ? 'right-0 bottom-full mb-1.5'
-                  : placePathBelow && !isSmallForPath
+                placePathBelow && !isSmallForPath
                   ? 'left-0 top-full mt-9'
                   : 'left-0 top-full mt-1.5'
               }`}

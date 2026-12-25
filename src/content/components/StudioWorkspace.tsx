@@ -6,24 +6,18 @@ import type {
   AgentVariantProposal,
   CommentCategory,
   ContentToPageMessage,
-  DesignBugReport,
   DesignToken,
   ExtensionMessage,
   FiberNodeInfo,
-  KeyframeStop,
   LayoutProposal,
   LayoutReorder,
-  MotionSpec,
   OverflowCulprit,
   PageSkeleton,
   PageToContentMessage,
-  PointerEffect,
   QuickActionKind,
   RightDrawerSlot,
   RuntimeErrorEntry,
-  SketchStroke,
   StackedLayerItem,
-  StaggerConfig,
   StructuralIntentType,
   StudioMode,
   ZIndexBadge,
@@ -55,7 +49,6 @@ import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapsho
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
 import { LayersDrawer } from './LayersDrawer';
-import { SketchLayer } from './SketchLayer';
 import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
@@ -63,11 +56,15 @@ import { AgentCanvasWidgets } from './AgentCanvasWidgets';
 import { StitchCompanion } from './StitchCompanion';
 import { StitchToolRail } from './StitchToolRail';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
-import { buildMcpEndpoints, loadMorphSettings, subscribeMorphSettings } from '../../utils/settingsStore';
+import {
+  buildMcpEndpoints,
+  loadMorphSettings,
+  saveMorphSettings,
+  subscribeMorphSettings,
+  type FloatingBounds,
+  type MorphPanelWindowMode,
+} from '../../utils/settingsStore';
 
-const KeyframeDrawer = React.lazy(() =>
-  import('./KeyframeDrawer').then((m) => ({ default: m.KeyframeDrawer }))
-);
 const ExportModal = React.lazy(() =>
   import('./ExportModal').then((m) => ({ default: m.ExportModal }))
 );
@@ -98,8 +95,6 @@ interface StudioWorkspaceProps {
   onOpenSystemTab?: (action: QuickActionKind) => void;
   peekMode?: boolean;
   onPeekChange?: (peeking: boolean) => void;
-  bugBotReport?: DesignBugReport | null;
-  onRunBugBotForMcp?: () => DesignBugReport;
   onCloseWorkspace: () => void;
   onToast: (msg: string) => void;
 }
@@ -130,8 +125,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onOpenSystemTab,
   peekMode = false,
   onPeekChange,
-  bugBotReport = null,
-  onRunBugBotForMcp,
   onCloseWorkspace,
   onToast,
 }) => {
@@ -145,7 +138,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
   const [wireframe, setWireframe] = useState(false);
   const [showLayers, setShowLayers] = useState(false);
-  const [showTimeline, setShowTimeline] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [partnerOpen, setPartnerOpen] = useState(false);
@@ -156,8 +148,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [zIndexMap, setZIndexMap] = useState(false);
   const [overflowAudit, setOverflowAudit] = useState(false);
   const [renderFlash, setRenderFlash] = useState(false);
-  const [sketchMode, setSketchMode] = useState(false);
-  const [sketches, setSketches] = useState<SketchStroke[]>([]);
   const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
   const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
@@ -172,11 +162,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [stackedLayers, setStackedLayers] = useState<StackedLayerItem[]>([]);
   const [editScope, setEditScope] = useState<'instance' | 'all-instances'>('instance');
 
-  // Motion Timeline state
-  const [playhead, setPlayhead] = useState(0);
-  const [isRecording, setIsRecording] = useState(false);
-  const [liveScrollPreview, setLiveScrollPreview] = useState(false);
-
   // AI Layout panel state inside Studio
   const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
   const [layoutProposals, setLayoutProposals] = useState<LayoutProposal[]>([]);
@@ -185,9 +170,35 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
+  const [mcpEnabled, setMcpEnabled] = useState(false);
+  const [panelWindowMode, setPanelWindowMode] = useState<MorphPanelWindowMode>('side');
+  const [floatingBounds, setFloatingBounds] = useState<FloatingBounds | undefined>(undefined);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(true);
   const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() =>
     loadTasteProfile(typeof window !== 'undefined' ? window.location.origin : undefined)
   );
+
+  useEffect(() => {
+    let mounted = true;
+    void loadMorphSettings().then((s) => {
+      if (!mounted) return;
+      setMcpEnabled(Boolean(s.mcpEnabled));
+      setPanelWindowMode(s.panelWindowMode);
+      setFloatingBounds(s.floatingBounds);
+      setHasSeenOnboarding(Boolean(s.hasSeenOnboarding));
+    });
+    const unsub = subscribeMorphSettings((next) => {
+      if (!mounted) return;
+      setMcpEnabled(Boolean(next.mcpEnabled));
+      setPanelWindowMode(next.panelWindowMode);
+      setFloatingBounds(next.floatingBounds);
+      setHasSeenOnboarding(Boolean(next.hasSeenOnboarding));
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   const handleChangeTaste = useCallback((next: AiTasteProfile) => {
     setTasteProfile(next);
@@ -297,7 +308,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [active, selectedNode?.vreId, viewportMode]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || !mcpEnabled) {
+      setMcpConnected(false);
+      return;
+    }
     const probe = () => {
       try {
         if (!chrome.runtime?.id || chrome.runtime.id === 'morph-web-studio') return;
@@ -312,7 +326,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     probe();
     const timer = window.setInterval(probe, 10000);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, mcpEnabled]);
 
   // Agent collaboration overlays & bidirectional MCP WebSocket channel
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
@@ -339,12 +353,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   } = useEditHistory();
 
   runtimeErrorsRef.current = runtimeErrors;
-  const onRunBugBotForMcpRef = useRef(onRunBugBotForMcp);
-  onRunBugBotForMcpRef.current = onRunBugBotForMcp;
 
-  // Connect bidirectional MCP studio channel (Agent Ghost Halo, Spatial Questions, Variants, HMR Sync)
+  // Connect bidirectional MCP studio channel only when user opts in (mcpEnabled)
   useEffect(() => {
-    if (!active || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') return;
+    if (!active || !mcpEnabled || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') {
+      setMcpConnected(false);
+      return;
+    }
     let port: chrome.runtime.Port | null = null;
     try {
       port = chrome.runtime.connect({ name: 'morph-studio-channel' });
@@ -424,17 +439,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         } catch {
           // ignore
         }
-      } else if (msg.type === 'RUN_DESIGN_BUG_BOT_REQ') {
-        try {
-          const report = onRunBugBotForMcpRef.current?.() ?? null;
-          port?.postMessage({
-            type: 'DESIGN_BUG_BOT_RESULT',
-            requestId: msg.requestId,
-            report,
-          } satisfies ExtensionMessage);
-        } catch {
-          // ignore
-        }
       } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
         const existingSkeleton = pageSkeletonRef.current;
         if (existingSkeleton) {
@@ -508,7 +512,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         // ignore
       }
     };
-  }, [active, onToast, postToBridge]);
+  }, [active, mcpEnabled, onToast, postToBridge]);
 
   const editsRef = useRef(edits);
   editsRef.current = edits;
@@ -585,9 +589,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     postToBridge({
       source: 'morph-content-script',
       type: 'SET_PICK_MODE',
-      enabled: !minimized && !sketchMode && !showExport && !showCommandPalette,
+      enabled: !minimized && !showExport && !showCommandPalette,
     });
-  }, [active, minimized, postToBridge, showCommandPalette, showExport, sketchMode]);
+  }, [active, minimized, postToBridge, showCommandPalette, showExport]);
 
   // Sync wireframe & layout debug flags with page-bridge or isolated fallback
   useEffect(() => {
@@ -734,7 +738,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   // Strict-CSP isolated-world fallback interaction listeners inside Studio
   useEffect(() => {
-    if (!active || bridgeConnected || minimized || sketchMode) return;
+    if (!active || bridgeConnected || minimized) return;
 
     const isIgnored = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return true;
@@ -796,7 +800,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('contextmenu', onContext, true);
     };
-  }, [active, activeTool, bridgeConnected, commentPinMode, inspectElementFallback, minimized, sketchMode]);
+  }, [active, activeTool, bridgeConnected, commentPinMode, inspectElementFallback, minimized]);
 
   const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
 
@@ -1354,7 +1358,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     minimized,
     showCommandPalette,
     showExport,
-    showTimeline,
     showLayers,
     companionOpen: partnerOpen,
     rightDrawerOpen: rightDrawer !== 'none',
@@ -1367,26 +1370,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onCloseCommandPalette: () => setShowCommandPalette(false),
     onCloseContextMenu: () => setContextMenu(null),
     onCloseExport: () => setShowExport(false),
-    onCloseTimeline: () => setShowTimeline(false),
     onCloseLayers: () => setShowLayers(false),
     onCloseCompanion: () => setPartnerOpen(false),
     onCloseRightDrawer: () => onChangeRightDrawer?.('none'),
     onDeselect: () => setSelectedNode(null),
     onToggleExport: () => setShowExport((e) => !e),
-    onToggleTimeline: () => {
-      setShowTimeline((t) => {
-        const next = !t;
-        if (next) setShowLayers(false);
-        return next;
-      });
-    },
-    onToggleLayers: () => {
-      setShowLayers((l) => {
-        const next = !l;
-        if (next) setShowTimeline(false);
-        return next;
-      });
-    },
+    onToggleLayers: () => setShowLayers((l) => !l),
     onToggleWireframe: () => setWireframe((w) => !w),
     onToggleCompanion: () => setPartnerOpen((o) => !o),
     onToggleCommentPin: () => {
@@ -1406,7 +1395,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       setStudioMode((m) => (m === 'dev' ? 'design' : 'dev'));
       onChangeRightDrawer?.('inspector');
     },
-    onToggleSketch: () => setSketchMode((s) => !s),
     onDetachInstance: handleDetachInstance,
     onUngroup: handleUngroupWrapper,
     onGroupInFlex: () => handleGroupInFlex('row'),
@@ -1435,9 +1423,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }));
   });
 
-  const openBugCount = bugBotReport
-    ? bugBotReport.findings.filter((f) => f.status !== 'dismissed').length
-    : 0;
   const showMiniToolbar =
     !minimized &&
     Boolean(selectedNode) &&
@@ -1486,8 +1471,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             }))}
           hasTailwindDeltas={Boolean(activeEdit?.styleDeltas.length)}
           openCommentTrigger={openCommentTrigger}
-          showTimeline={showTimeline}
-          motionKeyframes={activeEdit?.motionSpec?.keyframes ?? []}
           hideActionBar={showMiniToolbar}
           onSelectBreadcrumb={handleSelectVreId}
           onResize={handleResize}
@@ -1545,13 +1528,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         />
       )}
 
-      <SketchLayer
-        active={!minimized && sketchMode}
-        strokes={sketches}
-        onAddStroke={(s) => setSketches((prev) => [...prev, s])}
-      />
-
-      {/* Zone 2: Right Contextual Drawer — Inspector slot (mutually exclusive with Bug Bot & System) */}
+      {/* Zone 2: Right Contextual Drawer — Inspector slot (mutually exclusive with System) */}
       {!minimized && rightDrawer === 'inspector' && (
         <InspectorDock
           studioMode={studioMode}
@@ -1568,8 +1545,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           zIndexMap={zIndexMap}
           overflowAudit={overflowAudit}
           renderFlash={renderFlash}
-          sketchMode={sketchMode}
           runtimeErrors={runtimeErrors}
+          panelWindowMode={panelWindowMode}
+          floatingBounds={floatingBounds}
+          onToggleWindowMode={() => {
+            const nextMode: MorphPanelWindowMode = panelWindowMode === 'floating' ? 'side' : 'floating';
+            setPanelWindowMode(nextMode);
+            void saveMorphSettings({ panelWindowMode: nextMode });
+          }}
+          onSaveFloatingBounds={(bounds) => {
+            setFloatingBounds(bounds);
+            void saveMorphSettings({ floatingBounds: bounds });
+          }}
           onTogglePushCanvas={() => setPushCanvas((p) => !p)}
           partnerOpen={partnerOpen}
           onTogglePartner={() => setPartnerOpen((o) => !o)}
@@ -1584,8 +1571,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             else onToast('No SVG found inside selection');
           }}
           onCopyText={(label, txt) => onCopyText(txt, `Copied ${label}`)}
-          onToggleSketchMode={() => setSketchMode((s) => !s)}
-          onClearSketches={() => setSketches([])}
           onAddCategorizedComment={handleAddCategorizedComment}
           onRemoveAnyComment={(vreId, commentId) => {
             commitEdits((prev) =>
@@ -1661,7 +1646,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             const parent = selectedNode.hierarchy[selectedNode.hierarchy.length - 2];
             handleSelectVreId(parent.vreId);
           }}
-          onOpenMotion={() => setShowTimeline(true)}
           onCopyTailwind={() => {
             const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
             if (cls) onCopyText(cls, 'Copied Tailwind deltas');
@@ -1728,106 +1712,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         />
       )}
 
-      {!minimized && showTimeline && selectedNode && (
-        <React.Suspense fallback={null}>
-        <KeyframeDrawer
-          componentName={selectedNode.componentName}
-          dockSide={dockSide}
-          showLayers={showLayers}
-          compactMode={compactMode}
-          motionSpec={activeEdit?.motionSpec ?? null}
-          playhead={playhead}
-          isRecording={isRecording}
-          liveScrollPreview={liveScrollPreview}
-          onPlayheadChange={setPlayhead}
-          onToggleRecord={() => setIsRecording((r) => !r)}
-          onToggleLiveScroll={() => setLiveScrollPreview((s) => !s)}
-          onSetPointerEffect={(effect: PointerEffect) => {
-            postToBridge({ source: 'morph-content-script', type: 'SET_POINTER_EFFECT', vreId: selectedNode.vreId, effect });
-          }}
-          onPreviewStagger={(stagger: StaggerConfig, spec: MotionSpec) => {
-            postToBridge({
-              source: 'morph-content-script',
-              type: 'PREVIEW_STAGGER',
-              vreId: selectedNode.vreId,
-              delayMs: stagger.delayMs,
-              direction: stagger.direction,
-              keyframes: spec.keyframes,
-              duration: spec.duration_ms,
-              easing: spec.easing,
-            });
-          }}
-          onChange={(spec: MotionSpec) => {
-            commitEdits((prev) => {
-              const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
-              if (idx >= 0) {
-                const next = prev.slice();
-                next[idx] = { ...next[idx], enabled: true, motionSpec: spec, updatedAt: Date.now() };
-                return next;
-              }
-              return [
-                ...prev,
-                {
-                  id: `session_${selectedNode.vreId}_${Date.now()}`,
-                  vreId: selectedNode.vreId,
-                  enabled: true,
-                  viewportContext: viewportMode,
-                  target: {
-                    component_name: selectedNode.componentName,
-                    source_file: selectedNode.sourceLocation?.fileName ?? null,
-                    source_line: selectedNode.sourceLocation?.lineNumber ?? null,
-                    fallback_selector: selectedNode.fallbackSelector,
-                    props_context: selectedNode.propsSnapshot,
-                  },
-                  userIntentNote: '',
-                  styleDeltas: [],
-                  layoutReorder: null,
-                  motionSpec: spec,
-                  overrides: {},
-                  baselineBox: selectedNode.computedBox,
-                  updatedAt: Date.now(),
-                },
-              ];
-            });
-          }}
-          onPreview={(spec: MotionSpec) => {
-            const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
-            if (bridgeConnected) {
-              postToBridge({
-                source: 'morph-content-script',
-                type: 'PREVIEW_ANIMATION',
-                vreId: selectedNode.vreId,
-                keyframes: spec.keyframes,
-                duration: spec.duration_ms,
-                delay: spec.delay_ms,
-                easing: spec.easing,
-              });
-            } else if (el && spec.keyframes.length >= 2) {
-              el.animate(
-                spec.keyframes.map((k: KeyframeStop) => ({
-                  offset: k.offset,
-                  transform: `translate(${k.translateX}px, ${k.translateY}px) scale(${k.scale}) rotate(${k.rotate}deg)`,
-                  opacity: k.opacity,
-                })),
-                { duration: spec.duration_ms, delay: spec.delay_ms, easing: spec.easing }
-              );
-            }
-          }}
-          onScrub={(spec: MotionSpec, progress: number | null) => {
-            postToBridge({
-              source: 'morph-content-script',
-              type: 'SCRUB_ANIMATION',
-              vreId: selectedNode.vreId,
-              keyframes: spec.keyframes,
-              easing: spec.easing,
-              progress,
-            });
-          }}
-          onClose={() => setShowTimeline(false)}
-        />
-        </React.Suspense>
-      )}
-
       {!minimized && (
         <>
           {/* Zone 4: Quiet Left AI Companion (collapsed pill by default) */}
@@ -1837,11 +1721,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onClose={() => setPartnerOpen(false)}
             selectedNode={selectedNode}
             activeEditCount={edits.filter((e) => e.enabled).length}
-            openBugCount={openBugCount}
             theme={theme}
             onSubmitIntent={(prompt) => {
               if (!selectedNode) {
-                onOpenSystemTab?.('ai-layout');
+                onOpenSystemTab?.('design-md');
                 onToast('Select an element to attach your note');
                 return;
               }
@@ -1879,13 +1762,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               onToast(`Saved partner intent on <${selectedNode.componentName} />`);
             }}
             onQuickAction={(kind) => {
-              if (kind === 'bugbot') {
-                try {
-                  chrome.runtime?.sendMessage({ type: 'OPEN_SURFACE', surface: 'bugbot' } satisfies ExtensionMessage);
-                } catch {
-                  // Extension context unavailable
-                }
-              } else if (kind === 'layout') {
+              if (kind === 'layout') {
                 setStudioMode('ai');
                 onChangeRightDrawer?.('inspector');
                 void handleAnalyzePage();
@@ -1978,7 +1855,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               handleSelectVreId(contextMenu.node.hierarchy[contextMenu.node.hierarchy.length - 2].vreId);
             }
           }}
-          onOpenMotion={() => setShowTimeline(true)}
           onDuplicate={() => postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: contextMenu.node.vreId })}
           onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
           onStealVibe={() => {
@@ -2023,16 +1899,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           theme={theme}
           systemOpen={rightDrawer === 'system'}
           onToggleSystem={onSwitchToLens}
-          sketchMode={sketchMode}
-          onToggleSketch={() => setSketchMode((s) => !s)}
-          showTimeline={showTimeline}
-          onToggleTimeline={() => {
-            setShowTimeline((t) => {
-              const next = !t;
-              if (next) setShowLayers(false);
-              return next;
-            });
-          }}
           onOpenExport={() => setShowExport(true)}
           compactMode={compactMode}
           wireframe={wireframe}
@@ -2043,13 +1909,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           canUndo={canUndo}
           canRedo={canRedo}
           onToggleWireframe={() => setWireframe((w) => !w)}
-          onToggleLayers={() => {
-            setShowLayers((l) => {
-              const next = !l;
-              if (next) setShowTimeline(false);
-              return next;
-            });
-          }}
+          onToggleLayers={() => setShowLayers((l) => !l)}
           onSetViewport={onSetViewportMode}
           onToggleSnap={() => setSnapToScale((s) => !s)}
           onToggleTheme={onToggleTheme}
@@ -2169,6 +2029,42 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           setAgentVariants(null);
         }}
       />
+
+      {!minimized && !hasSeenOnboarding && (
+        <aside
+          data-morph-ignore="true"
+          role="dialog"
+          aria-label="Quick start tips"
+          className="pointer-events-auto morph-surface morph-enter fixed bottom-16 left-4 z-[2147483645] w-[296px] rounded-2xl bg-surface-sc p-3.5 text-[11px] text-ink shadow-2xl ring-1 ring-outline-variant/85"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-semibold tracking-tight text-ink">Quick start</span>
+            <button
+              type="button"
+              onClick={() => {
+                setHasSeenOnboarding(true);
+                void saveMorphSettings({ hasSeenOnboarding: true });
+              }}
+              className="rounded-md bg-surface-sc-high px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+            >
+              Got it
+            </button>
+          </div>
+          <ol className="space-y-1.5 text-[10.5px] leading-relaxed text-ink-muted">
+            <li>
+              <span className="font-semibold text-ink">1. Select</span> — Double-click to drill in, or{' '}
+              <kbd className="rounded bg-surface-elevated px-1 py-px font-mono text-[9.5px] text-ink">⌘Click</kbd> a leaf.
+            </li>
+            <li>
+              <span className="font-semibold text-ink">2. Peek</span> — Hold{' '}
+              <kbd className="rounded bg-surface-elevated px-1 py-px font-mono text-[9.5px] text-ink">Space</kbd> to see the clean app.
+            </li>
+            <li>
+              <span className="font-semibold text-ink">3. Lens</span> — Right-click → Scan with Morph Lens.
+            </li>
+          </ol>
+        </aside>
+      )}
     </div>
   );
 };

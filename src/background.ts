@@ -1,6 +1,5 @@
 import type { AgentJsonManifest, EditSession, ExtensionMessage } from './types/editor';
 import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
-import { computeBugBotBadgeState } from './utils/shellState';
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
 const SESSION_PREFIX = 'morph_session_';
@@ -124,6 +123,12 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
   }
   const channel = studioChannels.get(tabId);
   if (!channel) return;
+  const settings = await loadMorphSettings();
+  if (!settings.mcpEnabled) {
+    channel.ws = null;
+    safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false });
+    return;
+  }
   const reachable = await isMcpServerReachable(wsUrl);
   // Tab/port may have disconnected or reconnected while awaiting /health
   if (studioChannels.get(tabId) !== channel) return;
@@ -183,8 +188,6 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
           safePostToStudioChannel(tabId, channel, { type: 'GET_DESIGN_TOKENS_REQ', requestId: msg.requestId });
         } else if (msg.type === 'GET_RUNTIME_ERRORS') {
           safePostToStudioChannel(tabId, channel, { type: 'GET_RUNTIME_ERRORS_REQ', requestId: msg.requestId });
-        } else if (msg.type === 'RUN_DESIGN_BUG_BOT') {
-          safePostToStudioChannel(tabId, channel, { type: 'RUN_DESIGN_BUG_BOT_REQ', requestId: msg.requestId });
         } else if (msg.type === 'SYNC_TASTE_PROFILE') {
           safePostToStudioChannel(tabId, channel, { type: 'SYNC_TASTE_PROFILE', profile: msg.profile });
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
@@ -247,8 +250,6 @@ chrome.runtime.onConnect.addListener((port) => {
       safeWsSend(ws, { type: 'DESIGN_TOKENS_RESULT', requestId: msg.requestId, tokens: msg.tokens });
     } else if (msg.type === 'RUNTIME_ERRORS_RESULT') {
       safeWsSend(ws, { type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors });
-    } else if (msg.type === 'DESIGN_BUG_BOT_RESULT') {
-      safeWsSend(ws, { type: 'DESIGN_BUG_BOT_RESULT', requestId: msg.requestId, report: msg.report });
     } else if (msg.type === 'PUSH_PAGE_SKELETON') {
       safeWsSend(ws, { type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot });
     }
@@ -452,6 +453,65 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
+// Google-Lens-style native context menu registration
+const CONTEXT_MENU_ROOT = 'morph-lens-root';
+const CONTEXT_MENU_ACTIONS: Array<{
+  id: string;
+  title: string;
+  action: 'grab-component' | 'page-audit' | 'design-md' | 'studio';
+}> = [
+  { id: 'morph-lens-grab', title: 'Grab Component or Region', action: 'grab-component' },
+  { id: 'morph-lens-audit', title: 'Audit Page (WCAG & Vitals)', action: 'page-audit' },
+  { id: 'morph-lens-design-md', title: 'Extract design.md & Tokens', action: 'design-md' },
+  { id: 'morph-lens-studio', title: 'Edit in Morph Studio', action: 'studio' },
+];
+
+function registerMorphContextMenus() {
+  if (!chrome.contextMenus?.create) return;
+  try {
+    chrome.contextMenus.removeAll(() => {
+      chrome.contextMenus.create({
+        id: CONTEXT_MENU_ROOT,
+        title: 'Scan with Morph Lens',
+        contexts: ['all'],
+      });
+      for (const item of CONTEXT_MENU_ACTIONS) {
+        chrome.contextMenus.create({
+          id: item.id,
+          parentId: CONTEXT_MENU_ROOT,
+          title: item.title,
+          contexts: ['all'],
+        });
+      }
+    });
+  } catch {
+    // Ignore if contextMenus is unavailable in restricted contexts
+  }
+}
+
+if (chrome.runtime?.onInstalled) {
+  chrome.runtime.onInstalled.addListener(() => {
+    registerMorphContextMenus();
+  });
+}
+
+if (chrome.contextMenus?.onClicked) {
+  chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+    const tabId = tab?.id;
+    if (!tabId) return;
+    const match = CONTEXT_MENU_ACTIONS.find((a) => a.id === info.menuItemId);
+    if (!match) return;
+    await setTabActive(tabId, true);
+    await ensurePageBridge(tabId);
+    await sendMessageWithRetry(tabId, {
+      type: 'LAUNCH_MORPH_LENS_FROM_CONTEXT',
+      action: match.action,
+      mediaType: info.mediaType,
+      srcUrl: info.srcUrl,
+    });
+  });
+}
+
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   try {
     if (changeInfo.url) {
@@ -629,30 +689,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         break;
       }
 
-      case 'UPDATE_BUGBOT_BADGE': {
-        const tabId = sender.tab?.id ?? message.tabId;
-        if (!tabId) {
-          sendResponse({ ok: false });
-          return;
-        }
-        const badge = computeBugBotBadgeState({
-          openCount: message.openCount,
-          criticalCount: message.criticalCount,
-          score: message.score,
-        });
-        try {
-          await chrome.action.setBadgeText({ tabId, text: badge.text });
-          await chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color });
-          if (typeof chrome.action.setTitle === 'function') {
-            await chrome.action.setTitle({ tabId, title: badge.title });
-          }
-        } catch {
-          // Tab may have closed before badge update
-        }
-        sendResponse({ ok: true, badge });
-        break;
-      }
-
       case 'SET_STUDIO_MODE': {
         let tabId = message.tabId ?? sender.tab?.id;
         if (!tabId) {
@@ -709,7 +745,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         break;
       }
 
-      case 'RESET_DISMISSED_BUGS':
       case 'CLEAR_SITE_OVERRIDES': {
         let tabId = message.tabId ?? sender.tab?.id;
         if (!tabId) {

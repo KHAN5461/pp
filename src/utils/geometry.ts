@@ -184,3 +184,113 @@ export function computeAnyToAnyRedlines(a: SimpleRect, b: SimpleRect): RedlineSe
 
   return segments;
 }
+
+export interface MarqueeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface MarqueeCandidate {
+  rect: SimpleRect;
+  /** Depth in DOM tree (0 = root). Used to prefer the tightest enclosing container. */
+  depth: number;
+  /** Area in px² used as a secondary tie-breaker when depth matches. */
+  area?: number;
+}
+
+export function normalizeMarqueeRect(startX: number, startY: number, endX: number, endY: number): MarqueeRect {
+  const x = Math.min(startX, endX);
+  const y = Math.min(startY, endY);
+  const width = Math.abs(endX - startX);
+  const height = Math.abs(endY - startY);
+  return { x, y, width, height };
+}
+
+export function rectIntersects(a: SimpleRect, b: SimpleRect): boolean {
+  return !(a.right < b.left || a.left > b.right || a.bottom < b.top || a.top > b.bottom);
+}
+
+/**
+ * Given a dragged marquee rectangle and a list of DOM element rects + parent indices,
+ * returns the index of the Lowest Common Ancestor (LCA) enclosing all leaf elements whose
+ * centers (or substantial area) fall inside the marquee. Returns -1 when nothing matches.
+ */
+export function findMarqueeLcaIndex(
+  marquee: MarqueeRect,
+  candidates: Array<{ rect: SimpleRect; parentIndex: number; depth: number }>
+): number {
+  if (marquee.width < 4 || marquee.height < 4 || candidates.length === 0) return -1;
+
+  const box: SimpleRect = {
+    left: marquee.x,
+    top: marquee.y,
+    right: marquee.x + marquee.width,
+    bottom: marquee.y + marquee.height,
+    width: marquee.width,
+    height: marquee.height,
+  };
+
+  // Match elements contained inside the box or whose center lies inside the box
+  const matched: number[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const r = candidates[i].rect;
+    if (r.width <= 0 || r.height <= 0) continue;
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const centerInside = cx >= box.left && cx <= box.right && cy >= box.top && cy <= box.bottom;
+    const fullyInside = containsRect(box, r);
+    if (centerInside || fullyInside) {
+      matched.push(i);
+    }
+  }
+
+  // Fallback: if marquee is small and inside a larger element, pick deepest element containing center
+  if (matched.length === 0) {
+    const mcx = box.left + box.width / 2;
+    const mcy = box.top + box.height / 2;
+    let bestIdx = -1;
+    let bestArea = Infinity;
+    for (let i = 0; i < candidates.length; i++) {
+      const r = candidates[i].rect;
+      if (mcx >= r.left && mcx <= r.right && mcy >= r.top && mcy <= r.bottom) {
+        const area = r.width * r.height;
+        if (area > 0 && area < bestArea) {
+          bestArea = area;
+          bestIdx = i;
+        }
+      }
+    }
+    return bestIdx;
+  }
+
+  if (matched.length === 1) return matched[0];
+
+  // Build ancestor path for each matched element
+  const pathToRoot = (idx: number): number[] => {
+    const path: number[] = [];
+    const seen = new Set<number>();
+    let cur = idx;
+    while (cur >= 0 && cur < candidates.length && !seen.has(cur)) {
+      seen.add(cur);
+      path.push(cur);
+      cur = candidates[cur].parentIndex;
+    }
+    return path.reverse();
+  };
+
+  let common = pathToRoot(matched[0]);
+  for (let i = 1; i < matched.length; i++) {
+    const next = pathToRoot(matched[i]);
+    let k = 0;
+    while (k < common.length && k < next.length && common[k] === next[k]) {
+      k++;
+    }
+    common = common.slice(0, k);
+    if (common.length === 0) return matched[0];
+  }
+
+  return common[common.length - 1];
+}
+

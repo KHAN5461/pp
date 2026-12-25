@@ -9,7 +9,7 @@ export type PopupStatus =
   | 'stale'
   | 'error';
 
-export type PopupActionKind = 'canvas' | 'scan' | 'grab' | 'bugbot' | 'system' | 'studio' | 'toggle' | 'reload';
+export type PopupActionKind = 'canvas' | 'scan' | 'grab' | 'system' | 'studio' | 'toggle' | 'reload';
 
 export interface LastScanSummary {
   url: string;
@@ -22,8 +22,6 @@ export interface LastScanSummary {
   auditCount: number;
   paletteHexes: string[];
   score?: number;
-  bugBotScore?: number;
-  bugBotOpenCount?: number;
   scannedAt: number;
 }
 
