@@ -129,7 +129,17 @@ export function parseDesignIntentToCss(
   let heuristicMatches = 0;
 
   // --- 1. SPACING (padding & gap) ---
-  const explicitPadMatch = q.match(/(?:padding|pad|p)\s*(?:to|=|:)?\s*(\d{1,3})\s*(?:px)?\b/);
+  const consumedForBareFont: string[] = [];
+  const markConsumed = (match: RegExpMatchArray | null) => {
+    if (match?.[0]) consumedForBareFont.push(match[0]);
+  };
+
+  const explicitPadMatch = q.match(/\b(?:padding|pad|p)\s*(?:to|=|:)?\s*(\d{1,3})\s*(?:px)?\b/);
+  const morePadRe =
+    /\b(?:more|bigger|larger|increase|add|extra)\s+padding\b|\bpadding\s+(?:more|bigger|larger|up)\b|\bpad(?:ded)?\s+(?:more|up)\b|\blooser\s+spacing\b|\bmore\s+breathing\s+room\b/;
+  const lessPadRe =
+    /\b(?:less|smaller|reduce|decrease|tighter)\s+padding\b|\bpadding\s+(?:less|smaller|tighter|down)\b|\btighter\s+spacing\b|\bmore\s+compact\b|\bcompact\b/;
+
   if (explicitPadMatch) {
     const px = Math.min(128, Math.max(0, Number(explicitPadMatch[1])));
     css.padding = `${px}px`;
@@ -137,22 +147,30 @@ export function parseDesignIntentToCss(
     pushUnique(tw, tok !== undefined ? `p-${tok}` : `p-[${px}px]`);
     actions.push(`padding → ${px}px`);
     explicitMatches += 1;
-  } else if (/\b(?:more|bigger|larger|increase|add|extra)\s+padding\b|\bpad(?:ded)?\s+(?:more|up)\b|\blooser\s+spacing\b|\bmore\s+breathing\s+room\b/.test(q)) {
+    markConsumed(explicitPadMatch);
+  } else if (morePadRe.test(q)) {
     const nextPx = stepScale(getAveragePaddingPx(box), SPACING_SCALE_PX, 1);
     css.padding = `${nextPx}px`;
     pushUnique(tw, `p-${PX_TO_TW_SPACE[nextPx] ?? `[${nextPx}px]`}`);
     actions.push(`padding → ${nextPx}px`);
     explicitMatches += 1;
-  } else if (/\b(?:less|smaller|reduce|decrease|tighter)\s+padding\b|\btighter\s+spacing\b|\bmore\s+compact\b|\bcompact\b/.test(q)) {
+    markConsumed(q.match(morePadRe));
+  } else if (lessPadRe.test(q)) {
     const curPad = getAveragePaddingPx(box);
     const nextPx = stepScale(curPad, SPACING_SCALE_PX, -1);
     css.padding = `${nextPx}px`;
     pushUnique(tw, `p-${PX_TO_TW_SPACE[nextPx] ?? `[${nextPx}px]`}`);
     actions.push(`padding → ${nextPx}px`);
     explicitMatches += 1;
+    markConsumed(q.match(lessPadRe));
   }
 
   const explicitGapMatch = q.match(/\bgap\s*(?:to|=|:)?\s*(\d{1,3})\s*(?:px)?\b/);
+  const moreGapRe =
+    /\b(?:bigger|larger|more|wider|increase)\s+gap\b|\bgap\s+(?:bigger|larger|more|wider|up)\b|\blooser\s+spacing\b/;
+  const lessGapRe =
+    /\b(?:smaller|less|tighter|narrower|reduce|decrease)\s+gap\b|\bgap\s+(?:smaller|less|tighter|narrower|down)\b|\btighter\s+spacing\b/;
+
   if (explicitGapMatch) {
     const px = Math.min(96, Math.max(0, Number(explicitGapMatch[1])));
     css.gap = `${px}px`;
@@ -160,20 +178,23 @@ export function parseDesignIntentToCss(
     pushUnique(tw, tok !== undefined ? `gap-${tok}` : `gap-[${px}px]`);
     actions.push(`gap → ${px}px`);
     explicitMatches += 1;
-  } else if (/\b(?:bigger|larger|more|wider|increase)\s+gap\b|\blooser\s+spacing\b/.test(q)) {
+    markConsumed(explicitGapMatch);
+  } else if (moreGapRe.test(q)) {
     const curGap = parsePx(box?.gap, 8);
     const nextPx = stepScale(curGap, SPACING_SCALE_PX, 1);
     css.gap = `${nextPx}px`;
     pushUnique(tw, `gap-${PX_TO_TW_SPACE[nextPx] ?? `[${nextPx}px]`}`);
     actions.push(`gap → ${nextPx}px`);
     explicitMatches += 1;
-  } else if (/\b(?:smaller|less|tighter|reduce)\s+gap\b|\btighter\s+spacing\b/.test(q)) {
+    markConsumed(q.match(moreGapRe));
+  } else if (lessGapRe.test(q)) {
     const curGap = parsePx(box?.gap, 16);
     const nextPx = stepScale(curGap, SPACING_SCALE_PX, -1);
     css.gap = `${nextPx}px`;
     pushUnique(tw, `gap-${PX_TO_TW_SPACE[nextPx] ?? `[${nextPx}px]`}`);
     actions.push(`gap → ${nextPx}px`);
     explicitMatches += 1;
+    markConsumed(q.match(lessGapRe));
   }
 
   // --- 2. RADIUS & SHAPE ---
@@ -262,13 +283,37 @@ export function parseDesignIntentToCss(
   }
 
   // --- 4. TYPOGRAPHY ---
-  if (/\b(?:bigger|larger|increase)\s+(?:text|font|type)\b|\blarger\b|\bbigger\s+heading\b/.test(q)) {
+  // Mask out already-consumed spacing/gap/shadow/radius/margin/border adjective phrases so
+  // e.g. "smaller gap", "larger padding", or "larger shadow" never bleed into fontSize.
+  let fontQuery = q;
+  for (const phrase of consumedForBareFont) {
+    fontQuery = fontQuery.replace(phrase, ' ');
+  }
+  fontQuery = fontQuery
+    .replace(
+      /\b(?:bigger|larger|smaller|less|more|tighter|wider)\s+(?:padding|gap|space|spacing|shadow|radius|corners?|border|margin|width|height)\b/g,
+      ' '
+    )
+    .replace(
+      /\b(?:padding|gap|space|spacing|shadow|radius|corners?|border|margin|width|height)\s+(?:bigger|larger|smaller|less|more|tighter|wider)\b/g,
+      ' '
+    );
+
+  if (
+    /\b(?:bigger|larger|increase)\s+(?:text|font|type)\b|\b(?:text|font|type|heading)\s+(?:bigger|larger)\b|\blarger\b|\bbigger\s+heading\b/.test(
+      fontQuery
+    )
+  ) {
     const nextFont = stepScale(parsePx(box?.fontSize, 16), FONT_SCALE_PX, 1);
     css.fontSize = `${nextFont}px`;
     pushUnique(tw, PX_TO_TW_FONT[nextFont] ?? `text-[${nextFont}px]`);
     actions.push(`font → ${nextFont}px`);
     explicitMatches += 1;
-  } else if (/\b(?:smaller|reduce|decrease)\s+(?:text|font|type)\b|\bsmaller\b/.test(q)) {
+  } else if (
+    /\b(?:smaller|reduce|decrease)\s+(?:text|font|type)\b|\b(?:text|font|type|heading)\s+smaller\b|\bsmaller\b/.test(
+      fontQuery
+    )
+  ) {
     const nextFont = stepScale(parsePx(box?.fontSize, 16), FONT_SCALE_PX, -1);
     css.fontSize = `${nextFont}px`;
     pushUnique(tw, PX_TO_TW_FONT[nextFont] ?? `text-[${nextFont}px]`);

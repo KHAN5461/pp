@@ -96,6 +96,14 @@ const VisualIntelligenceModal = React.lazy(() =>
   import('./components/VisualIntelligenceModal').then((m) => ({ default: m.VisualIntelligenceModal }))
 );
 
+const MORPH_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+let getEditorPingState: (() => { editsCount: number; hasSnapshot: boolean }) | null = null;
+let editorMessageHandler: ((msg: ExtensionMessage) => void) | null = null;
+let isMounted = false;
+const pendingMessages: ExtensionMessage[] = [];
+let lastContextPoint: { x: number; y: number } | null = null;
+
 class StudioErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { error: Error | null; resetKey: number }
@@ -220,7 +228,6 @@ const EditorApp: React.FC = () => {
   const [grabbedNode, setGrabbedNode] = useState<FiberNodeInfo | null>(null);
   const [waveOrigin, setWaveOrigin] = useState<{ x: number; y: number } | null>(null);
   const [lensActionCard, setLensActionCard] = useState<LensActionCardData | null>(null);
-  const lastContextPointRef = useRef<{ x: number; y: number } | null>(null);
 
   const [activePreviewTitle, setActivePreviewTitle] = useState<string | null>(null);
   const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
@@ -228,10 +235,17 @@ const EditorApp: React.FC = () => {
   const [overrideStack, setOverrideStack] = useState<
     UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
   >(() => createUndoStack([]));
+  const overrideStackRef = useRef(overrideStack);
+  overrideStackRef.current = overrideStack;
   const previewOverrides = overrideStack.present;
   const previewOverridesRef = useRef(previewOverrides);
   previewOverridesRef.current = previewOverrides;
   const canUndo = overrideStack.past.length > 0;
+  const canRedo = overrideStack.future.length > 0;
+  const [externalOverrideRev, setExternalOverrideRev] = useState(0);
+  const bumpExternalRev = useCallback(() => {
+    setExternalOverrideRev((r) => r + 1);
+  }, []);
   const [appliedFixIds, setAppliedFixIds] = useState<string[]>([]);
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
   const [showTabOrder, setShowTabOrder] = useState(false);
@@ -265,13 +279,20 @@ const EditorApp: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), ms);
   }, []);
 
-  // Track last right-click point for Google-Lens radial wave origin
+  // Expose live ping state to the single authoritative top-level PING_CONTENT listener
   useEffect(() => {
-    const onContextPoint = (e: MouseEvent) => {
-      lastContextPointRef.current = { x: e.clientX, y: e.clientY };
+    getEditorPingState = () => {
+      const editsCount = previewOverridesRef.current.filter(
+        (r) => r.styles && Object.keys(r.styles).length > 0
+      ).length;
+      return {
+        editsCount,
+        hasSnapshot: Boolean(snapshotRef.current),
+      };
     };
-    window.addEventListener('contextmenu', onContextPoint, true);
-    return () => window.removeEventListener('contextmenu', onContextPoint, true);
+    return () => {
+      getEditorPingState = null;
+    };
   }, []);
 
   // Surface a single actionable reload toast when the extension is reloaded mid-tab
@@ -654,12 +675,16 @@ const EditorApp: React.FC = () => {
             prev: Array<{ vreId: string; styles: Record<string, string> }>
           ) => Array<{ vreId: string; styles: Record<string, string> }>)
     ) => {
-      setOverrideStack((prev) => {
-        const next = typeof updater === 'function' ? updater(prev.present) : updater;
-        return pushUndoState(prev, next);
-      });
+      const prev = overrideStackRef.current;
+      const nextRules = typeof updater === 'function' ? updater(prev.present) : updater;
+      if (areOverrideRulesEqual(prev.present, nextRules)) return;
+      const next = pushUndoState(prev, nextRules);
+      overrideStackRef.current = next;
+      previewOverridesRef.current = next.present;
+      setOverrideStack(next);
+      bumpExternalRev();
     },
-    []
+    [bumpExternalRev]
   );
 
   // Restore route-persisted live overrides on mount (if any saved for this route)
@@ -682,7 +707,11 @@ const EditorApp: React.FC = () => {
       }
       if (restored.length > 0) {
         pendingRestoredCountRef.current = restored.length;
-        setOverrideStack(createUndoStack(restored));
+        const next = createUndoStack(restored);
+        overrideStackRef.current = next;
+        previewOverridesRef.current = next.present;
+        setOverrideStack(next);
+        bumpExternalRev();
         setActivePreviewTitle('Saved Route Edits');
         return true;
       }
@@ -874,32 +903,18 @@ const EditorApp: React.FC = () => {
     };
   }, [active, openLensActionCardForNode, pickMode, showToast]);
 
-  // Listen to background / extension popup messages
+  // Hydrate initial tab active state once on mount
   useEffect(() => {
     safeSendMessage<{ active?: boolean }>({ type: 'GET_TAB_STATE' }, (res) => {
       if (res?.active) setActive(true);
     });
+  }, [setActive]);
 
-    const listener = (
-      msg: ExtensionMessage,
-      _sender: chrome.runtime.MessageSender,
-      sendResponse?: (response?: unknown) => void
-    ) => {
-      if (msg.type === 'PING_CONTENT') {
-        const editsCount = previewOverridesRef.current.filter(
-          (r) => r.styles && Object.keys(r.styles).length > 0
-        ).length;
-        sendResponse?.({
-          ok: true,
-          pong: true,
-          url: window.location.href,
-          hasSnapshot: Boolean(snapshotRef.current),
-          editsCount,
-        });
-        return;
-      }
+  // Register inner message handler with the single top-level chrome.runtime.onMessage listener
+  useEffect(() => {
+    const listener = (msg: ExtensionMessage) => {
       if (msg.type === 'LAUNCH_MORPH_LENS_FROM_CONTEXT') {
-        const origin = lastContextPointRef.current ?? {
+        const origin = lastContextPoint ?? {
           x: Math.round(window.innerWidth / 2),
           y: Math.round(window.innerHeight / 2),
         };
@@ -1085,19 +1100,19 @@ const EditorApp: React.FC = () => {
       }
     };
 
-    try {
-      chrome.runtime.onMessage.addListener(listener);
-    } catch {
-      return;
+    editorMessageHandler = listener;
+    if (pendingMessages.length > 0) {
+      const queued = pendingMessages.splice(0, pendingMessages.length);
+      for (const queuedMsg of queued) {
+        listener(queuedMsg);
+      }
     }
     return () => {
-      try {
-        chrome.runtime?.onMessage?.removeListener(listener);
-      } catch {
-        // Ignore
+      if (editorMessageHandler === listener) {
+        editorMessageHandler = null;
       }
     };
-  }, [clearScanTimers, showToast, startVisualScan]);
+  }, [clearScanTimers, ensureSnapshotForSystem, setActive, setPreviewOverrides, setSpotlightOpen, showToast, startVisualScan]);
 
   // Listen to MAIN world page-bridge messages
   useEffect(() => {
@@ -1159,28 +1174,40 @@ const EditorApp: React.FC = () => {
     return () => window.removeEventListener('message', onMessage);
   }, [active, completeRealScan, openLensActionCardForNode, pickMode, showToast]);
 
-  const handleUndo = useCallback(() => {
-    setOverrideStack((prev) => {
-      if (prev.past.length === 0) return prev;
-      return stepUndo(prev);
-    });
+  const handleUndo = useCallback((): boolean => {
+    const prev = overrideStackRef.current;
+    if (prev.past.length === 0) return false;
+    const next = stepUndo(prev);
+    overrideStackRef.current = next;
+    previewOverridesRef.current = next.present;
+    setOverrideStack(next);
+    bumpExternalRev();
     showToast('Undid last live edit');
-  }, [showToast]);
+    return true;
+  }, [bumpExternalRev, showToast]);
 
-  const handleRedo = useCallback(() => {
-    setOverrideStack((prev) => {
-      if (prev.future.length === 0) return prev;
-      return stepRedo(prev);
-    });
+  const handleRedo = useCallback((): boolean => {
+    const prev = overrideStackRef.current;
+    if (prev.future.length === 0) return false;
+    const next = stepRedo(prev);
+    overrideStackRef.current = next;
+    previewOverridesRef.current = next.present;
+    setOverrideStack(next);
+    bumpExternalRev();
     showToast('Redid live edit');
-  }, [showToast]);
+    return true;
+  }, [bumpExternalRev, showToast]);
 
   // Global Escape, Cmd/Ctrl+Z (Undo/Redo), & Alt+M shortcuts + target-preset reset listener
   useEffect(() => {
     const onTargetChanged = () => {
       setSnapshot(null);
       setGrabbedNode(null);
-      setOverrideStack(createUndoStack([]));
+      const next = createUndoStack([]);
+      overrideStackRef.current = next;
+      previewOverridesRef.current = next.present;
+      setOverrideStack(next);
+      bumpExternalRev();
       setActivePreviewTitle(null);
       setLensActionCard(null);
       setViewportMode('full');
@@ -1381,7 +1408,11 @@ const EditorApp: React.FC = () => {
   );
 
   const handleClearPreview = useCallback(() => {
-    setOverrideStack(createUndoStack([]));
+    const next = createUndoStack([]);
+    overrideStackRef.current = next;
+    previewOverridesRef.current = next.present;
+    setOverrideStack(next);
+    bumpExternalRev();
     setActivePreviewTitle(null);
     setViewportMode('full');
     setAppliedFixIds([]);
@@ -1408,7 +1439,7 @@ const EditorApp: React.FC = () => {
     }
     textOriginalsRef.current.clear();
     showToast('Restored original page appearance');
-  }, [showToast]);
+  }, [bumpExternalRev, showToast]);
 
   const handleLocateIssue = useCallback(
     (issue: VisualAuditIssue) => {
@@ -1602,12 +1633,30 @@ const EditorApp: React.FC = () => {
     void saveMorphSettings({ hasSeenOnboarding: true });
   }, []);
 
+  const handlePushUndoSnapshot = useCallback(() => {
+    const prev = overrideStackRef.current;
+    const lastPast = prev.past[prev.past.length - 1];
+    if (lastPast && areOverrideRulesEqual(lastPast, prev.present)) return;
+    const next = {
+      past: [...prev.past.slice(-49), prev.present],
+      present: prev.present,
+      future: [],
+    };
+    overrideStackRef.current = next;
+    setOverrideStack(next);
+  }, []);
+
   const handleSyncStudioOverrides = useCallback(
-    (rules: Array<{ vreId: string; styles: Record<string, string> }>) => {
-      setOverrideStack((prev) => {
-        if (areOverrideRulesEqual(prev.present, rules)) return prev;
-        return pushUndoState(prev, rules);
-      });
+    (
+      rules: Array<{ vreId: string; styles: Record<string, string> }>,
+      meta?: { transient?: boolean }
+    ) => {
+      const prev = overrideStackRef.current;
+      if (areOverrideRulesEqual(prev.present, rules)) return;
+      const next = meta?.transient ? { ...prev, present: rules } : pushUndoState(prev, rules);
+      overrideStackRef.current = next;
+      previewOverridesRef.current = next.present;
+      setOverrideStack(next);
     },
     []
   );
@@ -1627,6 +1676,9 @@ const EditorApp: React.FC = () => {
             designTokens={designTokens}
             initialNode={grabbedNode}
             initialOverrideRules={previewOverrides}
+            externalOverrideRev={externalOverrideRev}
+            sharedCanUndo={canUndo}
+            sharedCanRedo={canRedo}
             viewportMode={viewportMode}
             emulationMode={emulationMode}
             compareActive={compareOriginal}
@@ -1636,6 +1688,9 @@ const EditorApp: React.FC = () => {
             inspectElementFallback={inspectElementFallback}
             postToBridge={postToBridge}
             onSyncOverrideRules={handleSyncStudioOverrides}
+            onUndoOverride={handleUndo}
+            onRedoOverride={handleRedo}
+            onPushUndoSnapshot={handlePushUndoSnapshot}
             onSetViewportMode={setViewportMode}
             onToggleEmulationMode={() => {
               setEmulationMode((m) => {
@@ -1674,6 +1729,8 @@ const EditorApp: React.FC = () => {
               setRightDrawer('none');
               setLeftDrawer('none');
               setPeekMode(false);
+              setViewportMode('full');
+              applyViewportMediaShim(null);
               setActiveSurface('none');
               safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
             }}
@@ -2001,27 +2058,36 @@ const EditorApp: React.FC = () => {
   );
 };
 
-const MORPH_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-// Synchronous top-level ping listener registered before React mounts so background.ts
-// gets an immediate pong on attempt #1 (< 50ms) during fresh injection.
-try {
-  if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime.onMessage) {
-    chrome.runtime.onMessage.addListener((msg: { type?: string }, _sender, sendResponse) => {
-      if (msg?.type === 'PING_CONTENT') {
-        sendResponse({ ok: true, pong: true, connected: true, bootId: MORPH_BOOT_ID });
-      }
-      return false;
-    });
+function dispatchOrQueue(msg: ExtensionMessage) {
+  if (editorMessageHandler) {
+    editorMessageHandler(msg);
+  } else {
+    pendingMessages.push(msg);
   }
-} catch {
-  // Ignore when running inside standalone web sandbox
+}
+
+function isActivationMessage(msg: ExtensionMessage): boolean {
+  switch (msg.type) {
+    case 'LAUNCH_MORPH_LENS_FROM_CONTEXT':
+    case 'OPEN_SURFACE':
+    case 'RUN_QUICK_ACTION':
+    case 'SET_STUDIO_MODE':
+    case 'CLEAR_SITE_OVERRIDES':
+      return true;
+    case 'EDITOR_STATE_CHANGED':
+      return Boolean(msg.active);
+    default:
+      return false;
+  }
 }
 
 function mountShadowEditor() {
   const existing = document.getElementById(HOST_ID);
   if (existing) {
-    if (existing.dataset.morphBootId === MORPH_BOOT_ID) return;
+    if (existing.dataset.morphBootId === MORPH_BOOT_ID) {
+      isMounted = true;
+      return;
+    }
     // Clean up stale zombie host left by a previous extension reload/injection
     existing.remove();
   }
@@ -2050,6 +2116,7 @@ function mountShadowEditor() {
   shadowRoot.appendChild(appContainer);
 
   document.documentElement.appendChild(host);
+  isMounted = true;
 
   createRoot(appContainer).render(
     <StudioErrorBoundary>
@@ -2058,8 +2125,74 @@ function mountShadowEditor() {
   );
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', mountShadowEditor);
-} else {
+function ensureMounted() {
+  if (isMounted && document.getElementById(HOST_ID)?.dataset.morphBootId === MORPH_BOOT_ID) {
+    return;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountShadowEditor, { once: true });
+    return;
+  }
   mountShadowEditor();
+}
+
+// Track last right-click point globally so the very first Lens scan originates from the click coordinates
+window.addEventListener(
+  'contextmenu',
+  (e: MouseEvent) => {
+    lastContextPoint = { x: e.clientX, y: e.clientY };
+  },
+  { capture: true, passive: true }
+);
+
+// Lightweight lazy-mount trigger for Alt+M (Studio) and Alt+L (Lens) prior to first mount
+window.addEventListener('keydown', (e: KeyboardEvent) => {
+  if (isMounted) return;
+  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const key = e.key.toLowerCase();
+  if (key !== 'm' && key !== 'l') return;
+  e.preventDefault();
+  ensureMounted();
+  dispatchOrQueue({
+    type: 'OPEN_SURFACE',
+    surface: key === 'm' ? 'studio' : 'lens',
+  });
+});
+
+// Single authoritative top-level listener: responds immediately to PING_CONTENT without mounting React,
+// and lazy-mounts the Shadow DOM editor on the first activation message.
+try {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg: ExtensionMessage, _sender, sendResponse) => {
+      if (msg?.type === 'PING_CONTENT') {
+        const state = getEditorPingState?.() ?? { editsCount: 0, hasSnapshot: false };
+        sendResponse({
+          ok: true,
+          pong: true,
+          connected: true,
+          bootId: MORPH_BOOT_ID,
+          url: window.location.href,
+          hasSnapshot: state.hasSnapshot,
+          editsCount: state.editsCount,
+        });
+        return false;
+      }
+
+      if (!msg?.type) return false;
+
+      if (msg.type === 'OPEN_SURFACE' && msg.surface === 'none' && !isMounted) {
+        return false;
+      }
+
+      if (isActivationMessage(msg)) {
+        ensureMounted();
+        dispatchOrQueue(msg);
+      } else if (isMounted) {
+        dispatchOrQueue(msg);
+      }
+      return false;
+    });
+  }
+} catch {
+  // Ignore when running inside standalone web sandbox
 }

@@ -81,6 +81,102 @@ export function convertOverridesToEditSessions(
 }
 
 /**
+ * Reconciles Studio EditSessions against the authoritative shared LiveOverrideRule[]
+ * after external Lens mutations, unified Undo/Redo, or Restore.
+ * Preserves non-style metadata (comments, textDelta, motionSpec, notes, structuralIntents)
+ * while removing stale style overrides that are no longer in `rules`.
+ */
+export function reconcileSessionsWithOverrides(
+  existingSessions: EditSession[],
+  rules: LiveOverrideRule[],
+  resolveNode: (vreId: string) => FiberNodeInfo | null,
+  viewportContext: 'full' | 'tablet' | 'mobile' = 'full',
+  snapToScale = true
+): EditSession[] {
+  const nextByVreId = new Map<string, Record<string, string>>();
+  for (const rule of rules) {
+    const cleanEntries = Object.entries(rule.styles).filter(([, v]) => v !== '');
+    if (cleanEntries.length > 0) {
+      nextByVreId.set(rule.vreId, Object.fromEntries(cleanEntries));
+    }
+  }
+
+  const reconciled: EditSession[] = [];
+
+  for (const session of existingSessions) {
+    const nextStyles = nextByVreId.get(session.vreId);
+    if (nextStyles) {
+      nextByVreId.delete(session.vreId);
+      const styleDeltas = computeStyleDeltas(session.baselineBox, nextStyles, snapToScale);
+      const isDeleted = nextStyles.display === 'none' && Boolean(session.deleted);
+      const layoutReorder =
+        session.layoutReorder?.mode === 'transform' && !nextStyles.transform
+          ? null
+          : session.layoutReorder;
+      reconciled.push({
+        ...session,
+        enabled: true,
+        deleted: isDeleted,
+        overrides: nextStyles,
+        styleDeltas,
+        layoutReorder,
+        updatedAt: Date.now(),
+      });
+      continue;
+    }
+
+    const hasMetadata =
+      (session.comments?.length ?? 0) > 0 ||
+      Boolean(session.textDelta) ||
+      Boolean(session.motionSpec) ||
+      Boolean(session.userIntentNote.trim()) ||
+      Boolean(session.structuralIntents?.length);
+
+    if (hasMetadata) {
+      reconciled.push({
+        ...session,
+        deleted: false,
+        overrides: {},
+        styleDeltas: [],
+        layoutReorder:
+          session.layoutReorder?.mode === 'transform' ? null : session.layoutReorder,
+        updatedAt: Date.now(),
+      });
+    }
+  }
+
+  for (const [vreId, styles] of nextByVreId.entries()) {
+    const node = resolveNode(vreId);
+    if (!node) continue;
+    const styleDeltas = computeStyleDeltas(node.computedBox, styles, snapToScale);
+    reconciled.push({
+      id: `session_${vreId}_${Date.now()}`,
+      vreId,
+      enabled: true,
+      viewportContext,
+      applyScope: 'single',
+      target: {
+        component_name: node.componentName,
+        source_file: node.sourceLocation?.fileName ?? null,
+        source_line: node.sourceLocation?.lineNumber ?? null,
+        fallback_selector: node.fallbackSelector,
+        props_context: node.propsSnapshot,
+      },
+      userIntentNote: '',
+      comments: [],
+      styleDeltas,
+      layoutReorder: null,
+      motionSpec: null,
+      overrides: styles,
+      baselineBox: node.computedBox,
+      updatedAt: Date.now(),
+    });
+  }
+
+  return reconciled;
+}
+
+/**
  * Produces merged live CSS override rules from active Editor Studio sessions.
  */
 export function buildOverrideRulesFromSessions(edits: EditSession[]): LiveOverrideRule[] {

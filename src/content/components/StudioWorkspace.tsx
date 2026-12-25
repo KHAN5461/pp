@@ -7,6 +7,7 @@ import type {
   CommentCategory,
   ContentToPageMessage,
   DesignToken,
+  EditSession,
   ExtensionMessage,
   FiberNodeInfo,
   LayoutReorder,
@@ -37,6 +38,7 @@ import {
   buildOverrideRulesFromSessions,
   buildStudioCommentsMarkdown,
   convertOverridesToEditSessions,
+  reconcileSessionsWithOverrides,
   scanLayoutDebugFallback,
   upsertSessionStyle,
   type LiveOverrideRule,
@@ -105,6 +107,9 @@ interface StudioWorkspaceProps {
   designTokens: DesignToken[];
   initialNode: FiberNodeInfo | null;
   initialOverrideRules: LiveOverrideRule[];
+  externalOverrideRev?: number;
+  sharedCanUndo?: boolean;
+  sharedCanRedo?: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
   emulationMode?: 'css' | 'debugger';
   compareActive: boolean;
@@ -113,7 +118,10 @@ interface StudioWorkspaceProps {
   openReviewTrigger?: number;
   inspectElementFallback: (el: HTMLElement) => FiberNodeInfo;
   postToBridge: (msg: ContentToPageMessage) => void;
-  onSyncOverrideRules: (rules: LiveOverrideRule[]) => void;
+  onSyncOverrideRules: (rules: LiveOverrideRule[], meta?: { transient?: boolean }) => void;
+  onUndoOverride?: () => boolean;
+  onRedoOverride?: () => boolean;
+  onPushUndoSnapshot?: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
   onToggleEmulationMode?: () => void;
   onSetCompare: (active: boolean) => void;
@@ -150,6 +158,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   designTokens,
   initialNode,
   initialOverrideRules,
+  externalOverrideRev = 0,
+  sharedCanUndo,
+  sharedCanRedo,
   viewportMode,
   emulationMode,
   compareActive: _compareActive,
@@ -159,6 +170,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   inspectElementFallback,
   postToBridge,
   onSyncOverrideRules,
+  onUndoOverride,
+  onRedoOverride,
+  onPushUndoSnapshot,
   onSetViewportMode,
   onToggleEmulationMode,
   onSetCompare: _onSetCompare,
@@ -544,13 +558,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const {
     edits,
     setEdits,
-    canUndo,
-    canRedo,
-    commitEdits,
-    pushGestureSnapshot,
+    canUndo: localCanUndo,
+    canRedo: localCanRedo,
+    commitEdits: commitLocalEdits,
+    pushGestureSnapshot: pushLocalGestureSnapshot,
     popUndo,
     popRedo,
   } = useEditHistory();
+  const canUndo = sharedCanUndo ?? localCanUndo;
+  const canRedo = sharedCanRedo ?? localCanRedo;
 
   runtimeErrorsRef.current = runtimeErrors;
 
@@ -710,8 +726,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   selectedNodeRef.current = selectedNode;
   const onSyncOverrideRulesRef = useRef(onSyncOverrideRules);
   onSyncOverrideRulesRef.current = onSyncOverrideRules;
+  const onUndoOverrideRef = useRef(onUndoOverride);
+  onUndoOverrideRef.current = onUndoOverride;
+  const onRedoOverrideRef = useRef(onRedoOverride);
+  onRedoOverrideRef.current = onRedoOverride;
+  const onPushUndoSnapshotRef = useRef(onPushUndoSnapshot);
+  onPushUndoSnapshotRef.current = onPushUndoSnapshot;
   const hydratedLensRulesRef = useRef(false);
   const studioSyncReadyRef = useRef(false);
+  const lastReconciledRevRef = useRef(externalOverrideRev);
+  const lastCommitTransientRef = useRef(false);
+  const skipNextSyncRef = useRef(false);
+
+  const commitEdits = useCallback(
+    (updater: (prev: EditSession[]) => EditSession[], transient = false) => {
+      skipNextSyncRef.current = false;
+      lastCommitTransientRef.current = transient;
+      commitLocalEdits(updater, transient);
+    },
+    [commitLocalEdits]
+  );
+
+  const pushGestureSnapshot = useCallback(() => {
+    pushLocalGestureSnapshot();
+    onPushUndoSnapshotRef.current?.();
+  }, [pushLocalGestureSnapshot]);
 
   useEffect(() => {
     setStudioMode(initialMode);
@@ -779,9 +818,48 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   }, [active, initialNode, initialOverrideRules, inspectElementFallback, setEdits, snapToScale, viewportMode]);
 
+  // Reconcile Studio EditSessions when Lens, Undo/Redo, or Restore updates shared overrides
+  useEffect(() => {
+    if (!active) return;
+    if (!hydratedLensRulesRef.current) return;
+    if (externalOverrideRev === lastReconciledRevRef.current) return;
+    lastReconciledRevRef.current = externalOverrideRev;
+    skipNextSyncRef.current = true;
+    studioSyncReadyRef.current = true;
+    const nextEdits = reconcileSessionsWithOverrides(
+      editsRef.current,
+      initialOverrideRules,
+      (vreId) => {
+        if (selectedNodeRef.current && selectedNodeRef.current.vreId === vreId) {
+          return selectedNodeRef.current;
+        }
+        if (initialNode && initialNode.vreId === vreId) return initialNode;
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        return el ? inspectElementFallback(el) : null;
+      },
+      viewportMode,
+      snapToScale
+    );
+    setEdits(nextEdits);
+  }, [
+    active,
+    externalOverrideRev,
+    initialNode,
+    initialOverrideRules,
+    inspectElementFallback,
+    setEdits,
+    snapToScale,
+    viewportMode,
+  ]);
+
   // Sync Studio edits back out to shared live CSS injector only after seed hydration settles
   useEffect(() => {
     if (!active) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      lastCommitTransientRef.current = false;
+      return;
+    }
     if (!studioSyncReadyRef.current) {
       if (edits.length > 0) {
         studioSyncReadyRef.current = true;
@@ -790,7 +868,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       }
     }
     const rules = buildOverrideRulesFromSessions(edits);
-    onSyncOverrideRulesRef.current(rules);
+    const transient = lastCommitTransientRef.current;
+    lastCommitTransientRef.current = false;
+    onSyncOverrideRulesRef.current(rules, { transient });
   }, [active, edits]);
 
   // Enable MAIN-world page-bridge hover/click/contextmenu picking while Studio is active
@@ -1283,11 +1363,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [commitEdits, onToast, viewportMode]);
 
   const handleUndo = useCallback(() => {
+    if (onUndoOverrideRef.current?.()) {
+      return;
+    }
     const res = popUndo();
     if (res) onToast('Undid Studio change');
   }, [onToast, popUndo]);
 
   const handleRedo = useCallback(() => {
+    if (onRedoOverrideRef.current?.()) {
+      return;
+    }
     const res = popRedo();
     if (res) onToast('Redid Studio change');
   }, [onToast, popRedo]);
@@ -2146,7 +2232,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onPreviewStyleVariant={(variant: StyleVariantCandidate | null) => {
               if (!selectedNode) return;
               if (!variant) {
-                onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+                onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
                 return;
               }
               const childPatches = variant.childPatches ?? [];
@@ -2163,7 +2249,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   nextRules.push({ vreId: cp.vreId, styles: cp.cssOverrides });
                 }
               }
-              onSyncOverrideRules(nextRules);
+              onSyncOverrideRules(nextRules, { transient: true });
             }}
             onApplyStyleVariant={(variant: StyleVariantCandidate) => {
               if (!selectedNode) return;
@@ -2295,7 +2381,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             }}
             onPreviewFixItem={(item: CompanionFixItem | null) => {
               if (!item) {
-                onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+                onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
                 const restore = previewTextRestoreRef.current;
                 if (restore) {
                   const el = document.querySelector<HTMLElement>(`[data-vre-id="${restore.vreId}"]`);
@@ -2307,10 +2393,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               const targetVreId = item.vreId || selectedNode?.vreId;
               if (!targetVreId) return;
               if (item.cssOverrides) {
-                onSyncOverrideRules([
-                  ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== targetVreId),
-                  { vreId: targetVreId, styles: item.cssOverrides },
-                ]);
+                onSyncOverrideRules(
+                  [
+                    ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== targetVreId),
+                    { vreId: targetVreId, styles: item.cssOverrides },
+                  ],
+                  { transient: true }
+                );
               }
               if (item.textOverride) {
                 const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetVreId}"]`);
@@ -2825,9 +2914,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onPreviewVariant={(variant: AgentVariantOption) => {
           setActiveVariantId(variant.id);
           if (agentVariants) {
-            onSyncOverrideRules([{ vreId: agentVariants.vreId, styles: variant.styles }]);
+            onSyncOverrideRules([{ vreId: agentVariants.vreId, styles: variant.styles }], { transient: true });
           } else if (selectedNode) {
-            onSyncOverrideRules([{ vreId: selectedNode.vreId, styles: variant.styles }]);
+            onSyncOverrideRules([{ vreId: selectedNode.vreId, styles: variant.styles }], { transient: true });
           }
         }}
         onAcceptVariant={(requestId, variant) => {
@@ -2863,7 +2952,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           const isStudioAiVariant =
             requestId.startsWith('local-ai-') || requestId.startsWith('byok-ai-');
           if (isStudioAiVariant) {
-            onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+            onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
             setActiveVariantId(null);
             setAgentVariants(null);
             return;

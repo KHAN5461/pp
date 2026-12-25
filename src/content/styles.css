@@ -33,6 +33,7 @@
   --morph-primary-container: 30 58 138;
   --morph-on-primary-container: 219 234 254;
   --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
+  --morph-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   color: rgb(var(--morph-text));
 }
 
@@ -60,6 +61,7 @@
   --morph-primary-container: 219 234 254;
   --morph-on-primary-container: 30 58 138;
   --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
+  --morph-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   color: rgb(var(--morph-text));
 }
 
@@ -161,6 +163,69 @@
 
 .morph-press:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+/* Tactile spring micro-interactions for StitchToolRail icon buttons */
+.morph-tool-btn {
+  transition:
+    transform 260ms var(--morph-ease-spring),
+    background-color 180ms var(--morph-ease-expressive),
+    color 180ms var(--morph-ease-expressive),
+    opacity 160ms var(--morph-ease-expressive),
+    box-shadow 180ms var(--morph-ease-expressive);
+}
+
+.morph-tool-btn:hover:not(:disabled) {
+  transform: translateY(-0.5px) scale(1.04);
+}
+
+.morph-tool-btn:active:not(:disabled) {
+  transform: scale(0.9);
+  transition-duration: 90ms;
+}
+
+.morph-tool-btn svg {
+  transition: transform 260ms var(--morph-ease-spring);
+}
+
+.morph-tool-btn:hover:not(:disabled) .morph-tool-icon-undo {
+  transform: rotate(-14deg) scale(1.06);
+}
+
+.morph-tool-btn:hover:not(:disabled) .morph-tool-icon-redo {
+  transform: rotate(14deg) scale(1.06);
+}
+
+@keyframes morphToolPop {
+  0% {
+    transform: scale(0.82);
+  }
+  55% {
+    transform: scale(1.1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes morphToolPillSpring {
+  0% {
+    transform: scale(0.92);
+  }
+  60% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.morph-tool-active-pop {
+  animation: morphToolPop 340ms var(--morph-ease-spring) both;
+}
+
+.morph-tool-pill-spring {
+  animation: morphToolPillSpring 300ms var(--morph-ease-spring) both;
 }
 
 /* Subtle pill surface strictly for bottom tool rail & collapsed Ask Morph pill */
@@ -301,7 +366,9 @@
   .morph-lens-wave,
   .morph-lens-ring,
   .morph-eye-generating,
-  .morph-eye-generating-delay {
+  .morph-eye-generating-delay,
+  .morph-tool-active-pop,
+  .morph-tool-pill-spring {
     animation: none !important;
   }
   * {

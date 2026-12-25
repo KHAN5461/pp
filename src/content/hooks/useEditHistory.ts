@@ -1,49 +1,83 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type { EditSession } from '../../types/editor';
 
 export function useEditHistory() {
-  const [edits, setEdits] = useState<EditSession[]>([]);
-  const [undoStack, setUndoStack] = useState<EditSession[][]>([]);
-  const [redoStack, setRedoStack] = useState<EditSession[][]>([]);
+  const [edits, setEditsState] = useState<EditSession[]>([]);
+  const editsRef = useRef<EditSession[]>([]);
+  editsRef.current = edits;
 
-  const commitEdits = useCallback((updater: (prev: EditSession[]) => EditSession[], transient = false) => {
-    setEdits((prev) => {
+  const [undoStack, setUndoStack] = useState<EditSession[][]>([]);
+  const undoRef = useRef<EditSession[][]>([]);
+  undoRef.current = undoStack;
+
+  const [redoStack, setRedoStack] = useState<EditSession[][]>([]);
+  const redoRef = useRef<EditSession[][]>([]);
+  redoRef.current = redoStack;
+
+  const setEdits = useCallback(
+    (next: EditSession[] | ((prev: EditSession[]) => EditSession[])) => {
+      const resolved = typeof next === 'function' ? next(editsRef.current) : next;
+      editsRef.current = resolved;
+      setEditsState(resolved);
+    },
+    []
+  );
+
+  const commitEdits = useCallback(
+    (updater: (prev: EditSession[]) => EditSession[], transient = false) => {
+      const prev = editsRef.current;
       const next = updater(prev);
       if (!transient) {
-        setUndoStack((u) => [...u.slice(-24), prev]);
+        const nextUndo = [...undoRef.current.slice(-24), prev];
+        undoRef.current = nextUndo;
+        redoRef.current = [];
+        setUndoStack(nextUndo);
         setRedoStack([]);
       }
-      return next;
-    });
-  }, []);
+      editsRef.current = next;
+      setEditsState(next);
+    },
+    []
+  );
 
   const pushGestureSnapshot = useCallback(() => {
-    setEdits((prev) => {
-      setUndoStack((u) => [...u.slice(-24), prev]);
-      setRedoStack([]);
-      return prev;
-    });
+    const prev = editsRef.current;
+    const nextUndo = [...undoRef.current.slice(-24), prev];
+    undoRef.current = nextUndo;
+    redoRef.current = [];
+    setUndoStack(nextUndo);
+    setRedoStack([]);
   }, []);
 
   const popUndo = useCallback((): { prev: EditSession[]; current: EditSession[] } | null => {
-    if (undoStack.length === 0) return null;
-    const prev = undoStack[undoStack.length - 1];
-    const current = edits;
-    setUndoStack((u) => u.slice(0, -1));
-    setRedoStack((r) => [...r, current]);
-    setEdits(prev);
+    if (undoRef.current.length === 0) return null;
+    const prev = undoRef.current[undoRef.current.length - 1];
+    const current = editsRef.current;
+    const nextUndo = undoRef.current.slice(0, -1);
+    const nextRedo = [...redoRef.current, current];
+    undoRef.current = nextUndo;
+    redoRef.current = nextRedo;
+    editsRef.current = prev;
+    setUndoStack(nextUndo);
+    setRedoStack(nextRedo);
+    setEditsState(prev);
     return { prev, current };
-  }, [undoStack, edits]);
+  }, []);
 
   const popRedo = useCallback((): { next: EditSession[]; current: EditSession[] } | null => {
-    if (redoStack.length === 0) return null;
-    const next = redoStack[redoStack.length - 1];
-    const current = edits;
-    setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((u) => [...u, current]);
-    setEdits(next);
+    if (redoRef.current.length === 0) return null;
+    const next = redoRef.current[redoRef.current.length - 1];
+    const current = editsRef.current;
+    const nextRedo = redoRef.current.slice(0, -1);
+    const nextUndo = [...undoRef.current, current];
+    redoRef.current = nextRedo;
+    undoRef.current = nextUndo;
+    editsRef.current = next;
+    setRedoStack(nextRedo);
+    setUndoStack(nextUndo);
+    setEditsState(next);
     return { next, current };
-  }, [redoStack, edits]);
+  }, []);
 
   return {
     edits,
