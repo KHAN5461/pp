@@ -3,6 +3,7 @@ import type {
   BottomDrawerSlot,
   FiberNodeInfo,
   InspectorSubTab,
+  LeftDrawerSlot,
   MorphShellState,
   QuickActionKind,
   RightDrawerSlot,
@@ -11,10 +12,10 @@ import type {
 
 export const DEFAULT_SHELL_STATE: MorphShellState = {
   rightDrawer: 'none',
+  leftDrawer: 'none',
   inspectorTab: 'design',
   systemTab: 'design-md',
   systemWideView: false,
-  companionOpen: false,
   miniToolbarOpen: false,
   peekMode: false,
   commandPaletteOpen: false,
@@ -67,6 +68,23 @@ export function openInspectorForNode(
   };
 }
 
+export function openLeftDrawer(
+  state: MorphShellState,
+  slot: LeftDrawerSlot
+): MorphShellState {
+  return { ...state, leftDrawer: slot };
+}
+
+export function toggleLeftDrawer(
+  state: MorphShellState,
+  slot: Exclude<LeftDrawerSlot, 'none'>
+): MorphShellState {
+  return {
+    ...state,
+    leftDrawer: state.leftDrawer === slot ? 'none' : slot,
+  };
+}
+
 export function setBottomDrawer(
   state: MorphShellState,
   drawer: BottomDrawerSlot
@@ -74,7 +92,13 @@ export function setBottomDrawer(
   return { ...state, bottomDrawer: drawer };
 }
 
-export type DismissOutcome = 'palette' | 'bottom-drawer' | 'companion' | 'right-drawer' | 'deselect' | 'none';
+export type DismissOutcome =
+  | 'palette'
+  | 'bottom-drawer'
+  | 'left-drawer'
+  | 'right-drawer'
+  | 'deselect'
+  | 'none';
 
 export function dismissTopLayer(
   state: MorphShellState,
@@ -86,8 +110,8 @@ export function dismissTopLayer(
   if (state.bottomDrawer !== 'none') {
     return { next: { ...state, bottomDrawer: 'none' }, dismissed: 'bottom-drawer' };
   }
-  if (state.companionOpen) {
-    return { next: { ...state, companionOpen: false }, dismissed: 'companion' };
+  if (state.leftDrawer !== 'none') {
+    return { next: { ...state, leftDrawer: 'none' }, dismissed: 'left-drawer' };
   }
   if (state.rightDrawer !== 'none') {
     return { next: { ...state, rightDrawer: 'none', systemWideView: false }, dismissed: 'right-drawer' };
@@ -112,6 +136,8 @@ export function mapSystemTabToAction(tab: SystemSubTab): QuickActionKind {
       return 'design-md';
     case 'assets':
       return 'assets';
+    case 'theme':
+      return 'theme-remix';
     case 'audit':
     case 'ux':
       return 'page-audit';
@@ -124,6 +150,8 @@ export function mapActionToSystemTab(action: QuickActionKind): SystemSubTab {
       return 'design-md';
     case 'assets':
       return 'assets';
+    case 'theme-remix':
+      return 'theme';
     case 'page-audit':
       return 'audit';
     case 'grab-component':

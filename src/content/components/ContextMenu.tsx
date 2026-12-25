@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   ArrowDown,
   ArrowUp,
@@ -120,10 +121,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <>
     <div
-      style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)' }}
+      style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)', zIndex: Z_LAYERS.OVERLAY_MENUS }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="morph-surface morph-enter morph-glass pointer-events-auto fixed z-[2147483647] overflow-y-auto rounded-xl border border-surface-border p-1.5 text-[11px] text-ink"
+      className="morph-surface morph-enter morph-glass pointer-events-auto fixed overflow-y-auto rounded-xl border border-surface-border p-1.5 text-[11px] text-ink"
     >
       {/* Component Header */}
       <div className="mb-1 flex items-center justify-between rounded-lg bg-surface-elevated px-2.5 py-1.5">
@@ -451,10 +452,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     {layersOpen && stackedLayers.length > 1 && onSelectLayer && (
       <div
-        style={{ left: submenuLeft, top: submenuTop, width: 192 }}
+        style={{ left: submenuLeft, top: submenuTop, width: 192, zIndex: Z_LAYERS.OVERLAY_MENUS }}
         onClick={(e) => e.stopPropagation()}
         onMouseLeave={() => setLayersOpen(false)}
-        className="morph-surface morph-enter morph-glass pointer-events-auto fixed z-[2147483647] max-h-64 space-y-0.5 overflow-y-auto rounded-xl border border-surface-border p-1 text-[11px] text-ink"
+        className="morph-surface morph-enter morph-glass pointer-events-auto fixed max-h-64 space-y-0.5 overflow-y-auto rounded-xl border border-surface-border p-1 text-[11px] text-ink"
       >
         {stackedLayers.map((layer) => (
           <button

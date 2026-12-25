@@ -503,6 +503,24 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
     if (matches > 1) instanceCount = matches;
   }
 
+  const children: AncestorNode[] = [];
+  const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'meta', 'link', 'template', 'br', 'wbr']);
+  for (let i = 0; i < el.children.length && children.length < 12; i++) {
+    const ch = el.children[i];
+    if (!(ch instanceof HTMLElement)) continue;
+    if (isEditorElement(ch)) continue;
+    const tag = ch.tagName.toLowerCase();
+    if (SKIP_TAGS.has(tag)) continue;
+    const chFiber = findFiberFromElement(ch);
+    const chRawName = chFiber && !isInternalWrapper(chFiber.type) ? getComponentName(chFiber) : null;
+    const chName = inferSemanticComponentName(ch, chRawName && chRawName.length > 2 ? chRawName : null);
+    children.push({
+      vreId: getOrAssignVreId(ch),
+      componentName: chName,
+      tagName: tag,
+    });
+  }
+
   return {
     vreId,
     componentName,
@@ -513,6 +531,7 @@ function inspectElement(el: HTMLElement): FiberNodeInfo {
     computedBox: computeBox(el),
     hierarchy: compactHierarchy.slice(-6),
     ancestors,
+    children,
     instanceCount,
     isDetached: detachedVreIds.has(vreId),
     isLocked: lockedVreIds.has(vreId),

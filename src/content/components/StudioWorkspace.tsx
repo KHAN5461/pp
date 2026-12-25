@@ -11,6 +11,7 @@ import type {
   FiberNodeInfo,
   LayoutProposal,
   LayoutReorder,
+  LeftDrawerSlot,
   OverflowCulprit,
   PageSkeleton,
   PageToContentMessage,
@@ -22,6 +23,7 @@ import type {
   StudioMode,
   ZIndexBadge,
 } from '../../types/editor';
+import { Z_LAYERS } from '../zLayers';
 import { extractComputedTailwind } from '../../utils/tailwindMapper';
 import { createStructuralIntent, extractCopyableStyles } from '../../utils/canvasMath';
 import {
@@ -48,7 +50,7 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
-import { LayersDrawer } from './LayersDrawer';
+import { LayersDrawer, type LayerNodeEntry } from './LayersDrawer';
 import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
@@ -57,13 +59,15 @@ import { StitchCompanion } from './StitchCompanion';
 import { StitchToolRail } from './StitchToolRail';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import {
+  DEFAULT_AI_MODELS,
+  DEFAULT_OLLAMA_BASE_URL,
   buildMcpEndpoints,
-  loadMorphSettings,
-  saveMorphSettings,
-  subscribeMorphSettings,
   type FloatingBounds,
+  type MorphAiProvider,
   type MorphPanelWindowMode,
 } from '../../utils/settingsStore';
+import { parseDesignIntentToCss } from '../../utils/aiIntentParser';
+import { generateLiveStyleVariants } from '../../utils/aiClient';
 
 const ExportModal = React.lazy(() =>
   import('./ExportModal').then((m) => ({ default: m.ExportModal }))
@@ -92,6 +96,21 @@ interface StudioWorkspaceProps {
   onSwitchToLens: () => void;
   rightDrawer?: RightDrawerSlot;
   onChangeRightDrawer?: (slot: RightDrawerSlot) => void;
+  leftDrawer?: LeftDrawerSlot;
+  onChangeLeftDrawer?: (slot: LeftDrawerSlot) => void;
+  mcpEnabled?: boolean;
+  mcpPort?: number;
+  mcpToken?: string;
+  aiProvider?: MorphAiProvider;
+  aiApiKey?: string;
+  aiModel?: string;
+  ollamaBaseUrl?: string;
+  panelWindowMode?: MorphPanelWindowMode;
+  floatingBounds?: FloatingBounds;
+  hasSeenOnboarding?: boolean;
+  onToggleWindowMode?: () => void;
+  onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
+  onDismissOnboarding?: () => void;
   onOpenSystemTab?: (action: QuickActionKind) => void;
   peekMode?: boolean;
   onPeekChange?: (peeking: boolean) => void;
@@ -122,6 +141,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onSwitchToLens,
   rightDrawer = 'none',
   onChangeRightDrawer,
+  leftDrawer = 'none',
+  onChangeLeftDrawer,
+  mcpEnabled = false,
+  mcpPort = 4567,
+  mcpToken = '',
+  aiProvider = 'local',
+  aiApiKey = '',
+  aiModel = DEFAULT_AI_MODELS.gemini,
+  ollamaBaseUrl = DEFAULT_OLLAMA_BASE_URL,
+  panelWindowMode = 'side',
+  floatingBounds,
+  hasSeenOnboarding = true,
+  onToggleWindowMode,
+  onSaveFloatingBounds,
+  onDismissOnboarding,
   onOpenSystemTab,
   peekMode = false,
   onPeekChange,
@@ -137,12 +171,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [snapToScale, setSnapToScale] = useState(true);
   const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
   const [wireframe, setWireframe] = useState(false);
-  const [showLayers, setShowLayers] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
-  const [partnerOpen, setPartnerOpen] = useState(false);
+  const [lockedNodes, setLockedNodes] = useState<LayerNodeEntry[]>([]);
+  const [hiddenNodes, setHiddenNodes] = useState<LayerNodeEntry[]>([]);
   const [commentPinMode, setCommentPinMode] = useState(false);
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
+  const showLayers = leftDrawer === 'layers';
+  const partnerOpen = leftDrawer === 'companion';
 
   // Dev & Annotate diagnostics
   const [zIndexMap, setZIndexMap] = useState(false);
@@ -170,35 +206,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [analyzingLayout, setAnalyzingLayout] = useState(false);
   const [mcpConnected, setMcpConnected] = useState(false);
-  const [mcpEnabled, setMcpEnabled] = useState(false);
-  const [panelWindowMode, setPanelWindowMode] = useState<MorphPanelWindowMode>('side');
-  const [floatingBounds, setFloatingBounds] = useState<FloatingBounds | undefined>(undefined);
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState(true);
   const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() =>
     loadTasteProfile(typeof window !== 'undefined' ? window.location.origin : undefined)
   );
-
-  useEffect(() => {
-    let mounted = true;
-    void loadMorphSettings().then((s) => {
-      if (!mounted) return;
-      setMcpEnabled(Boolean(s.mcpEnabled));
-      setPanelWindowMode(s.panelWindowMode);
-      setFloatingBounds(s.floatingBounds);
-      setHasSeenOnboarding(Boolean(s.hasSeenOnboarding));
-    });
-    const unsub = subscribeMorphSettings((next) => {
-      if (!mounted) return;
-      setMcpEnabled(Boolean(next.mcpEnabled));
-      setPanelWindowMode(next.panelWindowMode);
-      setFloatingBounds(next.floatingBounds);
-      setHasSeenOnboarding(Boolean(next.hasSeenOnboarding));
-    });
-    return () => {
-      mounted = false;
-      unsub();
-    };
-  }, []);
 
   const handleChangeTaste = useCallback((next: AiTasteProfile) => {
     setTasteProfile(next);
@@ -332,6 +342,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
   const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
+  const [generatingVariants, setGeneratingVariants] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
   const [hmrPrompt, setHmrPrompt] = useState(false);
   const studioPortRef = useRef<chrome.runtime.Port | null>(null);
@@ -369,30 +380,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     studioPortRef.current = port;
 
     const connectStudio = () => {
-      if (!port) return;
-      void loadMorphSettings().then((settings) => {
-        if (!port || studioPortRef.current !== port) return;
-        const { wsUrl } = buildMcpEndpoints(settings.mcpPort);
-        try {
-          port.postMessage({
-            type: 'WS_CONNECT_STUDIO',
-            wsUrl,
-            pageKey: `${window.location.origin}${window.location.pathname}`,
-            token: settings.mcpToken.trim() || undefined,
-          } satisfies ExtensionMessage);
-        } catch {
-          // Port disconnected
-        }
-      });
+      if (!port || studioPortRef.current !== port) return;
+      const { wsUrl } = buildMcpEndpoints(mcpPort);
+      try {
+        port.postMessage({
+          type: 'WS_CONNECT_STUDIO',
+          wsUrl,
+          pageKey: `${window.location.origin}${window.location.pathname}`,
+          token: mcpToken.trim() || undefined,
+        } satisfies ExtensionMessage);
+      } catch {
+        // Port disconnected
+      }
     };
 
     connectStudio();
     window.addEventListener('morph-mcp-connected', connectStudio);
-    const unsubSettings = subscribeMorphSettings((next, prev) => {
-      if (next.mcpPort !== prev.mcpPort || next.mcpToken !== prev.mcpToken) {
-        connectStudio();
-      }
-    });
+    const unsubSettings = () => {};
 
     port.onMessage.addListener((msg: ExtensionMessage) => {
       if (msg.type === 'WS_STUDIO_STATUS') {
@@ -512,7 +516,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         // ignore
       }
     };
-  }, [active, mcpEnabled, onToast, postToBridge]);
+  }, [active, mcpEnabled, mcpPort, mcpToken, onToast, postToBridge]);
 
   const editsRef = useRef(edits);
   editsRef.current = edits;
@@ -1335,23 +1339,71 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     [onToast, postToBridge, recordStructuralIntent]
   );
 
+  const handleToggleLockVreId = useCallback(
+    (vreId: string, componentName: string) => {
+      setLockedNodes((prev) => {
+        const isLocked = prev.some((n) => n.vreId === vreId);
+        const nextLocked = !isLocked;
+        setSelectedNode((cur) => (cur && cur.vreId === vreId ? { ...cur, isLocked: nextLocked } : cur));
+        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId, locked: nextLocked });
+        onToast(nextLocked ? `Locked <${componentName} />` : `Unlocked <${componentName} />`);
+        return nextLocked
+          ? [...prev, { vreId, componentName }]
+          : prev.filter((n) => n.vreId !== vreId);
+      });
+    },
+    [onToast, postToBridge]
+  );
+
+  const handleToggleHideVreId = useCallback(
+    (vreId: string, componentName: string) => {
+      setHiddenNodes((prev) => {
+        const isHidden = prev.some((n) => n.vreId === vreId);
+        const nextHidden = !isHidden;
+        setSelectedNode((cur) => (cur && cur.vreId === vreId ? { ...cur, isHidden: nextHidden } : cur));
+        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId, hidden: nextHidden });
+        onToast(nextHidden ? `Hidden <${componentName} />` : `Shown <${componentName} />`);
+        return nextHidden
+          ? [...prev, { vreId, componentName }]
+          : prev.filter((n) => n.vreId !== vreId);
+      });
+    },
+    [onToast, postToBridge]
+  );
+
+  const handleUnlockAll = useCallback(() => {
+    setLockedNodes((prev) => {
+      prev.forEach((item) => {
+        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: item.vreId, locked: false });
+      });
+      return [];
+    });
+    setSelectedNode((cur) => (cur ? { ...cur, isLocked: false } : cur));
+    onToast('Unlocked all layers');
+  }, [onToast, postToBridge]);
+
+  const handleShowAll = useCallback(() => {
+    setHiddenNodes((prev) => {
+      prev.forEach((item) => {
+        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: item.vreId, hidden: false });
+      });
+      return [];
+    });
+    setSelectedNode((cur) => (cur ? { ...cur, isHidden: false } : cur));
+    onToast('Shown all hidden layers');
+  }, [onToast, postToBridge]);
+
   const handleToggleLock = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
-    const nextLocked = !node.isLocked;
-    setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, isLocked: nextLocked } : prev));
-    postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: node.vreId, locked: nextLocked });
-    onToast(nextLocked ? `Locked <${node.componentName} />` : `Unlocked <${node.componentName} />`);
-  }, [onToast, postToBridge]);
+    handleToggleLockVreId(node.vreId, node.componentName);
+  }, [handleToggleLockVreId]);
 
   const handleToggleHide = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
-    const nextHidden = !node.isHidden;
-    setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, isHidden: nextHidden } : prev));
-    postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: node.vreId, hidden: nextHidden });
-    onToast(nextHidden ? `Hidden <${node.componentName} />` : `Shown <${node.componentName} />`);
-  }, [onToast, postToBridge]);
+    handleToggleHideVreId(node.vreId, node.componentName);
+  }, [handleToggleHideVreId]);
 
   useShortcuts({
     active,
@@ -1370,14 +1422,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onCloseCommandPalette: () => setShowCommandPalette(false),
     onCloseContextMenu: () => setContextMenu(null),
     onCloseExport: () => setShowExport(false),
-    onCloseLayers: () => setShowLayers(false),
-    onCloseCompanion: () => setPartnerOpen(false),
+    onCloseLayers: () => onChangeLeftDrawer?.('none'),
+    onCloseCompanion: () => onChangeLeftDrawer?.('none'),
     onCloseRightDrawer: () => onChangeRightDrawer?.('none'),
     onDeselect: () => setSelectedNode(null),
     onToggleExport: () => setShowExport((e) => !e),
-    onToggleLayers: () => setShowLayers((l) => !l),
+    onToggleLayers: () => onChangeLeftDrawer?.(leftDrawer === 'layers' ? 'none' : 'layers'),
     onToggleWireframe: () => setWireframe((w) => !w),
-    onToggleCompanion: () => setPartnerOpen((o) => !o),
+    onToggleCompanion: () => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion'),
     onToggleCommentPin: () => {
       setCommentPinMode((m) => {
         const next = !m;
@@ -1520,7 +1572,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onUngroup={handleUngroupWrapper}
           onGroupInFlex={handleGroupInFlex}
           onDelete={handleDeleteSelected}
-          onAskAgent={() => setPartnerOpen(true)}
+          onAskAgent={() => onChangeLeftDrawer?.('companion')}
           onOpenInspector={() => {
             setStudioMode('design');
             onChangeRightDrawer?.('inspector');
@@ -1548,18 +1600,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           runtimeErrors={runtimeErrors}
           panelWindowMode={panelWindowMode}
           floatingBounds={floatingBounds}
-          onToggleWindowMode={() => {
-            const nextMode: MorphPanelWindowMode = panelWindowMode === 'floating' ? 'side' : 'floating';
-            setPanelWindowMode(nextMode);
-            void saveMorphSettings({ panelWindowMode: nextMode });
-          }}
-          onSaveFloatingBounds={(bounds) => {
-            setFloatingBounds(bounds);
-            void saveMorphSettings({ floatingBounds: bounds });
-          }}
+          onToggleWindowMode={() => onToggleWindowMode?.()}
+          onSaveFloatingBounds={(bounds) => onSaveFloatingBounds?.(bounds)}
           onTogglePushCanvas={() => setPushCanvas((p) => !p)}
           partnerOpen={partnerOpen}
-          onTogglePartner={() => setPartnerOpen((o) => !o)}
+          onTogglePartner={() => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion')}
           onToggleZIndexMap={() => setZIndexMap((z) => !z)}
           onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
           onToggleRenderFlash={() => setRenderFlash((r) => !r)}
@@ -1707,36 +1752,119 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <LayersDrawer
           selectedNode={selectedNode}
           edits={edits}
+          lockedNodes={lockedNodes}
+          hiddenNodes={hiddenNodes}
           onSelectVreId={handleSelectVreId}
-          onClose={() => setShowLayers(false)}
+          onToggleLockVreId={handleToggleLockVreId}
+          onToggleHideVreId={handleToggleHideVreId}
+          onUnlockAll={handleUnlockAll}
+          onShowAll={handleShowAll}
+          onClose={() => onChangeLeftDrawer?.('none')}
         />
       )}
 
       {!minimized && (
         <>
-          {/* Zone 4: Quiet Left AI Companion (collapsed pill by default) */}
+          {/* Zone 4: Quiet Left AI Companion (mutually exclusive with Layers) */}
           <StitchCompanion
             open={partnerOpen}
-            onOpen={() => setPartnerOpen(true)}
-            onClose={() => setPartnerOpen(false)}
+            onOpen={() => onChangeLeftDrawer?.('companion')}
+            onClose={() => onChangeLeftDrawer?.('none')}
             selectedNode={selectedNode}
             activeEditCount={edits.filter((e) => e.enabled).length}
             theme={theme}
+            aiProvider={aiProvider}
+            generatingVariants={generatingVariants}
+            onUndoLast={handleUndo}
+            onCopyPrompt={(text) => onCopyText(text, 'Copied prompt for agent')}
+            onGenerateVariants={(variantPrompt) => {
+              if (!selectedNode) {
+                onToast('Select an element to compare 3 variants');
+                return;
+              }
+              setGeneratingVariants(true);
+              void generateLiveStyleVariants({
+                prompt: variantPrompt,
+                node: selectedNode,
+                tasteInstruction: buildTrainedAiInstruction(tasteProfile),
+                settings: {
+                  aiProvider,
+                  aiApiKey,
+                  aiModel,
+                  ollamaBaseUrl,
+                },
+              })
+                .then((res) => {
+                  const reqPrefix = res.source === 'remote' ? 'byok-ai' : 'local-ai';
+                  setAgentVariants({
+                    requestId: `${reqPrefix}-${Date.now()}`,
+                    vreId: selectedNode.vreId,
+                    prompt: variantPrompt,
+                    variants: res.variants.map((v) => ({
+                      id: v.id,
+                      label: v.label,
+                      tailwindClasses: v.tailwindClasses.join(' '),
+                      styles: v.cssOverrides,
+                    })),
+                  });
+                  if (res.fallbackReason) {
+                    onToast(`${res.fallbackReason}`);
+                  } else {
+                    onToast(
+                      res.source === 'remote'
+                        ? `Generated ${res.variants.length} live variants via ${res.provider}`
+                        : `Generated ${res.variants.length} local preview variants`
+                    );
+                  }
+                })
+                .finally(() => setGeneratingVariants(false));
+            }}
             onSubmitIntent={(prompt) => {
               if (!selectedNode) {
                 onOpenSystemTab?.('design-md');
                 onToast('Select an element to attach your note');
-                return;
+                return {
+                  reply: 'Select any element on the page to apply live CSS previews or save a note.',
+                  copyPrompt: prompt,
+                };
               }
+              const parsed = parseDesignIntentToCss(prompt, selectedNode);
+              const loc = selectedNode.sourceLocation
+                ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
+                : selectedNode.fallbackSelector;
+              const twLine =
+                parsed.tailwindClasses.length > 0
+                  ? `\nSuggested Tailwind: ${parsed.tailwindClasses.join(' ')}`
+                  : '';
+              const copyPrompt = `${prompt}\nTarget: <${selectedNode.componentName} /> (${loc})${twLine}`;
+
               commitEdits((prev) => {
-                const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
+                let next = prev;
+                if (parsed.confidence !== 'none') {
+                  for (const [prop, value] of Object.entries(parsed.cssOverrides)) {
+                    next = upsertSessionStyle(
+                      next,
+                      selectedNode,
+                      prop,
+                      value,
+                      viewportMode,
+                      snapToScale
+                    );
+                  }
+                }
+                const idx = next.findIndex((e) => e.vreId === selectedNode.vreId);
                 if (idx >= 0) {
-                  const next = prev.slice();
-                  next[idx] = { ...next[idx], enabled: true, userIntentNote: prompt, updatedAt: Date.now() };
-                  return next;
+                  const copy = next.slice();
+                  copy[idx] = {
+                    ...copy[idx],
+                    enabled: true,
+                    userIntentNote: prompt,
+                    updatedAt: Date.now(),
+                  };
+                  return copy;
                 }
                 return [
-                  ...prev,
+                  ...next,
                   {
                     id: `session_${selectedNode.vreId}_${Date.now()}`,
                     vreId: selectedNode.vreId,
@@ -1759,7 +1887,27 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   },
                 ];
               });
+
+              if (parsed.confidence !== 'none') {
+                onToast(`Previewed: ${parsed.summary}`);
+                return {
+                  appliedSummary: parsed.summary,
+                  tailwindClasses: parsed.tailwindClasses,
+                  reply: `Applied live on <${selectedNode.componentName} />. Keep tweaking, undo, or copy the prompt.`,
+                  copyPrompt,
+                  canUndo: true,
+                };
+              }
+
               onToast(`Saved partner intent on <${selectedNode.componentName} />`);
+              return {
+                reply:
+                  aiProvider !== 'local'
+                    ? `Saved note on <${selectedNode.componentName} />. Try "Generate 3 Variants" to explore live options.`
+                    : `Saved note on <${selectedNode.componentName} />. Try phrases like "more padding", "pill", "glass", or "2-column grid" for instant preview.`,
+                copyPrompt,
+                canUndo: true,
+              };
             }}
             onQuickAction={(kind) => {
               if (kind === 'layout') {
@@ -1899,6 +2047,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           theme={theme}
           systemOpen={rightDrawer === 'system'}
           onToggleSystem={onSwitchToLens}
+          onRemixTheme={() => onOpenSystemTab?.('theme-remix')}
           onOpenExport={() => setShowExport(true)}
           compactMode={compactMode}
           wireframe={wireframe}
@@ -1909,7 +2058,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           canUndo={canUndo}
           canRedo={canRedo}
           onToggleWireframe={() => setWireframe((w) => !w)}
-          onToggleLayers={() => setShowLayers((l) => !l)}
+          onToggleLayers={() => onChangeLeftDrawer?.(leftDrawer === 'layers' ? 'none' : 'layers')}
           onSetViewport={onSetViewportMode}
           onToggleSnap={() => setSnapToScale((s) => !s)}
           onToggleTheme={onToggleTheme}
@@ -1949,7 +2098,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {hmrPrompt && (
-        <div className="pointer-events-auto morph-surface fixed left-1/2 top-4 z-[2147483647] flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-xl backdrop-blur-md">
+        <div
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+          className="pointer-events-auto morph-surface fixed left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-xl backdrop-blur-md"
+        >
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           <span>Agent edits cleared — clear temporary overrides?</span>
           <button
@@ -2002,6 +2154,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }}
         onAcceptVariant={(requestId, variant) => {
           setActiveVariantId(variant.id);
+          const isStudioAiVariant =
+            requestId.startsWith('local-ai-') || requestId.startsWith('byok-ai-');
+          if (isStudioAiVariant && selectedNode) {
+            commitEdits((prev) => {
+              let next = prev;
+              for (const [k, v] of Object.entries(variant.styles)) {
+                next = upsertSessionStyle(next, selectedNode, k, v, viewportMode, snapToScale);
+              }
+              return next;
+            });
+            setAgentVariants(null);
+            onToast(`Applied variant "${variant.label}"`);
+            return;
+          }
           try {
             studioPortRef.current?.postMessage({
               type: 'USER_ACCEPT_VARIANT',
@@ -2016,6 +2182,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onToast(`Accepted variant "${variant.label}"`);
         }}
         onDismissVariants={(requestId) => {
+          const isStudioAiVariant =
+            requestId.startsWith('local-ai-') || requestId.startsWith('byok-ai-');
+          if (isStudioAiVariant) {
+            onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+            setActiveVariantId(null);
+            setAgentVariants(null);
+            return;
+          }
           try {
             studioPortRef.current?.postMessage({
               type: 'USER_ACCEPT_VARIANT',
@@ -2030,21 +2204,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }}
       />
 
-      {!minimized && !hasSeenOnboarding && (
+      {!minimized && !hasSeenOnboarding && leftDrawer === 'none' && (
         <aside
           data-morph-ignore="true"
           role="dialog"
           aria-label="Quick start tips"
-          className="pointer-events-auto morph-surface morph-enter fixed bottom-16 left-4 z-[2147483645] w-[296px] rounded-2xl bg-surface-sc p-3.5 text-[11px] text-ink shadow-2xl ring-1 ring-outline-variant/85"
+          style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+          className="pointer-events-auto morph-surface morph-enter fixed bottom-16 left-4 w-[296px] rounded-2xl bg-surface-sc p-3.5 text-[11px] text-ink shadow-2xl ring-1 ring-outline-variant/85"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-semibold tracking-tight text-ink">Quick start</span>
             <button
               type="button"
-              onClick={() => {
-                setHasSeenOnboarding(true);
-                void saveMorphSettings({ hasSeenOnboarding: true });
-              }}
+              onClick={() => onDismissOnboarding?.()}
               className="rounded-md bg-surface-sc-high px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
             >
               Got it

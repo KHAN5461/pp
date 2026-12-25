@@ -89,6 +89,20 @@ export function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
   const fallbackSelector = buildDeterministicSelector(el);
   const hierarchy = buildFallbackHierarchy(el, inferSemanticComponentName, assignFallbackVreId);
   const siblingGuides = computeElementSiblingGuides(el);
+  const children: Array<{ vreId: string; componentName: string; tagName: string }> = [];
+  const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'meta', 'link', 'template', 'br', 'wbr']);
+  for (let i = 0; i < el.children.length && children.length < 12; i++) {
+    const ch = el.children[i];
+    if (!(ch instanceof HTMLElement)) continue;
+    if (ch.id === 'morph-visual-editor-root' || ch.hasAttribute('data-morph-ignore')) continue;
+    const tag = ch.tagName.toLowerCase();
+    if (SKIP_TAGS.has(tag)) continue;
+    children.push({
+      vreId: assignFallbackVreId(ch),
+      componentName: inferSemanticComponentName(ch, null),
+      tagName: tag,
+    });
+  }
   return {
     vreId,
     componentName,
@@ -101,6 +115,7 @@ export function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
     textContent: rawText && rawText.length <= 300 ? rawText : null,
     computedBox: buildFallbackComputedBox(el),
     hierarchy,
+    children,
     siblingGuides,
   };
 }

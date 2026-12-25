@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import { Bot, Check, Send, Sparkles, X } from 'lucide-react';
 import type { AgentQuestionState, AgentStatusState, AgentVariantOption, AgentVariantProposal } from '../../types/editor';
 
@@ -47,7 +48,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
   const variantRect = agentVariants ? getElementRect(agentVariants.vreId) : null;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[2147483642]">
+    <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
       {/* 1. Ghost Halo & Multiplayer Presence Tag */}
       {agentStatus && statusRect && (
         <div

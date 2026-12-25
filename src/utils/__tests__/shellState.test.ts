@@ -9,11 +9,13 @@ import {
   mapActionToSystemTab,
   mapSystemTabToAction,
   openInspectorForNode,
+  openLeftDrawer,
   openRightDrawer,
   openSurface,
   selectCanvasElement,
   setBottomDrawer,
   shouldShowTypography,
+  toggleLeftDrawer,
   toggleRightDrawer,
   toggleSurface,
 } from '../shellState';
@@ -60,12 +62,26 @@ function makeNode(overrides: Partial<FiberNodeInfo> & { display?: string } = {})
 }
 
 describe('MorphShellState transitions', () => {
-  it('defaults to calm canvas with no right drawer or companion open', () => {
+  it('defaults to calm canvas with no right or left drawer open', () => {
     expect(DEFAULT_SHELL_STATE.rightDrawer).toBe('none');
-    expect(DEFAULT_SHELL_STATE.companionOpen).toBe(false);
+    expect(DEFAULT_SHELL_STATE.leftDrawer).toBe('none');
     expect(DEFAULT_SHELL_STATE.miniToolbarOpen).toBe(false);
     expect(DEFAULT_SHELL_STATE.peekMode).toBe(false);
     expect(DEFAULT_SHELL_STATE.bottomDrawer).toBe('none');
+  });
+
+  it('enforces mutual exclusion between layers and companion left drawers', () => {
+    const withLayers = toggleLeftDrawer(DEFAULT_SHELL_STATE, 'layers');
+    expect(withLayers.leftDrawer).toBe('layers');
+
+    const withCompanion = toggleLeftDrawer(withLayers, 'companion');
+    expect(withCompanion.leftDrawer).toBe('companion');
+
+    const backToLayers = openLeftDrawer(withCompanion, 'layers');
+    expect(backToLayers.leftDrawer).toBe('layers');
+
+    const closed = toggleLeftDrawer(backToLayers, 'layers');
+    expect(closed.leftDrawer).toBe('none');
   });
 
   it('enforces mutual exclusion on right drawers and closes mini-toolbar for inspector/system', () => {
@@ -100,7 +116,7 @@ describe('MorphShellState transitions', () => {
       ...DEFAULT_SHELL_STATE,
       commandPaletteOpen: true,
       bottomDrawer: 'layers',
-      companionOpen: true,
+      leftDrawer: 'layers',
       rightDrawer: 'inspector',
       miniToolbarOpen: true,
     };
@@ -114,7 +130,8 @@ describe('MorphShellState transitions', () => {
     state = setBottomDrawer(res.next, 'none');
 
     res = dismissTopLayer(state, true);
-    expect(res.dismissed).toBe('companion');
+    expect(res.dismissed).toBe('left-drawer');
+    expect(res.next.leftDrawer).toBe('none');
     state = res.next;
 
     res = dismissTopLayer(state, true);
@@ -138,9 +155,11 @@ describe('MorphShellState transitions', () => {
   it('maps system sub-tabs to quick actions consistently', () => {
     expect(mapSystemTabToAction('design-md')).toBe('design-md');
     expect(mapSystemTabToAction('assets')).toBe('assets');
+    expect(mapSystemTabToAction('theme')).toBe('theme-remix');
     expect(mapSystemTabToAction('audit')).toBe('page-audit');
     expect(mapActionToSystemTab('page-audit')).toBe('audit');
     expect(mapActionToSystemTab('assets')).toBe('assets');
+    expect(mapActionToSystemTab('theme-remix')).toBe('theme');
   });
 });
 

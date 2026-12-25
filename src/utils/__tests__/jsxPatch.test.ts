@@ -87,6 +87,27 @@ describe('jsx-patch (apply_simple_patch v2)', () => {
     expect(res.content).toContain('<section className="py-12 px-6" id="hero">');
   });
 
+  it('patches multi-line clsx() calls while keeping conditional object arguments intact', () => {
+    const src = [
+      'export function Panel({ open }: { open: boolean }) {',
+      '  return (',
+      '    <aside',
+      '      className={clsx(',
+      '        "flex flex-col gap-1 border p-2",',
+      '        { "opacity-100": open, "opacity-0": !open }',
+      '      )}',
+      '    />',
+      '  );',
+      '}',
+    ].join('\n');
+
+    const res = patchJsxClassName(src, 3, ['gap-3', 'rounded-xl'], ['gap-1'], 'src/Panel.tsx');
+    expect(res.ok).toBe(true);
+    expect(res.strategy).toBe('wrapper-literal');
+    expect(res.content).toContain('"flex flex-col border p-2 gap-3 rounded-xl"');
+    expect(res.content).toContain('{ "opacity-100": open, "opacity-0": !open }');
+  });
+
   it('generates unified diff preview and returns empty string when unchanged', () => {
     expect(createUnifiedDiff('a.tsx', 'same', 'same')).toBe('');
     const diff = createUnifiedDiff('src/Foo.tsx', 'line1\nold\nline3', 'line1\nnew\nline3');

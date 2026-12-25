@@ -1,4 +1,5 @@
 import type { AgentJsonManifest, EditSession, ExtensionMessage } from './types/editor';
+import { requestRemoteVariants } from './utils/aiClient';
 import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
@@ -848,6 +849,17 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         } catch {
           sendResponse({ ok: false });
         }
+        break;
+      }
+
+      case 'GENERATE_AI_VARIANTS': {
+        const res = await requestRemoteVariants({
+          prompt: message.prompt,
+          nodeSummary: message.nodeSummary,
+          tasteInstruction: message.tasteInstruction,
+          settings: message.settings,
+        });
+        sendResponse(res);
         break;
       }
 

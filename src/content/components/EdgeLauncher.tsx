@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -82,11 +83,11 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
 
   return (
     <div
-      style={{ top: topPx }}
+      style={{ top: topPx, zIndex: Z_LAYERS.DOCKED_CHROME }}
       onMouseEnter={() => setDrawerOpen(true)}
       onMouseLeave={() => setDrawerOpen(false)}
       onMouseDown={handleMouseDown}
-      className={`morph-surface morph-enter pointer-events-auto fixed z-[2147483646] flex cursor-grab select-none items-center border border-surface-border bg-surface/95 text-ink backdrop-blur-md transition-all duration-150 hover:border-figma-blue active:cursor-grabbing ${
+      className={`morph-surface morph-enter pointer-events-auto fixed flex cursor-grab select-none items-center border border-surface-border bg-surface/95 text-ink backdrop-blur-md transition-all duration-150 hover:border-figma-blue active:cursor-grabbing ${
         isRight ? 'right-0 flex-row-reverse rounded-l-2xl border-r-0' : 'left-0 flex-row rounded-r-2xl border-l-0'
       }`}
     >

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   ChevronDown,
   ChevronUp,
@@ -47,6 +48,7 @@ import {
   DesignMdTab,
   GrabComponentTab,
   PageAuditTab,
+  ThemeRemixTab,
 } from './lens-tabs';
 
 interface VisualIntelligenceModalProps {
@@ -87,6 +89,13 @@ interface VisualIntelligenceModalProps {
   onOpenStudio: () => void;
   onOpenCommandPalette?: () => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
+  activeRemixId?: string | null;
+  onApplyThemeRemix?: (
+    id: string,
+    name: string,
+    globalCss: string,
+    patches: Array<{ vreId: string; styles: Record<string, string> }>
+  ) => void;
   onCopyText: (text: string, label: string) => void;
   onClose: () => void;
   docked?: boolean;
@@ -153,6 +162,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onOpenStudio: _onOpenStudio,
   onOpenCommandPalette: _onOpenCommandPalette,
   onEditInStudio,
+  activeRemixId = null,
+  onApplyThemeRemix,
   onCopyText,
   onClose,
   docked = true,
@@ -371,8 +382,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     <aside
       data-morph-ignore="true"
       aria-label="Morph System Drawer"
-      style={
-        isMobileViewport
+      style={{
+        zIndex: Z_LAYERS.DOCKED_CHROME,
+        ...(isMobileViewport
           ? { left: 8, right: 8, bottom: 72 }
           : docked && !isDetached
           ? {
@@ -381,9 +393,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               bottom: collapsed ? undefined : 68,
               width: prefs.wide ? Math.min(640, window.innerWidth - 32) : Math.min(392, window.innerWidth - 24),
             }
-          : { left: pos.x, top: pos.y, width: panelWidth }
-      }
-      className={`morph-surface morph-enter morph-glass fixed z-[2147483645] flex flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85 transition-opacity duration-150 ${
+          : { left: pos.x, top: pos.y, width: panelWidth }),
+      }}
+      className={`morph-surface morph-enter morph-glass fixed flex flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85 transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-auto opacity-30' : 'pointer-events-auto opacity-100'
       } ${
         isMobileViewport
@@ -628,8 +640,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high/60 p-0.5 text-[10.5px]">
                 {(
                   [
-                    ['design-md', 'Tokens & MD'],
+                    ['design-md', 'Tokens'],
                     ['assets', `Assets (${extractedAssets.length})`],
+                    ['theme-remix', 'Theme'],
                   ] as const
                 ).map(([id, label]) => {
                   const SubIcon = ACTION_ICONS[id];
@@ -638,7 +651,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                       key={id}
                       type="button"
                       onClick={() => onSelectTab(id)}
-                      className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-colors ${
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-colors ${
                         activeAction === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
                       }`}
                     >
@@ -713,6 +726,21 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 onDownloadAssetZip={handleDownloadAssetZip}
                 onDownloadFile={downloadFile}
                 onLocateElement={onLocateElement}
+                onCopyText={onCopyText}
+              />
+            )}
+
+            {activeAction === 'theme-remix' && (
+              <ThemeRemixTab
+                snapshot={snapshot}
+                activeRemixId={activeRemixId}
+                onApplyRemix={(id, name, globalCss, patches) => {
+                  if (onApplyThemeRemix) {
+                    onApplyThemeRemix(id, name, globalCss, patches);
+                  } else {
+                    patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
+                  }
+                }}
                 onCopyText={onCopyText}
               />
             )}

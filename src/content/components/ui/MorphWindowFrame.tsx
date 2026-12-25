@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clampFloatingBounds, type WindowBounds } from '../../../utils/shellState';
 import type { MorphPanelWindowMode } from '../../../utils/settingsStore';
+import { Z_LAYERS } from '../../zLayers';
 
 interface MorphWindowFrameProps {
   mode: MorphPanelWindowMode;
@@ -72,6 +73,8 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
         )
       : computeDefaultFloatingBounds(defaultWidth, defaultHeight)
   );
+  const [isFocused, setIsFocused] = useState(false);
+  const frameRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{
     kind: 'move' | 'resize';
     startX: number;
@@ -80,6 +83,21 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
   } | null>(null);
   const latestBoundsRef = useRef<WindowBounds>(bounds);
   latestBoundsRef.current = bounds;
+
+  useEffect(() => {
+    if (!isFloating) {
+      setIsFocused(false);
+      return;
+    }
+    const onWindowPointerDown = (e: PointerEvent) => {
+      const path = e.composedPath?.() ?? [];
+      if (frameRef.current && !path.includes(frameRef.current)) {
+        setIsFocused(false);
+      }
+    };
+    window.addEventListener('pointerdown', onWindowPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onWindowPointerDown, true);
+  }, [isFloating]);
 
   useEffect(() => {
     if (floatingBounds) {
@@ -157,13 +175,18 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
         height: collapsed ? 'auto' : bounds.height,
         right: 'auto',
         bottom: 'auto',
+        zIndex: isFocused ? Z_LAYERS.FLOATING_WINDOW_FOCUSED : Z_LAYERS.FLOATING_WINDOW,
       }
-    : sideStyle;
+    : { zIndex: Z_LAYERS.DOCKED_CHROME, ...sideStyle };
 
   return (
     <aside
+      ref={frameRef}
       data-morph-ignore="true"
       aria-label={ariaLabel}
+      onPointerDown={() => {
+        if (isFloating) setIsFocused(true);
+      }}
       style={floatingStyle}
       className={`${isFloating ? `fixed ${floatingClassName}` : sideClassName} ${className}`}
     >

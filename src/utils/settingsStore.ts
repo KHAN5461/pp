@@ -3,6 +3,7 @@ import type { IdeProtocol } from './ideLinks';
 export type MorphThemePreference = 'system' | 'dark' | 'light';
 export type MorphDefaultDrawer = 'none' | 'system';
 export type MorphPanelWindowMode = 'side' | 'floating';
+export type MorphAiProvider = 'local' | 'gemini' | 'openai' | 'ollama';
 
 export interface FloatingBounds {
   x: number;
@@ -26,10 +27,21 @@ export interface MorphSettings {
   mcpPort: number;
   mcpToken: string;
   blockedHosts: string[];
+  aiProvider: MorphAiProvider;
+  aiApiKey: string;
+  aiModel: string;
+  ollamaBaseUrl: string;
 }
 
 export const MORPH_SETTINGS_KEY = 'morph_settings_v1';
 export const DEFAULT_MCP_PORT = 4567;
+export const DEFAULT_OLLAMA_BASE_URL = 'http://localhost:11434';
+export const DEFAULT_AI_MODELS: Record<MorphAiProvider, string> = {
+  local: 'local-intent-v1',
+  gemini: 'gemini-2.5-flash',
+  openai: 'gpt-4o-mini',
+  ollama: 'qwen2.5-coder',
+};
 
 export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   theme: 'dark',
@@ -45,12 +57,17 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   mcpPort: DEFAULT_MCP_PORT,
   mcpToken: '',
   blockedHosts: [],
+  aiProvider: 'local',
+  aiApiKey: '',
+  aiModel: DEFAULT_AI_MODELS.gemini,
+  ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
 };
 
 const VALID_THEMES = new Set<MorphThemePreference>(['system', 'dark', 'light']);
 const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'system']);
 const VALID_WINDOW_MODES = new Set<MorphPanelWindowMode>(['side', 'floating']);
 const VALID_IDES = new Set<IdeProtocol>(['vscode', 'cursor', 'windsurf', 'zed']);
+const VALID_AI_PROVIDERS = new Set<MorphAiProvider>(['local', 'gemini', 'openai', 'ollama']);
 
 const LEGACY_STORAGE_KEYS = {
   theme: 'morph_studio_theme',
@@ -67,6 +84,21 @@ export function normalizeMcpPort(raw: unknown): number {
   const rounded = Math.round(num);
   if (rounded < 1 || rounded > 65535) return DEFAULT_MCP_PORT;
   return rounded;
+}
+
+export function normalizeOllamaBaseUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_OLLAMA_BASE_URL;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_OLLAMA_BASE_URL;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return DEFAULT_OLLAMA_BASE_URL;
+    }
+    return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, ''));
+  } catch {
+    return DEFAULT_OLLAMA_BASE_URL;
+  }
 }
 
 export function normalizeHostEntry(hostOrUrl: string): string {
@@ -191,6 +223,11 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const ideProtocol = VALID_IDES.has(src.ideProtocol as IdeProtocol)
     ? (src.ideProtocol as IdeProtocol)
     : DEFAULT_MORPH_SETTINGS.ideProtocol;
+  const aiProvider = VALID_AI_PROVIDERS.has(src.aiProvider as MorphAiProvider)
+    ? (src.aiProvider as MorphAiProvider)
+    : DEFAULT_MORPH_SETTINGS.aiProvider;
+  const aiModelRaw = typeof src.aiModel === 'string' ? src.aiModel.trim() : '';
+  const aiModel = aiModelRaw || DEFAULT_AI_MODELS[aiProvider === 'local' ? 'gemini' : aiProvider];
 
   return {
     theme,
@@ -215,6 +252,10 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     mcpPort: normalizeMcpPort(src.mcpPort),
     mcpToken: typeof src.mcpToken === 'string' ? src.mcpToken : DEFAULT_MORPH_SETTINGS.mcpToken,
     blockedHosts: normalizeBlockedHosts(src.blockedHosts),
+    aiProvider,
+    aiApiKey: typeof src.aiApiKey === 'string' ? src.aiApiKey.trim() : DEFAULT_MORPH_SETTINGS.aiApiKey,
+    aiModel,
+    ollamaBaseUrl: normalizeOllamaBaseUrl(src.ollamaBaseUrl),
   };
 }
 

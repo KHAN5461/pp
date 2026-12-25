@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
 import type {
   ElementComment,
@@ -242,7 +243,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[2147483640]">
+    <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.CANVAS_OVERLAY }}>
       {/* Z-Index & Overflow Debug Overlays */}
       {zIndices.map((z) => (
         <div

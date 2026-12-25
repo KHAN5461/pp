@@ -1,118 +1,115 @@
 import React from 'react';
-import { Check, Eye, Palette, RotateCcw } from 'lucide-react';
-import {
-  THEME_REMIX_OPTIONS,
-  VISION_FILTERS,
-  type ThemeRemixOption,
-  type VisionFilterOption,
-} from '../../../utils/visualAnalyzer';
+import { Check, Palette, RotateCcw } from 'lucide-react';
+import type { VisualScanSnapshot } from '../../../types/editor';
+import { THEME_REMIX_OPTIONS } from '../../../utils/visualAnalyzer';
 
 interface ThemeRemixTabProps {
-  activeThemeRemixId: string | null;
-  activeVisionFilterId: VisionFilterOption['id'];
-  onSelectVisionFilter: (id: VisionFilterOption['id']) => void;
-  onApplyThemeRemix: (option: ThemeRemixOption) => void;
-  onClearPreview: () => void;
+  snapshot: VisualScanSnapshot;
+  activeRemixId: string | null;
+  onApplyRemix: (id: string, name: string, globalCss: string, patches: Array<{ vreId: string; styles: Record<string, string> }>) => void;
+  onCopyText: (text: string, label: string) => void;
 }
 
 export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
-  activeThemeRemixId,
-  activeVisionFilterId,
-  onSelectVisionFilter,
-  onApplyThemeRemix,
-  onClearPreview,
-}) => (
-  <div className="space-y-3.5">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-[11px] text-ink-muted">
-        Preview palette remixes or simulate accessibility vision filters.
-      </p>
-      {((activeThemeRemixId && activeThemeRemixId !== 'remix-original') || activeVisionFilterId !== 'none') && (
-        <button
-          type="button"
-          onClick={onClearPreview}
-          className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[10.5px] font-medium text-amber-400 whitespace-nowrap hover:bg-amber-500/25"
-        >
-          <RotateCcw className="h-3 w-3" />
-          <span>Reset</span>
-        </button>
-      )}
-    </div>
+  snapshot,
+  activeRemixId,
+  onApplyRemix,
+  onCopyText,
+}) => {
+  const effectiveActive = activeRemixId ?? 'remix-original';
 
-    <section className="rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/60">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
-          <Eye className="h-3.5 w-3.5 text-primary" />
-          <span>Vision Simulator</span>
-        </h3>
-        <span className="text-[10px] text-ink-subtle">Target site only</span>
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
+          <Palette className="h-3.5 w-3.5 text-primary" />
+          <span>Live Theme Remix</span>
+        </div>
+        {effectiveActive !== 'remix-original' && (
+          <button
+            type="button"
+            onClick={() => onApplyRemix('remix-original', 'Original Site Palette', '', [])}
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+          >
+            <RotateCcw className="h-2.5 w-2.5" />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        {VISION_FILTERS.map((vf) => {
-          const selected = activeVisionFilterId === vf.id;
+
+      <p className="text-[10.5px] leading-relaxed text-ink-muted">
+        Preview cohesive surface &amp; ink palettes across the live page without modifying source files.
+      </p>
+
+      <div className="space-y-2">
+        {THEME_REMIX_OPTIONS.map((opt) => {
+          const isActive = effectiveActive === opt.id;
           return (
-            <button
-              key={vf.id}
-              type="button"
-              onClick={() => onSelectVisionFilter(vf.id)}
-              aria-pressed={selected}
-              className={`rounded-xl px-2.5 py-1.5 text-left transition-colors last:col-span-2 ${
-                selected
-                  ? 'bg-primary-container/60 text-ink ring-1 ring-primary/50'
-                  : 'bg-surface-sc-high text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+            <div
+              key={opt.id}
+              className={`rounded-2xl border p-3 transition-colors ${
+                isActive
+                  ? 'border-primary/70 bg-primary/[0.08]'
+                  : 'border-surface-border bg-surface-elevated/60 hover:border-outline-variant'
               }`}
             >
-              <p className="truncate text-[11px] font-semibold">{vf.label}</p>
-              <p className="truncate text-[10px] text-ink-subtle">{vf.detail}</p>
-            </button>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[11.5px] font-semibold text-ink">
+                      {opt.name}
+                    </span>
+                    {isActive && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[10px] leading-relaxed text-ink-muted">
+                    {opt.summary}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5" aria-label={`${opt.name} swatches`}>
+                  {opt.swatches.map((hex) => (
+                    <span
+                      key={hex}
+                      title={hex}
+                      style={{ backgroundColor: hex }}
+                      className="h-4 w-4 rounded-full ring-1 ring-black/20 dark:ring-white/20"
+                    />
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {opt.globalCss.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onCopyText(opt.globalCss.trim(), `Copied ${opt.name} CSS`)}
+                      className="rounded-full bg-surface-sc-high px-2 py-1 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                    >
+                      Copy CSS
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onApplyRemix(opt.id, opt.name, opt.globalCss, opt.buildPatches(snapshot))
+                    }
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${
+                      isActive
+                        ? 'bg-primary text-white'
+                        : 'bg-ink text-surface-elevated hover:opacity-90'
+                    }`}
+                  >
+                    {isActive ? 'Active' : opt.id === 'remix-original' ? 'Restore' : 'Preview'}
+                  </button>
+                </div>
+              </div>
+            </div>
           );
         })}
       </div>
-    </section>
-
-    <div className="space-y-2.5">
-      {THEME_REMIX_OPTIONS.map((opt) => {
-        const isSelected = activeThemeRemixId === opt.id;
-        return (
-          <article
-            key={opt.id}
-            className={`flex flex-col gap-3 rounded-2xl p-3.5 transition-colors ring-1 ${
-              isSelected
-                ? 'bg-primary-container/25 ring-primary/60'
-                : 'bg-surface-sc-low ring-outline-variant/60 hover:ring-outline/50'
-            }`}
-          >
-            <div className="space-y-2">
-              <div className="flex items-center gap-1.5">
-                {opt.swatches.map((hex, idx) => (
-                  <span
-                    key={`${opt.id}-${idx}`}
-                    className="h-6 flex-1 rounded-lg ring-1 ring-white/10"
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-              </div>
-              <div>
-                <h3 className="text-[12px] font-semibold tracking-[-0.01em] text-ink">{opt.name}</h3>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">{opt.summary}</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onApplyThemeRemix(opt)}
-              className={`inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                isSelected
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-primary text-white hover:bg-primary-hover'
-              }`}
-            >
-              {isSelected ? <Check className="h-3.5 w-3.5" /> : <Palette className="h-3.5 w-3.5" />}
-              <span>{isSelected ? 'Active on Page' : 'Preview Theme'}</span>
-            </button>
-          </article>
-        );
-      })}
     </div>
-  </div>
-);
+  );
+};

@@ -104,6 +104,7 @@ export interface FiberNodeInfo {
   computedBox: ComputedBox;
   hierarchy: HierarchyNode[];
   ancestors?: AncestorNode[];
+  children?: AncestorNode[];
   instanceCount?: number;
   isDetached?: boolean;
   isLocked?: boolean;
@@ -216,16 +217,17 @@ export type StudioMode = 'design' | 'dev' | 'annotate' | 'ai';
 export type ActiveSurface = 'none' | 'studio' | 'lens';
 
 export type RightDrawerSlot = 'none' | 'inspector' | 'system';
+export type LeftDrawerSlot = 'none' | 'layers' | 'companion';
 export type InspectorSubTab = 'design' | 'dev';
-export type SystemSubTab = 'design-md' | 'assets' | 'audit' | 'ux';
+export type SystemSubTab = 'design-md' | 'assets' | 'theme' | 'audit' | 'ux';
 export type BottomDrawerSlot = 'none' | 'layers';
 
 export interface MorphShellState {
   rightDrawer: RightDrawerSlot;
+  leftDrawer: LeftDrawerSlot;
   inspectorTab: InspectorSubTab;
   systemTab: SystemSubTab;
   systemWideView: boolean;
-  companionOpen: boolean;
   miniToolbarOpen: boolean;
   peekMode: boolean;
   commandPaletteOpen: boolean;
@@ -236,7 +238,8 @@ export type QuickActionKind =
   | 'design-md'
   | 'grab-component'
   | 'page-audit'
-  | 'assets';
+  | 'assets'
+  | 'theme-remix';
 
 export interface VisualColorSwatch {
   hex: string;
@@ -580,4 +583,28 @@ export type ExtensionMessage =
   | { type: 'RUNTIME_ERRORS_RESULT'; requestId: string; errors: RuntimeErrorEntry[] }
   | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'stripe-crisp' | 'bento-minimal' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
-  | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string };
+  | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string }
+  | {
+      type: 'GENERATE_AI_VARIANTS';
+      prompt: string;
+      nodeSummary: {
+        componentName: string;
+        tagName?: string;
+        currentClasses?: string;
+        padding?: string;
+        fontSize?: string;
+        fontWeight?: string;
+        borderRadius?: string;
+        gap?: string;
+        display?: string;
+        color?: string;
+        backgroundColor?: string;
+      };
+      tasteInstruction?: string;
+      settings: {
+        aiProvider: 'local' | 'gemini' | 'openai' | 'ollama';
+        aiApiKey: string;
+        aiModel: string;
+        ollamaBaseUrl: string;
+      };
+    };

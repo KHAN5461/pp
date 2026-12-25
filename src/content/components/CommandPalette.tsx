@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   Command,
   Crosshair,
@@ -10,6 +11,7 @@ import {
   Minimize2,
   Monitor,
   Moon,
+  Palette,
   PanelLeft,
   PanelRight,
   Redo2,
@@ -51,6 +53,7 @@ interface StudioPaletteProps {
   canRedo: boolean;
   systemOpen?: boolean;
   onToggleSystem?: () => void;
+  onRemixTheme?: () => void;
   onOpenExport?: () => void;
   onToggleWireframe: () => void;
   onToggleLayers: () => void;
@@ -115,6 +118,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           run: () => props.onSelectAction('assets'),
         },
         {
+          id: 'system-theme',
+          label: 'Remix Theme — Live Palette Preview',
+          category: 'Lens',
+          icon: <Palette className="h-3.5 w-3.5 text-indigo-400" />,
+          run: () => props.onSelectAction('theme-remix'),
+        },
+        {
           id: 'audit',
           label: 'Audit — Score, Contrast & Deep Scan',
           category: 'Lens',
@@ -173,6 +183,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               active: props.systemOpen,
               icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
               run: props.onToggleSystem,
+            },
+          ]
+        : []),
+      ...(props.onRemixTheme
+        ? [
+            {
+              id: 'remix-theme',
+              label: 'Remix Theme — Live Palette Preview',
+              category: 'System',
+              icon: <Palette className="h-3.5 w-3.5 text-primary" />,
+              run: props.onRemixTheme,
             },
           ]
         : []),
@@ -370,7 +391,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   return (
     <div
       data-morph-ignore="true"
-      className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-start justify-center bg-black/50 px-3 pt-[14vh] backdrop-blur-[2px]"
+      style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+      className="pointer-events-auto fixed inset-0 flex items-start justify-center bg-black/50 px-3 pt-[14vh] backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) props.onClose();
       }}

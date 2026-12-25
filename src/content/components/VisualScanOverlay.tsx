@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   Check,
   Code2,
@@ -343,7 +344,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   const isLight = theme === 'light';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-[2147483641]">
+    <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
       {/* 1. Pure-CSS Google-Lens radial wave radiating from right-click origin */}
       {scanning && (
         <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -561,12 +562,15 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           />
           <div
             data-morph-ignore="true"
-            style={computeActionCardPosition(
-              lensActionCard.rect,
-              typeof window !== 'undefined' ? window.innerWidth : 1280,
-              typeof window !== 'undefined' ? window.innerHeight : 800
-            )}
-            className="pointer-events-auto morph-surface morph-enter fixed z-[2147483646] flex flex-col gap-2.5 rounded-2xl border border-surface-border bg-surface/96 p-3 text-ink backdrop-blur-xl"
+            style={{
+              ...computeActionCardPosition(
+                lensActionCard.rect,
+                typeof window !== 'undefined' ? window.innerWidth : 1280,
+                typeof window !== 'undefined' ? window.innerHeight : 800
+              ),
+              zIndex: Z_LAYERS.OVERLAY_MENUS,
+            }}
+            className="pointer-events-auto morph-surface morph-enter fixed flex flex-col gap-2.5 rounded-2xl border border-surface-border bg-surface/96 p-3 text-ink backdrop-blur-xl"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

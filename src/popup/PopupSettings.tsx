@@ -14,6 +14,7 @@ import {
   PictureInPicture2,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Wifi,
 } from 'lucide-react';
@@ -21,6 +22,9 @@ import { TASTE_PRESETS } from '../utils/antiSlop';
 import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
+  DEFAULT_AI_MODELS,
+  DEFAULT_OLLAMA_BASE_URL,
+  type MorphAiProvider,
   type MorphDefaultDrawer,
   type MorphPanelWindowMode,
   type MorphSettings,
@@ -28,6 +32,7 @@ import {
   buildMcpConfigJson,
   isHostBlocked,
   normalizeMcpPort,
+  normalizeOllamaBaseUrl,
   toggleBlockedHost,
 } from '../utils/settingsStore';
 import type { McpHealthStatus } from './PopupHome';
@@ -54,7 +59,14 @@ const SHORTCUTS = [
   { keys: 'C', label: 'Pin Comment' },
 ];
 
-type SectionKey = 'workspace' | 'site' | 'mcp';
+type SectionKey = 'workspace' | 'site' | 'ai' | 'mcp';
+
+const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
+  { id: 'local', label: 'Local' },
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'ollama', label: 'Ollama' },
+];
 
 export const PopupSettings: React.FC<PopupSettingsProps> = ({
   isDark,
@@ -68,6 +80,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 }) => {
   const [openSection, setOpenSection] = useState<SectionKey>('workspace');
   const [showToken, setShowToken] = useState(false);
+  const [showAiKey, setShowAiKey] = useState(false);
   const [portDraft, setPortDraft] = useState(String(settings.mcpPort));
   const [copiedConfig, setCopiedConfig] = useState(false);
   const [clearedDone, setClearedDone] = useState(false);
@@ -339,7 +352,123 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         )}
       </section>
 
-      {/* 3. Collapsible Advanced · MCP Bridge (opt-in, collapsed by default) */}
+      {/* 3. Collapsible Advanced · AI Provider (BYOK, optional — local zero-key default) */}
+      <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
+        {renderSectionHeader(
+          'ai',
+          'Advanced · AI Provider (BYOK)',
+          Sparkles,
+          'text-violet-500',
+          settings.aiProvider === 'local'
+            ? 'Local'
+            : settings.aiProvider === 'gemini'
+              ? 'Gemini'
+              : settings.aiProvider === 'openai'
+                ? 'OpenAI'
+                : 'Ollama'
+        )}
+        {openSection === 'ai' && (
+          <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
+            <div className={`grid grid-cols-4 gap-1 rounded-lg border p-0.5 text-[10px] ${segTrack}`}>
+              {AI_PROVIDER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={settings.aiProvider === opt.id}
+                  onClick={() =>
+                    onUpdateSettings({
+                      aiProvider: opt.id,
+                      aiModel:
+                        opt.id === 'local' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
+                    })
+                  }
+                  className={`rounded-md py-1 font-medium whitespace-nowrap transition ${focusRing} ${
+                    settings.aiProvider === opt.id ? segActive : `${mutedText} hover:text-current`
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {settings.aiProvider === 'local' ? (
+              <p className={`rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed ${borderCol} ${mutedText}`}>
+                Zero-key local intent engine active. Instant CSS previews run on-device with no network requests.
+              </p>
+            ) : (
+              <>
+                {(settings.aiProvider === 'gemini' || settings.aiProvider === 'openai') && (
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="morph-ai-key" className={`text-[10.5px] ${mutedText}`}>
+                      {settings.aiProvider === 'gemini' ? 'Gemini API Key' : 'OpenAI API Key'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id="morph-ai-key"
+                        type={showAiKey ? 'text' : 'password'}
+                        value={settings.aiApiKey}
+                        onChange={(e) => onUpdateSettings({ aiApiKey: e.target.value })}
+                        placeholder={settings.aiProvider === 'gemini' ? 'AIza…' : 'sk-…'}
+                        autoComplete="off"
+                        className={`w-full rounded-lg border py-1 pl-2 pr-7 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                        onClick={() => setShowAiKey((v) => !v)}
+                        className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                      >
+                        {showAiKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {settings.aiProvider === 'ollama' && (
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="morph-ollama-url" className={`text-[10.5px] ${mutedText}`}>
+                      Ollama Base URL
+                    </label>
+                    <input
+                      id="morph-ollama-url"
+                      type="url"
+                      value={settings.ollamaBaseUrl}
+                      onChange={(e) => onUpdateSettings({ ollamaBaseUrl: e.target.value })}
+                      onBlur={(e) =>
+                        onUpdateSettings({
+                          ollamaBaseUrl: normalizeOllamaBaseUrl(e.target.value),
+                        })
+                      }
+                      placeholder={DEFAULT_OLLAMA_BASE_URL}
+                      className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="morph-ai-model" className={`text-[10.5px] ${mutedText}`}>
+                    Model
+                  </label>
+                  <input
+                    id="morph-ai-model"
+                    type="text"
+                    value={settings.aiModel}
+                    onChange={(e) => onUpdateSettings({ aiModel: e.target.value })}
+                    placeholder={DEFAULT_AI_MODELS[settings.aiProvider]}
+                    className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                  />
+                </div>
+
+                <p className={`text-[9.5px] leading-snug ${mutedText}`}>
+                  Stored locally in Chrome extension storage. Requests run through the extension worker for 3-variant canvas previews.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. Collapsible Advanced · MCP Bridge (opt-in, collapsed by default) */}
       <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
         {renderSectionHeader(
           'mcp',

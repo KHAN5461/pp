@@ -1,4 +1,5 @@
 import React from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   Download,
   Layers,
@@ -80,7 +81,10 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       : 'Desktop (100%) — click for Tablet';
 
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[2147483645] flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center">
+    <div
+      style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+      className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center"
+    >
       <div
         role="toolbar"
         aria-label="Morph Canvas Controls"

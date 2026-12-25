@@ -771,10 +771,14 @@ describe('overrideDiff & promptBuilder', () => {
     expect(areOverrideRulesEqual(a, [])).toBe(false);
   });
 
-  it('builds a direct-paste markdown prompt with framework context and fenced JSON', () => {
+  it('builds a direct-paste markdown prompt with framework context and fenced JSON when requested', () => {
     const manifest = compileAgentJson([], 'http://localhost:3000/', { width: 1280, height: 800 });
-    const prompt = buildAgentPrompt(manifest, 'nextjs');
+    const compact = buildAgentPrompt(manifest, 'nextjs');
     expect(frameworkLabel('nextjs')).toBe('Next.js');
+    expect(compact).toContain('**Next.js**');
+    expect(compact).not.toContain('```json');
+
+    const prompt = buildAgentPrompt(manifest, 'nextjs', { mode: 'json' });
     expect(prompt).toContain('**Next.js**');
     expect(prompt).toContain('```json');
     expect(prompt).toContain('react-visual-intent/v1');

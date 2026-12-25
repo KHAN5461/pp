@@ -1,11 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
 import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
-import { buildAgentPrompt, detectFramework, frameworkLabel } from '../../utils/promptBuilder';
+import {
+  buildAgentPrompt,
+  detectFramework,
+  estimatePromptTokens,
+  frameworkLabel,
+  type PromptBuildMode,
+} from '../../utils/promptBuilder';
 import { copyToClipboardSafe, downloadFile } from '../../utils/download';
 import { buildPrSummaryMarkdown } from '../../utils/ideLinks';
 import type { AiTasteProfile } from '../../utils/antiSlop';
@@ -46,6 +53,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'summary' | 'diff' | 'patch' | 'setup'>('json');
+  const [promptMode, setPromptMode] = useState<PromptBuildMode>('compact');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [mcpToken, setMcpToken] = useState<string>('');
@@ -180,7 +188,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
   const detectedFw = detectFramework(typeof document !== 'undefined' ? document : null);
-  const promptText = buildAgentPrompt(manifest, detectedFw);
+  const promptText = buildAgentPrompt(manifest, detectedFw, { mode: promptMode });
+  const promptTokens = estimatePromptTokens(promptText);
+  const fullJsonPromptTokens = estimatePromptTokens(
+    buildAgentPrompt(manifest, detectedFw, { mode: 'json' })
+  );
   const patchText = generateTailwindCssPatch(edits);
   const mcpSetupConfig = buildMcpConfigJson({ repoPath, mcpToken, mcpPort });
   const prSummaryText = buildPrSummaryMarkdown({
@@ -324,7 +336,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[2147483647] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md">
+    <div
+      style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+      className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+    >
       <div className="morph-surface morph-enter morph-glass flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85">
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
           <div className="min-w-0">
@@ -375,6 +390,39 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </button>
             ))}
           </div>
+
+          {viewMode === 'prompt' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink-muted">
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high/85 p-0.5 ring-1 ring-outline-variant/60">
+                {(
+                  [
+                    ['compact', 'Compact'],
+                    ['json', 'Full JSON'],
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={promptMode === mode}
+                    onClick={() => setPromptMode(mode)}
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                      promptMode === mode
+                        ? 'bg-primary text-white shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="font-mono text-[10px] tabular-nums text-ink-muted">
+                {`~${promptTokens} tok`}
+                {promptMode === 'compact' && fullJsonPromptTokens > promptTokens
+                  ? ` · ${Math.round((1 - promptTokens / fullJsonPromptTokens) * 100)}% smaller`
+                  : ''}
+              </span>
+            </div>
+          )}
 
           {viewMode === 'json' && (
             <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-ink-muted">

@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
+import { Z_LAYERS } from './zLayers';
 import type {
   ActiveSurface,
   DesignToken,
   ExtensionMessage,
   FiberNodeInfo,
+  LeftDrawerSlot,
   PageToContentMessage,
   QuickActionKind,
   RightDrawerSlot,
@@ -22,6 +24,7 @@ import {
   buildGrabbedComponentSpec,
   compileLiveOverridesCss,
 } from '../utils/visualAnalyzer';
+import { parseDesignIntentToCss } from '../utils/aiIntentParser';
 import { findMarqueeLcaIndex, type MarqueeRect } from '../utils/geometry';
 import {
   buildDeterministicSelector,
@@ -109,7 +112,8 @@ class StudioErrorBoundary extends React.Component<
       return (
         <div
           role="alert"
-          className="pointer-events-auto fixed bottom-4 right-4 z-[2147483647] flex max-w-sm items-center gap-2.5 rounded-xl border border-rose-500/40 bg-surface px-3 py-2.5 text-[11px] text-ink shadow-2xl"
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+          className="pointer-events-auto fixed bottom-4 right-4 flex max-w-sm items-center gap-2.5 rounded-xl border border-rose-500/40 bg-surface px-3 py-2.5 text-[11px] text-ink shadow-2xl"
         >
           <MorphLogo size={18} variant="wireframe" title="Morph Studio" />
           <div className="min-w-0 flex-1">
@@ -185,8 +189,10 @@ const EditorApp: React.FC = () => {
   const activeActionRef = useRef<QuickActionKind>('design-md');
   activeActionRef.current = activeAction;
 
-  // Unified authoritative shell drawer state: strictly max 1 right drawer open at a time
+  // Unified authoritative shell drawer state: max 1 right drawer & max 1 left drawer open at a time
   const [rightDrawer, setRightDrawer] = useState<RightDrawerSlot>('none');
+  const [leftDrawer, setLeftDrawer] = useState<LeftDrawerSlot>('none');
+  const [activeRemixId, setActiveRemixId] = useState<string | null>(null);
   const rightDrawerRef = useRef<RightDrawerSlot>('none');
   rightDrawerRef.current = rightDrawer;
   const [peekMode, setPeekMode] = useState(false);
@@ -1339,8 +1345,13 @@ const EditorApp: React.FC = () => {
     setActivePreviewTitle(null);
     setViewportMode('full');
     setAppliedFixIds([]);
+    setActiveRemixId(null);
     setShowTabOrder(false);
     setCompareOriginal(false);
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: '' });
+    if (!bridgeConnectedRef.current) {
+      applyGlobalCssDirect('');
+    }
     try {
       localStorage.removeItem(getRouteStorageKey());
       chrome.storage?.local?.remove(getRouteStorageKey());
@@ -1500,6 +1511,57 @@ const EditorApp: React.FC = () => {
     void saveMorphSettings({ theme: next });
   }, [theme]);
 
+  const handleApplyThemeRemix = useCallback(
+    (
+      id: string,
+      name: string,
+      globalCss: string,
+      patches: Array<{ vreId: string; styles: Record<string, string> }>
+    ) => {
+      setActiveRemixId(id === 'remix-original' ? null : id);
+      postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: globalCss });
+      if (!bridgeConnectedRef.current) {
+        applyGlobalCssDirect(globalCss);
+      }
+      if (id === 'remix-original') {
+        setActivePreviewTitle(null);
+        setPreviewOverrides([]);
+        showToast('Restored original site palette');
+      } else {
+        setActivePreviewTitle(name);
+        setPreviewOverrides(patches);
+        showToast(`Previewing "${name}"`);
+      }
+    },
+    [setPreviewOverrides, showToast]
+  );
+
+  const handleToggleWindowMode = useCallback(() => {
+    const nextMode: MorphSettings['panelWindowMode'] =
+      morphSettingsRef.current.panelWindowMode === 'floating' ? 'side' : 'floating';
+    const nextSettings: MorphSettings = { ...morphSettingsRef.current, panelWindowMode: nextMode };
+    morphSettingsRef.current = nextSettings;
+    setMorphSettings(nextSettings);
+    void saveMorphSettings({ panelWindowMode: nextMode });
+  }, []);
+
+  const handleSaveFloatingBounds = useCallback(
+    (bounds: NonNullable<MorphSettings['floatingBounds']>) => {
+      const nextSettings = { ...morphSettingsRef.current, floatingBounds: bounds };
+      morphSettingsRef.current = nextSettings;
+      setMorphSettings(nextSettings);
+      void saveMorphSettings({ floatingBounds: bounds });
+    },
+    []
+  );
+
+  const handleDismissOnboarding = useCallback(() => {
+    const nextSettings = { ...morphSettingsRef.current, hasSeenOnboarding: true };
+    morphSettingsRef.current = nextSettings;
+    setMorphSettings(nextSettings);
+    void saveMorphSettings({ hasSeenOnboarding: true });
+  }, []);
+
   const handleSyncStudioOverrides = useCallback(
     (rules: Array<{ vreId: string; styles: Record<string, string> }>) => {
       setOverrideStack((prev) => {
@@ -1550,11 +1612,27 @@ const EditorApp: React.FC = () => {
               setHoverTarget(null);
               setRightDrawer(slot);
             }}
+            leftDrawer={leftDrawer}
+            onChangeLeftDrawer={setLeftDrawer}
+            mcpEnabled={Boolean(morphSettings.mcpEnabled)}
+            mcpPort={morphSettings.mcpPort}
+            mcpToken={morphSettings.mcpToken}
+            aiProvider={morphSettings.aiProvider}
+            aiApiKey={morphSettings.aiApiKey}
+            aiModel={morphSettings.aiModel}
+            ollamaBaseUrl={morphSettings.ollamaBaseUrl}
+            panelWindowMode={morphSettings.panelWindowMode}
+            floatingBounds={morphSettings.floatingBounds}
+            hasSeenOnboarding={Boolean(morphSettings.hasSeenOnboarding)}
+            onToggleWindowMode={handleToggleWindowMode}
+            onSaveFloatingBounds={handleSaveFloatingBounds}
+            onDismissOnboarding={handleDismissOnboarding}
             onOpenSystemTab={handleOpenSystemTab}
             peekMode={peekMode}
             onPeekChange={setPeekMode}
             onCloseWorkspace={() => {
               setRightDrawer('none');
+              setLeftDrawer('none');
               setPeekMode(false);
               setActiveSurface('none');
               safeSendMessage({ type: 'TOGGLE_EDITOR', active: false });
@@ -1627,7 +1705,37 @@ const EditorApp: React.FC = () => {
           }}
           onLensAskPrompt={(prompt, data) => {
             const context = data.sourceLabel ? `${data.label} (${data.sourceLabel})` : data.label;
-            void handleCopyText(`${prompt}\n\nTarget: <${context} />`, 'Copied prompt for agent');
+            const targetEl = data.vreId
+              ? document.querySelector<HTMLElement>(`[data-vre-id="${data.vreId}"]`)
+              : null;
+            const targetNode = targetEl ? inspectElementFallback(targetEl) : grabbedNode;
+            const parsed = parseDesignIntentToCss(prompt, targetNode);
+
+            if (data.vreId && parsed.confidence !== 'none') {
+              setPreviewOverrides((prev) => {
+                const idx = prev.findIndex((r) => r.vreId === data.vreId);
+                if (idx >= 0) {
+                  const next = prev.slice();
+                  next[idx] = {
+                    ...next[idx],
+                    styles: { ...next[idx].styles, ...parsed.cssOverrides },
+                  };
+                  return next;
+                }
+                return [...prev, { vreId: data.vreId!, styles: parsed.cssOverrides }];
+              });
+              setActivePreviewTitle(parsed.summary);
+            }
+
+            const twLine =
+              parsed.tailwindClasses.length > 0
+                ? `\nTailwind: ${parsed.tailwindClasses.join(' ')}`
+                : '';
+            const label =
+              data.vreId && parsed.confidence !== 'none'
+                ? `Live preview applied · ${parsed.summary}`
+                : 'Copied prompt for agent';
+            void handleCopyText(`${prompt}\n\nTarget: <${context} />${twLine}`, label);
           }}
           hoveredNode={hoveredNode}
           onCancelPick={() => {
@@ -1659,7 +1767,8 @@ const EditorApp: React.FC = () => {
           activePreviewTitle && (
             <div
               data-morph-ignore="true"
-              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 z-[2147483644] mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl"
+              style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl"
             >
               <MorphLogo size={16} variant="dual" title="Morph Studio" />
               <span className="truncate font-medium">
@@ -1785,6 +1894,8 @@ const EditorApp: React.FC = () => {
               onOpenStudio={handleOpenEditorStudio}
               onOpenCommandPalette={() => setShowLensPalette(true)}
               onEditInStudio={handleEditInStudio}
+              activeRemixId={activeRemixId}
+              onApplyThemeRemix={handleApplyThemeRemix}
               onCopyText={handleCopyText}
               onClose={() => {
                 setHoverTarget(null);
@@ -1817,7 +1928,8 @@ const EditorApp: React.FC = () => {
       {toast && !peekMode && (
         <div
           role="status"
-          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 z-[2147483647] mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ring-1 ring-outline-variant/75 backdrop-blur-xl"
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ring-1 ring-outline-variant/75 backdrop-blur-xl"
         >
           {toast}
         </div>

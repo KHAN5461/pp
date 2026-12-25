@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Z_LAYERS } from '../zLayers';
 import {
   AlignCenter,
   AlignLeft,
@@ -111,9 +112,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     return (
       <div
         data-morph-ignore="true"
-        style={{ top, left: clampedLeft }}
+        style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
         onMouseDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto fixed z-[2147483645] flex flex-col gap-1.5"
+        className="pointer-events-auto fixed flex flex-col gap-1.5"
       >
         <div
           role="toolbar"
@@ -161,9 +162,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   return (
     <div
       data-morph-ignore="true"
-      style={{ top, left: clampedLeft }}
+      style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
       onMouseDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed z-[2147483645] flex flex-col gap-1"
+      className="pointer-events-auto fixed flex flex-col gap-1"
     >
       {/* Slim Ancestor Breadcrumb + Optional Instance Scope Pill */}
       {(ancestors.length > 0 || instanceCount > 1) && (

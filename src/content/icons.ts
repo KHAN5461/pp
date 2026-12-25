@@ -6,6 +6,7 @@ import {
   GitBranch,
   Image as ImageIcon,
   Info,
+  Palette,
   ScanSearch,
   ShieldCheck,
   SwatchBook,
@@ -28,6 +29,7 @@ export const ACTION_ICONS: Record<QuickActionKind, MorphIcon> = {
   'grab-component': ScanSearch,
   'design-md': FileText,
   assets: ImageIcon,
+  'theme-remix': Palette,
   'page-audit': ShieldCheck,
 };
 

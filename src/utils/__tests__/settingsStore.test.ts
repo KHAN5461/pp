@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_AI_MODELS,
   DEFAULT_MCP_PORT,
   DEFAULT_MORPH_SETTINGS,
+  DEFAULT_OLLAMA_BASE_URL,
   MORPH_SETTINGS_KEY,
   buildMcpConfigJson,
   buildMcpEndpoints,
@@ -10,6 +12,7 @@ import {
   normalizeBlockedHosts,
   normalizeMcpPort,
   normalizeMorphSettings,
+  normalizeOllamaBaseUrl,
   resolveEffectiveTheme,
   saveMorphSettings,
   subscribeMorphSettings,
@@ -244,5 +247,40 @@ describe('settingsStore', () => {
 
     const parsedDefault = JSON.parse(buildMcpConfigJson({}));
     expect(parsedDefault.mcpServers.morph.env).toEqual({ MORPH_NO_AUTH: '1' });
+  });
+
+  it('defaults, normalizes, and persists BYOK AI provider settings', async () => {
+    const mem = createMemoryStorage();
+    (globalThis as unknown as { chrome: unknown }).chrome = mem.chrome;
+
+    const initial = await loadMorphSettings();
+    expect(initial.aiProvider).toBe('local');
+    expect(initial.aiApiKey).toBe('');
+    expect(initial.aiModel).toBe(DEFAULT_AI_MODELS.gemini);
+    expect(initial.ollamaBaseUrl).toBe(DEFAULT_OLLAMA_BASE_URL);
+
+    expect(normalizeOllamaBaseUrl('http://127.0.0.1:11434///')).toBe('http://127.0.0.1:11434');
+    expect(normalizeOllamaBaseUrl('javascript:alert(1)')).toBe(DEFAULT_OLLAMA_BASE_URL);
+    expect(normalizeOllamaBaseUrl('file:///etc/passwd')).toBe(DEFAULT_OLLAMA_BASE_URL);
+
+    const normalized = normalizeMorphSettings({
+      aiProvider: 'unknown-provider',
+      aiApiKey: '  sk-test-123  ',
+      aiModel: '   ',
+      ollamaBaseUrl: 'https://ollama.example.com/v1/',
+    });
+    expect(normalized.aiProvider).toBe('local');
+    expect(normalized.aiApiKey).toBe('sk-test-123');
+    expect(normalized.aiModel).toBe(DEFAULT_AI_MODELS.gemini);
+    expect(normalized.ollamaBaseUrl).toBe('https://ollama.example.com/v1');
+
+    const saved = await saveMorphSettings({
+      aiProvider: 'ollama',
+      aiModel: 'qwen2.5-coder:7b',
+      ollamaBaseUrl: 'http://localhost:11434/',
+    });
+    expect(saved.aiProvider).toBe('ollama');
+    expect(saved.aiModel).toBe('qwen2.5-coder:7b');
+    expect(saved.ollamaBaseUrl).toBe('http://localhost:11434');
   });
 });

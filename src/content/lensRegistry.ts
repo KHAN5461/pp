@@ -26,7 +26,7 @@ export const LENS_PILLARS: readonly LensPillarMeta[] = [
     shortLabel: 'System',
     description: 'design.md, tokens, fonts, assets & drift',
     defaultAction: 'design-md',
-    actions: ['design-md', 'assets'],
+    actions: ['design-md', 'assets', 'theme-remix'],
   },
   {
     id: 'audit',
@@ -44,6 +44,7 @@ export function resolveLensPillar(action: QuickActionKind): LensPillarId {
       return 'inspect';
     case 'design-md':
     case 'assets':
+    case 'theme-remix':
       return 'system';
     case 'page-audit':
       return 'audit';
