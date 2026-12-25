@@ -9,7 +9,7 @@ interface UseShortcutsOptions {
   showLayers?: boolean;
   companionOpen?: boolean;
   rightDrawerOpen?: boolean;
-  activeTool?: 'select' | 'text' | 'comment';
+  activeTool?: 'select' | 'move' | 'text' | 'comment';
   commentPopoverOpen?: boolean;
   hasContextMenu: boolean;
   selectedNode: FiberNodeInfo | null;
@@ -35,7 +35,7 @@ interface UseShortcutsOptions {
   onRedo: () => void;
   onDeleteSelected: () => void;
   onMoveOffset: (x: number, y: number) => void;
-  onSetTool: (tool: 'select' | 'text' | 'comment') => void;
+  onSetTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onToggleDevMode?: () => void;
   onDetachInstance?: () => void;
   onUngroup?: () => void;
@@ -274,6 +274,12 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
           e.preventDefault();
           onSetTool('text');
           onToast('Text tool (T)');
+          return;
+        }
+        if (lower === 'm') {
+          e.preventDefault();
+          onSetTool('move');
+          onToast('Move tool (M) — drag selected element');
           return;
         }
         if (lower === 'v') {

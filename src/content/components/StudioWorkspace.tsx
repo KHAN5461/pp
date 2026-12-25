@@ -20,6 +20,7 @@ import type {
   StackedLayerItem,
   StructuralIntentType,
   StudioMode,
+  ToastInput,
   ZIndexBadge,
 } from '../../types/editor';
 import { Z_LAYERS } from '../zLayers';
@@ -138,7 +139,7 @@ interface StudioWorkspaceProps {
   peekMode?: boolean;
   onPeekChange?: (peeking: boolean) => void;
   onCloseWorkspace: () => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: ToastInput) => void;
 }
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
@@ -192,7 +193,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [compactMode, setCompactMode] = useState(false);
   const pushCanvas = false;
   const [snapToScale, setSnapToScale] = useState(true);
-  const [activeTool, setActiveTool] = useState<'select' | 'text' | 'comment'>('select');
+  const [activeTool, setActiveTool] = useState<'select' | 'move' | 'text' | 'comment'>('select');
   const [wireframe, setWireframe] = useState(false);
   const [freezeAnimations] = useState(true);
 
@@ -724,7 +725,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   activeToolRef.current = activeTool;
 
   const switchTool = useCallback(
-    (nextTool: 'select' | 'text' | 'comment') => {
+    (nextTool: 'select' | 'move' | 'text' | 'comment') => {
       const prev = activeToolRef.current;
       setContextMenu(null);
       if (inlineEditElRef.current) {
@@ -1370,18 +1371,89 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onToast(`Detached <${node.componentName} />`);
   }, [onToast, postToBridge, recordStructuralIntent]);
 
+  const handleDuplicate = useCallback(
+    (vreIdOverride?: string) => {
+      const node = selectedNodeRef.current;
+      const targetId = vreIdOverride || node?.vreId;
+      if (!targetId) return;
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: targetId });
+        onToast(`Duplicated <${node?.componentName ?? 'Element'} />`);
+        return;
+      }
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetId}"]`);
+      if (!el || !el.parentElement) return;
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.removeAttribute('data-vre-id');
+      clone.setAttribute('data-vre-clone', 'true');
+      el.parentElement.insertBefore(clone, el.nextSibling);
+      const cloneNode = inspectElementFallback(clone);
+      setSelectedNode(cloneNode);
+      onToast(`Duplicated <${cloneNode.componentName} />`);
+    },
+    [bridgeConnected, inspectElementFallback, onToast, postToBridge]
+  );
+
   const handleUngroupWrapper = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+    const parent = el?.parentElement;
+    if (!el || !parent) {
+      onToast('Element is no longer in the DOM');
+      return;
+    }
+
+    // Case C: direct child of body/html
+    if (el.children.length === 0 && (parent === document.body || parent === document.documentElement)) {
+      onToast('Already at top level — cannot ungroup');
+      return;
+    }
+
     recordStructuralIntent(
       node,
       'ungroup-wrapper',
       [node.vreId],
-      `Unwrap <${node.componentName} /> and promote its children to its parent.`
+      el.children.length > 0
+        ? `Unwrap <${node.componentName} /> and promote its children to its parent.`
+        : `Pop <${node.componentName} /> out of its parent wrapper.`
     );
-    postToBridge({ source: 'morph-content-script', type: 'UNGROUP_WRAPPER', vreId: node.vreId });
-    onToast(`Unwrapped <${node.componentName} />`);
-  }, [onToast, postToBridge, recordStructuralIntent]);
+
+    if (bridgeConnected) {
+      postToBridge({ source: 'morph-content-script', type: 'UNGROUP_WRAPPER', vreId: node.vreId });
+      onToast(
+        el.children.length > 0
+          ? `Ungrouped <${node.componentName} />`
+          : `Popped <${node.componentName} /> out of group`
+      );
+      return;
+    }
+
+    // Content-script DOM fallback when MAIN bridge is unavailable
+    if (el.children.length > 0) {
+      const children = Array.from(el.childNodes);
+      const frag = document.createDocumentFragment();
+      for (const child of children) frag.appendChild(child);
+      parent.insertBefore(frag, el);
+      el.remove();
+      const firstEl = children.find((n): n is HTMLElement => n instanceof HTMLElement);
+      if (firstEl) setSelectedNode(inspectElementFallback(firstEl));
+      onToast(`Ungrouped <${node.componentName} />`);
+    } else if (parent.parentElement && parent !== document.body && parent !== document.documentElement) {
+      const gp = parent.parentElement;
+      if (parent.getAttribute('data-vre-group') === 'true') {
+        const children = Array.from(parent.childNodes);
+        const frag = document.createDocumentFragment();
+        for (const child of children) frag.appendChild(child);
+        gp.insertBefore(frag, parent);
+        parent.remove();
+      } else {
+        gp.insertBefore(el, parent.nextSibling);
+      }
+      setSelectedNode(inspectElementFallback(el));
+      onToast(`Popped <${node.componentName} /> out of group`);
+    }
+  }, [bridgeConnected, inspectElementFallback, onToast, postToBridge, recordStructuralIntent]);
 
   const handleGroupInFlex = useCallback(
     (direction: 'row' | 'col' = 'row') => {
@@ -1400,11 +1472,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           { direction }
         );
       }
-      postToBridge({ source: 'morph-content-script', type: 'GROUP_IN_FLEX', vreIds: ids, direction });
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'GROUP_IN_FLEX', vreIds: ids, direction });
+      } else {
+        const els = ids
+          .map((id) => document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`))
+          .filter((e): e is HTMLElement => Boolean(e));
+        if (els.length >= 2 && els[0].parentElement && els.every((e) => e.parentElement === els[0].parentElement)) {
+          const wrapper = document.createElement('div');
+          wrapper.setAttribute('data-vre-group', 'true');
+          wrapper.style.display = 'flex';
+          wrapper.style.flexDirection = direction === 'col' ? 'column' : 'row';
+          wrapper.style.alignItems = direction === 'col' ? 'stretch' : 'center';
+          wrapper.style.gap = '12px';
+          els[0].parentElement.insertBefore(wrapper, els[0]);
+          for (const item of els) wrapper.appendChild(item);
+          setSelectedNode(inspectElementFallback(wrapper));
+        }
+      }
       setMultiSelectedVreIds([]);
       onToast(`Grouped ${ids.length} elements in flex-${direction}`);
     },
-    [multiSelectedVreIds, onToast, postToBridge, recordStructuralIntent]
+    [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, recordStructuralIntent]
   );
 
   const handleCopyStyle = useCallback(() => {
@@ -1457,11 +1546,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (gapPx = 12) => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      postToBridge({ source: 'morph-content-script', type: 'TIDY_UP_SIBLINGS', vreId: node.vreId, gapPx });
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'TIDY_UP_SIBLINGS', vreId: node.vreId, gapPx });
+      } else {
+        const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+        const cs = el ? getComputedStyle(el) : null;
+        const target = el && cs && (cs.display.includes('flex') || cs.display.includes('grid')) ? el : el?.parentElement;
+        if (target) {
+          target.style.setProperty('gap', `${Math.max(0, Math.round(gapPx / 4) * 4)}px`);
+          if (el) setSelectedNode(inspectElementFallback(el));
+        }
+      }
       recordStructuralIntent(node, 'tidy-up', [node.vreId], `Normalize sibling gap to ${gapPx}px (4px Tailwind scale).`, { gapPx });
       onToast(`Tidied spacing to ${gapPx}px`);
     },
-    [onToast, postToBridge, recordStructuralIntent]
+    [bridgeConnected, inspectElementFallback, onToast, postToBridge, recordStructuralIntent]
   );
 
   const handleToggleLockVreId = useCallback(
@@ -1580,9 +1679,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onPasteStyle: handlePasteStyle,
     onToggleLock: handleToggleLock,
     onToggleHide: handleToggleHide,
-    onDuplicate: () => {
-      if (selectedNode) postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: selectedNode.vreId });
-    },
+    onDuplicate: () => handleDuplicate(),
     onToast,
   });
 
@@ -1658,6 +1755,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onResize={handleResize}
           onMoveOffset={handleMoveOffset}
           onFlexReorder={handleFlexReorder}
+          onGroupedDragWarning={(parentName) =>
+            onToast({
+              message: `Grouped inside <${parentName} /> — ungroup to move freely`,
+              tone: 'warning',
+              actionLabel: 'Ungroup',
+              onAction: handleUngroupWrapper,
+            })
+          }
           onAdjustRadius={(px, _token, transient) =>
             handleStyleChange('borderRadius', px >= 9999 ? '9999px' : `${px}px`, transient)
           }
@@ -1696,9 +1801,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onTidyUp={handleTidyUp}
           onToggleLock={handleToggleLock}
           onToggleHide={handleToggleHide}
-          onDuplicate={() =>
-            postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: selectedNode.vreId })
-          }
+          onDuplicate={() => handleDuplicate(selectedNode.vreId)}
           onUngroup={handleUngroupWrapper}
           onGroupInFlex={handleGroupInFlex}
           onDelete={handleDeleteSelected}
@@ -2392,7 +2495,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               handleSelectVreId(contextMenu.node.hierarchy[contextMenu.node.hierarchy.length - 2].vreId);
             }
           }}
-          onDuplicate={() => postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: contextMenu.node.vreId })}
+          onDuplicate={() => handleDuplicate(contextMenu.node.vreId)}
           onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
           onAskMorph={() => {
             setSelectedNode(contextMenu.node);

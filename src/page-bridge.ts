@@ -618,19 +618,42 @@ function setLayerVisibility(vreId: string, hidden: boolean): void {
 }
 
 function ungroupWrapper(vreId: string): void {
-  const wrapper = getElByVreId(vreId);
-  const parent = wrapper?.parentElement;
-  if (!wrapper || !parent || wrapper.children.length === 0) return;
-  const children = Array.from(wrapper.childNodes);
-  const nextSibling = wrapper.nextSibling;
-  unwrappedBackups.set(vreId, { parent, nextSibling, wrapper, children });
-  const frag = document.createDocumentFragment();
-  for (const child of children) frag.appendChild(child);
-  parent.insertBefore(frag, wrapper);
-  wrapper.remove();
-  const firstEl = children.find((n): n is HTMLElement => n instanceof HTMLElement);
-  if (firstEl) {
-    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(firstEl) });
+  const target = getElByVreId(vreId);
+  const parent = target?.parentElement;
+  if (!target || !parent) return;
+
+  // Case A: selected node is a wrapper with child elements — unwrap children into parent
+  if (target.children.length > 0) {
+    const children = Array.from(target.childNodes);
+    const nextSibling = target.nextSibling;
+    unwrappedBackups.set(vreId, { parent, nextSibling, wrapper: target, children });
+    const frag = document.createDocumentFragment();
+    for (const child of children) frag.appendChild(child);
+    parent.insertBefore(frag, target);
+    target.remove();
+    const firstEl = children.find((n): n is HTMLElement => n instanceof HTMLElement);
+    if (firstEl) {
+      getOrAssignVreId(firstEl);
+      postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(firstEl) });
+    }
+    return;
+  }
+
+  // Case B: leaf child inside a non-body wrapper — pop child out right after parent
+  const grandParent = parent.parentElement;
+  if (parent !== document.body && parent !== document.documentElement && grandParent) {
+    if (parent.getAttribute('data-vre-group') === 'true') {
+      const parentId = getOrAssignVreId(parent);
+      const children = Array.from(parent.childNodes);
+      unwrappedBackups.set(parentId, { parent: grandParent, nextSibling: parent.nextSibling, wrapper: parent, children });
+      const frag = document.createDocumentFragment();
+      for (const child of children) frag.appendChild(child);
+      grandParent.insertBefore(frag, parent);
+      parent.remove();
+    } else {
+      grandParent.insertBefore(target, parent.nextSibling);
+    }
+    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(target) });
   }
 }
 
@@ -934,6 +957,8 @@ function duplicateElement(vreId: string): void {
   clone.removeAttribute('data-vre-id');
   clone.setAttribute('data-vre-clone', 'true');
   el.parentElement.insertBefore(clone, el.nextSibling);
+  getOrAssignVreId(clone);
+  postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(clone) });
 }
 
 const GOOGLE_FONT_URLS: Record<string, string> = {

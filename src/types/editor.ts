@@ -212,6 +212,17 @@ export interface EditTarget {
   props_context: Record<string, unknown>;
 }
 
+export type StudioTool = 'select' | 'move' | 'text' | 'comment';
+
+export interface ToastActionPayload {
+  message: string;
+  tone?: 'info' | 'warning' | 'success';
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+export type ToastInput = string | ToastActionPayload;
+
 export type StudioMode = 'design' | 'dev' | 'annotate' | 'ai';
 
 export type ActiveSurface = 'none' | 'studio' | 'lens';

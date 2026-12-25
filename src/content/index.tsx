@@ -12,6 +12,8 @@ import type {
   QuickActionKind,
   RightDrawerSlot,
   StudioMode,
+  ToastActionPayload,
+  ToastInput,
   VisualAuditIssue,
   VisualScanSnapshot,
 } from '../types/editor';
@@ -241,7 +243,7 @@ const EditorApp: React.FC = () => {
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
   const [studioReviewTrigger, setStudioReviewTrigger] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastActionPayload | null>(null);
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const bridgeConnectedRef = useRef(false);
@@ -253,10 +255,13 @@ const EditorApp: React.FC = () => {
   const textOriginalsRef = useRef<Map<string, string>>(new Map());
   const lastFallbackHoverElRef = useRef<HTMLElement | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((input: ToastInput) => {
+    const payload: ToastActionPayload =
+      typeof input === 'string' ? { message: input } : input;
+    setToast(payload);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
+    const ms = payload.actionLabel ? 4600 : 2200;
+    toastTimerRef.current = window.setTimeout(() => setToast(null), ms);
   }, []);
 
   // Track last right-click point for Google-Lens radial wave origin
@@ -1949,9 +1954,24 @@ const EditorApp: React.FC = () => {
         <div
           role="status"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="pointer-events-none morph-enter fixed inset-x-3 bottom-16 mx-auto w-fit max-w-[calc(100vw-24px)] truncate rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ring-1 ring-outline-variant/75 backdrop-blur-xl"
+          className={`morph-enter morph-pill-surface fixed inset-x-3 bottom-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ${
+            toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'
+          } ${toast.tone === 'warning' ? 'ring-1 ring-amber-400/50' : ''}`}
         >
-          {toast}
+          <span className="truncate">{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.onAction;
+                setToast(null);
+                fn?.();
+              }}
+              className="morph-press shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-primary-hover"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

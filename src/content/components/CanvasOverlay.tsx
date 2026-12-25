@@ -30,7 +30,7 @@ interface CanvasOverlayProps {
   editedVreIds?: string[];
   editedMeta?: Array<{ vreId: string; label: string }>;
   hasTailwindDeltas: boolean;
-  activeTool?: 'select' | 'text' | 'comment';
+  activeTool?: 'select' | 'move' | 'text' | 'comment';
   openCommentTrigger?: number;
   closeCommentTrigger?: number;
   onCommentOpenChange?: (open: boolean) => void;
@@ -38,6 +38,7 @@ interface CanvasOverlayProps {
   onResize: (width: string, height: string, transient?: boolean) => void;
   onMoveOffset: (translateX: number, translateY: number, transient?: boolean) => void;
   onFlexReorder: (reorder: LayoutReorder, orderCss: string) => void;
+  onGroupedDragWarning?: (parentName: string) => void;
   onAdjustRadius?: (px: number, token: string, transient?: boolean) => void;
   onAdjustGap?: (px: number, token: string, transient?: boolean) => void;
   multiSelectedRects?: Array<{ vreId: string; rect: { top: number; left: number; width: number; height: number } }>;
@@ -93,6 +94,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onResize,
   onMoveOffset,
   onFlexReorder,
+  onGroupedDragWarning,
   onAdjustRadius,
   onAdjustGap,
   multiSelectedRects = [],
@@ -375,10 +377,17 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     const { parentDisplay, parentFlexDirection, siblingIndex, siblingCount } = selectedNode.computedBox;
     const isFlexOrGrid = parentDisplay.includes('flex') || parentDisplay.includes('grid');
     const activeMode = isFlexOrGrid && dragMode === 'flex_grid' ? 'flex_grid' : 'transform';
+    let warnedGrouped = false;
 
     const onMove = (ev: MouseEvent) => {
       const dx = Math.round(ev.clientX - startX);
       const dy = Math.round(ev.clientY - startY);
+
+      if (!warnedGrouped && isFlexOrGrid && activeMode === 'transform' && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+        warnedGrouped = true;
+        const parentNode = selectedNode.ancestors?.[0] ?? selectedNode.hierarchy[selectedNode.hierarchy.length - 2];
+        onGroupedDragWarning?.(parentNode?.componentName || 'Parent');
+      }
 
       if (activeMode === 'flex_grid') {
         const isRow = parentFlexDirection.startsWith('row');
@@ -672,7 +681,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             })}
 
           <div
-            className="fixed border-[1.5px] border-figma-blue"
+            onMouseDown={activeTool === 'move' ? startMove : undefined}
+            className={`fixed border-[1.5px] border-figma-blue ${
+              activeTool === 'move' ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''
+            }`}
             style={{
               top: rect.top,
               left: rect.left,

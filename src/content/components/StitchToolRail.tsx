@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Monitor,
   MousePointer2,
+  Move,
   Redo2,
   Smartphone,
   Tablet,
@@ -16,7 +17,7 @@ import { cycleViewportMode } from '../../utils/shellState';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
-  activeTool: 'select' | 'text' | 'comment';
+  activeTool: 'select' | 'move' | 'text' | 'comment';
   canUndo: boolean;
   canRedo: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
@@ -24,7 +25,7 @@ interface StitchToolRailProps {
   systemActive?: boolean;
   activeCount?: number;
   mcpConnected?: boolean;
-  onSelectTool: (tool: 'select' | 'text' | 'comment') => void;
+  onSelectTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onUndo: () => void;
   onRedo: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
@@ -63,6 +64,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
   const selectActive = activeTool === 'select' && !systemActive;
+  const moveActive = activeTool === 'move' && !systemActive;
   const textActive = activeTool === 'text' && !systemActive;
   const commentActive = activeTool === 'comment' && !systemActive;
 
@@ -99,12 +101,29 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           }}
           aria-label="Select tool"
           aria-pressed={selectActive}
-          title="Canvas — Select & Move (V)"
+          title="Canvas — Select (V)"
           className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
             selectActive ? activeCircle : idleBtn
           }`}
         >
           <MousePointer2 className="h-4 w-4" strokeWidth={1.75} />
+        </button>
+
+        {/* 1b. Move (M) */}
+        <button
+          type="button"
+          onClick={() => {
+            if (systemActive && onToggleSystem) onToggleSystem();
+            onSelectTool('move');
+          }}
+          aria-label="Move tool"
+          aria-pressed={moveActive}
+          title="Move & Drag Tool (M)"
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+            moveActive ? activeCircle : idleBtn
+          }`}
+        >
+          <Move className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
         {/* 2. Text (T) */}
