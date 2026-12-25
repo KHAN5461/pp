@@ -545,13 +545,28 @@ const hiddenVreIds = new Set<string>();
 const detachedVreIds = new Set<string>();
 const multiSelectedVreIds = new Set<string>();
 const editScopeMap = new Map<string, 'instance' | 'all-instances'>();
-const unwrappedBackups = new Map<
-  string,
-  { parent: HTMLElement; nextSibling: Node | null; wrapper: HTMLElement; children: Node[] }
->();
+type UnwrapBackup =
+  | {
+      kind: 'wrapper';
+      parent: HTMLElement;
+      nextSibling: Node | null;
+      wrapper: HTMLElement;
+      children: Node[];
+    }
+  | {
+      kind: 'leaf';
+      target: HTMLElement;
+      originalParent: HTMLElement;
+      originalNextSibling: Node | null;
+    };
+const unwrappedBackups = new Map<string, UnwrapBackup>();
 const groupFlexBackups = new Map<
   string,
-  { parent: HTMLElement; wrapper: HTMLElement; children: Node[] }
+  { wrapperId: string; parent: HTMLElement; nextSibling: Node | null; wrapper: HTMLElement; children: HTMLElement[] }
+>();
+const duplicateBackups = new Map<
+  string,
+  { clone: HTMLElement; parent: HTMLElement; nextSibling: Node | null; originalEl: HTMLElement }
 >();
 
 function getElByVreId(vreId: string): HTMLElement | null {
@@ -626,7 +641,7 @@ function ungroupWrapper(vreId: string): void {
   if (target.children.length > 0) {
     const children = Array.from(target.childNodes);
     const nextSibling = target.nextSibling;
-    unwrappedBackups.set(vreId, { parent, nextSibling, wrapper: target, children });
+    unwrappedBackups.set(vreId, { kind: 'wrapper', parent, nextSibling, wrapper: target, children });
     const frag = document.createDocumentFragment();
     for (const child of children) frag.appendChild(child);
     parent.insertBefore(frag, target);
@@ -645,12 +660,26 @@ function ungroupWrapper(vreId: string): void {
     if (parent.getAttribute('data-vre-group') === 'true') {
       const parentId = getOrAssignVreId(parent);
       const children = Array.from(parent.childNodes);
-      unwrappedBackups.set(parentId, { parent: grandParent, nextSibling: parent.nextSibling, wrapper: parent, children });
+      const backup: UnwrapBackup = {
+        kind: 'wrapper',
+        parent: grandParent,
+        nextSibling: parent.nextSibling,
+        wrapper: parent,
+        children,
+      };
+      unwrappedBackups.set(parentId, backup);
+      unwrappedBackups.set(vreId, backup);
       const frag = document.createDocumentFragment();
       for (const child of children) frag.appendChild(child);
       grandParent.insertBefore(frag, parent);
       parent.remove();
     } else {
+      unwrappedBackups.set(vreId, {
+        kind: 'leaf',
+        target,
+        originalParent: parent,
+        originalNextSibling: target.nextSibling,
+      });
       grandParent.insertBefore(target, parent.nextSibling);
     }
     postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(target) });
@@ -670,10 +699,88 @@ function groupInFlex(vreIds: string[], direction: 'row' | 'col' = 'row'): void {
   wrapper.style.flexDirection = direction === 'col' ? 'column' : 'row';
   wrapper.style.alignItems = direction === 'col' ? 'stretch' : 'center';
   wrapper.style.gap = '12px';
+  const nextSibling = els[0];
   parent.insertBefore(wrapper, els[0]);
   for (const el of els) wrapper.appendChild(el);
-  groupFlexBackups.set(groupId, { parent, wrapper, children: els });
+  const backup = { wrapperId: groupId, parent, nextSibling, wrapper, children: els };
+  groupFlexBackups.set(groupId, backup);
+  for (const id of vreIds) {
+    groupFlexBackups.set(id, backup);
+  }
   postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(wrapper) });
+}
+
+function undoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: string): void {
+  if (action === 'ungroup') {
+    const backup = unwrappedBackups.get(vreId);
+    if (!backup) return;
+    if (backup.kind === 'wrapper') {
+      for (const child of backup.children) backup.wrapper.appendChild(child);
+      backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+      getOrAssignVreId(backup.wrapper);
+      postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.wrapper) });
+    } else {
+      backup.originalParent.insertBefore(backup.target, backup.originalNextSibling);
+      postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.target) });
+    }
+    return;
+  }
+  if (action === 'group') {
+    const backup = groupFlexBackups.get(vreId);
+    if (!backup) return;
+    const frag = document.createDocumentFragment();
+    for (const child of backup.children) frag.appendChild(child);
+    backup.parent.insertBefore(frag, backup.wrapper);
+    backup.wrapper.remove();
+    if (backup.children[0]) {
+      postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.children[0]) });
+    }
+    return;
+  }
+  if (action === 'duplicate') {
+    const backup = duplicateBackups.get(vreId);
+    if (!backup) return;
+    if (backup.clone.parentNode) backup.clone.remove();
+    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.originalEl) });
+  }
+}
+
+function redoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: string): void {
+  if (action === 'ungroup') {
+    const backup = unwrappedBackups.get(vreId);
+    if (!backup) return;
+    if (backup.kind === 'wrapper') {
+      const frag = document.createDocumentFragment();
+      for (const child of backup.children) frag.appendChild(child);
+      backup.parent.insertBefore(frag, backup.wrapper);
+      backup.wrapper.remove();
+      const firstEl = backup.children.find((n): n is HTMLElement => n instanceof HTMLElement);
+      if (firstEl) {
+        postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(firstEl) });
+      }
+    } else {
+      const gp = backup.originalParent.parentElement;
+      if (gp) {
+        gp.insertBefore(backup.target, backup.originalParent.nextSibling);
+        postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.target) });
+      }
+    }
+    return;
+  }
+  if (action === 'group') {
+    const backup = groupFlexBackups.get(vreId);
+    if (!backup || !backup.children[0]) return;
+    backup.parent.insertBefore(backup.wrapper, backup.children[0]);
+    for (const child of backup.children) backup.wrapper.appendChild(child);
+    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.wrapper) });
+    return;
+  }
+  if (action === 'duplicate') {
+    const backup = duplicateBackups.get(vreId);
+    if (!backup) return;
+    backup.parent.insertBefore(backup.clone, backup.nextSibling);
+    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.clone) });
+  }
 }
 
 function tidyUpSiblings(vreId: string, gapPx = 12): void {
@@ -955,14 +1062,26 @@ function setCompareMode(active: boolean): void {
   }
 }
 
-function duplicateElement(vreId: string): void {
+function duplicateElement(vreId: string, cloneVreId?: string): void {
   const el = vreIdToElement.get(vreId) || document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
   if (!el || !el.parentElement) return;
   const clone = el.cloneNode(true) as HTMLElement;
   clone.removeAttribute('data-vre-id');
   clone.setAttribute('data-vre-clone', 'true');
-  el.parentElement.insertBefore(clone, el.nextSibling);
-  getOrAssignVreId(clone);
+  const nextSibling = el.nextSibling;
+  el.parentElement.insertBefore(clone, nextSibling);
+  let assignedId: string;
+  if (cloneVreId) {
+    clone.setAttribute('data-vre-id', cloneVreId);
+    elementToVreId.set(clone, cloneVreId);
+    vreIdToElement.set(cloneVreId, clone);
+    assignedId = cloneVreId;
+  } else {
+    assignedId = getOrAssignVreId(clone);
+  }
+  const backup = { clone, parent: el.parentElement, nextSibling, originalEl: el };
+  duplicateBackups.set(assignedId, backup);
+  duplicateBackups.set(vreId, backup);
   postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(clone) });
 }
 
@@ -1008,18 +1127,24 @@ function revertAll(): void {
   detachedVreIds.clear();
   multiSelectedVreIds.clear();
   editScopeMap.clear();
-  for (const backup of unwrappedBackups.values()) {
-    for (const child of backup.children) backup.wrapper.appendChild(child);
-    backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+  for (const backup of new Set(unwrappedBackups.values())) {
+    if (backup.kind === 'wrapper') {
+      for (const child of backup.children) backup.wrapper.appendChild(child);
+      backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+    } else {
+      backup.originalParent.insertBefore(backup.target, backup.originalNextSibling);
+    }
   }
   unwrappedBackups.clear();
-  for (const backup of groupFlexBackups.values()) {
+  for (const backup of new Set(groupFlexBackups.values())) {
+    if (!backup.wrapper.parentNode) continue;
     const frag = document.createDocumentFragment();
     for (const child of backup.children) frag.appendChild(child);
     backup.parent.insertBefore(frag, backup.wrapper);
     backup.wrapper.remove();
   }
   groupFlexBackups.clear();
+  duplicateBackups.clear();
 }
 
 function camelToKebab(prop: string): string {
@@ -1243,7 +1368,7 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       setCompareMode(msg.active);
       break;
     case 'DUPLICATE_ELEMENT':
-      duplicateElement(msg.vreId);
+      duplicateElement(msg.vreId, msg.cloneVreId);
       break;
     case 'SET_MULTI_SELECT':
       multiSelectedVreIds.clear();
@@ -1283,6 +1408,12 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'GROUP_IN_FLEX':
       groupInFlex(msg.vreIds, msg.direction);
+      break;
+    case 'UNDO_STRUCTURAL_ACTION':
+      undoStructuralAction(msg.action, msg.vreId);
+      break;
+    case 'REDO_STRUCTURAL_ACTION':
+      redoStructuralAction(msg.action, msg.vreId);
       break;
     case 'APPLY_STYLE_SNAPSHOT': {
       const snapEl = getElByVreId(msg.vreId);

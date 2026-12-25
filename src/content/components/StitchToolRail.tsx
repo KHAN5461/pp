@@ -21,7 +21,6 @@ interface StitchToolRailProps {
   canUndo: boolean;
   canRedo: boolean;
   viewportMode: 'full' | 'tablet' | 'mobile';
-  emulationMode?: 'css' | 'debugger';
   systemActive?: boolean;
   activeCount?: number;
   mcpConnected?: boolean;
@@ -29,7 +28,6 @@ interface StitchToolRailProps {
   onUndo: () => void;
   onRedo: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
-  onToggleEmulationMode?: () => void;
   onToggleSystem?: () => void;
   onOpenExport: () => void;
   onCloseStudio?: () => void;
@@ -45,7 +43,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   canUndo,
   canRedo,
   viewportMode,
-  emulationMode = 'css',
   systemActive = false,
   activeCount = 0,
   mcpConnected = false,
@@ -53,7 +50,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   onUndo,
   onRedo,
   onSetViewportMode,
-  onToggleEmulationMode,
   onToggleSystem,
   onOpenExport,
   onCloseStudio,
@@ -74,14 +70,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
     viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
   const vpLabel =
     viewportMode === 'mobile' ? '390px' : viewportMode === 'tablet' ? '768px' : 'Full';
-  const vpModeNote =
-    emulationMode === 'debugger' ? 'True Device' : 'CSS Responsive';
   const vpTitle =
     viewportMode === 'mobile'
-      ? `Mobile (390px · ${vpModeNote}) — click for Full · Shift/Right-click to switch mode`
+      ? 'Mobile (390px) — click for Full'
       : viewportMode === 'tablet'
-      ? `Tablet (768px · ${vpModeNote}) — click for Mobile · Shift/Right-click to switch mode`
-      : `Desktop (100% · ${vpModeNote}) — click for Tablet · Shift/Right-click to switch mode`;
+      ? 'Tablet (768px) — click for Mobile'
+      : 'Desktop (100%) — click for Tablet';
 
   return (
     <div
@@ -186,21 +180,10 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-        {/* 5. Single cycling Viewport control (Shift/Right-click toggles CSS vs True Device) */}
+        {/* 5. Single cycling CSS Responsive Viewport control */}
         <button
           type="button"
-          onClick={(e) => {
-            if (e.shiftKey && onToggleEmulationMode) {
-              onToggleEmulationMode();
-              return;
-            }
-            onSetViewportMode(nextViewport);
-          }}
-          onContextMenu={(e) => {
-            if (!onToggleEmulationMode) return;
-            e.preventDefault();
-            onToggleEmulationMode();
-          }}
+          onClick={() => onSetViewportMode(nextViewport)}
           aria-label={`Viewport: ${vpLabel}`}
           title={vpTitle}
           className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium sm:px-2.5 ${

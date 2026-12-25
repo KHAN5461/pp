@@ -111,6 +111,8 @@ export function formatStructuralIntentLabel(intent: StructuralIntent): string {
       return 'Ungroup wrapper (promote children to parent)';
     case 'group-flex':
       return `Group ${intent.targetVreIds.length} siblings in flex container`;
+    case 'duplicate-element':
+      return 'Duplicate element as adjacent sibling';
     case 'tidy-up':
       return `Tidy sibling spacing${intent.meta?.gapPx ? ` to ${intent.meta.gapPx}px` : ''}`;
     case 'z-order':

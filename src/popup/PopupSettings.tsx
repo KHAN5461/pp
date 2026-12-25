@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -10,6 +10,8 @@ import {
   Loader2,
   Moon,
   PictureInPicture2,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sun,
   Terminal,
@@ -48,6 +50,18 @@ const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
   { id: 'anthropic', label: 'Claude' },
 ];
 
+const AI_PROVIDER_ORIGINS: Record<Exclude<MorphAiProvider, 'none'>, string> = {
+  gemini: 'https://generativelanguage.googleapis.com/*',
+  openai: 'https://api.openai.com/*',
+  anthropic: 'https://api.anthropic.com/*',
+};
+
+const AI_PROVIDER_DISPLAY_NAMES: Record<Exclude<MorphAiProvider, 'none'>, string> = {
+  gemini: 'Gemini',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+};
+
 export const PopupSettings: React.FC<PopupSettingsProps> = ({
   isDark,
   settings,
@@ -64,6 +78,60 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const [copiedConfig, setCopiedConfig] = useState(false);
   const [clearedDone, setClearedDone] = useState(false);
   const [testedOnce, setTestedOnce] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState(settings.aiApiKey);
+  const [apiPermStatus, setApiPermStatus] = useState<'checking' | 'granted' | 'needed' | 'unsupported'>('checking');
+  const [keySavedFlash, setKeySavedFlash] = useState(false);
+
+  useEffect(() => {
+    setApiKeyDraft(settings.aiApiKey);
+  }, [settings.aiApiKey]);
+
+  useEffect(() => {
+    if (settings.aiProvider === 'none') {
+      setApiPermStatus('granted');
+      return;
+    }
+    const origin = AI_PROVIDER_ORIGINS[settings.aiProvider];
+    if (typeof chrome === 'undefined' || !chrome.permissions?.contains) {
+      setApiPermStatus('unsupported');
+      return;
+    }
+    let cancelled = false;
+    setApiPermStatus('checking');
+    chrome.permissions.contains({ origins: [origin] }, (has) => {
+      if (cancelled) return;
+      setApiPermStatus(has ? 'granted' : 'needed');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.aiProvider]);
+
+  const requestProviderPermission = async (provider: Exclude<MorphAiProvider, 'none'>) => {
+    const origin = AI_PROVIDER_ORIGINS[provider];
+    if (typeof chrome === 'undefined' || !chrome.permissions?.contains || !chrome.permissions?.request) {
+      return;
+    }
+    try {
+      const already = await chrome.permissions.contains({ origins: [origin] });
+      if (already) {
+        setApiPermStatus('granted');
+        return;
+      }
+      const granted = await chrome.permissions.request({ origins: [origin] });
+      setApiPermStatus(granted ? 'granted' : 'needed');
+    } catch {
+      setApiPermStatus('needed');
+    }
+  };
+
+  const handleSaveApiKey = async () => {
+    if (settings.aiProvider === 'none') return;
+    onUpdateSettings({ aiApiKey: apiKeyDraft.trim() });
+    await requestProviderPermission(settings.aiProvider);
+    setKeySavedFlash(true);
+    window.setTimeout(() => setKeySavedFlash(false), 1600);
+  };
 
   const effectiveTheme = resolveEffectiveTheme(settings.theme);
   const cardBg = isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]';
@@ -273,8 +341,11 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     <input
                       id="morph-ai-key"
                       type={showAiKey ? 'text' : 'password'}
-                      value={settings.aiApiKey}
-                      onChange={(e) => onUpdateSettings({ aiApiKey: e.target.value })}
+                      value={apiKeyDraft}
+                      onChange={(e) => {
+                        setApiKeyDraft(e.target.value);
+                        onUpdateSettings({ aiApiKey: e.target.value });
+                      }}
                       placeholder={
                         settings.aiProvider === 'gemini'
                           ? 'AIza…'
@@ -309,6 +380,68 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                   />
                 </div>
+
+                {apiPermStatus === 'granted' ? (
+                  <div
+                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                      isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>API access granted</span>
+                  </div>
+                ) : apiPermStatus === 'needed' ? (
+                  <div
+                    className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-[11px] ${
+                      isDark ? 'bg-amber-500/15 text-amber-200' : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                      <span className="truncate">
+                        Permission needed to call {AI_PROVIDER_DISPLAY_NAMES[settings.aiProvider]}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void requestProviderPermission(settings.aiProvider as Exclude<MorphAiProvider, 'none'>)}
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors active:scale-[0.97] ${focusRing} ${
+                        isDark
+                          ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
+                          : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+                      }`}
+                    >
+                      Grant Access
+                    </button>
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => void handleSaveApiKey()}
+                  className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                    keySavedFlash
+                      ? isDark
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-emerald-100 text-emerald-800'
+                      : isDark
+                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                  }`}
+                >
+                  {keySavedFlash ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>
+                    {keySavedFlash
+                      ? 'Key saved'
+                      : apiPermStatus === 'granted'
+                        ? 'Save Key'
+                        : 'Grant & Save Key'}
+                  </span>
+                </button>
               </>
             )}
           </div>

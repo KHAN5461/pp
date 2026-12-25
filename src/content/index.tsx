@@ -46,6 +46,7 @@ import {
   GLOBAL_PREVIEW_STYLE_ID,
   HOST_ID,
   OVERRIDE_STYLE_ID,
+  ROUTE_OVERRIDE_PREFIX,
   VIEWPORT_STYLE_ID,
   applyGlobalCssDirect,
   applyOverridesDirect,
@@ -231,7 +232,6 @@ const EditorApp: React.FC = () => {
 
   const [activePreviewTitle, setActivePreviewTitle] = useState<string | null>(null);
   const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
-  const [emulationMode, setEmulationMode] = useState<'css' | 'debugger'>('css');
   const [overrideStack, setOverrideStack] = useState<
     UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
   >(() => createUndoStack([]));
@@ -805,31 +805,6 @@ const EditorApp: React.FC = () => {
 
   useEffect(() => {
     const width = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
-    if (emulationMode === 'debugger' && width !== null) {
-      restoreViewportMediaShim();
-      applyViewportDirect(null);
-      postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width: null });
-      safeSendMessage(
-        {
-          type: 'SET_DEVICE_VIEWPORT',
-          width,
-          height: viewportMode === 'mobile' ? 844 : 1024,
-          mobile: viewportMode === 'mobile',
-        },
-        (res?: { ok?: boolean }) => {
-          if (!res?.ok) {
-            setEmulationMode('css');
-            applyViewportMediaShim(width);
-            applyViewportDirect(width);
-            postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
-            showToast('True Emulation unavailable — using CSS Responsive');
-          }
-        }
-      );
-      return;
-    }
-
-    safeSendMessage({ type: 'SET_DEVICE_VIEWPORT', width: null });
     applyViewportMediaShim(width);
     applyViewportDirect(width);
     postToBridge({ source: 'morph-content-script', type: 'SET_VIEWPORT', width });
@@ -839,7 +814,7 @@ const EditorApp: React.FC = () => {
         restoreViewportMediaShim();
       }
     };
-  }, [viewportMode, emulationMode]);
+  }, [viewportMode]);
 
   // Isolated-world Target Lens fallback listener for strict-CSP sites where MAIN bridge couldn't inject
   useEffect(() => {
@@ -1679,8 +1654,8 @@ const EditorApp: React.FC = () => {
             externalOverrideRev={externalOverrideRev}
             sharedCanUndo={canUndo}
             sharedCanRedo={canRedo}
+            sharedPastLen={overrideStack.past.length}
             viewportMode={viewportMode}
-            emulationMode={emulationMode}
             compareActive={compareOriginal}
             initialMode={studioInitialMode}
             openExportTrigger={studioExportTrigger}
@@ -1692,13 +1667,6 @@ const EditorApp: React.FC = () => {
             onRedoOverride={handleRedo}
             onPushUndoSnapshot={handlePushUndoSnapshot}
             onSetViewportMode={setViewportMode}
-            onToggleEmulationMode={() => {
-              setEmulationMode((m) => {
-                const next = m === 'css' ? 'debugger' : 'css';
-                showToast(next === 'debugger' ? 'True Emulation enabled (chrome.debugger)' : 'CSS Frame enabled (no infobar)');
-                return next;
-              });
-            }}
             onSetCompare={setCompareOriginal}
             onToggleTheme={handleToggleTheme}
             onCopyText={handleCopyText}
@@ -2196,3 +2164,61 @@ try {
 } catch {
   // Ignore when running inside standalone web sandbox
 }
+
+// Lightweight lazy-mount bootstrap: keep idle tabs at 0 KB, but automatically restore
+// tabs where Morph is already active or routes/origins with saved site overrides.
+(function bootstrapRestore() {
+  if (isMounted) return;
+  try {
+    const routeKey = getRouteStorageKey();
+    const rawLocal = localStorage.getItem(routeKey);
+    if (rawLocal) {
+      const parsed = JSON.parse(rawLocal);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        ensureMounted();
+        return;
+      }
+    }
+  } catch {
+    // Ignore storage/parse errors
+  }
+
+  try {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
+      chrome.runtime.sendMessage({ type: 'GET_EDITOR_STATE' }, (res?: { active?: boolean }) => {
+        if (!chrome.runtime?.lastError && res?.active === true) {
+          ensureMounted();
+          dispatchOrQueue({ type: 'EDITOR_STATE_CHANGED', active: true });
+        }
+      });
+
+      if (chrome.storage?.local) {
+        const originPrefix = `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}`;
+        const routeKey = getRouteStorageKey();
+        chrome.storage.local.get(routeKey, (data) => {
+          try {
+            if (chrome.runtime?.lastError) return;
+            const entries = data?.[routeKey];
+            if (Array.isArray(entries) && entries.length > 0) {
+              ensureMounted();
+              return;
+            }
+            chrome.storage.local.get(null, (allData) => {
+              if (chrome.runtime?.lastError || !allData) return;
+              for (const [k, v] of Object.entries(allData)) {
+                if (k.startsWith(originPrefix) && Array.isArray(v) && v.length > 0) {
+                  ensureMounted();
+                  break;
+                }
+              }
+            });
+          } catch {
+            // Ignore storage errors
+          }
+        });
+      }
+    }
+  } catch {
+    // Ignore runtime errors outside extension context
+  }
+})();

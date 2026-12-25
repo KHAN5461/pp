@@ -81,6 +81,7 @@ export type StructuralIntentType =
   | 'detach-instance'
   | 'ungroup-wrapper'
   | 'group-flex'
+  | 'duplicate-element'
   | 'tidy-up'
   | 'z-order'
   | 'swap-component';
@@ -539,7 +540,7 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_WIREFRAME'; enabled: boolean }
   | { source: 'morph-content-script'; type: 'SET_VIEWPORT'; width: number | null }
   | { source: 'morph-content-script'; type: 'SET_COMPARE'; active: boolean }
-  | { source: 'morph-content-script'; type: 'DUPLICATE_ELEMENT'; vreId: string }
+  | { source: 'morph-content-script'; type: 'DUPLICATE_ELEMENT'; vreId: string; cloneVreId?: string }
   | { source: 'morph-content-script'; type: 'SET_MULTI_SELECT'; vreIds: string[] }
   | { source: 'morph-content-script'; type: 'SELECT_ANCESTOR'; vreId: string }
   | { source: 'morph-content-script'; type: 'QUERY_LAYERS_AT_POINT'; x: number; y: number }
@@ -547,6 +548,8 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'DETACH_INSTANCE'; vreId: string }
   | { source: 'morph-content-script'; type: 'UNGROUP_WRAPPER'; vreId: string }
   | { source: 'morph-content-script'; type: 'GROUP_IN_FLEX'; vreIds: string[]; direction?: 'row' | 'col' }
+  | { source: 'morph-content-script'; type: 'UNDO_STRUCTURAL_ACTION'; action: 'ungroup' | 'group' | 'duplicate'; vreId: string }
+  | { source: 'morph-content-script'; type: 'REDO_STRUCTURAL_ACTION'; action: 'ungroup' | 'group' | 'duplicate'; vreId: string }
   | { source: 'morph-content-script'; type: 'APPLY_STYLE_SNAPSHOT'; vreId: string; styles: Record<string, string> }
   | { source: 'morph-content-script'; type: 'SET_LAYER_LOCK'; vreId: string; locked: boolean }
   | { source: 'morph-content-script'; type: 'SET_LAYER_VISIBILITY'; vreId: string; hidden: boolean }
@@ -558,6 +561,7 @@ export type ContentToPageMessage =
 // Messages between Popup / Background / Content Script
 export type ExtensionMessage =
   | { type: 'GET_TAB_STATE'; tabId?: number }
+  | { type: 'GET_EDITOR_STATE'; tabId?: number }
   | { type: 'PING_CONTENT'; tabId?: number }
   | { type: 'TOGGLE_EDITOR'; tabId?: number; active?: boolean }
   | { type: 'OPEN_SURFACE'; tabId?: number; surface: ActiveSurface; vreId?: string; companionCommand?: 'review' }
@@ -570,7 +574,6 @@ export type ExtensionMessage =
   | { type: 'SAVE_SESSION'; sessionKey: string; edits: EditSession[] }
   | { type: 'LOAD_SESSION'; sessionKey: string }
   | { type: 'CAPTURE_TAB' }
-  | { type: 'SET_DEVICE_VIEWPORT'; width: number | null; height?: number; mobile?: boolean }
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
   | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string }
   | { type: 'CHECK_MCP_HEALTH'; endpoint?: string }

@@ -4,69 +4,6 @@ import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/set
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
 const SESSION_PREFIX = 'morph_session_';
-const debuggedTabs = new Set<number>();
-
-async function ensureDebuggerPermission(): Promise<boolean> {
-  if (!chrome.permissions) return Boolean(chrome.debugger);
-  try {
-    const already = await chrome.permissions.contains({ permissions: ['debugger'] });
-    if (already) return true;
-    return await chrome.permissions.request({ permissions: ['debugger'] });
-  } catch {
-    return false;
-  }
-}
-
-async function setDeviceViewport(
-  tabId: number,
-  width: number | null,
-  height = 844,
-  mobile = false
-): Promise<{ ok: boolean; error?: string }> {
-  if (width === null) {
-    if (!chrome.debugger || !debuggedTabs.has(tabId)) {
-      debuggedTabs.delete(tabId);
-      return { ok: true };
-    }
-    try {
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
-      await chrome.debugger.detach({ tabId });
-      debuggedTabs.delete(tabId);
-      return { ok: true };
-    } catch (err) {
-      debuggedTabs.delete(tabId);
-      return { ok: false, error: err instanceof Error ? err.message : 'Viewport reset failed' };
-    }
-  }
-
-  const permitted = await ensureDebuggerPermission();
-  if (!permitted || !chrome.debugger) {
-    return { ok: false, error: 'Optional debugger permission not granted — using CSS viewport emulation' };
-  }
-
-  try {
-    if (!debuggedTabs.has(tabId)) {
-      await chrome.debugger.attach({ tabId }, '1.3');
-      debuggedTabs.add(tabId);
-    }
-    await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', {
-      width,
-      height,
-      deviceScaleFactor: mobile ? 2 : 1,
-      mobile,
-    });
-    return { ok: true };
-  } catch (err) {
-    debuggedTabs.delete(tabId);
-    return { ok: false, error: err instanceof Error ? err.message : 'Viewport emulation failed' };
-  }
-}
-
-if (chrome.debugger?.onDetach) {
-  chrome.debugger.onDetach.addListener((source) => {
-    if (source.tabId) debuggedTabs.delete(source.tabId);
-  });
-}
 
 interface StudioChannel {
   port: chrome.runtime.Port;
@@ -465,7 +402,6 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
     }
     studioChannels.delete(tabId);
   }
-  debuggedTabs.delete(tabId);
   try {
     await chrome.storage.local.remove(`${TAB_STATE_PREFIX}${tabId}`);
   } catch {
@@ -591,6 +527,21 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         }
         const ping = await pingContentScript(tabId);
         sendResponse({ ok: ping.connected, connected: ping.connected, error: ping.error });
+        break;
+      }
+
+      case 'GET_EDITOR_STATE': {
+        let tabId = message.tabId ?? sender.tab?.id;
+        if (!tabId) {
+          const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+          tabId = tab?.id;
+        }
+        if (!tabId) {
+          sendResponse({ active: false });
+          return;
+        }
+        const active = await getTabActive(tabId);
+        sendResponse({ active, tabId });
         break;
       }
 
@@ -819,17 +770,6 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         } catch (err) {
           sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Capture failed' });
         }
-        break;
-      }
-
-      case 'SET_DEVICE_VIEWPORT': {
-        const tabId = sender.tab?.id;
-        if (!tabId) {
-          sendResponse({ ok: false, error: 'Missing tabId' });
-          break;
-        }
-        const res = await setDeviceViewport(tabId, message.width, message.height, message.mobile);
-        sendResponse(res);
         break;
       }
 

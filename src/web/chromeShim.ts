@@ -162,6 +162,10 @@ export function installChromeWebShim(): void {
     };
 
     switch (message.type) {
+      case 'GET_EDITOR_STATE': {
+        respond({ active: false });
+        break;
+      }
       case 'GET_TAB_STATE': {
         const stored = readStorage(TAB_ACTIVE_KEY);
         let editsCount = 0;
@@ -259,11 +263,6 @@ export function installChromeWebShim(): void {
         const key = `${SESSION_PREFIX}${message.sessionKey}`;
         const data = readStorage(key);
         respond({ edits: (data[key] as EditSession[] | undefined) ?? [] });
-        break;
-      }
-      case 'SET_DEVICE_VIEWPORT': {
-        // Return ok: false so Morph falls back to its built-in CSS viewport emulator
-        respond({ ok: false, error: 'Using in-page viewport emulator' });
         break;
       }
       case 'CAPTURE_TAB': {

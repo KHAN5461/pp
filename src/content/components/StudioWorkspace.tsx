@@ -110,8 +110,8 @@ interface StudioWorkspaceProps {
   externalOverrideRev?: number;
   sharedCanUndo?: boolean;
   sharedCanRedo?: boolean;
+  sharedPastLen?: number;
   viewportMode: 'full' | 'tablet' | 'mobile';
-  emulationMode?: 'css' | 'debugger';
   compareActive: boolean;
   initialMode?: StudioMode;
   openExportTrigger?: number;
@@ -123,7 +123,6 @@ interface StudioWorkspaceProps {
   onRedoOverride?: () => boolean;
   onPushUndoSnapshot?: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
-  onToggleEmulationMode?: () => void;
   onSetCompare: (active: boolean) => void;
   onToggleTheme: () => void;
   onCopyText: (text: string, label: string) => void;
@@ -161,8 +160,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   externalOverrideRev = 0,
   sharedCanUndo,
   sharedCanRedo,
+  sharedPastLen = 0,
   viewportMode,
-  emulationMode,
   compareActive: _compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
@@ -174,7 +173,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onRedoOverride,
   onPushUndoSnapshot,
   onSetViewportMode,
-  onToggleEmulationMode,
   onSetCompare: _onSetCompare,
   onToggleTheme,
   onCopyText,
@@ -565,8 +563,37 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     popUndo,
     popRedo,
   } = useEditHistory();
-  const canUndo = sharedCanUndo ?? localCanUndo;
-  const canRedo = sharedCanRedo ?? localCanRedo;
+  const sharedPastLenRef = useRef(sharedPastLen);
+  sharedPastLenRef.current = sharedPastLen;
+  const [structuralCounts, setStructuralCounts] = useState({ undo: 0, redo: 0 });
+  const structuralUndoRef = useRef<
+    Array<{
+      action: 'ungroup' | 'group' | 'duplicate';
+      vreId: string;
+      overridePastLen: number;
+      fallback?:
+        | { kind: 'unwrap-wrapper'; parent: HTMLElement; nextSibling: Node | null; wrapper: HTMLElement; children: Node[] }
+        | { kind: 'unwrap-leaf'; target: HTMLElement; originalParent: HTMLElement; originalNextSibling: Node | null }
+        | { kind: 'group'; parent: HTMLElement; wrapper: HTMLElement; children: HTMLElement[] }
+        | { kind: 'duplicate'; clone: HTMLElement; parent: HTMLElement; nextSibling: Node | null; originalEl: HTMLElement };
+    }>
+  >([]);
+  const structuralRedoRef = useRef<typeof structuralUndoRef.current>([]);
+  const clearStructuralHistory = useCallback(() => {
+    structuralUndoRef.current = [];
+    structuralRedoRef.current = [];
+    setStructuralCounts({ undo: 0, redo: 0 });
+  }, []);
+  const pushStructuralHistory = useCallback(
+    (entry: Omit<(typeof structuralUndoRef.current)[number], 'overridePastLen'>) => {
+      structuralUndoRef.current.push({ ...entry, overridePastLen: sharedPastLenRef.current });
+      structuralRedoRef.current = [];
+      setStructuralCounts({ undo: structuralUndoRef.current.length, redo: 0 });
+    },
+    []
+  );
+  const canUndo = Boolean((sharedCanUndo ?? localCanUndo) || structuralCounts.undo > 0);
+  const canRedo = Boolean((sharedCanRedo ?? localCanRedo) || structuralCounts.redo > 0);
 
   runtimeErrorsRef.current = runtimeErrors;
 
@@ -1363,20 +1390,104 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [commitEdits, onToast, viewportMode]);
 
   const handleUndo = useCallback(() => {
+    const structTop = structuralUndoRef.current[structuralUndoRef.current.length - 1];
+    if (structTop && structTop.overridePastLen === sharedPastLenRef.current) {
+      structuralUndoRef.current.pop();
+      structuralRedoRef.current.push(structTop);
+      setStructuralCounts({
+        undo: structuralUndoRef.current.length,
+        redo: structuralRedoRef.current.length,
+      });
+      skipNextSyncRef.current = true;
+      popUndo();
+      if (bridgeConnected) {
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'UNDO_STRUCTURAL_ACTION',
+          action: structTop.action,
+          vreId: structTop.vreId,
+        });
+      } else if (structTop.fallback) {
+        const fb = structTop.fallback;
+        if (fb.kind === 'unwrap-wrapper') {
+          for (const child of fb.children) fb.wrapper.appendChild(child);
+          fb.parent.insertBefore(fb.wrapper, fb.nextSibling);
+          setSelectedNode(inspectElementFallback(fb.wrapper));
+        } else if (fb.kind === 'unwrap-leaf') {
+          fb.originalParent.insertBefore(fb.target, fb.originalNextSibling);
+          setSelectedNode(inspectElementFallback(fb.target));
+        } else if (fb.kind === 'group') {
+          const frag = document.createDocumentFragment();
+          for (const child of fb.children) frag.appendChild(child);
+          fb.parent.insertBefore(frag, fb.wrapper);
+          fb.wrapper.remove();
+          if (fb.children[0]) setSelectedNode(inspectElementFallback(fb.children[0]));
+        } else if (fb.kind === 'duplicate') {
+          if (fb.clone.parentNode) fb.clone.remove();
+          setSelectedNode(inspectElementFallback(fb.originalEl));
+        }
+      }
+      onToast(`Undid ${structTop.action}`);
+      return;
+    }
     if (onUndoOverrideRef.current?.()) {
       return;
     }
     const res = popUndo();
     if (res) onToast('Undid Studio change');
-  }, [onToast, popUndo]);
+  }, [bridgeConnected, inspectElementFallback, onToast, popUndo, postToBridge]);
 
   const handleRedo = useCallback(() => {
+    const structTop = structuralRedoRef.current[structuralRedoRef.current.length - 1];
+    if (structTop && structTop.overridePastLen === sharedPastLenRef.current) {
+      structuralRedoRef.current.pop();
+      structuralUndoRef.current.push(structTop);
+      setStructuralCounts({
+        undo: structuralUndoRef.current.length,
+        redo: structuralRedoRef.current.length,
+      });
+      skipNextSyncRef.current = true;
+      popRedo();
+      if (bridgeConnected) {
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'REDO_STRUCTURAL_ACTION',
+          action: structTop.action,
+          vreId: structTop.vreId,
+        });
+      } else if (structTop.fallback) {
+        const fb = structTop.fallback;
+        if (fb.kind === 'unwrap-wrapper') {
+          const frag = document.createDocumentFragment();
+          for (const child of fb.children) frag.appendChild(child);
+          fb.parent.insertBefore(frag, fb.wrapper);
+          fb.wrapper.remove();
+          const firstEl = fb.children.find((n): n is HTMLElement => n instanceof HTMLElement);
+          if (firstEl) setSelectedNode(inspectElementFallback(firstEl));
+        } else if (fb.kind === 'unwrap-leaf') {
+          const gp = fb.originalParent.parentElement;
+          if (gp) {
+            gp.insertBefore(fb.target, fb.originalParent.nextSibling);
+            setSelectedNode(inspectElementFallback(fb.target));
+          }
+        } else if (fb.kind === 'group' && fb.children[0]) {
+          fb.parent.insertBefore(fb.wrapper, fb.children[0]);
+          for (const child of fb.children) fb.wrapper.appendChild(child);
+          setSelectedNode(inspectElementFallback(fb.wrapper));
+        } else if (fb.kind === 'duplicate') {
+          fb.parent.insertBefore(fb.clone, fb.nextSibling);
+          setSelectedNode(inspectElementFallback(fb.clone));
+        }
+      }
+      onToast(`Redid ${structTop.action}`);
+      return;
+    }
     if (onRedoOverrideRef.current?.()) {
       return;
     }
     const res = popRedo();
     if (res) onToast('Redid Studio change');
-  }, [onToast, popRedo]);
+  }, [bridgeConnected, inspectElementFallback, onToast, popRedo, postToBridge]);
 
   const recordStructuralIntent = useCallback(
     (
@@ -1461,25 +1572,54 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const handleDuplicate = useCallback(
     (vreIdOverride?: string) => {
-      const node = selectedNodeRef.current;
-      const targetId = vreIdOverride || node?.vreId;
+      const selected = selectedNodeRef.current;
+      const targetId = vreIdOverride || selected?.vreId;
       if (!targetId) return;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetId}"]`);
+      const targetNode =
+        selected && selected.vreId === targetId
+          ? selected
+          : el
+            ? inspectElementFallback(el)
+            : selected;
+      const cloneVreId = `vre-dup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      if (targetNode) {
+        recordStructuralIntent(
+          targetNode,
+          'duplicate-element',
+          [targetId],
+          `Duplicate <${targetNode.componentName} /> as an adjacent sibling.`,
+          { cloneVreId }
+        );
+      }
       if (bridgeConnected) {
-        postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: targetId });
-        onToast(`Duplicated <${node?.componentName ?? 'Element'} />`);
+        pushStructuralHistory({ action: 'duplicate', vreId: cloneVreId });
+        postToBridge({
+          source: 'morph-content-script',
+          type: 'DUPLICATE_ELEMENT',
+          vreId: targetId,
+          cloneVreId,
+        });
+        onToast(`Duplicated <${targetNode?.componentName ?? 'Element'} />`);
         return;
       }
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetId}"]`);
       if (!el || !el.parentElement) return;
+      const nextSibling = el.nextSibling;
       const clone = el.cloneNode(true) as HTMLElement;
       clone.removeAttribute('data-vre-id');
       clone.setAttribute('data-vre-clone', 'true');
-      el.parentElement.insertBefore(clone, el.nextSibling);
+      clone.setAttribute('data-vre-id', cloneVreId);
+      el.parentElement.insertBefore(clone, nextSibling);
+      pushStructuralHistory({
+        action: 'duplicate',
+        vreId: cloneVreId,
+        fallback: { kind: 'duplicate', clone, parent: el.parentElement, nextSibling, originalEl: el },
+      });
       const cloneNode = inspectElementFallback(clone);
       setSelectedNode(cloneNode);
       onToast(`Duplicated <${cloneNode.componentName} />`);
     },
-    [bridgeConnected, inspectElementFallback, onToast, postToBridge]
+    [bridgeConnected, inspectElementFallback, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]
   );
 
   const handleUngroupWrapper = useCallback(() => {
@@ -1508,6 +1648,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     );
 
     if (bridgeConnected) {
+      pushStructuralHistory({ action: 'ungroup', vreId: node.vreId });
       postToBridge({ source: 'morph-content-script', type: 'UNGROUP_WRAPPER', vreId: node.vreId });
       onToast(
         el.children.length > 0
@@ -1520,6 +1661,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     // Content-script DOM fallback when MAIN bridge is unavailable
     if (el.children.length > 0) {
       const children = Array.from(el.childNodes);
+      const nextSibling = el.nextSibling;
+      pushStructuralHistory({
+        action: 'ungroup',
+        vreId: node.vreId,
+        fallback: { kind: 'unwrap-wrapper', parent, nextSibling, wrapper: el, children },
+      });
       const frag = document.createDocumentFragment();
       for (const child of children) frag.appendChild(child);
       parent.insertBefore(frag, el);
@@ -1531,17 +1678,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const gp = parent.parentElement;
       if (parent.getAttribute('data-vre-group') === 'true') {
         const children = Array.from(parent.childNodes);
+        const nextSibling = parent.nextSibling;
+        pushStructuralHistory({
+          action: 'ungroup',
+          vreId: node.vreId,
+          fallback: { kind: 'unwrap-wrapper', parent: gp, nextSibling, wrapper: parent, children },
+        });
         const frag = document.createDocumentFragment();
         for (const child of children) frag.appendChild(child);
         gp.insertBefore(frag, parent);
         parent.remove();
       } else {
+        pushStructuralHistory({
+          action: 'ungroup',
+          vreId: node.vreId,
+          fallback: { kind: 'unwrap-leaf', target: el, originalParent: parent, originalNextSibling: el.nextSibling },
+        });
         gp.insertBefore(el, parent.nextSibling);
       }
       setSelectedNode(inspectElementFallback(el));
       onToast(`Popped <${node.componentName} /> out of group`);
     }
-  }, [bridgeConnected, inspectElementFallback, onToast, postToBridge, recordStructuralIntent]);
+  }, [bridgeConnected, inspectElementFallback, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]);
 
   const handleGroupInFlex = useCallback(
     (direction: 'row' | 'col' = 'row') => {
@@ -1561,27 +1719,34 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         );
       }
       if (bridgeConnected) {
+        pushStructuralHistory({ action: 'group', vreId: ids[0] });
         postToBridge({ source: 'morph-content-script', type: 'GROUP_IN_FLEX', vreIds: ids, direction });
       } else {
         const els = ids
           .map((id) => document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`))
           .filter((e): e is HTMLElement => Boolean(e));
-        if (els.length >= 2 && els[0].parentElement && els.every((e) => e.parentElement === els[0].parentElement)) {
+        const parent = els[0]?.parentElement;
+        if (els.length >= 2 && parent && els.every((e) => e.parentElement === parent)) {
           const wrapper = document.createElement('div');
           wrapper.setAttribute('data-vre-group', 'true');
           wrapper.style.display = 'flex';
           wrapper.style.flexDirection = direction === 'col' ? 'column' : 'row';
           wrapper.style.alignItems = direction === 'col' ? 'stretch' : 'center';
           wrapper.style.gap = '12px';
-          els[0].parentElement.insertBefore(wrapper, els[0]);
+          parent.insertBefore(wrapper, els[0]);
           for (const item of els) wrapper.appendChild(item);
+          pushStructuralHistory({
+            action: 'group',
+            vreId: ids[0],
+            fallback: { kind: 'group', parent, wrapper, children: els },
+          });
           setSelectedNode(inspectElementFallback(wrapper));
         }
       }
       setMultiSelectedVreIds([]);
       onToast(`Grouped ${ids.length} elements in flex-${direction}`);
     },
-    [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, recordStructuralIntent]
+    [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]
   );
 
   const handleCopyStyle = useCallback(() => {
@@ -2150,6 +2315,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }
           onRemoveEdit={(id) => commitEdits((prev) => prev.filter((e) => e.id !== id))}
           onClearAllEdits={() => {
+            clearStructuralHistory();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             onToast('Cleared all Studio edits');
@@ -2664,7 +2830,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             canUndo={canUndo}
             canRedo={canRedo}
             viewportMode={viewportMode}
-            emulationMode={emulationMode}
             systemActive={rightDrawer === 'system'}
             activeCount={edits.filter((e) => e.enabled).length}
             mcpConnected={mcpConnected}
@@ -2675,7 +2840,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onUndo={handleUndo}
             onRedo={handleRedo}
             onSetViewportMode={onSetViewportMode}
-            onToggleEmulationMode={onToggleEmulationMode}
             onToggleSystem={onSwitchToLens}
             onOpenExport={() => setShowExport(true)}
             onCloseStudio={onCloseWorkspace}
@@ -2692,6 +2856,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onQuickExport={() => setShowExport(true)}
           onToggleTheme={onToggleTheme}
           onRevertAll={() => {
+            clearStructuralHistory();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
@@ -2851,6 +3016,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onToast(`Imported ${imported.length} edit(s)`);
           }}
           onRevertAll={() => {
+            clearStructuralHistory();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             onToast('Reverted all live overrides');
@@ -2874,6 +3040,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => {
+              clearStructuralHistory();
               commitEdits(() => []);
               onSyncOverrideRules([]);
               setHmrPrompt(false);
