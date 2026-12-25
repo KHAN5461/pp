@@ -212,6 +212,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
   const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(initialNode);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
+  const [isManipulating, setIsManipulating] = useState(false);
+  const manipulatingTimerRef = useRef<number | null>(null);
+  const pulseManipulating = useCallback((ms = 150) => {
+    setIsManipulating(true);
+    if (manipulatingTimerRef.current !== null) {
+      window.clearTimeout(manipulatingTimerRef.current);
+    }
+    manipulatingTimerRef.current = window.setTimeout(() => {
+      manipulatingTimerRef.current = null;
+      setIsManipulating(false);
+    }, ms);
+  }, []);
+  useEffect(
+    () => () => {
+      if (manipulatingTimerRef.current !== null) {
+        window.clearTimeout(manipulatingTimerRef.current);
+      }
+    },
+    []
+  );
   const [savedVibe, setSavedVibe] = useState<Record<string, string> | null>(null);
   const [copiedStyle, setCopiedStyle] = useState<Record<string, string> | null>(null);
   const [multiSelectedVreIds, setMultiSelectedVreIds] = useState<string[]>([]);
@@ -321,12 +341,47 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       return null;
     };
 
+    let observedEl: HTMLElement | null = null;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    const mo =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver((mutations) => {
+            const hasPageChange = mutations.some((m) => {
+              const target = m.target instanceof Element ? m.target : m.target.parentElement;
+              return !target?.closest('[data-morph-ignore="true"], #visual-react-editor-root');
+            });
+            if (hasPageChange) schedule();
+          })
+        : null;
+
+    const bindObservers = (target: HTMLElement | null) => {
+      if (observedEl === target) return;
+      observedEl?.removeEventListener('transitionend', schedule);
+      ro?.disconnect();
+      mo?.disconnect();
+      observedEl = target;
+      if (target) {
+        ro?.observe(target);
+        if (target.parentElement) ro?.observe(target.parentElement);
+        mo?.observe(target, {
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+          characterData: true,
+          subtree: true,
+        });
+        target.addEventListener('transitionend', schedule);
+      }
+    };
+
     const remeasure = () => {
       rafId = 0;
-      const el = resolveSelectedEl();
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const cs = window.getComputedStyle(el);
+      const freshEl = resolveSelectedEl();
+      if (!freshEl) return;
+      if (freshEl !== observedEl) {
+        bindObservers(freshEl);
+      }
+      const r = freshEl.getBoundingClientRect();
+      const cs = window.getComputedStyle(freshEl);
       const nextPad = {
         top: cs.paddingTop,
         right: cs.paddingRight,
@@ -340,6 +395,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         left: cs.marginLeft,
       };
       const nextRadius = cs.borderRadius;
+      const nextGap = cs.gap;
 
       setSelectedNode((prev) => {
         if (!prev || prev.vreId !== vreId) return prev;
@@ -360,7 +416,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           old.margin.bottom === nextMar.bottom &&
           old.margin.left === nextMar.left;
         const radiusSame = old.borderRadius === nextRadius;
-        if (rectSame && padSame && marSame && radiusSame) {
+        const gapSame = old.gap === nextGap;
+        if (rectSame && padSame && marSame && radiusSame && gapSame) {
           return prev;
         }
         return {
@@ -378,39 +435,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             padding: nextPad,
             margin: nextMar,
             borderRadius: nextRadius,
+            gap: nextGap,
           },
         };
       });
     };
 
-    const schedule = () => {
+    function schedule() {
       if (!rafId) rafId = window.requestAnimationFrame(remeasure);
-    };
-
-    const el = resolveSelectedEl();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
-    const mo =
-      typeof MutationObserver !== 'undefined'
-        ? new MutationObserver((mutations) => {
-            const hasPageChange = mutations.some((m) => {
-              const target = m.target instanceof Element ? m.target : m.target.parentElement;
-              return !target?.closest('[data-morph-ignore="true"], #visual-react-editor-root');
-            });
-            if (hasPageChange) schedule();
-          })
-        : null;
-
-    if (el) {
-      ro?.observe(el);
-      if (el.parentElement) ro?.observe(el.parentElement);
-      mo?.observe(el, {
-        attributes: true,
-        attributeFilter: ['style', 'class'],
-        characterData: true,
-        subtree: true,
-      });
-      el.addEventListener('transitionend', schedule);
     }
+
+    bindObservers(resolveSelectedEl());
 
     // Re-measure after viewportMode transitions (100% / 768px / 390px)
     schedule();
@@ -424,7 +459,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       window.clearTimeout(t2);
       ro?.disconnect();
       mo?.disconnect();
-      el?.removeEventListener('transitionend', schedule);
+      observedEl?.removeEventListener('transitionend', schedule);
       window.removeEventListener('scroll', schedule, { capture: true });
       window.removeEventListener('resize', schedule);
     };
@@ -947,6 +982,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (property: string, value: string, transient = false) => {
       const node = selectedNodeRef.current;
       if (!node) return;
+      if (
+        transient ||
+        /^(padding|margin|gap|rowGap|columnGap|borderRadius|width|height|transform)/i.test(property)
+      ) {
+        pulseManipulating(180);
+      }
       commitEdits(
         (prev) => upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale),
         transient
@@ -955,7 +996,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
       }
     },
-    [bridgeConnected, commitEdits, postToBridge, snapToScale, viewportMode]
+    [bridgeConnected, commitEdits, postToBridge, pulseManipulating, snapToScale, viewportMode]
   );
 
   const handleTextChange = useCallback(
@@ -1084,6 +1125,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (tx: number, ty: number, transient = false) => {
       const node = selectedNodeRef.current;
       if (!node) return;
+      pulseManipulating(180);
       commitEdits((prev) => {
         const updated = upsertSessionStyle(
           prev,
@@ -1100,7 +1142,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         );
       }, transient);
     },
-    [commitEdits, snapToScale, viewportMode]
+    [commitEdits, pulseManipulating, snapToScale, viewportMode]
   );
 
   // Ctrl+Arrow transform nudge for selected component (Shift for 10px step)
@@ -1144,13 +1186,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (width: string, height: string, transient = false) => {
       const node = selectedNodeRef.current;
       if (!node) return;
+      pulseManipulating(180);
       commitEdits((prev) => {
         let next = upsertSessionStyle(prev, node, 'width', width, viewportMode, snapToScale);
         next = upsertSessionStyle(next, node, 'height', height, viewportMode, snapToScale);
         return next;
       }, transient);
     },
-    [commitEdits, snapToScale, viewportMode]
+    [commitEdits, pulseManipulating, snapToScale, viewportMode]
   );
 
   const handleDeleteSelected = useCallback(() => {
@@ -1547,6 +1590,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           studioMode={studioMode}
           hoveredNode={hoveredNode}
           selectedNode={selectedNode}
+          isManipulating={isManipulating}
           comments={activeEdit?.comments ?? []}
           zIndices={zIndices}
           overflows={overflows}
@@ -2182,6 +2226,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onDuplicate={() => postToBridge({ source: 'morph-content-script', type: 'DUPLICATE_ELEMENT', vreId: contextMenu.node.vreId })}
           onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
+          onAskMorph={() => {
+            setSelectedNode(contextMenu.node);
+            onChangeLeftDrawer?.('companion');
+          }}
+          onCenterInParent={() => {
+            const node = contextMenu.node;
+            const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+            const parentDisplay = el?.parentElement ? window.getComputedStyle(el.parentElement).display : '';
+            pulseManipulating(220);
+            commitEdits((prev) => {
+              let next = upsertSessionStyle(prev, node, 'marginLeft', 'auto', viewportMode, snapToScale);
+              next = upsertSessionStyle(next, node, 'marginRight', 'auto', viewportMode, snapToScale);
+              if (parentDisplay.includes('flex') || parentDisplay.includes('grid')) {
+                next = upsertSessionStyle(next, node, 'alignSelf', 'center', viewportMode, snapToScale);
+                next = upsertSessionStyle(next, node, 'justifySelf', 'center', viewportMode, snapToScale);
+              }
+              return next;
+            });
+            onToast(`Centered <${node.componentName} /> in parent`);
+          }}
           onStealVibe={() => {
             const box = contextMenu.node.computedBox;
             setSavedVibe({

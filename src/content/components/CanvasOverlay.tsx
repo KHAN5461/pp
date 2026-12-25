@@ -11,11 +11,18 @@ import type {
 } from '../../types/editor';
 import { computeAnyToAnyRedlines } from '../../utils/geometry';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../utils/canvasMath';
+import {
+  computeLiveAlignmentGuides,
+  computeRectDistanceGuides,
+  type AlignmentSnapLine,
+  type DistanceGuideSegment,
+} from '../../utils/distanceGuides';
 
 interface CanvasOverlayProps {
   studioMode?: StudioMode;
   hoveredNode: FiberNodeInfo | null;
   selectedNode: FiberNodeInfo | null;
+  isManipulating?: boolean;
   comments: ElementComment[];
   zIndices?: ZIndexBadge[];
   overflows?: OverflowCulprit[];
@@ -70,6 +77,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   studioMode = 'design',
   hoveredNode,
   selectedNode,
+  isManipulating = false,
   comments,
   zIndices = [],
   overflows = [],
@@ -101,10 +109,94 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [commentDraft, setCommentDraft] = useState('');
   const [handleTip, setHandleTip] = useState<string | null>(null);
   const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
+  const [altHeld, setAltHeld] = useState(false);
+  const [localDragging, setLocalDragging] = useState(false);
+  const [liveGuides, setLiveGuides] = useState<{
+    spacingGuides: DistanceGuideSegment[];
+    alignmentLines: AlignmentSnapLine[];
+  }>({ spacingGuides: [], alignmentLines: [] });
+  const dragClearTimerRef = useRef<number | null>(null);
 
   const lastHandledTriggerRef = useRef(0);
   const lastCloseTriggerRef = useRef(0);
   const prevVreIdRef = useRef<string | null>(selectedNode?.vreId ?? null);
+
+  const startDragPulse = () => {
+    if (dragClearTimerRef.current !== null) {
+      window.clearTimeout(dragClearTimerRef.current);
+      dragClearTimerRef.current = null;
+    }
+    setLocalDragging(true);
+  };
+
+  const endDragPulse = () => {
+    if (dragClearTimerRef.current !== null) {
+      window.clearTimeout(dragClearTimerRef.current);
+    }
+    dragClearTimerRef.current = window.setTimeout(() => {
+      dragClearTimerRef.current = null;
+      setLocalDragging(false);
+    }, 150);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' || e.altKey) setAltHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' || !e.altKey) setAltHeld(false);
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      setAltHeld(e.altKey);
+    };
+    const onBlur = () => setAltHeld(false);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('mousemove', onMouseMove, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('mousemove', onMouseMove, true);
+      window.removeEventListener('blur', onBlur);
+      if (dragClearTimerRef.current !== null) {
+        window.clearTimeout(dragClearTimerRef.current);
+      }
+    };
+  }, []);
+
+  const isActivelyManipulating = Boolean(isManipulating || localDragging);
+
+  useEffect(() => {
+    if (!isActivelyManipulating || !selectedNode?.vreId) {
+      setLiveGuides((prev) =>
+        prev.spacingGuides.length === 0 && prev.alignmentLines.length === 0
+          ? prev
+          : { spacingGuides: [], alignmentLines: [] }
+      );
+      return;
+    }
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+    if (!el) return;
+    setLiveGuides(computeLiveAlignmentGuides(el));
+  }, [
+    isActivelyManipulating,
+    selectedNode?.vreId,
+    selectedNode?.computedBox.rect.top,
+    selectedNode?.computedBox.rect.left,
+    selectedNode?.computedBox.rect.width,
+    selectedNode?.computedBox.rect.height,
+    selectedNode?.computedBox.padding.top,
+    selectedNode?.computedBox.padding.right,
+    selectedNode?.computedBox.padding.bottom,
+    selectedNode?.computedBox.padding.left,
+    selectedNode?.computedBox.margin.top,
+    selectedNode?.computedBox.margin.right,
+    selectedNode?.computedBox.margin.bottom,
+    selectedNode?.computedBox.margin.left,
+    selectedNode?.computedBox.gap,
+    selectedNode?.computedBox.borderRadius,
+  ]);
 
   useEffect(() => {
     onCommentOpenChange?.(commentOpen);
@@ -230,6 +322,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     e.preventDefault();
     e.stopPropagation();
     onGestureStart();
+    startDragPulse();
 
     const { width, height } = selectedNode.computedBox.rect;
     const aspect = height > 0 ? width / height : 1;
@@ -260,6 +353,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
     const onUp = () => {
       dragRef.current = null;
+      endDragPulse();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -273,6 +367,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     e.preventDefault();
     e.stopPropagation();
     onGestureStart();
+    startDragPulse();
 
     const startX = e.clientX;
     const startY = e.clientY;
@@ -300,6 +395,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
     const onUp = () => {
       setDropPreviewIndex(null);
+      endDragPulse();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
@@ -381,8 +477,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           </div>
         ))}
 
-      {/* Dev Mode Any-to-Any Redlines */}
+      {/* Dev Mode Any-to-Any Redlines (suppressed while Alt-hover measures live) */}
       {studioMode === 'dev' &&
+        !altHeld &&
         selectedNode &&
         hoveredNode &&
         hoveredNode.vreId !== selectedNode.vreId &&
@@ -417,8 +514,86 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           );
         })}
 
-      {/* Hover Bounding Box */}
-      {hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
+      {/* Alt-Hover Target Outline + Live Redline Distance Guides */}
+      {altHeld &&
+        selectedNode &&
+        hoveredNode &&
+        hoveredNode.vreId !== selectedNode.vreId && (
+          <>
+            <div
+              data-morph-guide="alt-target"
+              className="fixed border border-pink-500 bg-pink-500/5"
+              style={{
+                top: hoveredNode.computedBox.rect.top,
+                left: hoveredNode.computedBox.rect.left,
+                width: hoveredNode.computedBox.rect.width,
+                height: hoveredNode.computedBox.rect.height,
+              }}
+            >
+              <div
+                className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md ${
+                  hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
+                }`}
+              >
+                <span>{hoveredNode.componentName}</span>
+                <span className="font-mono text-[9px] text-white/85 tabular-nums">
+                  {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
+                </span>
+              </div>
+            </div>
+            {computeRectDistanceGuides(selectedNode.computedBox.rect, hoveredNode.computedBox.rect).map((g, i) => {
+              const isVert = g.direction === 'top' || g.direction === 'bottom';
+              const left = Math.min(g.x1, g.x2);
+              const top = Math.min(g.y1, g.y2);
+              const len = isVert ? Math.abs(g.y2 - g.y1) : Math.abs(g.x2 - g.x1);
+              return (
+                <React.Fragment key={`alt-g-${g.direction}-${i}`}>
+                  {g.helper && (() => {
+                    const hVert = Math.abs(g.helper.x2 - g.helper.x1) < 1;
+                    return (
+                      <div
+                        className="fixed border-pink-400/75"
+                        style={{
+                          left: Math.min(g.helper.x1, g.helper.x2),
+                          top: Math.min(g.helper.y1, g.helper.y2),
+                          width: hVert ? 0 : Math.abs(g.helper.x2 - g.helper.x1),
+                          height: hVert ? Math.abs(g.helper.y2 - g.helper.y1) : 0,
+                          borderLeftWidth: hVert ? 1 : 0,
+                          borderTopWidth: hVert ? 0 : 1,
+                          borderStyle: 'dashed',
+                        }}
+                      />
+                    );
+                  })()}
+                  <div
+                    data-morph-guide="distance"
+                    className="fixed bg-pink-500"
+                    style={{
+                      left,
+                      top,
+                      width: isVert ? 1 : len,
+                      height: isVert ? len : 1,
+                    }}
+                  >
+                    <span
+                      className="absolute whitespace-nowrap rounded bg-pink-600 px-1 py-[1px] font-mono text-[9px] font-semibold text-white shadow tabular-nums"
+                      style={
+                        isVert
+                          ? { top: Math.max(0, len / 2 - 8), left: 6 }
+                          : { top: -18, left: Math.max(-8, len / 2 - 14) }
+                      }
+                    >
+                      {g.label}
+                    </span>
+                  </div>
+                </React.Fragment>
+              );
+            })}
+          </>
+        )}
+
+      {/* Hover Bounding Box (hidden while Alt-hover shows the pink target outline) */}
+      {!altHeld && hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
         <div
           className="fixed border border-dashed border-figma-blue bg-figma-blue/5 transition-all duration-75"
           style={{
@@ -445,35 +620,55 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       {/* Active Selection Box */}
       {selectedNode && rect && (
         <>
-          {/* Figma Red Sibling Distance Guides */}
-          {selectedNode.siblingGuides.map((g, i) => {
-            const isVert = g.direction === 'top' || g.direction === 'bottom';
-            const left = Math.min(g.x1, g.x2);
-            const top = Math.min(g.y1, g.y2);
-            const len = isVert ? Math.abs(g.y2 - g.y1) : Math.abs(g.x2 - g.x1);
-            return (
-              <div
-                key={`${g.direction}-${i}`}
-                className="fixed bg-figma-red"
-                style={{
-                  left,
-                  top,
-                  width: isVert ? 1 : len,
-                  height: isVert ? len : 1,
-                }}
-              >
-                <span
-                  className="absolute rounded bg-figma-red px-1 py-0.5 font-mono text-[9px] font-semibold text-white shadow"
+          {/* Live Smart Spacing & Magenta Alignment Snap Guides (ONLY while dragging, resizing, scrubbing, or nudging) */}
+          {isActivelyManipulating &&
+            liveGuides.alignmentLines.map((line, i) => {
+              const isVert = line.orientation === 'vertical';
+              return (
+                <div
+                  key={`align-${i}`}
+                  data-morph-guide="alignment"
+                  className="fixed bg-fuchsia-500"
                   style={{
-                    top: isVert ? Math.max(4, Math.min(len - 16, 6)) : -18,
-                    left: isVert ? 6 : Math.max(4, Math.min(len - 24, 6)),
+                    left: Math.min(line.x1, line.x2),
+                    top: Math.min(line.y1, line.y2),
+                    width: isVert ? 1 : Math.abs(line.x2 - line.x1),
+                    height: isVert ? Math.abs(line.y2 - line.y1) : 1,
+                  }}
+                />
+              );
+            })}
+          {isActivelyManipulating &&
+            liveGuides.spacingGuides.map((g, i) => {
+              const isVert = g.direction === 'top' || g.direction === 'bottom';
+              const left = Math.min(g.x1, g.x2);
+              const top = Math.min(g.y1, g.y2);
+              const len = isVert ? Math.abs(g.y2 - g.y1) : Math.abs(g.x2 - g.x1);
+              return (
+                <div
+                  key={`live-g-${g.direction}-${i}`}
+                  data-morph-guide="distance"
+                  className="fixed bg-figma-red"
+                  style={{
+                    left,
+                    top,
+                    width: isVert ? 1 : len,
+                    height: isVert ? len : 1,
                   }}
                 >
-                  {g.distance}
-                </span>
-              </div>
-            );
-          })}
+                  <span
+                    className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-[1px] font-mono text-[9px] font-semibold text-white shadow tabular-nums"
+                    style={
+                      isVert
+                        ? { top: Math.max(0, len / 2 - 8), left: 6 }
+                        : { top: -18, left: Math.max(-8, len / 2 - 14) }
+                    }
+                  >
+                    {g.label}
+                  </span>
+                </div>
+              );
+            })}
 
           <div
             className="fixed border-[1.5px] border-figma-blue"
@@ -734,6 +929,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   e.preventDefault();
                   e.stopPropagation();
                   onGestureStart();
+                  startDragPulse();
                   const startX = e.clientX;
                   const baseRadius = parseFloat(selectedNode.computedBox.borderRadius) || 0;
                   const onMove = (ev: MouseEvent) => {
@@ -743,6 +939,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   };
                   const onUp = () => {
                     setHandleTip(null);
+                    endDragPulse();
                     window.removeEventListener('mousemove', onMove);
                     window.removeEventListener('mouseup', onUp);
                   };
@@ -766,6 +963,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     e.preventDefault();
                     e.stopPropagation();
                     onGestureStart();
+                    startDragPulse();
                     const isCol = selectedNode.computedBox.flexDirection.startsWith('col');
                     const startPos = isCol ? e.clientY : e.clientX;
                     const baseGap = parseFloat(selectedNode.computedBox.gap) || 0;
@@ -777,6 +975,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     };
                     const onUp = () => {
                       setHandleTip(null);
+                      endDragPulse();
                       window.removeEventListener('mousemove', onMove);
                       window.removeEventListener('mouseup', onUp);
                     };

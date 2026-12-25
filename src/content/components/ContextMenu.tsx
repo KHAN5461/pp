@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
+  AlignCenterHorizontal,
   ArrowDown,
   ArrowUp,
   ArrowUpCircle,
   Braces,
   ChevronRight,
+  ClipboardCopy,
   Code2,
   Copy,
   CopyPlus,
@@ -14,6 +16,7 @@ import {
   EyeOff,
   Group,
   Layers,
+  LayoutGrid,
   Lock,
   MessageSquarePlus,
   Paintbrush,
@@ -27,8 +30,11 @@ import {
   Unlink,
   Wand2,
   Wind,
+  type LucideIcon,
 } from 'lucide-react';
 import type { FiberNodeInfo, StackedLayerItem } from '../../types/editor';
+
+type SubmenuId = 'layers' | 'arrange' | 'copy';
 
 interface ContextMenuProps {
   x: number;
@@ -52,9 +58,11 @@ interface ContextMenuProps {
   onBringForward?: () => void;
   onSendBackward?: () => void;
   onTidyUp?: () => void;
+  onCenterInParent?: () => void;
   onToggleLock?: () => void;
   onToggleHide?: () => void;
   onFocusComment: () => void;
+  onAskMorph?: () => void;
   onStealVibe: () => void;
   onApplyVibe: () => void;
   onCopyTailwindDeltas: () => void;
@@ -66,6 +74,53 @@ interface ContextMenuProps {
   onDeleteElement: () => void;
   onClose: () => void;
 }
+
+interface MenuRowProps {
+  icon: LucideIcon;
+  label: string;
+  shortcut?: string;
+  danger?: boolean;
+  accentClass?: string;
+  disabled?: boolean;
+  onClick: () => void;
+  onMouseEnter?: () => void;
+}
+
+const MenuRow: React.FC<MenuRowProps> = ({
+  icon: Icon,
+  label,
+  shortcut,
+  danger = false,
+  accentClass,
+  disabled = false,
+  onClick,
+  onMouseEnter,
+}) => (
+  <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    onMouseEnter={onMouseEnter}
+    className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+      danger
+        ? 'text-figma-red hover:bg-figma-red/15'
+        : 'text-ink hover:bg-primary-container hover:text-on-primary-container'
+    }`}
+  >
+    <span className="flex min-w-0 items-center gap-2">
+      <Icon
+        className={`h-3.5 w-3.5 shrink-0 ${accentClass ?? (danger ? 'text-figma-red' : 'opacity-80')}`}
+        strokeWidth={1.75}
+      />
+      <span className="truncate">{label}</span>
+    </span>
+    {shortcut && (
+      <kbd className="shrink-0 font-mono text-[11px] font-normal opacity-60 tabular-nums">
+        {shortcut}
+      </kbd>
+    )}
+  </button>
+);
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   x,
@@ -89,9 +144,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onBringForward,
   onSendBackward,
   onTidyUp,
+  onCenterInParent,
   onToggleLock,
   onToggleHide,
   onFocusComment,
+  onAskMorph,
   onStealVibe,
   onApplyVibe,
   onCopyTailwindDeltas,
@@ -103,373 +160,376 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onDeleteElement,
   onClose,
 }) => {
-  const [layersOpen, setLayersOpen] = useState(false);
+  const [activeSubmenu, setActiveSubmenu] = useState<SubmenuId | null>(null);
   const [submenuTop, setSubmenuTop] = useState(0);
-  const menuW = 240;
-  const menuH = Math.min(540, window.innerHeight - 16);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const cancelCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleCloseSubmenu = () => {
+    cancelCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setActiveSubmenu(null);
+    }, 100);
+  };
+
+  useEffect(() => () => cancelCloseTimer(), []);
+
+  const menuW = 232;
+  const submenuW = 216;
+  const estimatedMenuH = 380;
   const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, x));
-  const top = Math.max(8, Math.min(window.innerHeight - menuH - 8, y));
-  const flipSubmenuLeft = left + menuW + 200 > window.innerWidth;
-  const submenuLeft = flipSubmenuLeft ? Math.max(8, left - 196) : Math.min(window.innerWidth - 200, left + menuW + 4);
+  const top = Math.max(8, Math.min(window.innerHeight - estimatedMenuH - 8, y));
+  const flipSubmenuLeft = left + menuW + submenuW + 8 > window.innerWidth;
+  const submenuLeft = flipSubmenuLeft
+    ? Math.max(8, left - submenuW - 4)
+    : Math.min(window.innerWidth - submenuW - 8, left + menuW + 4);
   const hasParent = node.hierarchy.length > 1;
+  const canDetach = Boolean(onDetachInstance && (node.instanceCount ?? 1) > 1 && !node.isDetached);
+  const hasSelectLayerMenu = hasParent || (stackedLayers.length > 0 && Boolean(onSelectLayer));
 
   const run = (fn: () => void) => {
     fn();
     onClose();
   };
 
+  const openSubmenu = (id: SubmenuId, el: HTMLElement) => {
+    cancelCloseTimer();
+    const r = el.getBoundingClientRect();
+    const estH = id === 'copy' ? 292 : id === 'arrange' ? 228 : 220;
+    setSubmenuTop(Math.max(8, Math.min(window.innerHeight - estH - 8, r.top - 4)));
+    setActiveSubmenu(id);
+  };
+
+  const SubmenuTrigger: React.FC<{ id: SubmenuId; icon: LucideIcon; label: string }> = ({
+    id,
+    icon: Icon,
+    label,
+  }) => {
+    const isOpen = activeSubmenu === id;
+    return (
+      <button
+        type="button"
+        data-submenu-trigger={id}
+        onMouseEnter={(e) => openSubmenu(id, e.currentTarget)}
+        onClick={(e) => {
+          if (isOpen) {
+            setActiveSubmenu(null);
+          } else {
+            openSubmenu(id, e.currentTarget);
+          }
+        }}
+        className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors ${
+          isOpen
+            ? 'morph-pill-active'
+            : 'text-ink hover:bg-primary-container hover:text-on-primary-container'
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={1.75} />
+          <span className="truncate">{label}</span>
+        </span>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.75} />
+      </button>
+    );
+  };
+
   return (
-    <>
     <div
-      style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)', zIndex: Z_LAYERS.OVERLAY_MENUS }}
+      data-morph-context-menu="true"
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
-      className="morph-surface morph-enter morph-glass pointer-events-auto fixed overflow-y-auto rounded-xl border border-surface-border p-1.5 text-[11px] text-ink"
+      style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+      className="pointer-events-none fixed inset-0"
     >
-      {/* Component Header */}
-      <div className="mb-1 flex items-center justify-between rounded-lg bg-surface-elevated px-2.5 py-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Diamond className="h-2.5 w-2.5 shrink-0 fill-figma-violet text-figma-violet" />
-          <span className="truncate font-mono text-[11px] font-semibold text-figma-violet">
-            {node.componentName}
+      {/* Main Compact Figma-Style Menu */}
+      <div
+        style={{ left, top, width: menuW, maxHeight: 'calc(100vh - 16px)' }}
+        onMouseEnter={cancelCloseTimer}
+        onMouseLeave={scheduleCloseSubmenu}
+        className="morph-surface morph-enter morph-glass pointer-events-auto fixed overflow-y-auto rounded-[16px] p-1.5 text-ink"
+      >
+        {/* Compact Tonal Header */}
+        <div
+          onMouseEnter={() => setActiveSubmenu(null)}
+          className="mb-1 flex items-center justify-between gap-2 rounded-[10px] bg-surface-sc-low px-2.5 py-1.5"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Diamond className="h-2.5 w-2.5 shrink-0 fill-primary text-primary" />
+            <span className="truncate font-mono text-[11px] font-semibold text-primary">
+              &lt;{node.componentName} /&gt;
+            </span>
+          </div>
+          <span className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+            {Math.round(node.computedBox.rect.width)}×{Math.round(node.computedBox.rect.height)}
           </span>
         </div>
-        <span className="ml-2 shrink-0 font-mono text-[11px] text-ink-subtle">
-          {Math.round(node.computedBox.rect.width)}×{Math.round(node.computedBox.rect.height)}
-        </span>
+
+        {/* Primary Group */}
+        {node.textContent !== null && (
+          <MenuRow
+            icon={Type}
+            label="Edit Text"
+            shortcut="T"
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => run(onEditText)}
+          />
+        )}
+        <MenuRow
+          icon={MessageSquarePlus}
+          label="Add Comment"
+          shortcut="C"
+          onMouseEnter={() => setActiveSubmenu(null)}
+          onClick={() => run(onFocusComment)}
+        />
+        {onAskMorph && (
+          <MenuRow
+            icon={Sparkles}
+            label="Ask Morph"
+            shortcut="/"
+            accentClass="text-primary"
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => run(onAskMorph)}
+          />
+        )}
+
+        <div className="my-1 h-px bg-outline-variant/40" />
+
+        {/* Submenu Group */}
+        {hasSelectLayerMenu && <SubmenuTrigger id="layers" icon={Layers} label="Select Layer" />}
+        <SubmenuTrigger id="arrange" icon={LayoutGrid} label="Arrange & Layout" />
+        <SubmenuTrigger id="copy" icon={ClipboardCopy} label="Copy / Paste as" />
+
+        <div className="my-1 h-px bg-outline-variant/40" />
+
+        {/* Manage Group */}
+        <MenuRow
+          icon={CopyPlus}
+          label="Duplicate"
+          shortcut="⌘D"
+          onMouseEnter={() => setActiveSubmenu(null)}
+          onClick={() => run(onDuplicate)}
+        />
+        {onToggleLock && (
+          <MenuRow
+            icon={node.isLocked ? Unlock : Lock}
+            label={node.isLocked ? 'Unlock' : 'Lock'}
+            shortcut="⇧⌘L"
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => run(onToggleLock)}
+          />
+        )}
+        {onToggleHide && (
+          <MenuRow
+            icon={node.isHidden ? Eye : EyeOff}
+            label={node.isHidden ? 'Show' : 'Hide'}
+            shortcut="⇧⌘H"
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => run(onToggleHide)}
+          />
+        )}
+
+        <div className="my-1 h-px bg-outline-variant/40" />
+
+        {/* Footer */}
+        {hasEdits && (
+          <MenuRow
+            icon={RotateCcw}
+            label="Reset Overrides"
+            onMouseEnter={() => setActiveSubmenu(null)}
+            onClick={() => run(onResetElement)}
+          />
+        )}
+        <MenuRow
+          icon={Trash2}
+          label="Remove"
+          shortcut="Del"
+          danger
+          onMouseEnter={() => setActiveSubmenu(null)}
+          onClick={() => run(onDeleteElement)}
+        />
       </div>
 
-      {/* Primary Actions */}
-      {node.textContent !== null && (
-        <button
-          type="button"
-          onClick={() => run(onEditText)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Type className="h-3.5 w-3.5" />
-            Edit Text
-          </span>
-          <kbd className="font-mono text-[11px] opacity-70">T</kbd>
-        </button>
-      )}
-
-      {hasParent && (
-        <button
-          type="button"
-          onClick={() => run(onSelectParent)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <ArrowUpCircle className="h-3.5 w-3.5" />
-            Select Parent
-          </span>
-          <span className="truncate pl-2 font-mono text-[11px] opacity-70">
-            {node.hierarchy[node.hierarchy.length - 2].componentName}
-          </span>
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() => run(onFocusComment)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <MessageSquarePlus className="h-3.5 w-3.5" />
-        <span>Add Comment for Agent</span>
-      </button>
-
-      {/* 1. Select Layer submenu (from elementsFromPoint) */}
-      {stackedLayers.length > 1 && onSelectLayer && (
-        <button
-          type="button"
-          onMouseEnter={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            setSubmenuTop(Math.max(8, Math.min(window.innerHeight - 240, r.top)));
-            setLayersOpen(true);
+      {/* Exclusive Active Hover Submenu */}
+      {activeSubmenu && (
+        <div
+          data-submenu-panel={activeSubmenu}
+          onMouseEnter={cancelCloseTimer}
+          onMouseLeave={scheduleCloseSubmenu}
+          style={{
+            left: submenuLeft,
+            top: submenuTop,
+            width: submenuW,
+            maxHeight: 'calc(100vh - 16px)',
           }}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            setSubmenuTop(Math.max(8, Math.min(window.innerHeight - 240, r.top)));
-            setLayersOpen((o) => !o);
-          }}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
+          className="morph-surface morph-enter morph-glass pointer-events-auto fixed overflow-y-auto rounded-[16px] p-1.5 text-ink"
         >
-          <span className="flex items-center gap-2">
-            <Layers className="h-3.5 w-3.5" />
-            Select Layer
-          </span>
-          <ChevronRight className="h-3 w-3 opacity-70" />
-        </button>
-      )}
+          {/* Invisible hover bridge between main menu and submenu */}
+          <div
+            className={`absolute top-0 h-full w-2 ${flipSubmenuLeft ? '-right-2' : '-left-2'}`}
+            aria-hidden="true"
+          />
 
-      {/* 2. Component & Structure */}
-      {onDetachInstance && (node.instanceCount ?? 1) > 1 && !node.isDetached && (
-        <button
-          type="button"
-          onClick={() => run(onDetachInstance)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Unlink className="h-3.5 w-3.5" />
-            Detach Instance
-          </span>
-          <kbd className="font-mono text-[11px] opacity-70">⌥⌘B</kbd>
-        </button>
-      )}
-
-      {onGroupInFlex && multiSelectedCount >= 2 && (
-        <button
-          type="button"
-          onClick={() => run(onGroupInFlex)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Group className="h-3.5 w-3.5" />
-            Group in Flex
-          </span>
-          <kbd className="font-mono text-[11px] opacity-70">⇧A</kbd>
-        </button>
-      )}
-
-      {onUngroup && (
-        <button
-          type="button"
-          onClick={() => run(onUngroup)}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <span className="flex items-center gap-2">
-            <Ungroup className="h-3.5 w-3.5" />
-            Ungroup Wrapper
-          </span>
-          <kbd className="font-mono text-[11px] opacity-70">⇧⌘G</kbd>
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() => run(onDuplicate)}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <span className="flex items-center gap-2">
-          <CopyPlus className="h-3.5 w-3.5" />
-          Duplicate Element
-        </span>
-        <kbd className="font-mono text-[11px] opacity-70">⌘D</kbd>
-      </button>
-
-      {/* 3. Style & Arrange */}
-      {(onCopyStyle || onPasteStyle) && (
-        <>
-          <div className="my-1 h-px bg-surface-border" />
-          {onCopyStyle && (
-            <button
-              type="button"
-              onClick={() => run(onCopyStyle)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <span className="flex items-center gap-2">
-                <Paintbrush className="h-3.5 w-3.5" />
-                Copy Style
-              </span>
-              <kbd className="font-mono text-[11px] opacity-70">⌥⌘C</kbd>
-            </button>
+          {activeSubmenu === 'layers' && (
+            <>
+              {hasParent && (
+                <MenuRow
+                  icon={ArrowUpCircle}
+                  label="Select Parent"
+                  shortcut="⇧↵"
+                  onClick={() => run(onSelectParent)}
+                />
+              )}
+              {hasParent && stackedLayers.length > 0 && (
+                <div className="my-1 h-px bg-outline-variant/40" />
+              )}
+              {onSelectLayer &&
+                stackedLayers.map((layer) => (
+                  <button
+                    key={`${layer.vreId}-${layer.depth}`}
+                    type="button"
+                    onClick={() => run(() => onSelectLayer(layer.vreId))}
+                    className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-primary-container hover:text-on-primary-container"
+                  >
+                    <span className="truncate font-mono text-[11px]">{layer.componentName}</span>
+                    <span className="shrink-0 font-mono text-[10px] opacity-60">{layer.tagName}</span>
+                  </button>
+                ))}
+            </>
           )}
-          {onPasteStyle && hasCopiedStyle && (
-            <button
-              type="button"
-              onClick={() => run(onPasteStyle)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-emerald-400 hover:bg-emerald-600 hover:text-white"
-            >
-              <span className="flex items-center gap-2">
-                <Paintbrush className="h-3.5 w-3.5" />
-                Paste Style
-              </span>
-              <kbd className="font-mono text-[11px] opacity-70">⌥⌘V</kbd>
-            </button>
+
+          {activeSubmenu === 'arrange' && (
+            <>
+              {onGroupInFlex && (
+                <MenuRow
+                  icon={Group}
+                  label="Group in Flex"
+                  shortcut="⇧A"
+                  disabled={multiSelectedCount < 2}
+                  onClick={() => run(onGroupInFlex)}
+                />
+              )}
+              {onUngroup && (
+                <MenuRow
+                  icon={Ungroup}
+                  label="Ungroup"
+                  shortcut="⇧⌘G"
+                  onClick={() => run(onUngroup)}
+                />
+              )}
+              {canDetach && onDetachInstance && (
+                <MenuRow
+                  icon={Unlink}
+                  label="Detach Instance"
+                  shortcut="⌥⌘B"
+                  onClick={() => run(onDetachInstance)}
+                />
+              )}
+              {(onGroupInFlex || onUngroup || canDetach) && (onTidyUp || onCenterInParent) && (
+                <div className="my-1 h-px bg-outline-variant/40" />
+              )}
+              {onTidyUp && (
+                <MenuRow icon={Sparkles} label="Tidy Up" onClick={() => run(onTidyUp)} />
+              )}
+              {onCenterInParent && (
+                <MenuRow
+                  icon={AlignCenterHorizontal}
+                  label="Center in Parent"
+                  onClick={() => run(onCenterInParent)}
+                />
+              )}
+              {(onBringForward || onSendBackward) && (
+                <div className="my-1 h-px bg-outline-variant/40" />
+              )}
+              {onBringForward && (
+                <MenuRow
+                  icon={ArrowUp}
+                  label="Bring Forward"
+                  shortcut="]"
+                  onClick={() => run(onBringForward)}
+                />
+              )}
+              {onSendBackward && (
+                <MenuRow
+                  icon={ArrowDown}
+                  label="Send Backward"
+                  shortcut="["
+                  onClick={() => run(onSendBackward)}
+                />
+              )}
+            </>
           )}
-          {onBringForward && (
-            <button
-              type="button"
-              onClick={() => run(onBringForward)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-              <span>Bring Forward</span>
-            </button>
+
+          {activeSubmenu === 'copy' && (
+            <>
+              {onCopyStyle && (
+                <MenuRow
+                  icon={Paintbrush}
+                  label="Copy Style"
+                  shortcut="⌥⌘C"
+                  onClick={() => run(onCopyStyle)}
+                />
+              )}
+              {onPasteStyle && hasCopiedStyle && (
+                <MenuRow
+                  icon={Paintbrush}
+                  label="Paste Style"
+                  shortcut="⌥⌘V"
+                  accentClass="text-emerald-500"
+                  onClick={() => run(onPasteStyle)}
+                />
+              )}
+              <MenuRow
+                icon={Pipette}
+                label="Steal Vibe"
+                onClick={() => run(onStealVibe)}
+              />
+              {hasSavedVibe && (
+                <MenuRow
+                  icon={Paintbrush}
+                  label="Apply Vibe"
+                  accentClass="text-emerald-500"
+                  onClick={() => run(onApplyVibe)}
+                />
+              )}
+              <div className="my-1 h-px bg-outline-variant/40" />
+              {hasDeltas && (
+                <MenuRow
+                  icon={Code2}
+                  label="Copy Tailwind Diff"
+                  onClick={() => run(onCopyTailwindDeltas)}
+                />
+              )}
+              <MenuRow
+                icon={Wind}
+                label="Copy Computed Tailwind"
+                onClick={() => run(onCopyComputedTailwind)}
+              />
+              <MenuRow
+                icon={Wand2}
+                label="Copy Agent Prompt"
+                onClick={() => run(onCopyDesignPrompt)}
+              />
+              <MenuRow
+                icon={Braces}
+                label="Copy Component Info"
+                onClick={() => run(onCopyComponentInfo)}
+              />
+              <MenuRow
+                icon={Copy}
+                label="Copy Selector"
+                onClick={() => run(onCopySelector)}
+              />
+            </>
           )}
-          {onSendBackward && (
-            <button
-              type="button"
-              onClick={() => run(onSendBackward)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <ArrowDown className="h-3.5 w-3.5" />
-              <span>Send Backward</span>
-            </button>
-          )}
-          {onTidyUp && (
-            <button
-              type="button"
-              onClick={() => run(onTidyUp)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Tidy Up Spacing</span>
-            </button>
-          )}
-        </>
+        </div>
       )}
-
-      {/* 4. Layer State */}
-      {(onToggleLock || onToggleHide) && (
-        <>
-          <div className="my-1 h-px bg-surface-border" />
-          {onToggleLock && (
-            <button
-              type="button"
-              onClick={() => run(onToggleLock)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <span className="flex items-center gap-2">
-                {node.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                {node.isLocked ? 'Unlock Layer' : 'Lock Layer'}
-              </span>
-              <kbd className="font-mono text-[11px] opacity-70">⇧⌘L</kbd>
-            </button>
-          )}
-          {onToggleHide && (
-            <button
-              type="button"
-              onClick={() => run(onToggleHide)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-            >
-              <span className="flex items-center gap-2">
-                {node.isHidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                {node.isHidden ? 'Show Layer' : 'Hide Layer'}
-              </span>
-              <kbd className="font-mono text-[11px] opacity-70">⇧⌘H</kbd>
-            </button>
-          )}
-        </>
-      )}
-
-      <button
-        type="button"
-        onClick={() => run(onStealVibe)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <Pipette className="h-3.5 w-3.5 text-figma-violet" />
-        <span>Steal This Vibe</span>
-      </button>
-
-      {hasSavedVibe && (
-        <button
-          type="button"
-          onClick={() => run(onApplyVibe)}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <Paintbrush className="h-3.5 w-3.5 text-figma-green" />
-          <span>Apply Saved Vibe</span>
-        </button>
-      )}
-
-      <div className="my-1 h-px bg-surface-border" />
-
-      {/* Developer Copy Actions */}
-      {hasDeltas && (
-        <button
-          type="button"
-          onClick={() => run(onCopyTailwindDeltas)}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-        >
-          <Code2 className="h-3.5 w-3.5 text-figma-blue" />
-          <span>Copy Tailwind Deltas</span>
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() => run(onCopyComputedTailwind)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <Wind className="h-3.5 w-3.5" />
-        <span>Copy Computed Tailwind</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => run(onCopyDesignPrompt)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-violet hover:text-white"
-      >
-        <Wand2 className="h-3.5 w-3.5 text-figma-violet" />
-        <span>Copy AI Design Prompt</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => run(onCopySelector)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <Copy className="h-3.5 w-3.5" />
-        <span>Copy CSS Selector</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => run(onCopyComponentInfo)}
-        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-figma-blue hover:text-white"
-      >
-        <Braces className="h-3.5 w-3.5" />
-        <span>Copy Component Info</span>
-      </button>
-
-      <div className="my-1 h-px bg-surface-border" />
-
-      {hasEdits && (
-        <button
-          type="button"
-          onClick={() => run(onResetElement)}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-hover"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Element</span>
-        </button>
-      )}
-
-      <button
-        type="button"
-        onClick={() => run(onDeleteElement)}
-        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-figma-red hover:bg-figma-red/15"
-      >
-        <span className="flex items-center gap-2">
-          <Trash2 className="h-3.5 w-3.5" />
-          Hide / Delete
-        </span>
-        <kbd className="font-mono text-[11px] opacity-70">Del</kbd>
-      </button>
     </div>
-
-    {layersOpen && stackedLayers.length > 1 && onSelectLayer && (
-      <div
-        style={{ left: submenuLeft, top: submenuTop, width: 192, zIndex: Z_LAYERS.OVERLAY_MENUS }}
-        onClick={(e) => e.stopPropagation()}
-        onMouseLeave={() => setLayersOpen(false)}
-        className="morph-surface morph-enter morph-glass pointer-events-auto fixed max-h-64 space-y-0.5 overflow-y-auto rounded-xl border border-surface-border p-1 text-[11px] text-ink"
-      >
-        {stackedLayers.map((layer) => (
-          <button
-            key={`${layer.vreId}-${layer.depth}`}
-            type="button"
-            onClick={() => run(() => onSelectLayer(layer.vreId))}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11px] hover:bg-figma-blue hover:text-white"
-          >
-            <span className="truncate font-mono">{layer.componentName}</span>
-            <span className="shrink-0 text-[11px] opacity-60">{layer.tagName}</span>
-          </button>
-        ))}
-      </div>
-    )}
-    </>
   );
 };
