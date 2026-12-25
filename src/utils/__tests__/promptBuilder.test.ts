@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJsonManifest } from '../../types/editor';
-import { buildAgentPrompt, estimatePromptTokens } from '../promptBuilder';
+import { buildAgentPrompt, buildIssueMarkdown, estimatePromptTokens } from '../promptBuilder';
 
 function createSampleManifest(): AgentJsonManifest {
   return {
@@ -111,5 +111,40 @@ describe('buildAgentPrompt', () => {
 
     expect(prompt).not.toContain('p-4 rounded-lg border border-zinc-800 bg-zinc-950');
     expect(prompt).toContain('Tailwind: `p-6 rounded-2xl`');
+  });
+});
+
+describe('buildIssueMarkdown', () => {
+  it('generates a Linear/GitHub Markdown ticket with Fix List, CSS table, comments, and viewport', () => {
+    const manifest = createSampleManifest();
+    const md = buildIssueMarkdown({
+      manifest,
+      framework: 'vite-react',
+      fixItems: [
+        {
+          lens: 'a11y',
+          severity: 'high',
+          title: 'Boost contrast (2.9:1 → ≥4.5:1)',
+          status: 'verified',
+          rationale: 'Low contrast label',
+        },
+        {
+          lens: 'copy',
+          severity: 'low',
+          title: 'Sharpen CTA copy',
+          status: 'open',
+        },
+      ],
+    });
+
+    expect(md).toContain('## UI polish: <PricingCard /> (src/components/PricingCard.tsx:42)');
+    expect(md).toContain('`desktop` (1440×900)');
+    expect(md).toContain('- [x] **@a11y** (high) — Boost contrast');
+    expect(md).toContain('- [ ] **@copy** (low) — Sharpen CTA copy');
+    expect(md).toContain('| Component | Property | Before | After | Tailwind |');
+    expect(md).toContain('| `<PricingCard />` (`src/components/PricingCard.tsx:42`) | `padding` | `16px` | `24px` | `p-6` |');
+    expect(md).toContain('Keep price baseline aligned across cards.');
+    expect(md).toContain('Make the Pro card breathe more');
+    expect(md).toContain('### Acceptance Criteria');
   });
 });

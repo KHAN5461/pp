@@ -55,19 +55,40 @@ import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import { AgentCanvasWidgets } from './AgentCanvasWidgets';
-import { StitchCompanion } from './StitchCompanion';
+import { StitchCompanion, type CompanionSubmission, type CompanionTurnPayload } from './StitchCompanion';
+import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
+import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import {
   DEFAULT_AI_MODELS,
-  DEFAULT_OLLAMA_BASE_URL,
   buildMcpEndpoints,
   type FloatingBounds,
   type MorphAiProvider,
   type MorphPanelWindowMode,
 } from '../../utils/settingsStore';
-import { parseDesignIntentToCss } from '../../utils/aiIntentParser';
-import { generateLiveStyleVariants } from '../../utils/aiClient';
+import {
+  buildLocalStyleVariants,
+  parseDesignIntentToCss,
+  type CopyRewriteCandidate,
+  type StyleVariantCandidate,
+} from '../../utils/aiIntentParser';
+import {
+  generateByokCritiqueFixes,
+  generateCopyRewrites,
+  generateLiveStyleVariants,
+} from '../../utils/aiClient';
+import {
+  runCompanionCritiqueOnDom,
+  type CompanionFixItem,
+} from '../../utils/companionCritique';
+import {
+  buildIssueMarkdown,
+  detectFramework,
+  type IssueFixSummary,
+} from '../../utils/promptBuilder';
+import { compileAgentJson } from '../../utils/jsonCompiler';
+import type { ExportViewMode } from './ExportModal';
 
 const ExportModal = React.lazy(() =>
   import('./ExportModal').then((m) => ({ default: m.ExportModal }))
@@ -104,7 +125,6 @@ interface StudioWorkspaceProps {
   aiProvider?: MorphAiProvider;
   aiApiKey?: string;
   aiModel?: string;
-  ollamaBaseUrl?: string;
   panelWindowMode?: MorphPanelWindowMode;
   floatingBounds?: FloatingBounds;
   hasSeenOnboarding?: boolean;
@@ -146,10 +166,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   mcpEnabled = false,
   mcpPort = 4567,
   mcpToken = '',
-  aiProvider = 'local',
+  aiProvider = 'none',
   aiApiKey = '',
   aiModel = DEFAULT_AI_MODELS.gemini,
-  ollamaBaseUrl = DEFAULT_OLLAMA_BASE_URL,
   panelWindowMode = 'side',
   floatingBounds,
   hasSeenOnboarding = true,
@@ -172,6 +191,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeTool, setActiveTool] = useState<'select' | 'text'>('select');
   const [wireframe, setWireframe] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [exportInitialMode, setExportInitialMode] = useState<ExportViewMode>('prompt');
+  const [issueFixItems, setIssueFixItems] = useState<IssueFixSummary[]>([]);
+  const [designDiff, setDesignDiff] = useState<DesignDiffState | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [lockedNodes, setLockedNodes] = useState<LayerNodeEntry[]>([]);
   const [hiddenNodes, setHiddenNodes] = useState<LayerNodeEntry[]>([]);
@@ -345,6 +367,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [generatingVariants, setGeneratingVariants] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
   const [hmrPrompt, setHmrPrompt] = useState(false);
+  const previewTextRestoreRef = useRef<{ vreId: string; text: string } | null>(null);
+  const { registerExpectation, getStatus: getHmrStatus } = useHmrVerifier((ids) => {
+    onToast(`Verified ${ids.length} fix${ids.length === 1 ? '' : 'es'} after HMR`);
+  });
   const studioPortRef = useRef<chrome.runtime.Port | null>(null);
   const designTokensRef = useRef(designTokens);
   designTokensRef.current = designTokens;
@@ -1765,7 +1791,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
       {!minimized && (
         <>
-          {/* Zone 4: Quiet Left AI Companion (mutually exclusive with Layers) */}
+          <DesignDiffOverlay
+            diff={designDiff}
+            onChangeSplit={(splitPercent) =>
+              setDesignDiff((prev) => (prev ? { ...prev, splitPercent } : prev))
+            }
+          />
+
+          {/* Zone 4: Quiet Left AI Companion (Stitch x Floto @mention Design Partner) */}
           <StitchCompanion
             open={partnerOpen}
             onOpen={() => onChangeLeftDrawer?.('companion')}
@@ -1774,139 +1807,356 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             activeEditCount={edits.filter((e) => e.enabled).length}
             theme={theme}
             aiProvider={aiProvider}
-            generatingVariants={generatingVariants}
+            generating={generatingVariants}
+            designDiff={designDiff}
+            getHmrStatus={getHmrStatus}
             onUndoLast={handleUndo}
-            onCopyPrompt={(text) => onCopyText(text, 'Copied prompt for agent')}
-            onGenerateVariants={(variantPrompt) => {
-              if (!selectedNode) {
-                onToast('Select an element to compare 3 variants');
+            onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
+            onUpdateDesignDiff={(patch) => {
+              if (patch === null) {
+                setDesignDiff(null);
                 return;
               }
-              setGeneratingVariants(true);
-              void generateLiveStyleVariants({
-                prompt: variantPrompt,
-                node: selectedNode,
-                tasteInstruction: buildTrainedAiInstruction(tasteProfile),
-                settings: {
-                  aiProvider,
-                  aiApiKey,
-                  aiModel,
-                  ollamaBaseUrl,
-                },
-              })
-                .then((res) => {
-                  const reqPrefix = res.source === 'remote' ? 'byok-ai' : 'local-ai';
-                  setAgentVariants({
-                    requestId: `${reqPrefix}-${Date.now()}`,
-                    vreId: selectedNode.vreId,
-                    prompt: variantPrompt,
-                    variants: res.variants.map((v) => ({
-                      id: v.id,
-                      label: v.label,
-                      tailwindClasses: v.tailwindClasses.join(' '),
-                      styles: v.cssOverrides,
-                    })),
-                  });
-                  if (res.fallbackReason) {
-                    onToast(`${res.fallbackReason}`);
-                  } else {
-                    onToast(
-                      res.source === 'remote'
-                        ? `Generated ${res.variants.length} live variants via ${res.provider}`
-                        : `Generated ${res.variants.length} local preview variants`
-                    );
-                  }
-                })
-                .finally(() => setGeneratingVariants(false));
+              setDesignDiff((prev) => {
+                if (!prev) {
+                  if (!patch.imageDataUrl) return null;
+                  return {
+                    imageDataUrl: patch.imageDataUrl,
+                    fileName: patch.fileName,
+                    mode: patch.mode ?? 'opacity',
+                    opacity: patch.opacity ?? 50,
+                    splitPercent: patch.splitPercent ?? 50,
+                    offsetX: patch.offsetX ?? 0,
+                    offsetY: patch.offsetY ?? 0,
+                  };
+                }
+                return { ...prev, ...patch };
+              });
             }}
-            onSubmitIntent={(prompt) => {
-              if (!selectedNode) {
-                onOpenSystemTab?.('design-md');
-                onToast('Select an element to attach your note');
-                return {
-                  reply: 'Select any element on the page to apply live CSS previews or save a note.',
-                  copyPrompt: prompt,
-                };
+            onPreviewStyleVariant={(variant: StyleVariantCandidate | null) => {
+              if (!selectedNode) return;
+              if (!variant) {
+                onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+                return;
               }
-              const parsed = parseDesignIntentToCss(prompt, selectedNode);
-              const loc = selectedNode.sourceLocation
-                ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
-                : selectedNode.fallbackSelector;
-              const twLine =
-                parsed.tailwindClasses.length > 0
-                  ? `\nSuggested Tailwind: ${parsed.tailwindClasses.join(' ')}`
-                  : '';
-              const copyPrompt = `${prompt}\nTarget: <${selectedNode.componentName} /> (${loc})${twLine}`;
-
+              onSyncOverrideRules([
+                ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== selectedNode.vreId),
+                { vreId: selectedNode.vreId, styles: variant.cssOverrides },
+              ]);
+            }}
+            onApplyStyleVariant={(variant: StyleVariantCandidate) => {
+              if (!selectedNode) return;
               commitEdits((prev) => {
                 let next = prev;
-                if (parsed.confidence !== 'none') {
-                  for (const [prop, value] of Object.entries(parsed.cssOverrides)) {
-                    next = upsertSessionStyle(
-                      next,
-                      selectedNode,
-                      prop,
-                      value,
-                      viewportMode,
-                      snapToScale
-                    );
+                for (const [k, v] of Object.entries(variant.cssOverrides)) {
+                  next = upsertSessionStyle(next, selectedNode, k, v, viewportMode, snapToScale);
+                }
+                return next;
+              });
+              registerExpectation({
+                id: variant.id,
+                vreId: selectedNode.vreId,
+                selector: selectedNode.fallbackSelector,
+                expectedStyles: variant.cssOverrides,
+              });
+              onToast(`Applied "${variant.label}" variant`);
+            }}
+            onPreviewCopyRewrite={(text: string | null) => {
+              if (!selectedNode) return;
+              const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+              if (text === null) {
+                const restore = previewTextRestoreRef.current;
+                if (restore && restore.vreId === selectedNode.vreId) {
+                  if (bridgeConnected) {
+                    postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: restore.vreId, text: restore.text });
+                  } else if (el) {
+                    el.textContent = restore.text;
                   }
                 }
-                const idx = next.findIndex((e) => e.vreId === selectedNode.vreId);
-                if (idx >= 0) {
-                  const copy = next.slice();
-                  copy[idx] = {
-                    ...copy[idx],
-                    enabled: true,
-                    userIntentNote: prompt,
-                    updatedAt: Date.now(),
-                  };
-                  return copy;
-                }
-                return [
-                  ...next,
-                  {
-                    id: `session_${selectedNode.vreId}_${Date.now()}`,
-                    vreId: selectedNode.vreId,
-                    enabled: true,
-                    viewportContext: viewportMode,
-                    target: {
-                      component_name: selectedNode.componentName,
-                      source_file: selectedNode.sourceLocation?.fileName ?? null,
-                      source_line: selectedNode.sourceLocation?.lineNumber ?? null,
-                      fallback_selector: selectedNode.fallbackSelector,
-                      props_context: selectedNode.propsSnapshot,
-                    },
-                    userIntentNote: prompt,
-                    styleDeltas: [],
-                    layoutReorder: null,
-                    motionSpec: null,
-                    overrides: {},
-                    baselineBox: selectedNode.computedBox,
-                    updatedAt: Date.now(),
-                  },
-                ];
-              });
-
-              if (parsed.confidence !== 'none') {
-                onToast(`Previewed: ${parsed.summary}`);
-                return {
-                  appliedSummary: parsed.summary,
-                  tailwindClasses: parsed.tailwindClasses,
-                  reply: `Applied live on <${selectedNode.componentName} />. Keep tweaking, undo, or copy the prompt.`,
-                  copyPrompt,
-                  canUndo: true,
+                previewTextRestoreRef.current = null;
+                return;
+              }
+              if (!previewTextRestoreRef.current) {
+                previewTextRestoreRef.current = {
+                  vreId: selectedNode.vreId,
+                  text: el?.textContent ?? selectedNode.textContent ?? '',
                 };
               }
+              if (bridgeConnected) {
+                postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: selectedNode.vreId, text });
+              } else if (el) {
+                el.textContent = text;
+              }
+            }}
+            onApplyCopyRewrite={(rw: CopyRewriteCandidate) => {
+              if (!selectedNode) return;
+              previewTextRestoreRef.current = null;
+              handleTextChange(rw.text);
+              registerExpectation({
+                id: rw.id,
+                vreId: selectedNode.vreId,
+                selector: selectedNode.fallbackSelector,
+                expectedText: rw.text,
+              });
+              onToast(`Applied ${rw.tone} copy`);
+            }}
+            onPreviewFixItem={(item: CompanionFixItem | null) => {
+              if (!item) {
+                onSyncOverrideRules(buildOverrideRulesFromSessions(edits));
+                const restore = previewTextRestoreRef.current;
+                if (restore) {
+                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${restore.vreId}"]`);
+                  if (el) el.textContent = restore.text;
+                  previewTextRestoreRef.current = null;
+                }
+                return;
+              }
+              const targetVreId = item.vreId || selectedNode?.vreId;
+              if (!targetVreId) return;
+              if (item.cssOverrides) {
+                onSyncOverrideRules([
+                  ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== targetVreId),
+                  { vreId: targetVreId, styles: item.cssOverrides },
+                ]);
+              }
+              if (item.textOverride) {
+                const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetVreId}"]`);
+                if (el) {
+                  if (!previewTextRestoreRef.current) {
+                    previewTextRestoreRef.current = { vreId: targetVreId, text: el.textContent ?? '' };
+                  }
+                  el.textContent = item.textOverride;
+                }
+              }
+            }}
+            onApplyFixItem={(item: CompanionFixItem) => {
+              const targetVreId = item.vreId || selectedNode?.vreId;
+              const targetEl = targetVreId
+                ? document.querySelector<HTMLElement>(`[data-vre-id="${targetVreId}"]`)
+                : null;
+              const node =
+                selectedNode && selectedNode.vreId === targetVreId
+                  ? selectedNode
+                  : targetEl
+                    ? inspectElementFallback(targetEl)
+                    : selectedNode;
+              previewTextRestoreRef.current = null;
+              if (item.ariaLabel && targetEl) {
+                targetEl.setAttribute('aria-label', item.ariaLabel);
+              }
+              if (item.textOverride && node) {
+                handleTextChange(item.textOverride);
+              }
+              if (item.cssOverrides && node) {
+                commitEdits((prev) => {
+                  let next = prev;
+                  for (const [k, v] of Object.entries(item.cssOverrides!)) {
+                    next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+                  }
+                  return next;
+                });
+              }
+              registerExpectation({
+                id: item.id,
+                vreId: targetVreId,
+                selector: node?.fallbackSelector,
+                expectedStyles: item.cssOverrides,
+                expectedText: item.textOverride,
+              });
+              onToast(`Applied fix · ${item.title}`);
+            }}
+            onOpenIssueExport={(fixes) => {
+              setIssueFixItems(
+                fixes.map((f) => ({
+                  lens: f.lens,
+                  severity: f.severity,
+                  title: f.title,
+                  status: getHmrStatus(f.id) || f.status,
+                  rationale: f.rationale,
+                }))
+              );
+              setExportInitialMode('issue');
+              setShowExport(true);
+            }}
+            onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
+              const { partners, cleanedPrompt, scope, pastedImage } = submission;
+              const activeSettings = { aiProvider, aiApiKey, aiModel };
+              const tasteInstruction = buildTrainedAiInstruction(tasteProfile);
+              const targetEl = selectedNode
+                ? document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`)
+                : null;
 
-              onToast(`Saved partner intent on <${selectedNode.componentName} />`);
+              const replies: string[] = [];
+              let appliedSummary: string | undefined;
+              let tailwindClasses: string[] = [];
+              let styleVariants: StyleVariantCandidate[] | undefined;
+              let copyRewrites: CopyRewriteCandidate[] | undefined;
+              let fixItems: CompanionFixItem[] = [];
+              let issueMarkdown: string | undefined;
+              let showDiffControls = false;
+              let canUndo = false;
+
+              const needsNetwork = aiProvider !== 'none' && (partners.includes('style') || partners.includes('copy') || partners.includes('critic'));
+              if (needsNetwork) setGeneratingVariants(true);
+
+              try {
+                for (const pid of partners) {
+                  if (pid === 'style') {
+                    if (selectedNode) {
+                      const parsed = parseDesignIntentToCss(cleanedPrompt, selectedNode);
+                      if (parsed.confidence !== 'none') {
+                        commitEdits((prev) => {
+                          let next = prev;
+                          for (const [prop, val] of Object.entries(parsed.cssOverrides)) {
+                            next = upsertSessionStyle(next, selectedNode, prop, val, viewportMode, snapToScale);
+                          }
+                          return next;
+                        });
+                        appliedSummary = parsed.summary;
+                        tailwindClasses = parsed.tailwindClasses;
+                        canUndo = true;
+                      }
+                    }
+                    const variantRes = await generateLiveStyleVariants({
+                      prompt: cleanedPrompt || 'refine polish and hierarchy',
+                      node: selectedNode,
+                      tasteInstruction,
+                      screenshotDataUrl: pastedImage?.dataUrl || designDiff?.imageDataUrl,
+                      settings: activeSettings,
+                    });
+                    styleVariants =
+                      variantRes.variants.length > 0
+                        ? variantRes.variants.map((v) => ({
+                            id: v.id,
+                            label: v.label,
+                            summary: v.summary,
+                            cssOverrides: v.cssOverrides,
+                            tailwindClasses: v.tailwindClasses,
+                          }))
+                        : buildLocalStyleVariants(cleanedPrompt, selectedNode);
+                    replies.push(
+                      selectedNode
+                        ? appliedSummary
+                          ? `Applied live on <${selectedNode.componentName} />. Hover or click Crisp, Editorial, or Compact to compare.`
+                          : `Generated 3 style options for <${selectedNode.componentName} />.`
+                        : 'Select an element to preview Crisp, Editorial, or Compact styles live.'
+                    );
+                  } else if (pid === 'critic' || pid === 'a11y' || pid === 'brand') {
+                    const localFixes = runCompanionCritiqueOnDom({
+                      rootEl: targetEl,
+                      scope,
+                      mode: pid,
+                      tokens: designTokens,
+                      componentName: selectedNode?.componentName,
+                      pushBackNote: cleanedPrompt,
+                    });
+                    const byokFixes =
+                      pid === 'critic'
+                        ? await generateByokCritiqueFixes({
+                            prompt: cleanedPrompt || '3-lens critique',
+                            node: selectedNode,
+                            tasteInstruction,
+                            screenshotDataUrl: pastedImage?.dataUrl,
+                            settings: activeSettings,
+                          })
+                        : [];
+                    const merged = [...localFixes, ...byokFixes].slice(0, 6);
+                    fixItems = [...fixItems, ...merged];
+                    if (merged.length > 0) {
+                      replies.push(
+                        pid === 'brand'
+                          ? `Found ${merged.length} token drift opportunit${merged.length === 1 ? 'y' : 'ies'}.`
+                          : pid === 'a11y'
+                            ? `Found ${merged.length} accessibility fix${merged.length === 1 ? '' : 'es'}.`
+                            : `Flagged ${merged.length} improvement${merged.length === 1 ? '' : 's'} across usability, copy & a11y.`
+                      );
+                    } else {
+                      replies.push(
+                        pid === 'brand'
+                          ? 'No token drift detected in scope.'
+                          : pid === 'a11y'
+                            ? 'No contrast, tap-target, aria-label, or clipping issues found.'
+                            : 'Looks clean across usability, copy, and a11y in this scope.'
+                      );
+                    }
+                  } else if (pid === 'copy') {
+                    const copyRes = await generateCopyRewrites({
+                      prompt: cleanedPrompt,
+                      node: selectedNode,
+                      tasteInstruction,
+                      settings: activeSettings,
+                    });
+                    copyRewrites = copyRes.rewrites;
+                    replies.push(
+                      selectedNode
+                        ? `Hover any rewrite to preview live on <${selectedNode.componentName} />.`
+                        : 'Here are 3 microcopy options — select an element to preview live.'
+                    );
+                  } else if (pid === 'diff') {
+                    showDiffControls = true;
+                    if (pastedImage) {
+                      setDesignDiff({
+                        imageDataUrl: pastedImage.dataUrl,
+                        fileName: pastedImage.fileName,
+                        mode: 'opacity',
+                        opacity: 50,
+                        splitPercent: 50,
+                        offsetX: 0,
+                        offsetY: 0,
+                      });
+                      replies.push('Loaded reference screenshot overlay. Switch Opacity, Split, or Difference — or tap Match Style.');
+                    } else if (designDiff) {
+                      replies.push('Design diff overlay is active. Adjust mode, opacity, or X/Y nudge below.');
+                    } else {
+                      replies.push('Paste (Cmd+V) or drop a reference screenshot into this card to open the live diff overlay.');
+                    }
+                  } else if (pid === 'issue') {
+                    const manifest = compileAgentJson(
+                      edits,
+                      window.location.href,
+                      { width: window.innerWidth, height: window.innerHeight },
+                      'react-tailwind',
+                      tasteInstruction
+                    );
+                    const fw = detectFramework(typeof document !== 'undefined' ? document : null);
+                    issueMarkdown = buildIssueMarkdown({
+                      manifest,
+                      fixItems: fixItems.map((f) => ({
+                        lens: f.lens,
+                        severity: f.severity,
+                        title: f.title,
+                        status: getHmrStatus(f.id) || f.status,
+                        rationale: f.rationale,
+                      })),
+                      framework: fw,
+                      titleOverride: cleanedPrompt || undefined,
+                    });
+                    replies.push('Ready to paste into Linear or GitHub Issues.');
+                  }
+                }
+              } finally {
+                if (needsNetwork) setGeneratingVariants(false);
+              }
+
+              const loc = selectedNode?.sourceLocation
+                ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
+                : selectedNode?.fallbackSelector;
+              const copyPrompt = selectedNode
+                ? `${cleanedPrompt || submission.rawPrompt}\nTarget: <${selectedNode.componentName} /> (${loc})${tailwindClasses.length ? `\nTailwind: ${tailwindClasses.join(' ')}` : ''}`
+                : cleanedPrompt || submission.rawPrompt;
+
               return {
-                reply:
-                  aiProvider !== 'local'
-                    ? `Saved note on <${selectedNode.componentName} />. Try "Generate 3 Variants" to explore live options.`
-                    : `Saved note on <${selectedNode.componentName} />. Try phrases like "more padding", "pill", "glass", or "2-column grid" for instant preview.`,
+                partners,
+                reply: replies.join(' '),
+                appliedSummary,
+                tailwindClasses,
                 copyPrompt,
-                canUndo: true,
+                canUndo,
+                styleVariants,
+                copyRewrites,
+                fixItems: fixItems.length > 0 ? fixItems : undefined,
+                issueMarkdown,
+                showDiffControls,
               };
             }}
             onQuickAction={(kind) => {
@@ -2076,6 +2326,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <React.Suspense fallback={null}>
         <ExportModal
           edits={edits}
+          initialViewMode={exportInitialMode}
+          fixItems={issueFixItems}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
           tasteProfile={tasteProfile}
           onToggleEditEnabled={(id) => {
@@ -2092,7 +2344,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onSyncOverrideRules([]);
             onToast('Reverted all live overrides');
           }}
-          onClose={() => setShowExport(false)}
+          onClose={() => {
+            setShowExport(false);
+            setExportInitialMode('prompt');
+          }}
         />
         </React.Suspense>
       )}

@@ -153,3 +153,112 @@ export function buildAgentPrompt(
 
   return lines.join('\n').trimEnd();
 }
+
+export interface IssueFixSummary {
+  lens: string;
+  severity: string;
+  title: string;
+  status: string;
+  rationale?: string;
+}
+
+export interface IssueTicketInput {
+  manifest: AgentJsonManifest;
+  fixItems?: IssueFixSummary[];
+  framework?: DetectedFramework;
+  titleOverride?: string;
+}
+
+/**
+ * Generates a paste-ready Linear / GitHub Issue Markdown ticket with target
+ * component `<Name />` & `file:line`, Fix List summary, before/after CSS & Tailwind
+ * table, pinned comments, and viewport metadata.
+ */
+export function buildIssueMarkdown(input: IssueTicketInput): string {
+  const { manifest, fixItems = [], framework = 'react', titleOverride } = input;
+  const primary = manifest.edits[0];
+  const primaryName = primary?.target.component_name || 'UI';
+  const primaryLoc = primary?.target.source_file
+    ? `${primary.target.source_file}${primary.target.source_line ? `:${primary.target.source_line}` : ''}`
+    : primary?.target.fallback_selector || manifest.page_context.url;
+
+  const title =
+    titleOverride?.trim() ||
+    (primary
+      ? `UI polish: <${primaryName} /> (${primaryLoc})`
+      : `UI polish review — ${manifest.page_context.url}`);
+
+  const lines: string[] = [
+    `## ${title}`,
+    '',
+    `- **URL:** ${manifest.page_context.url}`,
+    `- **Viewport:** \`${manifest.page_context.breakpoint}\` (${manifest.page_context.viewport.width}×${manifest.page_context.viewport.height})`,
+    `- **Stack:** ${frameworkLabel(framework)}`,
+  ];
+
+  if (primary) {
+    lines.push(`- **Target:** \`<${primaryName} />\` (\`${primaryLoc}\`)`);
+  }
+
+  lines.push('');
+
+  if (fixItems.length > 0) {
+    lines.push('### Fix List Summary', '');
+    for (const item of fixItems) {
+      const checked = item.status === 'verified' || item.status === 'applied' ? 'x' : ' ';
+      lines.push(
+        `- [${checked}] **@${item.lens}** (${item.severity}) — ${item.title}${item.rationale ? ` — _${item.rationale}_` : ''}`
+      );
+    }
+    lines.push('');
+  }
+
+  lines.push('### Style & Copy Changes', '');
+  const styleRows: string[] = [];
+  for (const ed of manifest.edits) {
+    const loc = ed.target.source_file
+      ? `${ed.target.source_file}${ed.target.source_line ? `:${ed.target.source_line}` : ''}`
+      : ed.target.fallback_selector;
+    for (const d of ed.style_deltas) {
+      styleRows.push(
+        `| \`<${ed.target.component_name} />\` (\`${loc}\`) | \`${d.property}\` | \`${d.before || 'auto'}\` | \`${d.after}\` | \`${d.tailwind_suggestion}\` |`
+      );
+    }
+    if (ed.text_delta) {
+      styleRows.push(
+        `| \`<${ed.target.component_name} />\` (\`${loc}\`) | \`text\` | ${ed.text_delta.before || '""'} | ${ed.text_delta.after} | — |`
+      );
+    }
+  }
+
+  if (styleRows.length > 0) {
+    lines.push(
+      '| Component | Property | Before | After | Tailwind |',
+      '| --- | --- | --- | --- | --- |',
+      ...styleRows,
+      ''
+    );
+  } else {
+    lines.push('_No CSS or copy deltas recorded yet._', '');
+  }
+
+  const allComments = manifest.edits.flatMap((ed) =>
+    (ed.comments || []).map((c) => `- **<${ed.target.component_name} />** (${c.category || 'Polish'}): ${c.text}`)
+  );
+  const allNotes = manifest.edits
+    .filter((ed) => ed.user_intent_note?.trim())
+    .map((ed) => `- **<${ed.target.component_name} />:** ${ed.user_intent_note.trim()}`);
+
+  if (allComments.length > 0 || allNotes.length > 0) {
+    lines.push('### Pinned Comments & Notes', '');
+    lines.push(...allNotes, ...allComments, '');
+  }
+
+  if (manifest.global_instruction) {
+    lines.push('### Design Rules', '', `> ${manifest.global_instruction}`, '');
+  }
+
+  lines.push('### Acceptance Criteria', '', '- [ ] Applied in source matching the target component and file line', '- [ ] Verified visually at the recorded viewport', '');
+
+  return lines.join('\n').trimEnd();
+}

@@ -1,19 +1,17 @@
 import type { ExtensionMessage, FiberNodeInfo } from '../types/editor';
 import {
+  buildCopyRewrites,
   buildLocalStyleVariants,
+  type CopyRewriteCandidate,
   type StyleVariantCandidate,
 } from './aiIntentParser';
-import {
-  DEFAULT_AI_MODELS,
-  normalizeOllamaBaseUrl,
-  type MorphAiProvider,
-} from './settingsStore';
+import type { CompanionFixItem } from './companionCritique';
+import { DEFAULT_AI_MODELS, type MorphAiProvider } from './settingsStore';
 
 export interface AiClientSettings {
   aiProvider: MorphAiProvider;
   aiApiKey: string;
   aiModel: string;
-  ollamaBaseUrl: string;
 }
 
 export interface GeneratedStyleVariant {
@@ -26,8 +24,8 @@ export interface GeneratedStyleVariant {
 
 export interface NodeSummaryPayload {
   componentName: string;
-  tagName?: string;
   currentClasses?: string;
+  textContent?: string;
   padding?: string;
   fontSize?: string;
   fontWeight?: string;
@@ -39,8 +37,10 @@ export interface NodeSummaryPayload {
 }
 
 export interface RemoteVariantRequest {
+  task?: 'style' | 'critic' | 'copy';
   prompt: string;
   nodeSummary: NodeSummaryPayload;
+  screenshotDataUrl?: string;
   tasteInstruction?: string;
   settings: AiClientSettings;
 }
@@ -62,7 +62,6 @@ function sanitizeCssOverrides(raw: unknown): Record<string, string> {
     if (typeof v !== 'string') continue;
     const trimmed = v.trim();
     if (!trimmed || trimmed.length > 200) continue;
-    // Block CSS injection vectors like url(...) with javascript: or expression()
     if (/javascript:|expression\s*\(|@import|url\s*\(/i.test(trimmed)) continue;
     out[k] = trimmed;
   }
@@ -91,7 +90,6 @@ function extractJsonObject(text: string): unknown {
   try {
     return JSON.parse(trimmed);
   } catch {
-    // Strip markdown code fences if a model wrapped JSON anyway
     const fence = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fence?.[1]) {
       try {
@@ -133,7 +131,7 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
     const idRaw = typeof item.id === 'string' ? item.id.trim() : '';
     normalized.push({
       id: idRaw || `variant-${i + 1}`,
-      label: (labelRaw || `Variant ${String.fromCharCode(65 + i)}`).slice(0, 28),
+      label: (labelRaw || ['Crisp', 'Editorial', 'Compact'][i] || `Variant ${i + 1}`).slice(0, 28),
       summary: (summaryRaw || Object.keys(cssOverrides).slice(0, 3).join(', ')).slice(0, 90),
       cssOverrides,
       tailwindClasses: sanitizeTailwindList(item.tailwindClasses),
@@ -142,28 +140,90 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
   return normalized;
 }
 
-function buildSystemPrompt(tasteInstruction?: string): string {
-  const lines = [
-    'You are a senior UI design engineer generating 3 distinct, tasteful CSS style variants for a live React element.',
-    'Respond ONLY with strict JSON matching this schema:',
-    '{"variants":[{"id":"a","label":"Subtle","summary":"short rationale","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
-    'Rules:',
-    '- Return exactly 3 variants ranging from restrained to bold.',
-    '- Use camelCase CSS property keys inside cssOverrides (e.g. borderRadius, boxShadow, backgroundColor, fontSize, fontWeight, padding, gap).',
-    '- Never include url(), @import, javascript:, or expression() in CSS values.',
-    '- Keep each summary under 60 characters.',
-  ];
-  if (tasteInstruction?.trim()) {
-    lines.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 600)}`);
+export function normalizeCopyResponse(rawText: string): CopyRewriteCandidate[] {
+  const parsed = extractJsonObject(rawText);
+  if (!parsed || typeof parsed !== 'object') return [];
+  const rawList = Array.isArray((parsed as { rewrites?: unknown }).rewrites)
+    ? (parsed as { rewrites: unknown[] }).rewrites
+    : [];
+  const tones: Array<'Crisp' | 'Action' | 'Calm'> = ['Crisp', 'Action', 'Calm'];
+  const out: CopyRewriteCandidate[] = [];
+  for (let i = 0; i < rawList.length && out.length < 3; i++) {
+    const item = rawList[i] as Record<string, unknown> | null;
+    if (!item || typeof item.text !== 'string' || !item.text.trim()) continue;
+    const toneRaw = typeof item.tone === 'string' ? item.tone.trim() : '';
+    const tone = tones.includes(toneRaw as 'Crisp' | 'Action' | 'Calm')
+      ? (toneRaw as 'Crisp' | 'Action' | 'Calm')
+      : tones[i] ?? 'Crisp';
+    out.push({
+      id: `byok-copy-${i + 1}`,
+      tone,
+      text: item.text.trim().slice(0, 220),
+      rationale: typeof item.rationale === 'string' ? item.rationale.trim().slice(0, 90) : 'AI rewrite',
+    });
   }
-  return lines.join('\n');
+  return out;
 }
 
-function buildUserPrompt(prompt: string, nodeSummary: NodeSummaryPayload): string {
-  return JSON.stringify({
-    request: prompt.trim().slice(0, 400),
-    element: nodeSummary,
-  });
+export function normalizeCritiqueResponse(rawText: string, vreId?: string): CompanionFixItem[] {
+  const parsed = extractJsonObject(rawText);
+  if (!parsed || typeof parsed !== 'object') return [];
+  const rawList = Array.isArray((parsed as { fixes?: unknown }).fixes)
+    ? (parsed as { fixes: unknown[] }).fixes
+    : [];
+  const out: CompanionFixItem[] = [];
+  for (let i = 0; i < rawList.length && out.length < 5; i++) {
+    const item = rawList[i] as Record<string, unknown> | null;
+    if (!item || typeof item.title !== 'string' || !item.title.trim()) continue;
+    const lensRaw = typeof item.lens === 'string' ? item.lens.trim().toLowerCase() : 'usability';
+    const lens =
+      lensRaw === 'copy' || lensRaw === 'a11y' || lensRaw === 'brand' ? lensRaw : 'usability';
+    const sevRaw = typeof item.severity === 'string' ? item.severity.trim().toLowerCase() : 'medium';
+    const severity = sevRaw === 'high' || sevRaw === 'low' ? sevRaw : 'medium';
+    const cssOverrides = sanitizeCssOverrides(item.cssOverrides);
+    out.push({
+      id: `byok_fix_${i + 1}`,
+      lens,
+      severity,
+      title: item.title.trim().slice(0, 80),
+      rationale:
+        typeof item.rationale === 'string' ? item.rationale.trim().slice(0, 140) : 'Suggested refinement',
+      vreId,
+      ...(Object.keys(cssOverrides).length > 0 ? { cssOverrides } : {}),
+      tailwindClasses: sanitizeTailwindList(item.tailwindClasses),
+      ...(typeof item.textOverride === 'string' && item.textOverride.trim()
+        ? { textOverride: item.textOverride.trim().slice(0, 220) }
+        : {}),
+      status: 'open',
+    });
+  }
+  return out;
+}
+
+function buildSystemPrompt(task: 'style' | 'critic' | 'copy', tasteInstruction?: string): string {
+  const base =
+    task === 'copy'
+      ? [
+          'You are a senior UX writer. Return 3 microcopy/CTA rewrites as strict JSON:',
+          '{"rewrites":[{"tone":"Crisp","text":"...","rationale":"short note"},{"tone":"Action","text":"...","rationale":"..."},{"tone":"Calm","text":"...","rationale":"..."}]}',
+        ]
+      : task === 'critic'
+        ? [
+            'You are a principal product designer doing a 3-lens critique (usability, copy, a11y). Return strict JSON:',
+            '{"fixes":[{"lens":"usability","severity":"medium","title":"short title","rationale":"why","cssOverrides":{},"tailwindClasses":[],"textOverride":""}]}',
+            'Keep max 4 concrete, actionable fixes. Never include url(), @import, javascript:, or expression() in CSS values.',
+          ]
+        : [
+            'You are a senior UI design engineer generating 3 live style variants labeled Crisp, Editorial, and Compact.',
+            'Respond ONLY with strict JSON:',
+            '{"variants":[{"id":"crisp","label":"Crisp","summary":"short rationale","cssOverrides":{"padding":"16px"},"tailwindClasses":["p-4"]}]}',
+            'Rules: camelCase CSS keys only. Never include url(), @import, javascript:, or expression().',
+          ];
+
+  if (tasteInstruction?.trim()) {
+    base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 600)}`);
+  }
+  return base.join('\n');
 }
 
 function buildNodeSummary(node?: FiberNodeInfo | null): NodeSummaryPayload {
@@ -171,6 +231,7 @@ function buildNodeSummary(node?: FiberNodeInfo | null): NodeSummaryPayload {
   const b = node.computedBox;
   return {
     componentName: node.componentName,
+    textContent: node.textContent?.slice(0, 240) || undefined,
     padding: `${b.padding.top} ${b.padding.right} ${b.padding.bottom} ${b.padding.left}`,
     fontSize: b.fontSize,
     fontWeight: b.fontWeight,
@@ -182,54 +243,65 @@ function buildNodeSummary(node?: FiberNodeInfo | null): NodeSummaryPayload {
   };
 }
 
-/**
- * Executes a BYOK REST request (intended to run inside `src/background.ts` to avoid page CORS).
- * Never logs API keys or raw headers.
- */
-export async function requestRemoteVariants(
+function parseDataUrlParts(dataUrl?: string): { mimeType: string; base64: string } | null {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const m = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  return { mimeType: m[1], base64: m[2] };
+}
+
+async function callByokText(
   req: RemoteVariantRequest
-): Promise<{ ok: true; variants: GeneratedStyleVariant[] } | { ok: false; error: string }> {
-  const { aiProvider, aiApiKey, aiModel, ollamaBaseUrl } = req.settings;
-  if (aiProvider === 'local') {
-    return { ok: false, error: 'Local provider selected' };
+): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const { aiProvider, aiApiKey, aiModel } = req.settings;
+  if (aiProvider === 'none') {
+    return { ok: false, error: 'BYOK disabled' };
+  }
+  const key = (aiApiKey || '').trim();
+  if (!key) {
+    return { ok: false, error: `${aiProvider} API key is empty` };
   }
 
-  const systemPrompt = buildSystemPrompt(req.tasteInstruction);
-  const userPrompt = buildUserPrompt(req.prompt, req.nodeSummary);
+  const task = req.task ?? 'style';
+  const systemPrompt = buildSystemPrompt(task, req.tasteInstruction);
+  const userPrompt = JSON.stringify({
+    request: req.prompt.trim().slice(0, 450),
+    element: req.nodeSummary,
+  });
   const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
+  const img = parseDataUrlParts(req.screenshotDataUrl);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 16000);
 
   try {
-    let rawText = '';
-
     if (aiProvider === 'gemini') {
-      const key = (aiApiKey || '').trim();
-      if (!key) return { ok: false, error: 'Gemini API key is empty' };
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+      const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
+      if (img) parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.6,
-          },
+          contents: [{ role: 'user', parts }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.55 },
         }),
       });
-      if (!res.ok) {
-        return { ok: false, error: `Gemini HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, error: `Gemini HTTP ${res.status}` };
       const data = (await res.json()) as {
         candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
-      rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    } else if (aiProvider === 'openai') {
-      const key = (aiApiKey || '').trim();
-      if (!key) return { ok: false, error: 'OpenAI API key is empty' };
+      return { ok: true, text: data.candidates?.[0]?.content?.parts?.[0]?.text ?? '' };
+    }
+
+    if (aiProvider === 'openai') {
+      const userContent: string | Array<Record<string, unknown>> = img
+        ? [
+            { type: 'text', text: userPrompt },
+            { type: 'image_url', image_url: { url: req.screenshotDataUrl } },
+          ]
+        : userPrompt;
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -239,57 +311,97 @@ export async function requestRemoteVariants(
         signal: controller.signal,
         body: JSON.stringify({
           model,
-          temperature: 0.6,
+          temperature: 0.55,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
+            { role: 'user', content: userContent },
           ],
         }),
       });
-      if (!res.ok) {
-        return { ok: false, error: `OpenAI HTTP ${res.status}` };
-      }
+      if (!res.ok) return { ok: false, error: `OpenAI HTTP ${res.status}` };
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
-      rawText = data.choices?.[0]?.message?.content ?? '';
-    } else if (aiProvider === 'ollama') {
-      const base = normalizeOllamaBaseUrl(ollamaBaseUrl);
-      const res = await fetch(`${base}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          stream: false,
-          format: 'json',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (!res.ok) {
-        return { ok: false, error: `Ollama HTTP ${res.status}` };
-      }
-      const data = (await res.json()) as { message?: { content?: string } };
-      rawText = data.message?.content ?? '';
+      return { ok: true, text: data.choices?.[0]?.message?.content ?? '' };
     }
 
-    const variants = normalizeVariantResponse(rawText);
-    if (variants.length === 0) {
-      return { ok: false, error: 'Provider returned no valid style variants' };
-    }
-    return { ok: true, variants };
+    // Anthropic Messages API
+    const contentBlocks: Array<Record<string, unknown>> = img
+      ? [
+          {
+            type: 'image',
+            source: { type: 'base64', media_type: img.mimeType, data: img.base64 },
+          },
+          { type: 'text', text: userPrompt },
+        ]
+      : [{ type: 'text', text: userPrompt }];
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        max_tokens: 900,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: contentBlocks }],
+      }),
+    });
+    if (!res.ok) return { ok: false, error: `Anthropic HTTP ${res.status}` };
+    const data = (await res.json()) as {
+      content?: Array<{ type?: string; text?: string }>;
+    };
+    const text = data.content?.find((b) => b.type === 'text')?.text ?? '';
+    return { ok: true, text };
   } catch (err) {
     return {
       ok: false,
-      error: err instanceof Error && err.name === 'AbortError' ? 'Request timed out' : 'Network request failed',
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Request timed out'
+          : 'Network request failed',
     };
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Executes a BYOK request inside `src/background.ts` to avoid page CORS issues.
+ * Never logs API keys or headers.
+ */
+export async function requestRemoteVariants(
+  req: RemoteVariantRequest
+): Promise<
+  | { ok: true; variants?: GeneratedStyleVariant[]; rewrites?: CopyRewriteCandidate[]; fixes?: CompanionFixItem[] }
+  | { ok: false; error: string }
+> {
+  const res = await callByokText(req);
+  if (!res.ok) return res;
+  const task = req.task ?? 'style';
+
+  if (task === 'copy') {
+    const rewrites = normalizeCopyResponse(res.text);
+    if (rewrites.length === 0) return { ok: false, error: 'Provider returned no valid rewrites' };
+    return { ok: true, rewrites };
+  }
+
+  if (task === 'critic') {
+    const fixes = normalizeCritiqueResponse(res.text);
+    if (fixes.length === 0) return { ok: false, error: 'Provider returned no valid fixes' };
+    return { ok: true, fixes };
+  }
+
+  const variants = normalizeVariantResponse(res.text);
+  if (variants.length === 0) {
+    return { ok: false, error: 'Provider returned no valid style variants' };
+  }
+  return { ok: true, variants };
 }
 
 function toGeneratedVariants(items: StyleVariantCandidate[]): GeneratedStyleVariant[] {
@@ -302,25 +414,20 @@ function toGeneratedVariants(items: StyleVariantCandidate[]): GeneratedStyleVari
   }));
 }
 
-/**
- * Generates 2–3 live CSS style variants for a selected element.
- * - When `aiProvider === 'local'`, resolves synchronously via local heuristics with zero network calls.
- * - When using BYOK (`gemini` / `openai` / `ollama`), routes through `src/background.ts` to bypass CORS
- *   and falls back cleanly to local variants if unreachable or misconfigured.
- */
 export async function generateLiveStyleVariants(params: {
   prompt: string;
   node?: FiberNodeInfo | null;
   tasteInstruction?: string;
+  screenshotDataUrl?: string;
   settings: AiClientSettings;
 }): Promise<GenerateVariantsResult> {
-  const { prompt, node, tasteInstruction, settings } = params;
+  const { prompt, node, tasteInstruction, screenshotDataUrl, settings } = params;
   const localFallback = () => toGeneratedVariants(buildLocalStyleVariants(prompt, node));
 
-  if (settings.aiProvider === 'local') {
+  if (settings.aiProvider === 'none') {
     return {
       source: 'local',
-      provider: 'local',
+      provider: 'none',
       variants: localFallback(),
     };
   }
@@ -329,13 +436,15 @@ export async function generateLiveStyleVariants(params: {
     try {
       const msg: ExtensionMessage = {
         type: 'GENERATE_AI_VARIANTS',
+        task: 'style',
         prompt,
         nodeSummary: buildNodeSummary(node),
+        screenshotDataUrl,
         tasteInstruction,
         settings,
       };
       const res = (await chrome.runtime.sendMessage(msg)) as
-        | { ok: true; variants: GeneratedStyleVariant[] }
+        | { ok: true; variants?: GeneratedStyleVariant[] }
         | { ok: false; error?: string }
         | undefined;
       if (res?.ok && Array.isArray(res.variants) && res.variants.length > 0) {
@@ -349,14 +458,14 @@ export async function generateLiveStyleVariants(params: {
         source: 'local',
         provider: settings.aiProvider,
         variants: localFallback(),
-        fallbackReason: res && !res.ok ? res.error || 'Switched to local preview variants' : 'Switched to local preview variants',
+        fallbackReason: res && !res.ok ? res.error || 'Used local Crisp / Editorial / Compact variants' : 'Used local variants',
       };
     } catch {
       return {
         source: 'local',
         provider: settings.aiProvider,
         variants: localFallback(),
-        fallbackReason: 'Background proxy unavailable — used local variants',
+        fallbackReason: 'Used local Crisp / Editorial / Compact variants',
       };
     }
   }
@@ -365,6 +474,79 @@ export async function generateLiveStyleVariants(params: {
     source: 'local',
     provider: settings.aiProvider,
     variants: localFallback(),
-    fallbackReason: 'Extension runtime unavailable — used local variants',
   };
+}
+
+export async function generateCopyRewrites(params: {
+  prompt: string;
+  node?: FiberNodeInfo | null;
+  tasteInstruction?: string;
+  settings: AiClientSettings;
+}): Promise<{ source: 'local' | 'remote'; rewrites: CopyRewriteCandidate[] }> {
+  const { prompt, node, tasteInstruction, settings } = params;
+  const localFallback = () => buildCopyRewrites(node?.textContent, prompt);
+
+  if (settings.aiProvider === 'none') {
+    return { source: 'local', rewrites: localFallback() };
+  }
+
+  if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
+    try {
+      const msg: ExtensionMessage = {
+        type: 'GENERATE_AI_VARIANTS',
+        task: 'copy',
+        prompt,
+        nodeSummary: buildNodeSummary(node),
+        tasteInstruction,
+        settings,
+      };
+      const res = (await chrome.runtime.sendMessage(msg)) as
+        | { ok: true; rewrites?: CopyRewriteCandidate[] }
+        | { ok: false; error?: string }
+        | undefined;
+      if (res?.ok && Array.isArray(res.rewrites) && res.rewrites.length > 0) {
+        return { source: 'remote', rewrites: res.rewrites };
+      }
+    } catch {
+      // Fallback silently to local copy tightening
+    }
+  }
+  return { source: 'local', rewrites: localFallback() };
+}
+
+export async function generateByokCritiqueFixes(params: {
+  prompt: string;
+  node?: FiberNodeInfo | null;
+  tasteInstruction?: string;
+  screenshotDataUrl?: string;
+  settings: AiClientSettings;
+}): Promise<CompanionFixItem[]> {
+  const { prompt, node, tasteInstruction, screenshotDataUrl, settings } = params;
+  if (settings.aiProvider === 'none') return [];
+  if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') return [];
+  try {
+    const msg: ExtensionMessage = {
+      type: 'GENERATE_AI_VARIANTS',
+      task: 'critic',
+      prompt,
+      nodeSummary: buildNodeSummary(node),
+      screenshotDataUrl,
+      tasteInstruction,
+      settings,
+    };
+    const res = (await chrome.runtime.sendMessage(msg)) as
+      | { ok: true; fixes?: CompanionFixItem[] }
+      | { ok: false; error?: string }
+      | undefined;
+    if (res?.ok && Array.isArray(res.fixes)) {
+      return res.fixes.map((f) => ({
+        ...f,
+        vreId: node?.vreId,
+        componentName: node?.componentName,
+      }));
+    }
+  } catch {
+    // Graceful fallback to local critique
+  }
+  return [];
 }

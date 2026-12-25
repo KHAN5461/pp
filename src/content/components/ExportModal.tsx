@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
-import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Upload, Wifi, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Ticket, Upload, Wifi, X } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
@@ -8,9 +8,11 @@ import { buildShareableHtmlReport } from '../../utils/htmlReport';
 import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
 import {
   buildAgentPrompt,
+  buildIssueMarkdown,
   detectFramework,
   estimatePromptTokens,
   frameworkLabel,
+  type IssueFixSummary,
   type PromptBuildMode,
 } from '../../utils/promptBuilder';
 import { copyToClipboardSafe, downloadFile } from '../../utils/download';
@@ -27,11 +29,15 @@ import {
   saveMorphSettings,
 } from '../../utils/settingsStore';
 
+export type ExportViewMode = 'prompt' | 'issue' | 'json' | 'summary' | 'diff' | 'patch' | 'setup';
+
 interface ExportModalProps {
   edits: EditSession[];
   beforeSnapshots?: Record<string, string>;
   extraInstruction?: string;
   tasteProfile?: AiTasteProfile;
+  initialViewMode?: ExportViewMode;
+  fixItems?: IssueFixSummary[];
   onToggleEditEnabled?: (id: string) => void;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
@@ -43,6 +49,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   beforeSnapshots = {},
   extraInstruction,
   tasteProfile,
+  initialViewMode = 'prompt',
+  fixItems = [],
   onToggleEditEnabled,
   onImportSession,
   onRevertAll,
@@ -52,7 +60,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [includeWrapper, setIncludeWrapper] = useState(true);
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
-  const [viewMode, setViewMode] = useState<'json' | 'prompt' | 'summary' | 'diff' | 'patch' | 'setup'>('json');
+  const [viewMode, setViewMode] = useState<ExportViewMode>(initialViewMode);
   const [promptMode, setPromptMode] = useState<PromptBuildMode>('compact');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -199,28 +207,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     pageUrl: window.location.href,
     edits,
   });
+  const issueMarkdownText = buildIssueMarkdown({
+    manifest,
+    fixItems,
+    framework: detectedFw,
+  });
 
   const displayCode =
     viewMode === 'json'
       ? jsonText
       : viewMode === 'prompt'
       ? promptText
+      : viewMode === 'issue'
+      ? issueMarkdownText
       : viewMode === 'summary'
       ? prSummaryText
       : viewMode === 'patch'
       ? patchText
       : mcpSetupConfig;
-
-  const handleCopyPrompt = async () => {
-    const ok = await copyToClipboardSafe(promptText);
-    if (ok) {
-      setCopied(true);
-      setBridgeStatus({ state: 'ok', msg: 'Copied AI-ready prompt to clipboard.' });
-      setTimeout(() => setCopied(false), 1800);
-    } else {
-      setBridgeStatus({ state: 'error', msg: 'Clipboard unavailable — select and copy manually.' });
-    }
-  };
 
   const handleCopy = async () => {
     const payload =
@@ -365,8 +369,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-sc-high/85 p-0.5">
             {(
               [
-                ['json', 'Agent JSON'],
                 ['prompt', `Prompt (${frameworkLabel(detectedFw)})`],
+                ['issue', 'Issue'],
+                ['json', 'Agent JSON'],
                 ['summary', 'PR Summary'],
                 ['patch', 'CSS Patch'],
                 ['diff', 'Diff'],
@@ -383,6 +388,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
+                {id === 'issue' && <Ticket className="h-3 w-3" />}
                 {id === 'patch' && <Code2 className="h-3 w-3" />}
                 {id === 'diff' && <FileCode2 className="h-3 w-3" />}
                 {id === 'setup' && <Terminal className="h-3 w-3" />}
@@ -671,26 +677,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="hidden"
             />
 
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied
-                ? 'Copied!'
-                : viewMode === 'json'
-                ? 'Copy JSON'
-                : viewMode === 'prompt'
-                ? 'Copy Prompt'
-                : viewMode === 'summary'
-                ? 'Copy Summary'
-                : viewMode === 'diff'
-                ? 'Copy Diff'
-                : viewMode === 'patch'
-                ? 'Copy Patch'
-                : 'Copy Config'}
-            </button>
+            {mcpEnabled && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              >
+                {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied
+                  ? 'Copied!'
+                  : viewMode === 'json'
+                  ? 'Copy JSON'
+                  : viewMode === 'prompt'
+                  ? 'Copy Prompt'
+                  : viewMode === 'issue'
+                  ? 'Copy Issue'
+                  : viewMode === 'summary'
+                  ? 'Copy Summary'
+                  : viewMode === 'diff'
+                  ? 'Copy Diff'
+                  : viewMode === 'patch'
+                  ? 'Copy Patch'
+                  : 'Copy Config'}
+              </button>
+            )}
 
             <div className="relative flex items-center">
               {mcpEnabled ? (
@@ -705,11 +715,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               ) : (
                 <button
                   type="button"
-                  onClick={handleCopyPrompt}
+                  onClick={handleCopy}
                   className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
                 >
                   {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? 'Copied Prompt' : 'Copy Prompt'}
+                  {copied
+                    ? 'Copied!'
+                    : viewMode === 'json'
+                    ? 'Copy JSON'
+                    : viewMode === 'prompt'
+                    ? 'Copy Prompt'
+                    : viewMode === 'issue'
+                    ? 'Copy Issue'
+                    : viewMode === 'summary'
+                    ? 'Copy Summary'
+                    : viewMode === 'diff'
+                    ? 'Copy Diff'
+                    : viewMode === 'patch'
+                    ? 'Copy Patch'
+                    : 'Copy Config'}
                 </button>
               )}
               <button

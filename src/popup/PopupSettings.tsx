@@ -23,7 +23,6 @@ import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
   DEFAULT_AI_MODELS,
-  DEFAULT_OLLAMA_BASE_URL,
   type MorphAiProvider,
   type MorphDefaultDrawer,
   type MorphPanelWindowMode,
@@ -32,7 +31,6 @@ import {
   buildMcpConfigJson,
   isHostBlocked,
   normalizeMcpPort,
-  normalizeOllamaBaseUrl,
   toggleBlockedHost,
 } from '../utils/settingsStore';
 import type { McpHealthStatus } from './PopupHome';
@@ -62,10 +60,10 @@ const SHORTCUTS = [
 type SectionKey = 'workspace' | 'site' | 'ai' | 'mcp';
 
 const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
-  { id: 'local', label: 'Local' },
+  { id: 'none', label: 'Off' },
   { id: 'gemini', label: 'Gemini' },
   { id: 'openai', label: 'OpenAI' },
-  { id: 'ollama', label: 'Ollama' },
+  { id: 'anthropic', label: 'Claude' },
 ];
 
 export const PopupSettings: React.FC<PopupSettingsProps> = ({
@@ -359,13 +357,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
           'Advanced · AI Provider (BYOK)',
           Sparkles,
           'text-violet-500',
-          settings.aiProvider === 'local'
+          settings.aiProvider === 'none'
             ? 'Local'
             : settings.aiProvider === 'gemini'
               ? 'Gemini'
               : settings.aiProvider === 'openai'
                 ? 'OpenAI'
-                : 'Ollama'
+                : 'Claude'
         )}
         {openSection === 'ai' && (
           <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
@@ -379,7 +377,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     onUpdateSettings({
                       aiProvider: opt.id,
                       aiModel:
-                        opt.id === 'local' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
+                        opt.id === 'none' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
                     })
                   }
                   className={`rounded-md py-1 font-medium whitespace-nowrap transition ${focusRing} ${
@@ -391,59 +389,46 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               ))}
             </div>
 
-            {settings.aiProvider === 'local' ? (
+            {settings.aiProvider === 'none' ? (
               <p className={`rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed ${borderCol} ${mutedText}`}>
-                Zero-key local intent engine active. Instant CSS previews run on-device with no network requests.
+                Zero-key local engine active. @style variants, @critic, @copy, @a11y, @diff, @brand, and @issue run completely offline.
               </p>
             ) : (
               <>
-                {(settings.aiProvider === 'gemini' || settings.aiProvider === 'openai') && (
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-ai-key" className={`text-[10.5px] ${mutedText}`}>
-                      {settings.aiProvider === 'gemini' ? 'Gemini API Key' : 'OpenAI API Key'}
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        id="morph-ai-key"
-                        type={showAiKey ? 'text' : 'password'}
-                        value={settings.aiApiKey}
-                        onChange={(e) => onUpdateSettings({ aiApiKey: e.target.value })}
-                        placeholder={settings.aiProvider === 'gemini' ? 'AIza…' : 'sk-…'}
-                        autoComplete="off"
-                        className={`w-full rounded-lg border py-1 pl-2 pr-7 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
-                      />
-                      <button
-                        type="button"
-                        aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
-                        onClick={() => setShowAiKey((v) => !v)}
-                        className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
-                      >
-                        {showAiKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {settings.aiProvider === 'ollama' && (
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-ollama-url" className={`text-[10.5px] ${mutedText}`}>
-                      Ollama Base URL
-                    </label>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="morph-ai-key" className={`text-[10.5px] ${mutedText}`}>
+                    {settings.aiProvider === 'gemini'
+                      ? 'Gemini API Key'
+                      : settings.aiProvider === 'openai'
+                        ? 'OpenAI API Key'
+                        : 'Anthropic API Key'}
+                  </label>
+                  <div className="relative flex items-center">
                     <input
-                      id="morph-ollama-url"
-                      type="url"
-                      value={settings.ollamaBaseUrl}
-                      onChange={(e) => onUpdateSettings({ ollamaBaseUrl: e.target.value })}
-                      onBlur={(e) =>
-                        onUpdateSettings({
-                          ollamaBaseUrl: normalizeOllamaBaseUrl(e.target.value),
-                        })
+                      id="morph-ai-key"
+                      type={showAiKey ? 'text' : 'password'}
+                      value={settings.aiApiKey}
+                      onChange={(e) => onUpdateSettings({ aiApiKey: e.target.value })}
+                      placeholder={
+                        settings.aiProvider === 'gemini'
+                          ? 'AIza…'
+                          : settings.aiProvider === 'openai'
+                            ? 'sk-…'
+                            : 'sk-ant-…'
                       }
-                      placeholder={DEFAULT_OLLAMA_BASE_URL}
-                      className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                      autoComplete="off"
+                      className={`w-full rounded-lg border py-1 pl-2 pr-7 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
                     />
+                    <button
+                      type="button"
+                      aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                      onClick={() => setShowAiKey((v) => !v)}
+                      className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                    >
+                      {showAiKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                    </button>
                   </div>
-                )}
+                </div>
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="morph-ai-model" className={`text-[10.5px] ${mutedText}`}>
@@ -460,7 +445,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 </div>
 
                 <p className={`text-[9.5px] leading-snug ${mutedText}`}>
-                  Stored locally in Chrome extension storage. Requests run through the extension worker for 3-variant canvas previews.
+                  Stored locally in Chrome extension storage. Requests proxy through the extension worker to power BYOK variants, critique, and rewrites.
                 </p>
               </>
             )}

@@ -586,11 +586,12 @@ export type ExtensionMessage =
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string }
   | {
       type: 'GENERATE_AI_VARIANTS';
+      task?: 'style' | 'critic' | 'copy';
       prompt: string;
       nodeSummary: {
         componentName: string;
-        tagName?: string;
         currentClasses?: string;
+        textContent?: string;
         padding?: string;
         fontSize?: string;
         fontWeight?: string;
@@ -600,11 +601,11 @@ export type ExtensionMessage =
         color?: string;
         backgroundColor?: string;
       };
+      screenshotDataUrl?: string;
       tasteInstruction?: string;
       settings: {
-        aiProvider: 'local' | 'gemini' | 'openai' | 'ollama';
+        aiProvider: 'none' | 'gemini' | 'openai' | 'anthropic';
         aiApiKey: string;
         aiModel: string;
-        ollamaBaseUrl: string;
       };
     };

@@ -366,8 +366,8 @@ export function parseDesignIntentToCss(
 }
 
 /**
- * Generates 3 deterministic local A/B/C style variants with zero network calls.
- * Used when `aiProvider === 'local'` or as a graceful fallback if a BYOK call fails.
+ * Generates 3 deterministic local `@style` variants (`Crisp` · `Editorial` · `Compact`)
+ * with zero network calls. Used when `aiProvider === 'none'` or as a graceful fallback.
  */
 export function buildLocalStyleVariants(
   prompt: string,
@@ -376,82 +376,171 @@ export function buildLocalStyleVariants(
   const parsed = parseDesignIntentToCss(prompt, currentNode);
   const basePad = Math.max(8, Math.round(getAveragePaddingPx(currentNode?.computedBox)));
   const baseR = parsePx(currentNode?.computedBox.borderRadius, 8);
+  const baseFont = parsePx(currentNode?.computedBox.fontSize, 15);
+  const matched = parsed.confidence !== 'none';
 
-  if (parsed.confidence !== 'none') {
-    const subtleCss: Record<string, string> = { ...parsed.cssOverrides };
-    if (subtleCss.padding) {
-      subtleCss.padding = `${Math.max(8, Math.round(parsePx(subtleCss.padding) * 0.85))}px`;
-    }
-    const boldCss: Record<string, string> = {
-      ...parsed.cssOverrides,
-      boxShadow: parsed.cssOverrides.boxShadow || '0 18px 36px -12px rgba(0, 0, 0, 0.32)',
-    };
-    if (boldCss.padding) {
-      boldCss.padding = `${Math.min(64, Math.round(parsePx(boldCss.padding) * 1.25))}px`;
-    }
-    return [
-      {
-        id: 'local-subtle',
-        label: 'Subtle',
-        summary: `Restrained ${parsed.summary}`,
-        cssOverrides: subtleCss,
-        tailwindClasses: parsed.tailwindClasses,
-      },
-      {
-        id: 'local-matched',
-        label: 'Balanced',
-        summary: parsed.summary,
-        cssOverrides: parsed.cssOverrides,
-        tailwindClasses: parsed.tailwindClasses,
-      },
-      {
-        id: 'local-bold',
-        label: 'Bold',
-        summary: `${parsed.summary} + extra elevation`,
-        cssOverrides: boldCss,
-        tailwindClasses: [...parsed.tailwindClasses, 'shadow-xl'],
-      },
-    ];
-  }
+  const crispCss: Record<string, string> = {
+    ...(matched ? parsed.cssOverrides : {}),
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: matched
+      ? parsed.cssOverrides.borderColor || 'rgba(148, 163, 184, 0.30)'
+      : 'rgba(148, 163, 184, 0.28)',
+    borderRadius: parsed.cssOverrides.borderRadius || `${Math.max(10, Math.min(16, baseR || 12))}px`,
+    padding: parsed.cssOverrides.padding || `${Math.min(28, Math.max(12, basePad))}px`,
+    boxShadow: parsed.cssOverrides.boxShadow || '0 1px 2px rgba(0, 0, 0, 0.08)',
+  };
+
+  const editorialCss: Record<string, string> = {
+    ...(matched ? parsed.cssOverrides : {}),
+    padding: `${Math.min(48, Math.max(20, stepScale(basePad, SPACING_SCALE_PX, 1)))}px`,
+    borderRadius: parsed.cssOverrides.borderRadius || `${Math.max(4, Math.min(12, baseR || 6))}px`,
+    letterSpacing: '-0.02em',
+    lineHeight: '1.5',
+    boxShadow: '0 12px 32px -14px rgba(0, 0, 0, 0.28)',
+  };
+
+  const compactPad = Math.max(8, stepScale(basePad, SPACING_SCALE_PX, -1));
+  const compactGap = Math.max(6, Math.round(parsePx(currentNode?.computedBox.gap, 12) * 0.75));
+  const compactCss: Record<string, string> = {
+    ...(matched ? parsed.cssOverrides : {}),
+    padding: `${compactPad}px`,
+    gap: `${compactGap}px`,
+    borderRadius: parsed.cssOverrides.borderRadius === '9999px' ? '9999px' : '8px',
+    fontSize: `${Math.max(12, Math.round(baseFont * 0.92))}px`,
+  };
 
   return [
     {
-      id: 'local-crisp',
-      label: 'Crisp Border',
-      summary: 'Subtle hairline border + tighter rhythm',
-      cssOverrides: {
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'rgba(148, 163, 184, 0.28)',
-        borderRadius: `${Math.max(10, baseR)}px`,
-        padding: `${basePad}px`,
-      },
-      tailwindClasses: ['border', 'border-slate-400/30', 'rounded-xl'],
+      id: 'style-crisp',
+      label: 'Crisp',
+      summary: matched ? `${parsed.summary} · hairline border` : '1px hairline border · balanced rhythm',
+      cssOverrides: crispCss,
+      tailwindClasses: Array.from(
+        new Set([...parsed.tailwindClasses, 'border', 'border-slate-400/30', 'shadow-sm'])
+      ),
     },
     {
-      id: 'local-elevated',
-      label: 'Elevated',
-      summary: 'Softer corner radius + gentle lift shadow',
-      cssOverrides: {
-        borderRadius: '16px',
-        boxShadow: '0 10px 28px -8px rgba(0, 0, 0, 0.22)',
-        padding: `${Math.min(40, stepScale(basePad, SPACING_SCALE_PX, 1))}px`,
-      },
-      tailwindClasses: ['rounded-2xl', 'shadow-lg'],
+      id: 'style-editorial',
+      label: 'Editorial',
+      summary: matched ? `${parsed.summary} · generous breathing room` : 'Roomy padding · tight tracking · soft lift',
+      cssOverrides: editorialCss,
+      tailwindClasses: Array.from(
+        new Set([...parsed.tailwindClasses, 'p-6', 'tracking-tight', 'leading-relaxed', 'shadow-lg'])
+      ),
     },
     {
-      id: 'local-glass',
-      label: 'Frosted',
-      summary: 'Translucent glass surface with blur',
-      cssOverrides: {
-        backgroundColor: 'rgba(255, 255, 255, 0.1)',
-        backdropFilter: 'blur(14px)',
-        borderWidth: '1px',
-        borderStyle: 'solid',
-        borderColor: 'rgba(255, 255, 255, 0.2)',
-        borderRadius: '16px',
-      },
-      tailwindClasses: ['bg-white/10', 'backdrop-blur-md', 'border', 'border-white/20', 'rounded-2xl'],
+      id: 'style-compact',
+      label: 'Compact',
+      summary: matched ? `${parsed.summary} · denser layout` : 'Tighter spacing & scale for higher density',
+      cssOverrides: compactCss,
+      tailwindClasses: Array.from(
+        new Set([
+          ...parsed.tailwindClasses.filter((c) => !c.startsWith('p-')),
+          `p-${PX_TO_TW_SPACE[compactPad] ?? `[${compactPad}px]`}`,
+          'rounded-lg',
+          'text-sm',
+        ])
+      ),
     },
   ];
+}
+
+export interface CopyRewriteCandidate {
+  id: string;
+  tone: 'Crisp' | 'Action' | 'Calm';
+  text: string;
+  rationale: string;
+}
+
+const FILLER_WORDS_RE = /\b(?:really|very|just|simply|actually|basically|in order to|please note that|click here to|learn more about)\s+/gi;
+
+function capitalizeFirst(value: string): string {
+  const t = value.trim();
+  if (!t) return t;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/**
+ * Deterministic Tier-1 microcopy & CTA rewrites for `@copy` with zero network calls.
+ */
+export function buildCopyRewrites(
+  currentText: string | null | undefined,
+  prompt?: string
+): CopyRewriteCandidate[] {
+  const source = (currentText || '').replace(/\s+/g, ' ').trim();
+  const q = (prompt || '').toLowerCase();
+
+  if (!source) {
+    return [
+      { id: 'copy-crisp', tone: 'Crisp', text: 'Get started', rationale: 'Direct primary action' },
+      { id: 'copy-action', tone: 'Action', text: 'Start free trial', rationale: 'Low-friction CTA' },
+      { id: 'copy-calm', tone: 'Calm', text: 'Explore features', rationale: 'Low-pressure secondary CTA' },
+    ];
+  }
+
+  const tightened = capitalizeFirst(
+    source
+      .replace(FILLER_WORDS_RE, '')
+      .replace(/\bclick here\b/gi, 'Continue')
+      .replace(/\bsubmit\b/gi, 'Save changes')
+      .replace(/\blearn more\b/gi, 'See details')
+      .replace(/[!]{2,}/g, '')
+      .replace(/\s+\./g, '.')
+      .trim()
+  );
+
+  const words = tightened.split(' ');
+  const isShortCta = words.length <= 4;
+
+  const crispText = isShortCta
+    ? tightened.replace(/\.$/, '')
+    : words.slice(0, Math.max(4, Math.min(words.length - 1, 9))).join(' ').replace(/[,:;]$/, '');
+
+  let actionText = tightened;
+  if (/\b(?:start|try|build|create|launch|get|choose|run|save|copy|export)\b/i.test(tightened)) {
+    actionText = isShortCta ? `${tightened.replace(/\.$/, '')} now` : `${tightened.replace(/\.$/, '')} in seconds`;
+  } else if (isShortCta) {
+    actionText = `Try ${tightened.charAt(0).toLowerCase()}${tightened.slice(1).replace(/\.$/, '')}`;
+  } else {
+    actionText = `${tightened.replace(/\.$/, '')} — ready when you are`;
+  }
+
+  const calmText = q.includes('shorter')
+    ? words.slice(0, Math.max(2, Math.min(4, words.length))).join(' ').replace(/[,:;.]$/, '')
+    : isShortCta
+      ? tightened.replace(/\bnow\b/i, '').replace(/!$/, '').trim()
+      : tightened.replace(/\binstant(?:ly)?\b/gi, 'quickly').replace(/!+$/, '.');
+
+  const unique = new Set<string>();
+  const candidates: CopyRewriteCandidate[] = [
+    {
+      id: 'copy-crisp',
+      tone: 'Crisp',
+      text: crispText || source,
+      rationale: crispText.length < source.length ? 'Tightened filler words' : 'Sharper punctuation & rhythm',
+    },
+    {
+      id: 'copy-action',
+      tone: 'Action',
+      text: actionText || source,
+      rationale: 'Stronger momentum for CTAs',
+    },
+    {
+      id: 'copy-calm',
+      tone: 'Calm',
+      text: calmText || source,
+      rationale: q.includes('shorter') ? 'Short scannable version' : 'Restrained, clear tone',
+    },
+  ];
+
+  return candidates.map((c, idx) => {
+    if (!unique.has(c.text.toLowerCase())) {
+      unique.add(c.text.toLowerCase());
+      return c;
+    }
+    const alt = idx === 1 ? `${source.replace(/\.$/, '')} →` : idx === 2 ? source.replace(/[.!]+$/, '') : c.text;
+    unique.add(alt.toLowerCase());
+    return { ...c, text: alt };
+  });
 }

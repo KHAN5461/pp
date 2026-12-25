@@ -854,8 +854,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
 
       case 'GENERATE_AI_VARIANTS': {
         const res = await requestRemoteVariants({
+          task: message.task,
           prompt: message.prompt,
           nodeSummary: message.nodeSummary,
+          screenshotDataUrl: message.screenshotDataUrl,
           tasteInstruction: message.tasteInstruction,
           settings: message.settings,
         });

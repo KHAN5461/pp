@@ -1620,7 +1620,6 @@ const EditorApp: React.FC = () => {
             aiProvider={morphSettings.aiProvider}
             aiApiKey={morphSettings.aiApiKey}
             aiModel={morphSettings.aiModel}
-            ollamaBaseUrl={morphSettings.ollamaBaseUrl}
             panelWindowMode={morphSettings.panelWindowMode}
             floatingBounds={morphSettings.floatingBounds}
             hasSeenOnboarding={Boolean(morphSettings.hasSeenOnboarding)}

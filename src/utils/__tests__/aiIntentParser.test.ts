@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLocalStyleVariants, parseDesignIntentToCss } from '../aiIntentParser';
+import { buildCopyRewrites, buildLocalStyleVariants, parseDesignIntentToCss } from '../aiIntentParser';
 import type { FiberNodeInfo } from '../../types/editor';
 
 function makeNode(overrides?: {
@@ -111,14 +111,26 @@ describe('parseDesignIntentToCss', () => {
     expect(res.summary).toBe('');
   });
 
-  it('generates 3 local style variants with zero network calls', () => {
+  it('generates 3 local style variants labeled Crisp, Editorial, and Compact', () => {
     const variants = buildLocalStyleVariants('more padding and subtle border', makeNode());
     expect(variants).toHaveLength(3);
-    expect(variants.map((v) => v.label)).toEqual(['Subtle', 'Balanced', 'Bold']);
-    expect(variants[1].cssOverrides.padding).toBe('16px');
+    expect(variants.map((v) => v.label)).toEqual(['Crisp', 'Editorial', 'Compact']);
+    expect(variants[0].cssOverrides.padding).toBe('16px');
 
     const fallback = buildLocalStyleVariants('make it pop somehow', makeNode());
     expect(fallback).toHaveLength(3);
     expect(fallback[0].cssOverrides).not.toEqual({});
+  });
+
+  it('generates deterministic copy rewrites for empty and verbose CTAs', () => {
+    const empty = buildCopyRewrites('');
+    expect(empty.map((c) => c.tone)).toEqual(['Crisp', 'Action', 'Calm']);
+    expect(empty[0].text).toBe('Get started');
+
+    const verbose = buildCopyRewrites('Please note that you can simply click here to learn more!!', 'shorter');
+    expect(verbose).toHaveLength(3);
+    expect(verbose[0].text.toLowerCase()).not.toContain('simply');
+    expect(verbose[0].text).not.toContain('!!');
+    expect(new Set(verbose.map((v) => v.text.toLowerCase())).size).toBe(3);
   });
 });

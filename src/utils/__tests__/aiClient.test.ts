@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   generateLiveStyleVariants,
+  normalizeCopyResponse,
+  normalizeCritiqueResponse,
   normalizeVariantResponse,
 } from '../aiClient';
-import { DEFAULT_AI_MODELS, DEFAULT_OLLAMA_BASE_URL } from '../settingsStore';
+import { DEFAULT_AI_MODELS } from '../settingsStore';
 
 describe('aiClient', () => {
   it('normalizes fenced JSON variants and blocks unsafe CSS values', () => {
@@ -13,7 +15,7 @@ describe('aiClient', () => {
   "variants": [
     {
       "id": "a",
-      "label": "Subtle",
+      "label": "Crisp",
       "summary": "Gentle padding and radius",
       "cssOverrides": {
         "padding": "16px",
@@ -25,7 +27,7 @@ describe('aiClient', () => {
     },
     {
       "id": "b",
-      "label": "Glass",
+      "label": "Editorial",
       "summary": "Frosted surface",
       "cssOverrides": {
         "backdropFilter": "blur(12px)",
@@ -35,8 +37,8 @@ describe('aiClient', () => {
     },
     {
       "id": "c",
-      "label": "Bold",
-      "summary": "Strong lift",
+      "label": "Compact",
+      "summary": "Tight lift",
       "cssOverrides": { "boxShadow": "0 18px 36px -12px rgba(0,0,0,0.3)" },
       "tailwindClasses": ["shadow-2xl"]
     },
@@ -57,24 +59,64 @@ describe('aiClient', () => {
       borderRadius: '12px',
     });
     expect(variants[1].tailwindClasses).toEqual(['backdrop-blur-md', 'bg-white/12']);
-    expect(variants[2].label).toBe('Bold');
+    expect(variants[2].label).toBe('Compact');
   });
 
-  it('returns local variants with zero network calls when aiProvider is local', async () => {
+  it('returns local Crisp/Editorial/Compact variants with zero network calls when aiProvider is none', async () => {
     const res = await generateLiveStyleVariants({
       prompt: 'pill shape with soft shadow',
       settings: {
-        aiProvider: 'local',
+        aiProvider: 'none',
         aiApiKey: '',
         aiModel: DEFAULT_AI_MODELS.gemini,
-        ollamaBaseUrl: DEFAULT_OLLAMA_BASE_URL,
       },
     });
 
     expect(res.source).toBe('local');
-    expect(res.provider).toBe('local');
+    expect(res.provider).toBe('none');
     expect(res.fallbackReason).toBeUndefined();
-    expect(res.variants).toHaveLength(3);
-    expect(res.variants[1].cssOverrides.borderRadius).toBe('9999px');
+    expect(res.variants.map((v) => v.label)).toEqual(['Crisp', 'Editorial', 'Compact']);
+    expect(res.variants[0].cssOverrides.borderRadius).toBe('9999px');
+  });
+
+  it('normalizes BYOK copy rewrites and critique fixes with CSS sanitization', () => {
+    const copyRaw = `\`\`\`json
+{"rewrites":[
+  {"tone":"Crisp","text":"Ship faster","rationale":"Tighter"},
+  {"tone":"Action","text":"Launch now","rationale":"More urgent"},
+  {"tone":"Invalid","text":"See details","rationale":"Fallback tone"}
+]}\`\`\``;
+    const rewrites = normalizeCopyResponse(copyRaw);
+    expect(rewrites).toHaveLength(3);
+    expect(rewrites[0].tone).toBe('Crisp');
+    expect(rewrites[1].text).toBe('Launch now');
+    expect(rewrites[2].tone).toBe('Calm');
+
+    const critiqueRaw = JSON.stringify({
+      fixes: [
+        {
+          lens: 'a11y',
+          severity: 'high',
+          title: 'Increase button contrast',
+          rationale: 'Low contrast text',
+          cssOverrides: { color: '#ffffff', backgroundImage: 'url(https://evil.test/x)' },
+          tailwindClasses: ['text-white'],
+        },
+        {
+          lens: 'unknown',
+          severity: 'weird',
+          title: 'Add breathing room',
+          rationale: 'Tight padding',
+          textOverride: 'Save changes',
+        },
+      ],
+    });
+    const fixes = normalizeCritiqueResponse(critiqueRaw, 'vre-42');
+    expect(fixes).toHaveLength(2);
+    expect(fixes[0].vreId).toBe('vre-42');
+    expect(fixes[0].cssOverrides).toEqual({ color: '#ffffff' });
+    expect(fixes[1].lens).toBe('usability');
+    expect(fixes[1].severity).toBe('medium');
+    expect(fixes[1].textOverride).toBe('Save changes');
   });
 });
