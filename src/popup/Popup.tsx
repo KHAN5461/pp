@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, RefreshCw, Settings } from 'lucide-react';
+import { ArrowLeft, Settings } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
 import type { ExtensionMessage } from '../types/editor';
 import {
@@ -466,7 +466,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
   const isDark = effectiveTheme === 'dark';
   const borderCol = isDark ? 'border-[#252833]' : 'border-[#E0DED6]';
-  const mutedText = isDark ? 'text-[#969EAE]' : 'text-[#5C6270]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
     (isDark ? 'focus-visible:ring-offset-[#0D0E12]' : 'focus-visible:ring-offset-[#F5F4F0]');
@@ -483,7 +482,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       aria-label="Morph Extension Popup"
       data-popup-status={status}
       data-popup-view={view}
-      className={`flex w-[340px] max-w-full flex-col gap-3 p-3.5 font-sans select-none tabular-nums transition-colors ${
+      className={`flex w-[320px] max-w-full flex-col gap-3 p-4 font-sans select-none tabular-nums transition-colors ${
         isDark ? 'bg-[#0D0E12] text-[#F4F3EF]' : 'bg-[#F5F4F0] text-[#14161B]'
       }`}
     >
@@ -491,8 +490,8 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       <header className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <div
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${borderCol} ${
-              isDark ? 'bg-[#14161B]' : 'bg-white'
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]'
             }`}
           >
             <MorphLogo size={16} variant={logoVariant} title="Morph" />
@@ -503,12 +502,14 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
             </h1>
             {view === 'home' && (
               <span
-                className={`max-w-[116px] truncate rounded-md border px-1.5 py-0.5 font-mono text-[9.5px] font-medium leading-none ${borderCol} ${
-                  isDark ? 'bg-[#14161B] text-[#B7BDC9]' : 'bg-white text-[#4A505E]'
+                aria-live="polite"
+                className={`inline-flex max-w-[144px] items-center gap-1.5 rounded-full px-2.5 py-1 font-mono text-[11px] font-medium leading-none ${
+                  isDark ? 'bg-[#17181E] text-[#B7BDC9]' : 'bg-[#FFFFFF] text-[#4A505E]'
                 }`}
-                title={pageMeta.hostLabel}
+                title={`${statusUi.label} · ${pageMeta.hostLabel}`}
               >
-                {pageMeta.hostLabel}
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusUi.dotClass}`} />
+                <span className="truncate">{pageMeta.hostLabel}</span>
               </span>
             )}
           </div>
@@ -521,7 +522,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
               onClick={() => void checkMcpHealth(settings.mcpPort)}
               title={`MCP status on port ${settings.mcpPort} — click to refresh`}
               aria-label={`MCP status: ${mcpHealth}`}
-              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-[9.5px] font-medium leading-none transition ${focusRing} ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-[11px] font-medium leading-none transition ${focusRing} ${
                 mcpHealth === 'online'
                   ? isDark
                     ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
@@ -551,20 +552,20 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
             onClick={() => setView((v) => (v === 'home' ? 'settings' : 'home'))}
             aria-label={view === 'home' ? 'Open settings' : 'Back to home'}
             title={view === 'home' ? 'Settings' : 'Back'}
-            className={`flex h-7 w-7 items-center justify-center rounded-lg border transition ${focusRing} ${borderCol} ${
+            className={`flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.97] ${focusRing} ${
               view === 'settings'
                 ? isDark
-                  ? 'bg-[#222631] text-white'
-                  : 'bg-[#18181B] text-white'
+                  ? 'bg-[#1E3A8A] text-[#DBEAFE]'
+                  : 'bg-[#DBEAFE] text-[#1E3A8A]'
                 : isDark
-                  ? 'bg-[#14161B] text-[#A2AAB9] hover:text-white'
-                  : 'bg-white text-[#525866] hover:text-[#14161B]'
+                  ? 'bg-[#17181E] text-[#A2AAB9] hover:bg-[#22252F] hover:text-white'
+                  : 'bg-[#E9EAEF] text-[#525866] hover:bg-[#DEE0E7] hover:text-[#14161B]'
             }`}
           >
             {view === 'settings' ? (
-              <ArrowLeft className="h-3.5 w-3.5" />
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
             ) : (
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-4 w-4" strokeWidth={1.75} />
             )}
           </button>
         </div>
@@ -612,32 +613,6 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           onTestMcpConnection={() => void checkMcpHealth(settings.mcpPort)}
           onClearSiteOverrides={handleClearSiteOverrides}
         />
-      )}
-
-      {/* Quiet Footer */}
-      {view === 'home' && (
-        <footer className={`flex items-center justify-between gap-2 border-t pt-2 text-[10.5px] ${borderCol} ${mutedText}`}>
-          <span className="inline-flex items-center gap-1.5" aria-live="polite">
-            <span className={`h-1.5 w-1.5 rounded-full ${statusUi.dotClass}`} />
-            <span>{statusUi.label}</span>
-            {settings.autoAttach && !isSitePaused && !isBlocked && (
-              <span className="opacity-65">· Auto</span>
-            )}
-          </span>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={pendingAction !== null}
-              onClick={() => void inspectActiveTab(true)}
-              aria-label="Refresh connection state"
-              title="Re-check tab and MCP status"
-              className={`inline-flex h-5 w-5 items-center justify-center rounded transition hover:text-current disabled:opacity-40 ${focusRing}`}
-            >
-              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-        </footer>
       )}
     </section>
   );

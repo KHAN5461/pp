@@ -348,9 +348,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Export Visual Intent</h2>
-            <p className="mt-0.5 text-[10.5px] text-ink-muted">
+            <p className="mt-0.5 text-[11px] text-ink-muted">
               {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'} compiled to{' '}
-              <span className="inline-block whitespace-nowrap rounded-full bg-primary-container/50 px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-on-primary-container">
+              <span className="inline-block whitespace-nowrap rounded-full bg-primary-container/60 px-2 py-0.5 font-mono text-[11px] font-medium text-on-primary-container">
                 react-visual-intent/v1
               </span>
             </p>
@@ -365,8 +365,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-col gap-2 border-b border-outline-variant/60 bg-surface-sc-low/80 px-5 py-2.5">
-          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-sc-high/85 p-0.5">
+        <div className="flex flex-col gap-2.5 border-b border-outline-variant/60 bg-surface-sc-low px-5 py-3">
+          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-input p-0.5">
             {(
               [
                 ['prompt', `Prompt (${frameworkLabel(detectedFw)})`],
@@ -382,7 +382,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 key={id}
                 type="button"
                 onClick={() => setViewMode(id)}
-                className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+                className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   viewMode === id
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-ink-muted hover:text-ink'
@@ -398,8 +398,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
 
           {viewMode === 'prompt' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-ink-muted">
-              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high/85 p-0.5 ring-1 ring-outline-variant/60">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
                 {(
                   [
                     ['compact', 'Compact'],
@@ -411,7 +411,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     type="button"
                     aria-pressed={promptMode === mode}
                     onClick={() => setPromptMode(mode)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
                       promptMode === mode
                         ? 'bg-primary text-white shadow-sm'
                         : 'text-ink-muted hover:text-ink'
@@ -421,7 +421,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   </button>
                 ))}
               </div>
-              <span className="font-mono text-[10px] tabular-nums text-ink-muted">
+              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                 {`~${promptTokens} tok`}
                 {promptMode === 'compact' && fullJsonPromptTokens > promptTokens
                   ? ` · ${Math.round((1 - promptTokens / fullJsonPromptTokens) * 100)}% smaller`
@@ -431,12 +431,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
 
           {viewMode === 'json' && (
-            <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-ink-muted">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
               <select
                 value={stack}
                 onChange={(e) => setStack(e.target.value as TargetStack)}
                 title="Target Stack Instruction"
-                className="rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] text-ink outline-none ring-1 ring-outline-variant/60"
+                className="rounded-full bg-surface-input px-2.5 py-1 text-[11px] text-ink outline-none ring-1 ring-outline-variant/60"
               >
                 <option value="react-tailwind">React + Tailwind</option>
                 <option value="nextjs-framer">Next.js + Framer</option>
@@ -470,12 +470,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 }}
                 placeholder="MCP Token"
                 title="Bearer token printed by morph-mcp (X-Morph-Token)"
-                className="ml-auto w-28 rounded-full bg-surface-sc-high px-2.5 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-muted/80"
+                className="ml-auto w-28 rounded-full bg-surface-input px-2.5 py-1 font-mono text-[11px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
               />
             </div>
           )}
           {viewMode === 'setup' && (
-            <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-ink-muted">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
               <label className="text-ink-subtle">Local Repo Path</label>
               <input
                 type="text"
@@ -486,13 +486,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   void saveMorphSettings({ repoPath: val });
                 }}
                 placeholder="c:/Users/you/Documents/morph"
-                className="min-w-[220px] flex-1 rounded-full bg-surface-sc-high px-3 py-1 font-mono text-[10px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-muted/80"
+                className="min-w-[220px] flex-1 rounded-full bg-surface-input px-3 py-1 font-mono text-[11px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
               />
             </div>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-sc-low/45 px-5 py-2 font-mono text-[10px] text-ink-muted tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-sc-low px-5 py-2 font-mono text-[11px] text-ink-muted tabular-nums">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-ink">
               {manifest.page_context.breakpoint} · {manifest.page_context.viewport.width}×{manifest.page_context.viewport.height}
@@ -569,12 +569,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           &lt;{ed.target.component_name} /&gt;
                         </span>
                       </label>
-                      <span className="truncate font-mono text-[9px] text-ink-subtle">
+                      <span className="truncate font-mono text-[11px] text-ink-subtle">
                         {ed.applyScope === 'all_instances' ? 'all .map() instances' : ed.target.source_file || ed.target.fallback_selector}
                       </span>
                     </div>
                     {ed.styleDeltas.length > 0 ? (
-                      <div className="space-y-1 font-mono text-[10px]">
+                      <div className="space-y-1 font-mono text-[11px]">
                         {ed.styleDeltas.map((d) => (
                           <div
                             key={`${ed.id}_${d.property}`}
@@ -583,14 +583,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             <span className="text-ink-muted">{d.property}:</span>
                             <span className="text-rose-300">- {d.before || 'auto'}</span>
                             <span className="text-emerald-300">+ {d.after}</span>
-                            <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[9px] text-sky-300">
+                            <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[11px] text-sky-300">
                               {d.tailwindSuggestion}
                             </span>
                           </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="text-[10px] text-ink-muted">
+                      <p className="text-[11px] text-ink-muted">
                         {ed.userIntentNote || `${(ed.comments ?? []).length} comment(s)`}
                       </p>
                     )}
@@ -637,7 +637,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 onRevertAll();
                 onClose();
               }}
-              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[10.5px] font-medium text-figma-red hover:bg-figma-red/20"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Revert
@@ -648,7 +648,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 const html = buildShareableHtmlReport(edits, window.location.href, tasteProfile);
                 downloadFile(`morph-critique-${Date.now()}.html`, html, 'text/html;charset=utf-8');
               }}
-              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
               title="Download self-contained shareable HTML critique report"
             >
               <Download className="h-3.5 w-3.5" />
@@ -660,7 +660,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 const spec = buildPlaywrightSpec(window.location.href, edits);
                 downloadFile('morph.spec.ts', spec, 'text/typescript;charset=utf-8');
               }}
-              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
+              className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
               title="Download runnable Playwright regression spec (morph.spec.ts)"
             >
               <FileCode2 className="h-3.5 w-3.5" />

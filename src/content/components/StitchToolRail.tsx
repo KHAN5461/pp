@@ -56,13 +56,10 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   onOpenExport,
 }) => {
   const isDark = theme === 'dark';
-  const capsuleClass = isDark
-    ? 'border-white/[0.12] text-zinc-200 shadow-[0_14px_40px_rgba(0,0,0,0.52)]'
-    : 'border-black/[0.1] text-[#18181b] shadow-[0_14px_34px_rgba(15,23,42,0.14)]';
-  const activeCircle = isDark ? 'bg-zinc-100 text-zinc-900' : 'bg-[#18181b] text-white';
+  const activeCircle = 'morph-pill-active';
   const idleBtn = isDark
-    ? 'text-zinc-400 hover:bg-white/10 hover:text-zinc-100'
-    : 'text-zinc-600 hover:bg-black/[0.07] hover:text-zinc-900';
+    ? 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+    : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
   const selectActive = activeTool === 'select' && !commentPinMode && !systemActive;
@@ -88,7 +85,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       <div
         role="toolbar"
         aria-label="Morph Canvas Controls"
-        className={`pointer-events-auto morph-enter morph-glass flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full border p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${capsuleClass}`}
+        className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {/* 1. Select (V) */}
         <button
@@ -101,11 +98,11 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           aria-label="Select tool"
           aria-pressed={selectActive}
           title="Canvas — Select & Move (V)"
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
             selectActive ? activeCircle : idleBtn
           }`}
         >
-          <MousePointer2 className="h-3.5 w-3.5" />
+          <MousePointer2 className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
         {/* 2. Text (T) */}
@@ -119,11 +116,11 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           aria-label="Text edit tool"
           aria-pressed={textActive}
           title="Text Edit Tool (T)"
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
             textActive ? activeCircle : idleBtn
           }`}
         >
-          <Type className="h-3.5 w-3.5" />
+          <Type className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
         {/* 3. Comment (C) */}
@@ -133,28 +130,28 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           aria-label="Comment pin tool"
           aria-pressed={commentPinMode}
           title="Comment Pin Tool (C)"
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
             commentPinMode ? activeCircle : idleBtn
           }`}
         >
-          <MessageSquare className="h-3.5 w-3.5" />
+          <MessageSquare className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
         {onToggleSystem && (
           <>
             <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
-            {/* 4. System Drawer toggle (moved cleanly from floating top pill) */}
+            {/* 4. System Drawer toggle */}
             <button
               type="button"
               onClick={onToggleSystem}
               aria-label="Toggle Design System"
               aria-pressed={systemActive}
               title={systemActive ? 'Back to Canvas' : 'Open Design System, Audit & Remix'}
-              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors ${
+              className={`morph-press flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ${
                 systemActive ? activeCircle : idleBtn
               }`}
             >
-              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <Layers className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span className="hidden sm:inline">System</span>
             </button>
           </>
@@ -168,12 +165,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           onClick={() => onSetViewportMode(nextViewport)}
           aria-label={`Viewport: ${vpLabel}`}
           title={vpTitle}
-          className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors sm:px-2.5 ${
+          className={`morph-press flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium sm:px-2.5 ${
             viewportMode !== 'full' ? activeCircle : idleBtn
           }`}
         >
-          <ActiveVpIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden font-mono text-[10px] sm:inline">{vpLabel}</span>
+          <ActiveVpIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          <span className="hidden font-mono text-[11px] sm:inline">{vpLabel}</span>
         </button>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
@@ -186,9 +183,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
             disabled={!canUndo}
             aria-label="Undo"
             title="Undo (⌘Z)"
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-30 ${idleBtn}`}
+            className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
           >
-            <Undo2 className="h-3.5 w-3.5" />
+            <Undo2 className="h-4 w-4" strokeWidth={1.75} />
           </button>
           <button
             type="button"
@@ -196,29 +193,29 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
             disabled={!canRedo}
             aria-label="Redo"
             title="Redo (⌘⇧Z)"
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors disabled:opacity-30 ${idleBtn}`}
+            className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
           >
-            <Redo2 className="h-3.5 w-3.5" />
+            <Redo2 className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-        {/* 7. Export (replaces Cmd+K button on dock; Cmd+K remains keyboard shortcut) */}
+        {/* 7. Export — single solid primary CTA on Tool Rail */}
         <button
           type="button"
           onClick={onOpenExport}
           aria-label="Export edits"
           title="Export edits to Agent JSON, Prompt, Patch, or MCP (⌘K for Commands)"
-          className="relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white transition-colors hover:bg-primary-hover"
+          className="morph-press relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover"
         >
           {mcpConnected && (
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
           )}
-          <Download className="h-3.5 w-3.5 shrink-0" />
+          <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
           <span>Export</span>
           {activeCount > 0 && (
-            <span className="rounded-full bg-white/20 px-1.5 py-0.5 font-mono text-[9.5px] leading-none font-bold">
+            <span className="rounded-full bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold">
               {activeCount}
             </span>
           )}

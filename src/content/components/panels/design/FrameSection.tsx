@@ -1,5 +1,5 @@
 import React from 'react';
-import { Droplet, Maximize2, Scan } from 'lucide-react';
+import { Droplet, Maximize2, Radius } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../../types/editor';
 import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 
@@ -16,13 +16,13 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
   onStyleChange,
   onNumericKeyDown,
 }) => (
-  <div className="space-y-2 p-3">
-    <div className="flex items-center justify-between">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-ink-muted">
-        <Maximize2 className="h-3 w-3 text-ink-subtle" />
+  <section className="morph-card-tonal space-y-2.5 p-3">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+        <Maximize2 className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.75} />
         <span>Frame</span>
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-0.5 rounded-full bg-surface-sc-high p-0.5">
         {[
           { label: 'Auto', val: 'auto' },
           { label: '100%', val: '100%' },
@@ -33,10 +33,10 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
             type="button"
             onClick={() => onStyleChange('width', p.val)}
             title={`Set width: ${p.val}`}
-            className={`rounded px-1.5 py-0.5 text-[9px] font-medium transition ${
+            className={`morph-press rounded-full px-2 py-0.5 text-[11px] font-medium ${
               getVal('width') === p.val
-                ? 'bg-figma-blue text-white'
-                : 'bg-surface-input text-ink-subtle hover:text-ink'
+                ? 'morph-pill-active'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             {p.label}
@@ -44,75 +44,89 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
         ))}
       </div>
     </div>
+
     <div className="grid grid-cols-2 gap-1.5">
-      <div className="flex items-center rounded-md bg-surface-input px-2 py-1">
-        <span className="w-4 text-[10px] text-ink-subtle">X</span>
+      <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high/60 px-2.5">
+        <span className="w-3.5 text-[11px] font-medium text-ink-subtle">X</span>
         <span className="font-mono text-[11px] text-ink-muted tabular-nums">
           {Math.round(selectedNode.computedBox.rect.left)}
         </span>
       </div>
-      <div className="flex items-center rounded-md bg-surface-input px-2 py-1">
-        <span className="w-4 text-[10px] text-ink-subtle">Y</span>
+      <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high/60 px-2.5">
+        <span className="w-3.5 text-[11px] font-medium text-ink-subtle">Y</span>
         <span className="font-mono text-[11px] text-ink-muted tabular-nums">
           {Math.round(selectedNode.computedBox.rect.top)}
         </span>
       </div>
-      <label className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+      <label className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5">
         <ScrubLabel
           label="W"
           value={getVal('width')}
           onChange={(v) => onStyleChange('width', v)}
-          title="Drag horizontally to scrub width"
+          title="Drag horizontally to scrub width (Shift for 10px)"
+          className="w-3.5"
         />
         <input
           type="text"
           value={getVal('width')}
           onChange={(e) => onStyleChange('width', e.target.value)}
           onKeyDown={(e) => onNumericKeyDown('width', getVal('width'), e)}
-          className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+          className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
         />
       </label>
-      <label className="flex items-center gap-1 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue">
+      <label className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5">
         <ScrubLabel
           label="H"
           value={getVal('height')}
           onChange={(v) => onStyleChange('height', v)}
-          title="Drag horizontally to scrub height"
+          title="Drag horizontally to scrub height (Shift for 10px)"
+          className="w-3.5"
         />
         <input
           type="text"
           value={getVal('height')}
           onChange={(e) => onStyleChange('height', e.target.value)}
           onKeyDown={(e) => onNumericKeyDown('height', getVal('height'), e)}
-          className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+          className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
         />
       </label>
     </div>
 
     <div className="grid grid-cols-2 gap-1.5">
       <label
-        title="Corner Radius (Drag icon or ↑/↓ to adjust)"
-        className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+        title="Corner Radius (drag icon or ↑/↓)"
+        className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
       >
         <ScrubLabel
-          label={<Scan className="h-3 w-3 shrink-0" />}
+          label={<Radius className="h-3.5 w-3.5" strokeWidth={1.75} />}
           value={getVal('borderRadius', '0px')}
           onChange={(v) => onStyleChange('borderRadius', v)}
-          title="Drag horizontally to scrub border radius"
+          title="Drag horizontally to scrub border radius (Shift for 10px)"
         />
         <input
           type="text"
           value={getVal('borderRadius', '0px')}
           onChange={(e) => onStyleChange('borderRadius', e.target.value)}
           onKeyDown={(e) => onNumericKeyDown('borderRadius', getVal('borderRadius', '0px'), e)}
-          className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+          className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
         />
       </label>
       <label
-        title="Opacity (0 - 1)"
-        className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+        title="Opacity (drag icon or 0 – 1)"
+        className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
       >
-        <Droplet className="h-3 w-3 shrink-0 text-ink-subtle" />
+        <ScrubLabel
+          label={<Droplet className="h-3.5 w-3.5" strokeWidth={1.75} />}
+          value={getVal('opacity', '1')}
+          min={0}
+          max={1}
+          step={0.05}
+          shiftStep={0.1}
+          decimals={2}
+          unit=""
+          onChange={(v) => onStyleChange('opacity', v)}
+          title="Drag horizontally to scrub opacity (Shift for 0.1)"
+        />
         <input
           type="number"
           min={0}
@@ -120,9 +134,9 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
           step={0.05}
           value={getVal('opacity', '1')}
           onChange={(e) => onStyleChange('opacity', e.target.value)}
-          className="w-full bg-transparent font-mono text-[11px] text-ink outline-none"
+          className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
         />
       </label>
     </div>
-  </div>
+  </section>
 );

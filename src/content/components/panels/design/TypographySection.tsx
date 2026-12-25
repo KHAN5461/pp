@@ -1,15 +1,17 @@
 import React from 'react';
 import {
+  ALargeSmall,
   AlignCenter,
   AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
   ChevronDown,
-  ChevronUp,
+  MoveHorizontal,
+  MoveVertical,
   Type,
 } from 'lucide-react';
-import type { NumericKeyDownHandler } from './shared';
+import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 
 interface TypographySectionProps {
   open: boolean;
@@ -30,20 +32,27 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
   onLoadFont,
   onNumericKeyDown,
 }) => (
-  <div className="space-y-1.5 p-3">
+  <section className="morph-card-tonal space-y-2.5 p-3">
     <button
       type="button"
       onClick={onToggle}
-      className="flex w-full items-center justify-between text-[10px] font-semibold text-ink-muted hover:text-ink"
+      aria-expanded={open}
+      className="flex w-full items-center justify-between text-[11px] font-semibold text-ink-muted transition-colors hover:text-ink"
     >
       <span className="flex items-center gap-1.5">
-        <Type className="h-3 w-3 text-ink-subtle" />
+        <Type className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.75} />
         <span>Typography</span>
       </span>
-      {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+      <ChevronDown
+        className={`h-3.5 w-3.5 text-ink-subtle transition-transform duration-200 morph-ease ${
+          open ? 'rotate-180' : ''
+        }`}
+        strokeWidth={1.75}
+      />
     </button>
+
     {open && (
-      <>
+      <div className="space-y-2">
         <select
           value={getVal('fontFamily', '')}
           onChange={(e) => {
@@ -53,7 +62,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
               onStyleChange('fontFamily', `'${font}', sans-serif`);
             }
           }}
-          className="w-full rounded-md bg-surface-input px-2 py-1 text-[10px] text-ink outline-none focus:ring-1 focus:ring-figma-blue"
+          className="morph-field-tonal h-8 w-full px-2.5 text-[11px] text-ink outline-none"
         >
           <option value="">Font Family (Current)</option>
           {['Plus Jakarta Sans', 'Manrope', 'DM Sans', 'JetBrains Mono', 'Inter'].map((f) => (
@@ -62,29 +71,36 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
             </option>
           ))}
         </select>
+
         <div className="grid grid-cols-2 gap-1.5">
           <label
-            title="Font Size (↑/↓ to adjust)"
-            className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+            title="Font Size (drag icon or ↑/↓)"
+            className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
           >
-            <span className="text-[9px] font-semibold text-ink-subtle">Sz</span>
+            <ScrubLabel
+              label={<ALargeSmall className="h-3.5 w-3.5" strokeWidth={1.75} />}
+              value={getVal('fontSize')}
+              min={6}
+              onChange={(v) => onStyleChange('fontSize', v)}
+              title="Drag horizontally to scrub font size (Shift for 10px)"
+            />
             <input
               type="text"
               value={getVal('fontSize')}
               onChange={(e) => onStyleChange('fontSize', e.target.value)}
               onKeyDown={(e) => onNumericKeyDown('fontSize', getVal('fontSize'), e, { min: 6 })}
-              className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+              className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
             />
           </label>
           <label
             title="Font Weight"
-            className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+            className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
           >
-            <Bold className="h-3 w-3 shrink-0 text-ink-subtle" />
+            <Bold className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
             <select
               value={getVal('fontWeight', '400')}
               onChange={(e) => onStyleChange('fontWeight', e.target.value)}
-              className="w-full bg-transparent py-0.5 font-mono text-[10px] leading-none text-ink outline-none"
+              className="min-w-0 flex-1 bg-transparent py-0.5 font-mono text-[11px] leading-none text-ink outline-none"
             >
               {['300', '400', '500', '600', '700', '800'].map((w) => (
                 <option key={w} value={w} className="bg-surface text-ink">
@@ -93,7 +109,8 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
               ))}
             </select>
           </label>
-          <div className="col-span-2 grid grid-cols-4 gap-1">
+
+          <div className="col-span-2 grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-high p-0.5">
             {[
               { val: 'left', Icon: AlignLeft, label: 'Align Left' },
               { val: 'center', Icon: AlignCenter, label: 'Align Center' },
@@ -105,46 +122,64 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
                 type="button"
                 onClick={() => onStyleChange('textAlign', val)}
                 title={label}
-                className={`flex items-center justify-center rounded py-1 transition ${
+                aria-label={label}
+                aria-pressed={getVal('textAlign') === val}
+                className={`morph-press flex h-7 items-center justify-center rounded-full ${
                   getVal('textAlign') === val
-                    ? 'bg-figma-blue text-white'
-                    : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
+                    ? 'morph-pill-active'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Icon className="h-3 w-3" />
+                <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             ))}
           </div>
+
           {!compactMode && (
             <>
               <label
-                title="Line Height"
-                className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                title="Line Height (drag icon or type value)"
+                className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
               >
-                <span className="text-[9px] font-semibold text-ink-subtle">LH</span>
+                <ScrubLabel
+                  label={<MoveVertical className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                  value={getVal('lineHeight')}
+                  min={0}
+                  onChange={(v) => onStyleChange('lineHeight', v)}
+                  title="Drag horizontally to scrub line height"
+                />
                 <input
                   type="text"
                   value={getVal('lineHeight')}
                   onChange={(e) => onStyleChange('lineHeight', e.target.value)}
-                  className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
                 />
               </label>
               <label
-                title="Letter Spacing"
-                className="flex items-center gap-1.5 rounded-md bg-surface-input px-2 py-1 focus-within:ring-1 focus-within:ring-figma-blue"
+                title="Letter Spacing (drag icon or type value)"
+                className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
               >
-                <span className="text-[9px] font-semibold text-ink-subtle">LS</span>
+                <ScrubLabel
+                  label={<MoveHorizontal className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                  value={getVal('letterSpacing')}
+                  min={-10}
+                  step={0.5}
+                  shiftStep={2}
+                  decimals={1}
+                  onChange={(v) => onStyleChange('letterSpacing', v)}
+                  title="Drag horizontally to scrub letter spacing"
+                />
                 <input
                   type="text"
                   value={getVal('letterSpacing')}
                   onChange={(e) => onStyleChange('letterSpacing', e.target.value)}
-                  className="w-full bg-transparent font-mono text-[10px] text-ink outline-none"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
                 />
               </label>
             </>
           )}
         </div>
-      </>
+      </div>
     )}
-  </div>
+  </section>
 );

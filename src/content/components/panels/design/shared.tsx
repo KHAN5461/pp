@@ -111,21 +111,50 @@ export const ScrubLabel: React.FC<{
   label: React.ReactNode;
   value: string;
   min?: number;
+  max?: number;
+  step?: number;
+  shiftStep?: number;
   unit?: string;
+  decimals?: number;
   onChange: (next: string) => void;
   title?: string;
-}> = ({ label, value, min = 0, unit = 'px', onChange, title }) => {
-  const startScrub = (e: React.PointerEvent) => {
+  className?: string;
+}> = ({
+  label,
+  value,
+  min = 0,
+  max,
+  step = 1,
+  shiftStep = 10,
+  unit = 'px',
+  decimals = 0,
+  onChange,
+  title,
+  className = '',
+}) => {
+  const startScrub = (e: React.PointerEvent<HTMLSpanElement>) => {
     e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture?.(e.pointerId);
     const startX = e.clientX;
     const baseVal = value;
+    const match = baseVal.trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
+    const baseNum = match ? parseFloat(match[1]) : min;
+    const baseUnit = match ? match[2] : unit;
+    const factor = Math.pow(10, decimals);
+
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
-      const step = ev.shiftKey ? 5 : 1;
-      const delta = Math.round(dx / 3) * step;
-      onChange(stepCssValue(baseVal, delta, min, unit));
+      const activeStep = ev.shiftKey ? shiftStep : step;
+      const delta = Math.round(dx / 4) * activeStep;
+      let next = Math.round((baseNum + delta) * factor) / factor;
+      next = Math.max(min, next);
+      if (max !== undefined) next = Math.min(max, next);
+      const formatted = decimals > 0 ? next.toFixed(decimals).replace(/\.?0+$/, '') : String(next);
+      onChange(`${formatted}${baseUnit}`);
     };
     const onUp = () => {
+      target.releasePointerCapture?.(e.pointerId);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -136,8 +165,8 @@ export const ScrubLabel: React.FC<{
   return (
     <span
       onPointerDown={startScrub}
-      title={title || 'Drag horizontally to scrub value'}
-      className="cursor-ew-resize select-none text-[10px] text-ink-subtle hover:text-figma-blue"
+      title={title || 'Drag horizontally to scrub (Shift for larger steps)'}
+      className={`inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center text-[11px] font-medium text-ink-subtle transition-colors hover:text-primary active:text-primary ${className}`}
     >
       {label}
     </span>

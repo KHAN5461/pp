@@ -44,7 +44,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
             Annotate &amp; Pins
           </span>
           {runtimeErrors.length > 0 && (
-            <span className="flex items-center gap-1 rounded bg-figma-red/15 px-1.5 py-0.5 text-[9px] font-semibold text-figma-red tabular-nums">
+            <span className="flex items-center gap-1 rounded bg-figma-red/15 px-1.5 py-0.5 text-[11px] font-semibold text-figma-red tabular-nums">
               <AlertCircle className="h-2.5 w-2.5" />
               {runtimeErrors.length} error(s)
             </span>
@@ -58,7 +58,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
             window.setTimeout(() => setCopiedMd(false), 1500);
           }}
           title="Copy Markdown PR / Linear Issue Bundle"
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-surface-input px-2 py-1.5 text-[10px] font-medium text-ink-muted hover:text-ink"
+          className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-surface-input px-2 text-[11px] font-medium text-ink-muted hover:text-ink"
         >
           {copiedMd ? <Check className="h-3 w-3 text-figma-green" /> : <Copy className="h-3 w-3" />}
           <span>{copiedMd ? 'Copied PR Bundle' : 'Copy PR Bundle'}</span>
@@ -67,7 +67,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
 
       {/* Add Comment to Selected Element */}
       <div className="space-y-2 p-3">
-        <div className="flex items-center justify-between text-[10px] font-semibold text-ink-muted">
+        <div className="flex items-center justify-between text-[11px] font-semibold text-ink-muted">
           <span className="flex items-center gap-1">
             <MessageSquarePlus className="h-3 w-3" />
             {selectedNode ? `Pin on <${selectedNode.componentName} />` : 'Select an element to pin'}
@@ -79,7 +79,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`whitespace-nowrap rounded-md py-1 text-[10px] font-medium transition ${
+              className={`whitespace-nowrap rounded-md py-1 text-[11px] font-medium transition ${
                 category === cat
                   ? 'bg-surface-hover text-ink ring-1 ring-surface-border'
                   : 'text-ink-muted hover:text-ink'
@@ -102,7 +102,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
               }
             }}
             placeholder={selectedNode ? `Add ${category} note...` : 'Click element on canvas first...'}
-            className="min-w-0 flex-1 rounded-md bg-surface-input px-2 py-1 text-[11px] text-ink outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50"
+            className="h-8 min-w-0 flex-1 rounded-md bg-surface-input px-2.5 text-[11px] text-ink outline-none focus:ring-1 focus:ring-amber-500 disabled:opacity-50"
           />
           <button
             type="button"
@@ -113,7 +113,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
               setDraft('');
             }}
             aria-label="Add pin comment"
-            className="rounded-md bg-figma-blue p-1.5 text-white hover:bg-figma-blueHover disabled:opacity-40"
+            className="flex h-8 w-8 items-center justify-center rounded-md bg-figma-blue text-white hover:bg-figma-blueHover disabled:opacity-40"
           >
             <Send className="h-3 w-3" />
           </button>
@@ -144,20 +144,20 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
                   onClick={() => onSelectEdit(edit.vreId)}
                   className="min-w-0 flex-1 text-left"
                 >
-                  <div className="flex items-center gap-1.5 text-[10px]">
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white">
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold text-white">
                       {comment.pinNumber ?? idx + 1}
                     </span>
                     <span className="truncate font-mono font-semibold text-figma-violet">
                       {edit.target.component_name}
                     </span>
                     {comment.category && (
-                      <span className="rounded bg-surface-input px-1 py-0.2 text-[8px] text-ink-muted">
+                      <span className="rounded bg-surface-input px-1.5 py-0.5 text-[11px] text-ink-muted">
                         {comment.category}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-[10px] text-ink">{comment.text}</p>
+                  <p className="mt-1 text-[11px] text-ink">{comment.text}</p>
                 </button>
                 <button
                   type="button"

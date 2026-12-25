@@ -115,4 +115,27 @@ describe('companionCritique', () => {
     expect(fixes.some((f) => f.id.startsWith('brand_bg') && f.tokenName === '--brand-surface')).toBe(true);
     expect(fixes.some((f) => f.id.startsWith('brand_radius') && f.tokenName === '--radius-card')).toBe(true);
   });
+
+  it('combines a11y, usability, copy, and brand checks sorted by severity in unified @review mode', () => {
+    const tokens: DesignToken[] = [
+      { name: '--brand-surface', value: '#18181b', category: 'color' },
+      { name: '--radius-card', value: '12px', category: 'radius' },
+    ];
+    const sample = makeSample({
+      backgroundColor: '#2a2a36',
+      borderRadiusPx: 9,
+      color: '#64748b',
+    });
+    const fixes = evaluateElementCritique([sample], { mode: 'review', tokens });
+    const lenses = new Set(fixes.map((f) => f.lens));
+    expect(lenses.has('a11y')).toBe(true);
+    expect(lenses.has('usability')).toBe(true);
+    expect(lenses.has('copy')).toBe(true);
+    expect(lenses.has('brand')).toBe(true);
+
+    const rank = { high: 0, medium: 1, low: 2 };
+    for (let i = 1; i < fixes.length; i++) {
+      expect(rank[fixes[i].severity]).toBeGreaterThanOrEqual(rank[fixes[i - 1].severity]);
+    }
+  });
 });

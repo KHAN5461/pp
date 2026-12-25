@@ -140,7 +140,7 @@ function buildFixId(prefix: string, idx: number): string {
 export function evaluateElementCritique(
   samples: ElementAuditSample[],
   options: {
-    mode: 'critic' | 'a11y' | 'brand';
+    mode: 'review' | 'critic' | 'a11y' | 'brand';
     tokens?: DesignToken[];
     pushBackNote?: string;
   }
@@ -160,11 +160,11 @@ export function evaluateElementCritique(
     .filter((entry): entry is { token: DesignToken; px: number } => entry.px !== null);
 
   for (const s of samples) {
-    if (items.length >= 8) break;
+    if (items.length >= 10) break;
     const targetName = s.componentName || s.tagName.toLowerCase();
 
-    // --- A11Y CHECKS (@a11y & @critic) ---
-    if (mode === 'a11y' || mode === 'critic') {
+    // --- A11Y CHECKS (@review, @a11y & @critic) ---
+    if (mode === 'review' || mode === 'a11y' || mode === 'critic') {
       // 1. Contrast check
       const ratio = computeContrastRatio(s.color, s.backgroundColor);
       const minRatio = s.fontSizePx >= 18 ? 3.0 : 4.5;
@@ -257,8 +257,8 @@ export function evaluateElementCritique(
       }
     }
 
-    // --- USABILITY & COPY LENSES (@critic) ---
-    if (mode === 'critic') {
+    // --- USABILITY & COPY LENSES (@review & @critic) ---
+    if (mode === 'review' || mode === 'critic') {
       const avgPad = (s.paddingTopPx + s.paddingRightPx + s.paddingBottomPx + s.paddingLeftPx) / 4;
       if (s.isInteractive && avgPad < 8 && s.textContent.trim().length > 0) {
         items.push({
@@ -309,8 +309,8 @@ export function evaluateElementCritique(
       }
     }
 
-    // --- BRAND TOKEN GUARDRAIL (@brand) ---
-    if (mode === 'brand') {
+    // --- BRAND TOKEN GUARDRAIL (@review & @brand) ---
+    if (mode === 'review' || mode === 'brand') {
       const bgRgba = parseCssColor(s.backgroundColor);
       if (bgRgba && bgRgba.a > 0.2 && colorTokens.length > 0) {
         let best = colorTokens[0];
@@ -368,19 +368,25 @@ export function evaluateElementCritique(
     }
   }
 
+  const severityRank: Record<CompanionFixItem['severity'], number> = {
+    high: 0,
+    medium: 1,
+    low: 2,
+  };
+  let ordered = mode === 'review'
+    ? [...items].sort((a, b) => severityRank[a.severity] - severityRank[b.severity])
+    : items;
+
   // Respect inline push-back note ("skip contrast", "focus on copy", etc.)
   if (noteLower) {
     if (/\b(?:skip|ignore|no)\s+contrast\b/.test(noteLower)) {
-      return items.filter((it) => !it.id.startsWith('a11y_contrast'));
-    }
-    if (/\b(?:only|focus\s+on)\s+copy\b/.test(noteLower)) {
-      return items.filter((it) => it.lens === 'copy');
-    }
-    if (/\b(?:only|focus\s+on)\s+a11y\b/.test(noteLower)) {
-      return items.filter((it) => it.lens === 'a11y');
-    }
-    if (/\b(?:more\s+subtle|lighter|keep\s+compact)\b/.test(noteLower)) {
-      return items.map((it) =>
+      ordered = ordered.filter((it) => !it.id.startsWith('a11y_contrast'));
+    } else if (/\b(?:only|focus\s+on)\s+copy\b/.test(noteLower)) {
+      ordered = ordered.filter((it) => it.lens === 'copy');
+    } else if (/\b(?:only|focus\s+on)\s+a11y\b/.test(noteLower)) {
+      ordered = ordered.filter((it) => it.lens === 'a11y');
+    } else if (/\b(?:more\s+subtle|lighter|keep\s+compact)\b/.test(noteLower)) {
+      ordered = ordered.map((it) =>
         it.cssOverrides?.padding
           ? { ...it, cssOverrides: { ...it.cssOverrides, padding: '8px 12px' }, tailwindClasses: ['px-3', 'py-2'] }
           : it
@@ -388,7 +394,7 @@ export function evaluateElementCritique(
     }
   }
 
-  return items;
+  return ordered;
 }
 
 function getEffectiveBackgroundColor(el: HTMLElement): string {
@@ -414,7 +420,7 @@ function parseComputedPx(raw: string): number {
 export function runCompanionCritiqueOnDom(params: {
   rootEl: HTMLElement | null;
   scope: 'selected' | 'parent' | 'page';
-  mode: 'critic' | 'a11y' | 'brand';
+  mode: 'review' | 'critic' | 'a11y' | 'brand';
   tokens?: DesignToken[];
   componentName?: string;
   pushBackNote?: string;

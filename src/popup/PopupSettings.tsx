@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Check,
   ChevronDown,
-  Code2,
   Copy,
   Eraser,
   Eye,
@@ -11,20 +10,19 @@ import {
   Loader2,
   Monitor,
   Moon,
+  Palette,
   PictureInPicture2,
-  Shield,
-  SlidersHorizontal,
   Sparkles,
   Sun,
+  Terminal,
   Wifi,
+  type LucideIcon,
 } from 'lucide-react';
-import { TASTE_PRESETS } from '../utils/antiSlop';
 import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
   DEFAULT_AI_MODELS,
   type MorphAiProvider,
-  type MorphDefaultDrawer,
   type MorphPanelWindowMode,
   type MorphSettings,
   type MorphThemePreference,
@@ -46,18 +44,7 @@ interface PopupSettingsProps {
   onClearSiteOverrides: () => void;
 }
 
-const isMac =
-  typeof navigator !== 'undefined' &&
-  /mac/i.test(navigator.platform || navigator.userAgent || '');
-
-const SHORTCUTS = [
-  { keys: 'Alt+M', label: 'Toggle Studio' },
-  { keys: 'Hold Space', label: 'Peek Mode' },
-  { keys: isMac ? '⌘K' : 'Ctrl+K', label: 'Commands' },
-  { keys: 'C', label: 'Pin Comment' },
-];
-
-type SectionKey = 'workspace' | 'site' | 'ai' | 'mcp';
+type SectionKey = 'appearance' | 'ai' | 'mcp';
 
 const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
   { id: 'none', label: 'Off' },
@@ -76,7 +63,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   onTestMcpConnection,
   onClearSiteOverrides,
 }) => {
-  const [openSection, setOpenSection] = useState<SectionKey>('workspace');
+  const [openSection, setOpenSection] = useState<SectionKey | null>('appearance');
   const [showToken, setShowToken] = useState(false);
   const [showAiKey, setShowAiKey] = useState(false);
   const [portDraft, setPortDraft] = useState(String(settings.mcpPort));
@@ -84,17 +71,16 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const [clearedDone, setClearedDone] = useState(false);
   const [testedOnce, setTestedOnce] = useState(false);
 
-  const borderCol = isDark ? 'border-[#252833]' : 'border-[#E0DED6]';
-  const cardBg = isDark ? 'bg-[#14161B]' : 'bg-white';
+  const cardBg = isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]';
   const inputBg = isDark
-    ? 'bg-[#0F1115] border-[#292D3A] text-[#F4F3EF] placeholder:text-[#666E80] [color-scheme:dark]'
-    : 'bg-[#FAF9F6] border-[#D9D6CD] text-[#14161B] placeholder:text-[#8E94A3] [color-scheme:light]';
-  const mutedText = isDark ? 'text-[#969EAE]' : 'text-[#5C6270]';
-  const segTrack = isDark ? 'bg-[#0F1115] border-[#252833]' : 'bg-[#F0EFE9] border-[#E0DED6]';
-  const segActive = isDark ? 'bg-[#232734] text-white' : 'bg-white text-[#14161B] shadow-sm';
+    ? 'bg-[#21242D] border-transparent text-[#F4F3EF] placeholder:text-[#7C8598] [color-scheme:dark]'
+    : 'bg-[#ECEEF3] border-transparent text-[#14161B] placeholder:text-[#7A8191] [color-scheme:light]';
+  const mutedText = isDark ? 'text-[#BAC0CC]' : 'text-[#444954]';
+  const segTrack = isDark ? 'bg-[#21242D]' : 'bg-[#ECEEF3]';
+  const segActive = isDark ? 'bg-[#1E3A8A] text-[#DBEAFE]' : 'bg-[#DBEAFE] text-[#1E3A8A]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
-    (isDark ? 'focus-visible:ring-offset-[#14161B]' : 'focus-visible:ring-offset-white');
+    (isDark ? 'focus-visible:ring-offset-[#17181E]' : 'focus-visible:ring-offset-white');
 
   const sitePaused =
     canControlSite && Boolean(activeHost) && isHostBlocked(activeHost, settings.blockedHosts);
@@ -137,30 +123,35 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const renderSectionHeader = (
     key: SectionKey,
     title: string,
-    Icon: React.FC<{ className?: string }>,
-    iconClass: string,
+    Icon: LucideIcon,
+    badgeBgClass: string,
     badge?: string
   ) => {
     const isOpen = openSection === key;
     return (
       <button
         type="button"
-        onClick={() => setOpenSection(isOpen ? 'workspace' : key)}
+        onClick={() => setOpenSection(isOpen ? null : key)}
         aria-expanded={isOpen}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition ${focusRing}`}
+        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors duration-150 active:scale-[0.99] ${focusRing}`}
       >
-        <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-tight">
-          <Icon className={`h-3.5 w-3.5 ${iconClass}`} />
+        <span className="flex items-center gap-2.5 text-[12px] font-semibold tracking-tight">
+          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${badgeBgClass}`}>
+            <Icon className="h-4 w-4" strokeWidth={1.75} />
+          </span>
           <span>{title}</span>
         </span>
         <span className="flex items-center gap-1.5">
           {badge && (
-            <span className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] ${segTrack} border ${mutedText}`}>
+            <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] leading-none ${segTrack} ${mutedText}`}>
               {badge}
             </span>
           )}
           <ChevronDown
-            className={`h-3.5 w-3.5 transition-transform ${mutedText} ${isOpen ? 'rotate-180' : ''}`}
+            className={`h-4 w-4 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.2,0,0,1)] ${mutedText} ${
+              isOpen ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.75}
           />
         </span>
       </button>
@@ -174,31 +165,37 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         scrollbarColor: isDark ? '#2E3342 transparent' : '#CFCBC0 transparent',
       }}
     >
-      {/* 1. Workspace */}
-      <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
-        {renderSectionHeader('workspace', 'Workspace', SlidersHorizontal, 'text-[#2563EB]', settings.theme)}
-        {openSection === 'workspace' && (
-          <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
+      {/* 1. Appearance & Window */}
+      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
+        {renderSectionHeader(
+          'appearance',
+          'Appearance & Window',
+          Palette,
+          isDark ? 'bg-[#1E3A8A]/70 text-[#DBEAFE]' : 'bg-[#DBEAFE] text-[#1E3A8A]',
+          settings.theme
+        )}
+        {openSection === 'appearance' && (
+          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
             <div className="flex items-center justify-between gap-2">
               <span className={`text-[11px] ${mutedText}`}>Theme</span>
-              <div className={`inline-flex rounded-lg border p-0.5 text-[10.5px] ${segTrack}`}>
+              <div className={`inline-flex rounded-full p-0.5 text-[11px] ${segTrack}`}>
                 {(
                   [
                     ['system', 'System', Monitor],
                     ['dark', 'Dark', Moon],
                     ['light', 'Light', Sun],
-                  ] as Array<[MorphThemePreference, string, React.FC<{ className?: string }>]>
+                  ] as Array<[MorphThemePreference, string, LucideIcon]>
                 ).map(([id, label, Icon]) => (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={settings.theme === id}
                     onClick={() => onUpdateSettings({ theme: id })}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition ${focusRing} ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
                       settings.theme === id ? segActive : `${mutedText} hover:text-current`
                     }`}
                   >
-                    <Icon className="h-2.5 w-2.5" />
+                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>{label}</span>
                   </button>
                 ))}
@@ -206,24 +203,24 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Panel mode</span>
-              <div className={`inline-flex rounded-lg border p-0.5 text-[10.5px] ${segTrack}`}>
+              <span className={`text-[11px] ${mutedText}`}>Window</span>
+              <div className={`inline-flex rounded-full p-0.5 text-[11px] ${segTrack}`}>
                 {(
                   [
                     ['side', 'Side', LayoutPanelLeft],
                     ['floating', 'Floating', PictureInPicture2],
-                  ] as Array<[MorphPanelWindowMode, string, React.FC<{ className?: string }>]>
+                  ] as Array<[MorphPanelWindowMode, string, LucideIcon]>
                 ).map(([id, label, Icon]) => (
                   <button
                     key={id}
                     type="button"
                     aria-pressed={settings.panelWindowMode === id}
                     onClick={() => onUpdateSettings({ panelWindowMode: id })}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition ${focusRing} ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
                       settings.panelWindowMode === id ? segActive : `${mutedText} hover:text-current`
                     }`}
                   >
-                    <Icon className="h-2.5 w-2.5" />
+                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>{label}</span>
                   </button>
                 ))}
@@ -237,80 +234,11 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Default drawer</span>
-              <div className={`inline-flex rounded-lg border p-0.5 text-[10.5px] ${segTrack}`}>
-                {(
-                  [
-                    ['none', 'None'],
-                    ['system', 'System'],
-                  ] as Array<[MorphDefaultDrawer, string]>
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={settings.defaultOpenDrawer === id}
-                    onClick={() => onUpdateSettings({ defaultOpenDrawer: id })}
-                    className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition ${focusRing} ${
-                      settings.defaultOpenDrawer === id ? segActive : `${mutedText} hover:text-current`
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <label htmlFor="morph-taste-preset" className={`text-[10.5px] ${mutedText}`}>
-                Design Taste preset
-              </label>
-              <select
-                id="morph-taste-preset"
-                value={settings.tastePresetId}
-                onChange={(e) => onUpdateSettings({ tastePresetId: e.target.value })}
-                className={`w-full rounded-lg border px-2 py-1.5 text-[11px] font-medium outline-none transition ${inputBg} ${focusRing}`}
-              >
-                {TASTE_PRESETS.map((preset) => (
-                  <option
-                    key={preset.id}
-                    value={preset.id}
-                    className={isDark ? 'bg-[#14161B] text-[#F4F3EF]' : 'bg-white text-[#14161B]'}
-                  >
-                    {preset.label} — {preset.tagline}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className={`grid grid-cols-2 gap-1.5 border-t pt-2 ${borderCol}`}>
-              {SHORTCUTS.map((s) => (
-                <div key={s.keys} className="flex items-center justify-between gap-1 text-[10px]">
-                  <span className={`truncate ${mutedText}`}>{s.label}</span>
-                  <kbd
-                    className={`shrink-0 rounded border px-1 py-0.5 font-mono text-[9px] font-medium ${borderCol} ${
-                      isDark ? 'bg-[#0F1115] text-[#CBD0DC]' : 'bg-[#F5F4F0] text-[#353945]'
-                    }`}
-                  >
-                    {s.keys}
-                  </kbd>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 2. Site Controls */}
-      <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
-        {renderSectionHeader('site', 'Site Controls', Shield, 'text-sky-500', sitePaused ? 'Paused' : undefined)}
-        {openSection === 'site' && (
-          <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
-            <div className="flex items-center justify-between gap-2">
+            <div className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-2 ${segTrack}`}>
               <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium">Pause Morph on this site</p>
-                <p className={`truncate font-mono text-[9.5px] ${mutedText}`}>
-                  {canControlSite && activeHost ? activeHost : 'Unavailable on this page'}
+                <p className="truncate text-[11px] font-medium">Pause on this site</p>
+                <p className={`truncate font-mono text-[11px] ${mutedText}`}>
+                  {canControlSite && activeHost ? activeHost : 'Unavailable'}
                 </p>
               </div>
               {renderSwitch(
@@ -324,39 +252,17 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 !canControlSite || !activeHost
               )}
             </div>
-
-            <button
-              type="button"
-              disabled={!canControlSite}
-              onClick={() => {
-                onClearSiteOverrides();
-                setClearedDone(true);
-                window.setTimeout(() => setClearedDone(false), 1600);
-              }}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition disabled:opacity-40 ${focusRing} ${borderCol} ${
-                isDark
-                  ? 'text-rose-300 hover:border-rose-500/40 hover:bg-rose-500/10'
-                  : 'text-rose-700 hover:border-rose-500/40 hover:bg-rose-50'
-              }`}
-            >
-              {clearedDone ? (
-                <Check className="h-3 w-3 text-emerald-500" />
-              ) : (
-                <Eraser className="h-3 w-3" />
-              )}
-              <span>{clearedDone ? 'Site overrides cleared' : 'Clear site overrides'}</span>
-            </button>
           </div>
         )}
       </section>
 
-      {/* 3. Collapsible Advanced · AI Provider (BYOK, optional — local zero-key default) */}
-      <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
+      {/* 2. AI Partner (Optional BYOK) */}
+      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
         {renderSectionHeader(
           'ai',
-          'Advanced · AI Provider (BYOK)',
+          'AI Partner',
           Sparkles,
-          'text-violet-500',
+          isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-700',
           settings.aiProvider === 'none'
             ? 'Local'
             : settings.aiProvider === 'gemini'
@@ -366,8 +272,8 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 : 'Claude'
         )}
         {openSection === 'ai' && (
-          <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
-            <div className={`grid grid-cols-4 gap-1 rounded-lg border p-0.5 text-[10px] ${segTrack}`}>
+          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
+            <div className={`grid grid-cols-4 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
               {AI_PROVIDER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -380,7 +286,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         opt.id === 'none' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
                     })
                   }
-                  className={`rounded-md py-1 font-medium whitespace-nowrap transition ${focusRing} ${
+                  className={`rounded-full py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
                     settings.aiProvider === opt.id ? segActive : `${mutedText} hover:text-current`
                   }`}
                 >
@@ -390,13 +296,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
             </div>
 
             {settings.aiProvider === 'none' ? (
-              <p className={`rounded-lg border px-2.5 py-2 text-[10px] leading-relaxed ${borderCol} ${mutedText}`}>
-                Zero-key local engine active. @style variants, @critic, @copy, @a11y, @diff, @brand, and @issue run completely offline.
+              <p className={`rounded-[12px] px-3 py-2 text-[11px] leading-relaxed ${segTrack} ${mutedText}`}>
+                Offline local engine active. Natural-language styling, @review, @diff, and @issue work with zero API keys.
               </p>
             ) : (
               <>
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="morph-ai-key" className={`text-[10.5px] ${mutedText}`}>
+                  <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
                     {settings.aiProvider === 'gemini'
                       ? 'Gemini API Key'
                       : settings.aiProvider === 'openai'
@@ -417,21 +323,21 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                             : 'sk-ant-…'
                       }
                       autoComplete="off"
-                      className={`w-full rounded-lg border py-1 pl-2 pr-7 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                      className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                     />
                     <button
                       type="button"
                       aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
                       onClick={() => setShowAiKey((v) => !v)}
-                      className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                      className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
                     >
-                      {showAiKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {showAiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="morph-ai-model" className={`text-[10.5px] ${mutedText}`}>
+                  <label htmlFor="morph-ai-model" className={`text-[11px] ${mutedText}`}>
                     Model
                   </label>
                   <input
@@ -440,35 +346,31 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     value={settings.aiModel}
                     onChange={(e) => onUpdateSettings({ aiModel: e.target.value })}
                     placeholder={DEFAULT_AI_MODELS[settings.aiProvider]}
-                    className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                    className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                   />
                 </div>
-
-                <p className={`text-[9.5px] leading-snug ${mutedText}`}>
-                  Stored locally in Chrome extension storage. Requests proxy through the extension worker to power BYOK variants, critique, and rewrites.
-                </p>
               </>
             )}
           </div>
         )}
       </section>
 
-      {/* 4. Collapsible Advanced · MCP Bridge (opt-in, collapsed by default) */}
-      <section className={`relative z-10 overflow-hidden rounded-2xl border ${borderCol} ${cardBg}`}>
+      {/* 3. Developer / MCP */}
+      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
         {renderSectionHeader(
           'mcp',
-          'Advanced · MCP Bridge',
-          Code2,
-          'text-emerald-500',
+          'Developer / MCP',
+          Terminal,
+          isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-700',
           settings.mcpEnabled ? (mcpHealth === 'online' ? 'Online' : `:${settings.mcpPort}`) : 'Off'
         )}
         {openSection === 'mcp' && (
-          <div className={`flex flex-col gap-2.5 border-t px-3 pb-3 pt-2.5 ${borderCol}`}>
+          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-medium">Enable local MCP Bridge</p>
-                <p className={`truncate text-[9.5px] ${mutedText}`}>
-                  Optional live sync with coding agents
+                <p className={`truncate text-[11px] ${mutedText}`}>
+                  Optional sync with coding agents
                 </p>
               </div>
               {renderSwitch(settings.mcpEnabled, 'Enable local MCP Bridge', () =>
@@ -476,42 +378,28 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               )}
             </div>
 
-            <div className={`grid grid-cols-4 gap-1 rounded-lg border p-0.5 text-[10px] ${segTrack}`}>
-              {IDE_PROTOCOL_OPTIONS.map((ide) => (
-                <button
-                  key={ide.id}
-                  type="button"
-                  aria-pressed={settings.ideProtocol === ide.id}
-                  onClick={() => onUpdateSettings({ ideProtocol: ide.id })}
-                  className={`rounded-md py-1 font-medium whitespace-nowrap transition ${focusRing} ${
-                    settings.ideProtocol === ide.id ? segActive : `${mutedText} hover:text-current`
-                  }`}
-                >
-                  {ide.label}
-                </button>
-              ))}
-            </div>
-
             {settings.mcpEnabled && (
               <>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="morph-repo-path" className={`text-[10.5px] ${mutedText}`}>
-                    Repo Path
-                  </label>
-                  <input
-                    id="morph-repo-path"
-                    type="text"
-                    value={settings.repoPath}
-                    onChange={(e) => onUpdateSettings({ repoPath: e.target.value })}
-                    placeholder="/Users/you/project"
-                    className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
-                  />
+                <div className={`grid grid-cols-4 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+                  {IDE_PROTOCOL_OPTIONS.map((ide) => (
+                    <button
+                      key={ide.id}
+                      type="button"
+                      aria-pressed={settings.ideProtocol === ide.id}
+                      onClick={() => onUpdateSettings({ ideProtocol: ide.id })}
+                      className={`rounded-full py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                        settings.ideProtocol === ide.id ? segActive : `${mutedText} hover:text-current`
+                      }`}
+                    >
+                      {ide.label}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-[78px_1fr] gap-2">
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-mcp-port" className={`text-[10.5px] ${mutedText}`}>
-                      MCP Port
+                    <label htmlFor="morph-mcp-port" className={`text-[11px] ${mutedText}`}>
+                      Port
                     </label>
                     <input
                       id="morph-mcp-port"
@@ -531,13 +419,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         setPortDraft(String(safe));
                         onUpdateSettings({ mcpPort: safe });
                       }}
-                      className={`w-full rounded-lg border px-2 py-1 font-mono text-[10.5px] outline-none tabular-nums ${inputBg} ${focusRing}`}
+                      className={`h-8 w-full rounded-lg border px-2 font-mono text-[11px] outline-none tabular-nums ${inputBg} ${focusRing}`}
                     />
                   </div>
 
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-mcp-token" className={`text-[10.5px] ${mutedText}`}>
-                      MCP Token
+                    <label htmlFor="morph-mcp-token" className={`text-[11px] ${mutedText}`}>
+                      Token
                     </label>
                     <div className="relative flex items-center">
                       <input
@@ -545,8 +433,8 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         type={showToken ? 'text' : 'password'}
                         value={settings.mcpToken}
                         onChange={(e) => onUpdateSettings({ mcpToken: e.target.value })}
-                        placeholder="Optional bearer token"
-                        className={`w-full rounded-lg border py-1 pl-2 pr-7 font-mono text-[10.5px] outline-none ${inputBg} ${focusRing}`}
+                        placeholder="Optional token"
+                        className={`h-8 w-full rounded-lg border pl-2 pr-7 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                       />
                       <button
                         type="button"
@@ -554,7 +442,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         onClick={() => setShowToken((v) => !v)}
                         className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
                       >
-                        {showToken ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                        {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                       </button>
                     </div>
                   </div>
@@ -568,55 +456,79 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                       setTestedOnce(true);
                       onTestMcpConnection();
                     }}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-medium transition disabled:opacity-50 ${focusRing} ${borderCol} ${
+                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-50 ${focusRing} ${
                       mcpHealth === 'online'
                         ? isDark
-                          ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-                          : 'border-emerald-600/30 bg-emerald-50 text-emerald-700'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-emerald-100 text-emerald-800'
                         : isDark
-                          ? 'hover:bg-[#1E212B]'
-                          : 'hover:bg-[#F5F4F0]'
+                          ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                          : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
                     }`}
                   >
                     {mcpHealth === 'checking' ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                     ) : (
-                      <Wifi className="h-3 w-3" />
+                      <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
                     <span>
                       {mcpHealth === 'checking'
                         ? 'Testing…'
                         : mcpHealth === 'online'
                           ? 'Online'
-                          : 'Test Connection'}
+                          : 'Test'}
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => void handleCopyConfig()}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[10.5px] font-medium transition ${focusRing} ${borderCol} ${
-                      isDark ? 'hover:bg-[#1E212B]' : 'hover:bg-[#F5F4F0]'
+                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                      isDark
+                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
                     }`}
                   >
                     {copiedConfig ? (
-                      <Check className="h-3 w-3 text-emerald-500" />
+                      <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
                     ) : (
-                      <Copy className="h-3 w-3 opacity-75" />
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
-                    <span>{copiedConfig ? 'Copied JSON' : 'Copy mcp.json'}</span>
+                    <span>{copiedConfig ? 'Copied' : 'mcp.json'}</span>
                   </button>
                 </div>
 
                 {testedOnce && mcpHealth === 'offline' && (
-                  <p className={`rounded-lg border px-2.5 py-1.5 font-mono text-[9.5px] leading-snug ${borderCol} ${
-                    isDark ? 'bg-rose-500/10 text-rose-300 border-rose-500/30' : 'bg-rose-50 text-rose-800 border-rose-300'
+                  <p className={`rounded-[12px] px-2.5 py-1.5 font-mono text-[11px] leading-snug ${
+                    isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
                   }`}>
-                    Unreachable on 127.0.0.1:{settings.mcpPort} — run <span className="font-semibold">npx morph-mcp</span>
+                    Unreachable on 127.0.0.1:{settings.mcpPort}
                   </p>
                 )}
               </>
             )}
+
+            <button
+              type="button"
+              disabled={!canControlSite}
+              onClick={() => {
+                onClearSiteOverrides();
+                setClearedDone(true);
+                window.setTimeout(() => setClearedDone(false), 1600);
+              }}
+              className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
+                isDark
+                  ? 'bg-[#21242D] text-rose-300 hover:bg-rose-500/15'
+                  : 'bg-[#ECEEF3] text-rose-700 hover:bg-rose-100'
+              }`}
+            >
+              {clearedDone ? (
+                <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+              ) : (
+                <Eraser className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+              <span>{clearedDone ? 'Overrides cleared' : 'Clear site overrides'}</span>
+            </button>
           </div>
         )}
       </section>

@@ -1,110 +1,93 @@
 import { describe, expect, it } from 'vitest';
 import {
-  COMPANION_PARTNERS,
+  COMPANION_COMMANDS,
   detectMentionTrigger,
-  filterMentionItems,
-  parsePromptMentions,
+  filterMentionCommands,
+  parsePromptMention,
   routeCompanionPrompt,
 } from '../companionMentions';
 
 describe('companionMentions', () => {
-  it('registers all 7 partner commands', () => {
-    expect(COMPANION_PARTNERS.map((p) => p.id)).toEqual([
-      'style',
-      'critic',
-      'copy',
-      'a11y',
-      'diff',
-      'brand',
-      'issue',
-    ]);
+  it('registers exactly 3 clean commands: @review, @diff, and @issue', () => {
+    expect(COMPANION_COMMANDS.map((c) => c.id)).toEqual(['review', 'diff', 'issue']);
+    expect(COMPANION_COMMANDS.map((c) => c.handle)).toEqual(['@review', '@diff', '@issue']);
   });
 
   it('detects @mention triggers immediately before cursor', () => {
-    expect(detectMentionTrigger('@cr', 3)).toEqual({ start: 0, end: 3, query: 'cr' });
-    expect(detectMentionTrigger('check @a11y now', 11)).toEqual({
-      start: 6,
-      end: 11,
-      query: 'a11y',
+    expect(detectMentionTrigger('@re', 3)).toEqual({ start: 0, end: 3, query: 're' });
+    expect(detectMentionTrigger('run @diff now', 9)).toEqual({
+      start: 4,
+      end: 9,
+      query: 'diff',
     });
     expect(detectMentionTrigger('email@example.com', 17)).toBeNull();
     expect(detectMentionTrigger('plain prompt', 12)).toBeNull();
   });
 
-  it('filters partner and scope items including selected component name', () => {
-    const mockNode = { componentName: 'PricingCard' } as Parameters<typeof filterMentionItems>[1];
-    const all = filterMentionItems('', mockNode);
-    expect(all.some((i) => i.kind === 'partner' && i.def.id === 'critic')).toBe(true);
-    expect(all.some((i) => i.kind === 'scope' && i.def.handle === '@PricingCard')).toBe(true);
-
-    const narrowed = filterMentionItems('pricing', mockNode);
-    expect(narrowed).toHaveLength(1);
-    expect(narrowed[0].kind).toBe('scope');
-    expect(narrowed[0].def.id).toBe('selected');
+  it('filters commands by handle or label without scope clutter', () => {
+    expect(filterMentionCommands('')).toHaveLength(3);
+    expect(filterMentionCommands('rev').map((c) => c.id)).toEqual(['review']);
+    expect(filterMentionCommands('screenshot').map((c) => c.id)).toEqual(['diff']);
+    expect(filterMentionCommands('ticket').map((c) => c.id)).toEqual(['issue']);
   });
 
-  it('parses chained partner mentions and scope tags cleanly', () => {
-    const parsed = parsePromptMentions('@critic @copy @PricingCard tighten this CTA', 'PricingCard');
-    expect(parsed.partners).toEqual(['critic', 'copy']);
-    expect(parsed.scope).toBe('selected');
-    expect(parsed.cleanedPrompt).toBe('tighten this CTA');
-
-    const unknown = parsePromptMentions('@page email @notapartner check layout');
-    expect(unknown.partners).toEqual([]);
-    expect(unknown.scope).toBe('page');
-    expect(unknown.cleanedPrompt).toContain('@notapartner');
+  it('parses known command tokens and preserves unknown @ text', () => {
+    expect(parsePromptMention('@review tighten this CTA')).toEqual({
+      command: 'review',
+      cleanedPrompt: 'tighten this CTA',
+    });
+    expect(parsePromptMention('@issue checkout overlap')).toEqual({
+      command: 'issue',
+      cleanedPrompt: 'checkout overlap',
+    });
+    expect(parsePromptMention('ping @someone check layout')).toEqual({
+      command: null,
+      cleanedPrompt: 'ping @someone check layout',
+    });
   });
 
-  it('routes turns using explicit mentions, pinned chips, pasted image, and auto-routing', () => {
+  it('routes explicit commands, pinned command follow-ups, pasted images, copy intent, and default style', () => {
     expect(
       routeCompanionPrompt({
-        prompt: '@critic @copy tighten header',
-        pinnedPartners: ['style'],
-        selectedComponentName: 'Hero',
+        prompt: '@review push back on contrast',
+        pinnedCommand: 'diff',
       })
     ).toEqual({
-      partners: ['critic', 'copy'],
-      scope: 'selected',
-      cleanedPrompt: 'tighten header',
+      action: 'review',
+      command: 'review',
+      cleanedPrompt: 'push back on contrast',
       autoRouted: false,
     });
 
     expect(
       routeCompanionPrompt({
-        prompt: 'push back on contrast',
-        pinnedPartners: ['critic'],
-        selectedComponentName: 'Hero',
-      }).partners
-    ).toEqual(['critic']);
+        prompt: 'skip contrast',
+        pinnedCommand: 'review',
+      })
+    ).toEqual({
+      action: 'review',
+      command: 'review',
+      cleanedPrompt: 'skip contrast',
+      autoRouted: false,
+    });
 
     expect(
       routeCompanionPrompt({
         prompt: '',
-        pinnedPartners: [],
         hasPastedImage: true,
-        selectedComponentName: 'Hero',
       })
-    ).toMatchObject({ partners: ['diff'], autoRouted: true });
+    ).toMatchObject({ action: 'diff', command: 'diff', autoRouted: true });
 
     expect(
       routeCompanionPrompt({
-        prompt: 'audit this card for UX issues',
-        pinnedPartners: [],
+        prompt: 'rewrite this headline to be punchier',
       })
-    ).toMatchObject({ partners: ['critic'], autoRouted: true });
-
-    expect(
-      routeCompanionPrompt({
-        prompt: 'check WCAG contrast',
-        pinnedPartners: [],
-      })
-    ).toMatchObject({ partners: ['a11y'], autoRouted: true });
+    ).toMatchObject({ action: 'copy', command: null, autoRouted: true });
 
     expect(
       routeCompanionPrompt({
         prompt: 'more padding and glass card',
-        pinnedPartners: [],
       })
-    ).toMatchObject({ partners: ['style'], autoRouted: true });
+    ).toMatchObject({ action: 'style', command: null, autoRouted: true });
   });
 });

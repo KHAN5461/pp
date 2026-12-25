@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ChevronUp, Plus, Sparkles } from 'lucide-react';
+import { ChevronDown, Plus, Sparkles } from 'lucide-react';
 import { SHADOW_PRESETS } from '../../../../utils/tailwindMapper';
 
 interface EffectsSectionProps {
@@ -17,43 +17,49 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
   getVal,
   onStyleChange,
 }) => (
-  <div className="space-y-1.5 p-3">
+  <section className="morph-card-tonal space-y-2.5 p-3">
     <button
       type="button"
       onClick={onToggle}
-      className="flex w-full items-center justify-between text-[10px] font-semibold text-ink-muted hover:text-ink"
+      aria-expanded={open}
+      className="flex w-full items-center justify-between text-[11px] font-semibold text-ink-muted transition-colors hover:text-ink"
     >
       <span className="flex items-center gap-1.5">
-        <Sparkles className="h-3 w-3 text-ink-subtle" />
+        <Sparkles className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.75} />
         <span>Effects</span>
         {!open && !hasEffect && (
-          <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 text-[9px] font-medium text-ink-subtle">
+          <span className="rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
             None
           </span>
         )}
       </span>
-      {open ? (
-        <ChevronUp className="h-3 w-3" />
-      ) : hasEffect ? (
-        <ChevronDown className="h-3 w-3" />
-      ) : (
-        <span className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high px-1.5 py-0.5 text-[9.5px] font-medium text-ink">
-          <Plus className="h-2.5 w-2.5" />
+      {!open && !hasEffect ? (
+        <span className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink">
+          <Plus className="h-3 w-3" strokeWidth={1.75} />
           Add
         </span>
+      ) : (
+        <ChevronDown
+          className={`h-3.5 w-3.5 text-ink-subtle transition-transform duration-200 morph-ease ${
+            open ? 'rotate-180' : ''
+          }`}
+          strokeWidth={1.75}
+        />
       )}
     </button>
+
     {open && (
-      <div className="grid grid-cols-6 gap-1">
+      <div className="grid grid-cols-6 gap-1 rounded-full bg-surface-sc-high p-0.5">
         {SHADOW_PRESETS.map((p) => (
           <button
             key={p.label}
             type="button"
+            aria-pressed={getVal('boxShadow') === p.css}
             onClick={() => onStyleChange('boxShadow', p.css)}
-            className={`rounded-md py-1 text-[10px] font-medium transition ${
+            className={`morph-press rounded-full py-1 text-[11px] font-medium ${
               getVal('boxShadow') === p.css
-                ? 'bg-primary text-white'
-                : 'bg-surface-sc-high text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+                ? 'morph-pill-active'
+                : 'text-ink-muted hover:text-ink'
             }`}
           >
             {p.label}
@@ -61,5 +67,5 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
         ))}
       </div>
     )}
-  </div>
+  </section>
 );

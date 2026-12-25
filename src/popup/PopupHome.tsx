@@ -84,7 +84,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
   const scanAge = lastScan ? formatRelativeAge(lastScan.scannedAt, nowTick) : '';
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
       {/* Recovery / State Banners */}
       {(status === 'stale' || status === 'error') && (
         <div
@@ -113,7 +113,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
               <button
                 type="button"
                 onClick={onRetryInspect}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium transition ${focusRing} ${
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition ${focusRing} ${
                   isDark
                     ? 'border-rose-400/35 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25'
                     : 'border-rose-600/30 bg-white text-rose-800 hover:bg-rose-100'
@@ -128,7 +128,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 type="button"
                 disabled={pendingAction === 'reload'}
                 onClick={onReloadTab}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10.5px] font-medium transition disabled:opacity-50 ${focusRing} ${
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition disabled:opacity-50 ${focusRing} ${
                   isDark
                     ? 'border-amber-400/35 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
                     : 'border-amber-600/35 bg-white text-amber-900 hover:bg-amber-100'
@@ -142,29 +142,6 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         </div>
       )}
 
-      {isSitePaused && !isBlocked && (
-        <div
-          role="status"
-          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
-            isDark
-              ? 'border-zinc-500/30 bg-zinc-500/10 text-zinc-200'
-              : 'border-zinc-400/35 bg-zinc-100 text-zinc-800'
-          }`}
-        >
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <PauseCircle className="h-3.5 w-3.5 shrink-0 opacity-80" />
-            <span className="truncate">Auto-attach paused on this host</span>
-          </span>
-          <button
-            type="button"
-            onClick={onResumeSite}
-            className={`shrink-0 rounded-md px-2 py-0.5 text-[10.5px] font-semibold text-[#2563EB] hover:underline ${focusRing}`}
-          >
-            Resume
-          </button>
-        </div>
-      )}
-
       {status === 'restricted' && pageMeta.reason && (
         <div
           role="status"
@@ -175,25 +152,25 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         </div>
       )}
 
-      {/* Hero Primary CTA: Launch Studio */}
+      {/* Primary CTA: Open Studio */}
       <button
         type="button"
         disabled={primaryAction.disabled}
         onClick={status === 'stale' ? onReloadTab : onOpenStudio}
-        className={`group flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition active:scale-[0.99] disabled:opacity-45 ${focusRing} ${
+        className={`group flex w-full items-center justify-between gap-3 rounded-[16px] px-4 py-3.5 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.97] disabled:opacity-45 ${focusRing} ${
           status === 'stale'
-            ? 'border-amber-500 bg-amber-600 text-white hover:bg-amber-500'
-            : 'border-blue-500 bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.28),inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-[#1D4ED8]'
+            ? 'bg-amber-600 text-white hover:bg-amber-500'
+            : 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)] hover:bg-[#1D4ED8]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15">
             {pendingAction === 'studio' || pendingAction === 'canvas' || pendingAction === 'reload' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={1.75} />
             ) : status === 'stale' ? (
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className="h-[18px] w-[18px]" strokeWidth={1.75} />
             ) : (
-              <MorphLogo size={19} variant="mono" title="Morph Studio" />
+              <MorphLogo size={18} variant="mono" title="Morph Studio" />
             )}
           </div>
           <div className="min-w-0">
@@ -202,55 +179,57 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 ? primaryAction.label
                 : pendingAction === 'studio'
                   ? 'Opening Studio…'
-                  : 'Launch Studio'}
+                  : 'Open Studio'}
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-white/80">
-              {status === 'stale' ? 'Reconnect tab to edit' : 'Visual React Editor & Export'}
+            <div className="mt-0.5 truncate text-[11px] text-white/85">
+              {status === 'stale' ? 'Reconnect tab to edit' : 'Visual React Editor'}
             </div>
           </div>
         </div>
-        <span className="shrink-0 rounded-full bg-black/20 px-2.5 py-0.5 font-mono text-[9.5px] font-medium whitespace-nowrap">
+        <span className="shrink-0 rounded-full bg-black/20 px-2.5 py-0.5 font-mono text-[11px] font-medium whitespace-nowrap">
           {status === 'stale' ? 'R' : 'Alt+M'}
         </span>
       </button>
 
-      {/* Secondary Surface: Morph Lens */}
+      {/* Secondary Card: Morph Lens (Borderless M3 Tonal Card) */}
       <button
         type="button"
         disabled={modeDisabled}
         onClick={onOpenLens}
         title="Inspect tokens, DESIGN.md, assets & layout audits"
-        className={`group flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition active:scale-[0.98] disabled:opacity-45 ${focusRing} ${borderCol} ${cardBg} ${
-          isDark ? 'hover:border-emerald-500/45 hover:bg-[#191C23]' : 'hover:border-emerald-500/45 hover:bg-[#FAF9F6]'
+        className={`group flex w-full items-center justify-between gap-3 rounded-[16px] px-4 py-3 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.97] disabled:opacity-45 ${focusRing} ${
+          isDark
+            ? 'bg-[#17181E] hover:bg-[#1E2028]'
+            : 'bg-[#FFFFFF] hover:bg-[#EFEFF3]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
           <div
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border ${
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
               isDark
-                ? 'border-emerald-500/25 bg-emerald-500/12 text-emerald-400'
-                : 'border-emerald-600/20 bg-emerald-50 text-emerald-600'
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : 'bg-emerald-100 text-emerald-700'
             }`}
           >
             {pendingAction === 'system' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-[18px] w-[18px] animate-spin" strokeWidth={1.75} />
             ) : (
-              <Layers className="h-4 w-4" />
+              <Layers className="h-[18px] w-[18px]" strokeWidth={1.75} />
             )}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[12.5px] font-semibold leading-tight">Morph Lens</div>
-            <div className={`mt-0.5 truncate text-[10.5px] ${mutedText}`}>
+            <div className="truncate text-[13px] font-semibold leading-tight">Morph Lens</div>
+            <div className={`mt-0.5 truncate text-[11px] ${mutedText}`}>
               Tokens, DESIGN.md, Assets &amp; Audit
             </div>
           </div>
         </div>
         {hasCurrentScan && lastScan && lastScan.paletteHexes.length > 0 && (
-          <div className="flex shrink-0 items-center gap-0.5" aria-label="Scanned color swatches">
+          <div className="flex shrink-0 items-center gap-1" aria-label="Scanned color swatches">
             {lastScan.paletteHexes.slice(0, 3).map((hex) => (
               <span
                 key={hex}
-                className={`h-3 w-3 rounded-[3px] border ${isDark ? 'border-white/15' : 'border-black/10'}`}
+                className="h-4 w-4 rounded-full ring-1 ring-inset ring-black/15"
                 style={{ backgroundColor: hex }}
                 title={hex}
               />
@@ -259,14 +238,27 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         )}
       </button>
 
-      {/* Compact Scan Summary Strip */}
-      {!loading && (hasCurrentScan || feedbackNote || lastScan) && (
-        <div
-          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[10.5px] ${borderCol} ${cardBg}`}
-        >
-          <p className={`min-w-0 truncate font-mono ${mutedText}`}>
-            {feedbackNote ||
-              (hasCurrentScan && lastScan
+      {/* Single quiet borderless metadata / pause line (only when relevant) */}
+      {!loading && isSitePaused && !isBlocked ? (
+        <div className={`flex items-center justify-between gap-2 px-1 text-[11px] ${mutedText}`}>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <PauseCircle className="h-3 w-3 shrink-0" />
+            <span className="truncate">Paused on this host</span>
+          </span>
+          <button
+            type="button"
+            onClick={onResumeSite}
+            className={`shrink-0 font-semibold text-[#2563EB] hover:underline ${focusRing}`}
+          >
+            Resume
+          </button>
+        </div>
+      ) : !loading && (feedbackNote || hasCurrentScan || lastScan || (mcpEnabled && mcpHealth === 'online')) ? (
+        <p className={`truncate px-1 font-mono text-[11px] ${mutedText}`}>
+          {feedbackNote ||
+            (mcpEnabled && mcpHealth === 'online'
+              ? `MCP connected · localhost:${mcpPort}`
+              : hasCurrentScan && lastScan
                 ? `${lastScan.componentsCount} sections · ${
                     lastScan.contrastTotalCount > 0
                       ? `AA ${lastScan.contrastPassCount}/${lastScan.contrastTotalCount} · `
@@ -275,23 +267,8 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 : lastScan
                   ? `Last scan: ${extractShortHost(lastScan.url)}`
                   : statusUi.label)}
-          </p>
-        </div>
-      )}
-
-      {/* Subtle MCP Status Chip — ONLY rendered when opt-in mcpEnabled && connected */}
-      {mcpEnabled && mcpHealth === 'online' && (
-        <div
-          className={`flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[10.5px] ${
-            isDark
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-              : 'border-emerald-600/25 bg-emerald-50 text-emerald-800'
-          }`}
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
-          <span className="truncate font-mono">MCP connected · localhost:{mcpPort}</span>
-        </div>
-      )}
+        </p>
+      ) : null}
     </div>
   );
 };

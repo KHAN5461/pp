@@ -1,167 +1,54 @@
-import type { FiberNodeInfo } from '../types/editor';
+export type CompanionCommandId = 'review' | 'diff' | 'issue';
+export type CompanionRouteAction = CompanionCommandId | 'style' | 'copy';
 
-export type CompanionPartnerId =
-  | 'style'
-  | 'critic'
-  | 'copy'
-  | 'a11y'
-  | 'diff'
-  | 'brand'
-  | 'issue';
-
-export type CompanionScopeId = 'selected' | 'parent' | 'page';
-
-export interface CompanionPartnerDef {
-  id: CompanionPartnerId;
-  handle: `@${CompanionPartnerId}`;
+export interface CompanionCommandDef {
+  id: CompanionCommandId;
+  handle: `@${CompanionCommandId}`;
   label: string;
-  description: string;
   placeholder: string;
-  group: 'partner';
 }
 
-export interface CompanionScopeOption {
-  id: CompanionScopeId;
-  handle: string;
-  label: string;
-  description: string;
-  group: 'scope';
-}
-
-export type MentionMenuItem =
-  | { kind: 'partner'; def: CompanionPartnerDef }
-  | { kind: 'scope'; def: CompanionScopeOption };
-
-export const COMPANION_PARTNERS: CompanionPartnerDef[] = [
+export const COMPANION_COMMANDS: CompanionCommandDef[] = [
   {
-    id: 'style',
-    handle: '@style',
-    label: 'Style',
-    description: 'Live CSS edits + Crisp / Editorial / Compact variants',
-    placeholder: 'Try “more padding, pill shape, glass card”…',
-    group: 'partner',
-  },
-  {
-    id: 'critic',
-    handle: '@critic',
-    label: 'Critic',
-    description: '3-lens review (usability, copy, a11y) with Fix List',
-    placeholder: 'Ask to critique or push back on a fix…',
-    group: 'partner',
-  },
-  {
-    id: 'copy',
-    handle: '@copy',
-    label: 'Copy',
-    description: 'Microcopy & CTA rewrites with live preview',
-    placeholder: 'e.g. “shorter CTA”, “more confident”, “clearer”…',
-    group: 'partner',
-  },
-  {
-    id: 'a11y',
-    handle: '@a11y',
-    label: 'A11y',
-    description: 'Contrast, tap target, aria-label & clipped text fixes',
-    placeholder: 'Audit accessibility or ask about a specific issue…',
-    group: 'partner',
+    id: 'review',
+    handle: '@review',
+    label: 'Top 3 UX, copy & a11y fixes',
+    placeholder: 'Ask to review or push back on a fix…',
   },
   {
     id: 'diff',
     handle: '@diff',
-    label: 'Diff',
-    description: 'Design diff overlay (Opacity, Split, Difference)',
-    placeholder: 'Paste a screenshot or describe diff alignment…',
-    group: 'partner',
-  },
-  {
-    id: 'brand',
-    handle: '@brand',
-    label: 'Brand',
-    description: 'Compare colors & radii against page tokens',
-    placeholder: 'Check token drift or snap to brand tokens…',
-    group: 'partner',
+    label: 'Compare screenshot overlay',
+    placeholder: 'Paste a screenshot or adjust diff…',
   },
   {
     id: 'issue',
     handle: '@issue',
-    label: 'Issue',
-    description: 'Copy Linear / GitHub Markdown ticket or open Issue tab',
-    placeholder: 'Add ticket context or press Enter to generate…',
-    group: 'partner',
+    label: 'Copy Markdown issue ticket',
+    placeholder: 'Add ticket context or press Enter…',
   },
 ];
 
-export const PARTNER_BY_ID: Record<CompanionPartnerId, CompanionPartnerDef> =
-  COMPANION_PARTNERS.reduce(
-    (acc, item) => {
-      acc[item.id] = item;
-      return acc;
-    },
-    {} as Record<CompanionPartnerId, CompanionPartnerDef>
-  );
+export const COMMAND_BY_ID: Record<CompanionCommandId, CompanionCommandDef> = {
+  review: COMPANION_COMMANDS[0],
+  diff: COMPANION_COMMANDS[1],
+  issue: COMPANION_COMMANDS[2],
+};
 
-export function buildScopeOptions(selectedNode?: FiberNodeInfo | null): CompanionScopeOption[] {
-  const options: CompanionScopeOption[] = [];
-  if (selectedNode) {
-    options.push({
-      id: 'selected',
-      handle: `@${selectedNode.componentName}`,
-      label: `<${selectedNode.componentName} />`,
-      description: 'Focus strictly on selected component',
-      group: 'scope',
-    });
-  }
-  options.push(
-    {
-      id: 'parent',
-      handle: '@parent',
-      label: 'Parent container',
-      description: 'Expand review to enclosing container',
-      group: 'scope',
-    },
-    {
-      id: 'page',
-      handle: '@page',
-      label: 'Full page',
-      description: 'Scan visible regions across the page',
-      group: 'scope',
-    }
-  );
-  return options;
-}
-
-export function filterMentionItems(
-  query: string,
-  selectedNode?: FiberNodeInfo | null
-): MentionMenuItem[] {
+export function filterMentionCommands(query: string): CompanionCommandDef[] {
   const q = (query || '').trim().toLowerCase();
-  const partners = COMPANION_PARTNERS.filter(
-    (p) =>
-      !q ||
-      p.id.includes(q) ||
-      p.label.toLowerCase().includes(q) ||
-      p.description.toLowerCase().includes(q)
-  ).map((def): MentionMenuItem => ({ kind: 'partner', def }));
-
-  const scopes = buildScopeOptions(selectedNode)
-    .filter(
-      (s) =>
-        !q ||
-        s.id.includes(q) ||
-        s.handle.toLowerCase().includes(q) ||
-        s.label.toLowerCase().includes(q)
-    )
-    .map((def): MentionMenuItem => ({ kind: 'scope', def }));
-
-  return [...partners, ...scopes];
+  if (!q) return COMPANION_COMMANDS;
+  return COMPANION_COMMANDS.filter(
+    (cmd) =>
+      cmd.id.includes(q) ||
+      cmd.handle.toLowerCase().includes(q) ||
+      cmd.label.toLowerCase().includes(q)
+  );
 }
 
 export interface MentionTriggerMatch {
-  /** Index of the `@` character in the input string */
   start: number;
-  /** End index (cursor position) */
   end: number;
-  /** Text immediately after `@` up to cursor */
   query: string;
 }
 
@@ -179,44 +66,23 @@ export function detectMentionTrigger(text: string, cursorPos: number): MentionTr
   return { start, end: safeCursor, query };
 }
 
-export interface ParsedPromptMentions {
-  partners: CompanionPartnerId[];
-  scope: CompanionScopeId | null;
+export interface ParsedPromptMention {
+  command: CompanionCommandId | null;
   cleanedPrompt: string;
 }
 
-const VALID_PARTNER_IDS = new Set<string>(COMPANION_PARTNERS.map((p) => p.id));
+const VALID_COMMAND_IDS = new Set<string>(COMPANION_COMMANDS.map((c) => c.id));
 
 /**
- * Extracts chained `@partner` tokens (e.g. `@critic @copy tighten header`) and optional
- * scope tags (`@parent`, `@page`, `@ComponentName`) from a prompt string.
+ * Extracts a leading/inline `@review`, `@diff`, or `@issue` command token from raw text.
  */
-export function parsePromptMentions(
-  raw: string,
-  selectedComponentName?: string | null
-): ParsedPromptMentions {
-  const partners: CompanionPartnerId[] = [];
-  let scope: CompanionScopeId | null = null;
-  const selectedLower = (selectedComponentName || '').toLowerCase();
-
+export function parsePromptMention(raw: string): ParsedPromptMention {
+  let command: CompanionCommandId | null = null;
   const cleaned = raw
     .replace(/@([a-zA-Z0-9_-]+)/g, (full, nameRaw: string) => {
       const name = nameRaw.toLowerCase();
-      if (VALID_PARTNER_IDS.has(name)) {
-        const id = name as CompanionPartnerId;
-        if (!partners.includes(id)) partners.push(id);
-        return '';
-      }
-      if (name === 'parent') {
-        scope = 'parent';
-        return '';
-      }
-      if (name === 'page') {
-        scope = 'page';
-        return '';
-      }
-      if (selectedLower && name === selectedLower) {
-        scope = 'selected';
+      if (VALID_COMMAND_IDS.has(name)) {
+        if (!command) command = name as CompanionCommandId;
         return '';
       }
       return full;
@@ -224,44 +90,43 @@ export function parsePromptMentions(
     .replace(/\s{2,}/g, ' ')
     .trim();
 
-  return { partners, scope, cleanedPrompt: cleaned };
+  return { command, cleanedPrompt: cleaned };
 }
 
 export interface RoutedCompanionTurn {
-  partners: CompanionPartnerId[];
-  scope: CompanionScopeId;
+  action: CompanionRouteAction;
+  command: CompanionCommandId | null;
   cleanedPrompt: string;
   autoRouted: boolean;
 }
 
 /**
- * Resolves which partner(s) should execute a turn, supporting explicit `@mentions`,
- * sticky pinned partner chips, chained mentions, and smart auto-routing when no `@` is used.
+ * Resolves which action runs for a Companion turn:
+ * - Explicit `@review` | `@diff` | `@issue` wins first.
+ * - Active pinned command chip handles follow-ups / push-back.
+ * - Pasted or dropped image auto-routes to `@diff`.
+ * - Default (no `@`): copy intent → `'copy'`, otherwise natural-language `'style'` + 3 live variants.
  */
 export function routeCompanionPrompt(params: {
   prompt: string;
-  pinnedPartners: CompanionPartnerId[];
-  pinnedScope?: CompanionScopeId | null;
+  pinnedCommand?: CompanionCommandId | null;
   hasPastedImage?: boolean;
-  selectedComponentName?: string | null;
 }): RoutedCompanionTurn {
-  const parsed = parsePromptMentions(params.prompt, params.selectedComponentName);
-  const scope: CompanionScopeId =
-    parsed.scope ?? params.pinnedScope ?? (params.selectedComponentName ? 'selected' : 'page');
+  const parsed = parsePromptMention(params.prompt);
 
-  if (parsed.partners.length > 0) {
+  if (parsed.command) {
     return {
-      partners: parsed.partners,
-      scope,
+      action: parsed.command,
+      command: parsed.command,
       cleanedPrompt: parsed.cleanedPrompt,
       autoRouted: false,
     };
   }
 
-  if (params.pinnedPartners.length > 0) {
+  if (params.pinnedCommand) {
     return {
-      partners: [...params.pinnedPartners],
-      scope,
+      action: params.pinnedCommand,
+      command: params.pinnedCommand,
       cleanedPrompt: parsed.cleanedPrompt,
       autoRouted: false,
     };
@@ -269,36 +134,26 @@ export function routeCompanionPrompt(params: {
 
   if (params.hasPastedImage) {
     return {
-      partners: ['diff'],
-      scope,
+      action: 'diff',
+      command: 'diff',
       cleanedPrompt: parsed.cleanedPrompt,
       autoRouted: true,
     };
   }
 
   const q = parsed.cleanedPrompt.toLowerCase();
-  if (/\b(?:ticket|linear|github\s+issue|file\s+(?:an?\s+)?issue|bug\s+report)\b/.test(q)) {
-    return { partners: ['issue'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
-  }
-  if (/\b(?:wcag|contrast|aria|tap\s*target|screen\s*reader|a11y|accessib|clipped)\b/.test(q)) {
-    return { partners: ['a11y'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
-  }
-  if (/\b(?:token|off-token|brand|design\s+system|drift|palette)\b/.test(q)) {
-    return { partners: ['brand'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
-  }
-  if (/\b(?:rewrite|copy|headline|cta|wording|microcopy|label|shorter\s+text|tone|punchier)\b/.test(q)) {
-    return { partners: ['copy'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
-  }
-  if (/\b(?:critique|review|audit|feedback|what(?:'s|\s+is)\s+wrong|roast|ux|usability|improve\s+this)\b/.test(q)) {
-    return { partners: ['critic'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
-  }
-  if (/\b(?:compare|diff|overlay|reference|match\s+figma|pixel)\b/.test(q)) {
-    return { partners: ['diff'], scope, cleanedPrompt: parsed.cleanedPrompt, autoRouted: true };
+  if (/\b(?:rewrite|copy|headline|cta|wording|microcopy|shorter\s+text|tone|punchier)\b/.test(q)) {
+    return {
+      action: 'copy',
+      command: null,
+      cleanedPrompt: parsed.cleanedPrompt,
+      autoRouted: true,
+    };
   }
 
   return {
-    partners: ['style'],
-    scope,
+    action: 'style',
+    command: null,
     cleanedPrompt: parsed.cleanedPrompt,
     autoRouted: true,
   };

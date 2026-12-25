@@ -17,8 +17,8 @@
   --morph-hover: 42 45 55;
   --morph-border: 48 52 63;
   --morph-text: 245 245 247;
-  --morph-muted: 168 174 186;
-  --morph-subtle: 124 130 144;
+  --morph-muted: 186 192 204;
+  --morph-subtle: 146 153 168;
 
   /* Stitch M3 Expressive Tonal Ladder */
   --morph-sc-lowest: 11 12 15;
@@ -32,6 +32,7 @@
   --morph-primary-hover: 37 99 235;
   --morph-primary-container: 30 58 138;
   --morph-on-primary-container: 219 234 254;
+  --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
   color: rgb(var(--morph-text));
 }
 
@@ -43,8 +44,8 @@
   --morph-hover: 224 226 232;
   --morph-border: 212 214 222;
   --morph-text: 20 21 25;
-  --morph-muted: 72 76 86;
-  --morph-subtle: 108 113 124;
+  --morph-muted: 68 73 84;
+  --morph-subtle: 94 100 112;
 
   /* Stitch M3 Expressive Tonal Ladder */
   --morph-sc-lowest: 255 255 255;
@@ -58,6 +59,7 @@
   --morph-primary-hover: 29 78 216;
   --morph-primary-container: 219 234 254;
   --morph-on-primary-container: 30 58 138;
+  --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
   color: rgb(var(--morph-text));
 }
 
@@ -74,32 +76,120 @@
     outline: 2px solid rgb(var(--morph-primary) / 0.72);
     outline-offset: 1px;
   }
+
+  textarea.morph-composer-textarea:focus-visible {
+    outline: none;
+  }
 }
 
 .morph-surface {
+  border: 1px solid rgb(var(--morph-border));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 20px 48px rgba(0, 0, 0, 0.52),
-    0 4px 12px rgba(0, 0, 0, 0.34);
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 16px 40px rgba(0, 0, 0, 0.48);
 }
 
 [data-theme='light'] .morph-surface {
+  border: 1px solid rgb(var(--morph-border));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    0 20px 44px rgba(15, 23, 42, 0.16),
-    0 4px 12px rgba(15, 23, 42, 0.08);
+    0 0 0 1px rgba(15, 23, 42, 0.1),
+    0 16px 36px rgba(15, 23, 42, 0.14);
 }
 
+/* Solid opaque matte surface for all work panels */
 .morph-glass {
-  background-color: rgb(var(--morph-sc) / 0.94);
-  backdrop-filter: blur(22px) saturate(1.45);
-  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  background-color: rgb(var(--morph-panel));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 [data-theme='light'] .morph-glass {
-  background-color: rgb(var(--morph-sc-lowest) / 0.94);
-  backdrop-filter: blur(22px) saturate(1.35);
-  -webkit-backdrop-filter: blur(22px) saturate(1.35);
+  background-color: rgb(var(--morph-panel));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* M3 Expressive tonal ladder, shape scale & motion primitives */
+.morph-card-tonal {
+  background-color: rgb(var(--morph-sc-low));
+  border-radius: 16px;
+  border: none;
+}
+
+.morph-field-tonal {
+  background-color: rgb(var(--morph-sc-high));
+  border-radius: 12px;
+  transition:
+    background-color 160ms var(--morph-ease-expressive),
+    box-shadow 160ms var(--morph-ease-expressive),
+    color 160ms var(--morph-ease-expressive);
+}
+
+.morph-field-tonal:hover {
+  background-color: rgb(var(--morph-sc-highest));
+}
+
+.morph-field-tonal:focus-within {
+  box-shadow: 0 0 0 2px rgb(var(--morph-primary) / 0.6);
+}
+
+.morph-pill-active {
+  background-color: rgb(var(--morph-primary-container));
+  color: rgb(var(--morph-on-primary-container));
+}
+
+.morph-ease {
+  transition-timing-function: var(--morph-ease-expressive);
+}
+
+.morph-press {
+  transition-property: transform, background-color, color, opacity, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--morph-ease-expressive);
+}
+
+.morph-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Subtle pill surface strictly for bottom tool rail & collapsed Ask Morph pill */
+.morph-pill-surface {
+  background-color: rgb(var(--morph-panel) / 0.97);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgb(var(--morph-border));
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme='light'] .morph-pill-surface {
+  background-color: rgb(var(--morph-panel) / 0.97);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgb(var(--morph-border));
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.1),
+    0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+@keyframes morphEyesPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.78);
+  }
+}
+
+.morph-eye-generating {
+  animation: morphEyesPulse 900ms var(--morph-ease-expressive) infinite;
+}
+
+.morph-eye-generating-delay {
+  animation: morphEyesPulse 900ms var(--morph-ease-expressive) 180ms infinite;
 }
 
 @keyframes morphEnter {
@@ -114,7 +204,7 @@
 }
 
 .morph-enter {
-  animation: morphEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: morphEnter 220ms var(--morph-ease-expressive) both;
 }
 
 @keyframes morphRegionReveal {
@@ -133,7 +223,7 @@
 }
 
 .morph-region-reveal {
-  animation: morphRegionReveal 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: morphRegionReveal 280ms var(--morph-ease-expressive) both;
 }
 
 @keyframes morphPostScanPulse {
@@ -156,7 +246,7 @@
 }
 
 .morph-post-scan-highlight {
-  animation: morphPostScanPulse 4.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: morphPostScanPulse 4.2s var(--morph-ease-expressive) forwards;
 }
 
 @keyframes morphLensWave {
@@ -190,7 +280,7 @@
 }
 
 .morph-lens-ring {
-  animation: morphLensRing 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: morphLensRing 900ms var(--morph-ease-expressive) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -198,7 +288,9 @@
   .morph-region-reveal,
   .morph-post-scan-highlight,
   .morph-lens-wave,
-  .morph-lens-ring {
+  .morph-lens-ring,
+  .morph-eye-generating,
+  .morph-eye-generating-delay {
     animation: none !important;
   }
   * {

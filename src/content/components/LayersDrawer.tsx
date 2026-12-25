@@ -96,7 +96,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
     <div
       data-morph-ignore="true"
       style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className="morph-surface morph-enter pointer-events-auto fixed left-3 top-3 flex max-h-[calc(100vh-88px)] w-60 flex-col overflow-hidden rounded-xl border border-surface-border bg-surface/95 text-ink backdrop-blur-md"
+      className="morph-surface morph-glass morph-enter pointer-events-auto fixed left-3 top-3 flex max-h-[calc(100vh-88px)] w-60 flex-col overflow-hidden rounded-2xl text-ink"
     >
       <div className="flex items-center justify-between border-b border-surface-border px-3 py-2">
         <div className="flex items-center gap-1.5">

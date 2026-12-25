@@ -18,14 +18,14 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
   onRemoveEdit,
   onClearAllEdits,
 }) => (
-  <div className="space-y-1.5 p-2.5">
+  <div className="space-y-2 p-3">
     {stackEdits.length > 0 && (
-      <div className="mb-1 flex items-center justify-between text-[10px] text-ink-subtle">
+      <div className="flex items-center justify-between px-1 text-[11px] text-ink-subtle">
         <span>Edit Stack (Latest First)</span>
         <button
           type="button"
           onClick={onClearAllEdits}
-          className="rounded px-1.5 py-0.5 text-[9px] font-medium text-figma-red hover:bg-figma-red/15"
+          className="morph-press rounded-full px-2 py-0.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/15"
         >
           Clear All
         </button>
@@ -42,7 +42,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
       stackEdits.map((ed, idx) => (
         <div
           key={ed.id}
-          className="flex items-start justify-between gap-2 rounded-lg border border-surface-border bg-surface-elevated p-2 transition hover:border-figma-blue/50"
+          className="morph-card-tonal flex items-start justify-between gap-2 p-2.5 transition-colors hover:bg-surface-sc-high"
         >
           <div className="flex min-w-0 items-start gap-2">
             <input
@@ -50,23 +50,23 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
               checked={ed.enabled}
               onChange={() => onToggleEditEnabled(ed.id)}
               aria-label={`Toggle ${ed.target.component_name}`}
-              className="mt-0.5 accent-figma-blue"
+              className="mt-0.5 accent-primary"
             />
             <button
               type="button"
               onClick={() => onSelectEdit(ed.vreId)}
               className="min-w-0 text-left focus-visible:outline-none focus-visible:underline"
             >
-              <div className="flex items-center gap-1 truncate font-mono text-[11px] font-semibold text-figma-violet">
-                <Diamond className="h-2.5 w-2.5 shrink-0 fill-current" />
+              <div className="flex items-center gap-1.5 truncate font-mono text-[11px] font-semibold text-figma-violet">
+                <Diamond className="h-3 w-3 shrink-0 fill-current" strokeWidth={1.75} />
                 <span className="truncate">{ed.target.component_name}</span>
                 {idx === 0 && (
-                  <span className="rounded bg-figma-blue/20 px-1 text-[8px] font-bold text-figma-blue">
+                  <span className="morph-pill-active rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold">
                     TOP
                   </span>
                 )}
               </div>
-              <div className="truncate text-[10px] text-ink-muted">
+              <div className="truncate text-[11px] text-ink-muted">
                 {ed.deleted ? 'Deleted · ' : ''}
                 {ed.textDelta ? 'Text · ' : ''}
                 {ed.styleDeltas.length} style{ed.styleDeltas.length === 1 ? '' : 's'}
@@ -74,7 +74,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                 {ed.layoutReorder ? ' · Reorder' : ''}
               </div>
               {ed.userIntentNote && (
-                <div className="mt-0.5 line-clamp-1 text-[10px] italic text-ink-subtle">
+                <div className="mt-0.5 line-clamp-1 text-[11px] italic text-ink-subtle">
                   &ldquo;{ed.userIntentNote}&rdquo;
                 </div>
               )}
@@ -84,9 +84,9 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
             type="button"
             onClick={() => onRemoveEdit(ed.id)}
             title="Delete this edit"
-            className="shrink-0 rounded p-1 text-ink-subtle hover:bg-figma-red/15 hover:text-figma-red"
+            className="morph-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-figma-red/15 hover:text-figma-red"
           >
-            <Trash2 className="h-3 w-3" />
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
       ))
