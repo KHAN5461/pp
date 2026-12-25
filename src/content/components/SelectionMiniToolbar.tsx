@@ -6,7 +6,9 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronRight,
+  ClipboardPaste,
   CopyPlus,
   Eye,
   EyeOff,
@@ -17,6 +19,7 @@ import {
   MoveVertical,
   Paintbrush,
   Palette,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -31,15 +34,18 @@ interface SelectionMiniToolbarProps {
   selectedNode: FiberNodeInfo;
   multiSelectedCount?: number;
   hasCopiedStyle?: boolean;
+  copiedStyleSource?: string | null;
   inspectorOpen?: boolean;
   editScope?: 'instance' | 'all-instances';
   onEditText: () => void;
   onApplyQuickStyle: (property: string, value: string) => void;
+  onResetQuickStyle?: () => void;
   onSelectAncestor?: (vreId: string) => void;
   onToggleEditScope?: () => void;
   onDetachInstance?: () => void;
   onCopyStyle?: () => void;
   onPasteStyle?: () => void;
+  onClearCopiedStyle?: () => void;
   onBringForward?: () => void;
   onSendBackward?: () => void;
   onAlign?: (align: 'left' | 'center' | 'right') => void;
@@ -67,15 +73,18 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   selectedNode,
   multiSelectedCount = 0,
   hasCopiedStyle = false,
+  copiedStyleSource = null,
   inspectorOpen = false,
   editScope = 'instance',
   onEditText,
   onApplyQuickStyle,
+  onResetQuickStyle,
   onSelectAncestor,
   onToggleEditScope,
   onDetachInstance,
   onCopyStyle,
   onPasteStyle,
+  onClearCopiedStyle,
   onBringForward,
   onSendBackward,
   onAlign,
@@ -126,6 +135,24 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   const isText = selectedNode.textContent !== null;
   const instanceCount = selectedNode.instanceCount ?? 1;
   const ancestors = (selectedNode.ancestors ?? []).slice(0, 2).reverse();
+
+  // Compute active Quick Style indicators from current node styles
+  const padBox = selectedNode.computedBox.padding;
+  const activePadding =
+    padBox.top === padBox.right && padBox.right === padBox.bottom && padBox.bottom === padBox.left
+      ? padBox.top
+      : null;
+  const activeRadius = selectedNode.computedBox.borderRadius;
+  const normalizeColor = (c?: string) => (c || '').replace(/\s+/g, '').toLowerCase();
+  const hexToRgbStr = (hex: string) => {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return '';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgb(${r},${g},${b})`;
+  };
+  const currentBgNorm = normalizeColor(selectedNode.computedBox.backgroundColor);
 
   // Multi-select batch bar mode
   if (multiSelectedCount >= 2) {
@@ -280,19 +307,31 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           <button
             type="button"
             onClick={() => (hasCopiedStyle && onPasteStyle ? onPasteStyle() : onCopyStyle?.())}
+            onContextMenu={(e) => {
+              if (!hasCopiedStyle || !onClearCopiedStyle) return;
+              e.preventDefault();
+              onClearCopiedStyle();
+            }}
             aria-label={hasCopiedStyle ? 'Paste style' : 'Copy style'}
             title={
               hasCopiedStyle
-                ? 'Paste copied style (Opt+Cmd+V)'
-                : 'Copy style — Paint Roller (Opt+Cmd+C)'
+                ? `Paste style from <${copiedStyleSource || 'element'} /> (⌥⌘V) · Right-click to clear`
+                : 'Copy style — colors, radius, padding & font (⌥⌘C)'
             }
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+            className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
               hasCopiedStyle
-                ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40'
+                ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/45 hover:bg-emerald-500/30'
                 : 'text-ink hover:bg-surface-sc-high'
             }`}
           >
-            <Paintbrush className="h-3.5 w-3.5" />
+            {hasCopiedStyle ? (
+              <>
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              </>
+            ) : (
+              <Paintbrush className="h-3.5 w-3.5" />
+            )}
           </button>
         )}
 
@@ -360,57 +399,117 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
       {/* Quick Style Popover */}
       {openMenu === 'style' && (
-        <div className="morph-surface morph-enter morph-glass w-[280px] space-y-2.5 rounded-2xl p-3 text-ink ring-1 ring-outline-variant/85">
+        <div className="morph-surface morph-enter morph-glass w-[288px] space-y-2.5 rounded-2xl p-3 text-ink ring-1 ring-outline-variant/85">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold tracking-[-0.01em] text-ink">
+              Quick Style
+            </span>
+            {onResetQuickStyle && (
+              <button
+                type="button"
+                onClick={onResetQuickStyle}
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                Reset
+              </button>
+            )}
+          </div>
+
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-ink-subtle">Padding</span>
-            <div className="grid grid-cols-4 gap-1">
-              {QUICK_PADDING_STEPS.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => onApplyQuickStyle('padding', val)}
-                  className="rounded-full bg-surface-sc-high py-1 font-mono text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-                >
-                  {val}
-                </button>
-              ))}
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-medium text-ink-subtle">Padding</span>
+              {activePadding && (
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  {activePadding}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {QUICK_PADDING_STEPS.map((val) => {
+                const isActive = activePadding === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => onApplyQuickStyle('padding', val)}
+                    className={`rounded-full py-1 font-mono text-[11px] font-medium transition-colors ${
+                      isActive
+                        ? 'morph-pill-active shadow-sm'
+                        : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {val}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-ink-subtle">Radius</span>
-            <div className="grid grid-cols-4 gap-1">
-              {QUICK_RADIUS_STEPS.map((val) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => onApplyQuickStyle('borderRadius', val)}
-                  className="rounded-full bg-surface-sc-high py-1 font-mono text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-                >
-                  {val === '9999px' ? 'full' : val}
-                </button>
-              ))}
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-medium text-ink-subtle">Radius</span>
+              {activeRadius && (
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  {activeRadius === '9999px' ? 'full' : activeRadius}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {QUICK_RADIUS_STEPS.map((val) => {
+                const isActive =
+                  activeRadius === val || (val === '9999px' && parseFloat(activeRadius) >= 999);
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => onApplyQuickStyle('borderRadius', val)}
+                    className={`rounded-full py-1 font-mono text-[11px] font-medium transition-colors ${
+                      isActive
+                        ? 'morph-pill-active shadow-sm'
+                        : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {val === '9999px' ? 'full' : val}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="space-y-1">
-            <span className="text-[11px] font-medium text-ink-subtle">Surface</span>
-            <div className="flex items-center gap-1.5">
-              {QUICK_SURFACE_SWATCHES.map((sw) => (
-                <button
-                  key={sw.label}
-                  type="button"
-                  onClick={() => {
-                    onApplyQuickStyle('backgroundColor', sw.bg);
-                    onApplyQuickStyle('color', sw.color);
-                  }}
-                  title={sw.label}
-                  className="flex h-7 flex-1 items-center justify-center rounded-full border border-outline-variant/60 text-[11px] font-medium transition-transform hover:scale-[1.03]"
-                  style={{ backgroundColor: sw.bg, color: sw.color }}
-                >
-                  {sw.label}
-                </button>
-              ))}
+            <span className="text-[10.5px] font-medium text-ink-subtle">Surface</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {QUICK_SURFACE_SWATCHES.map((sw) => {
+                const isActive = currentBgNorm === hexToRgbStr(sw.bg);
+                return (
+                  <button
+                    key={sw.label}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      onApplyQuickStyle('backgroundColor', sw.bg);
+                      onApplyQuickStyle('color', sw.color);
+                    }}
+                    title={`${sw.label} (${sw.bg})`}
+                    className={`flex h-8 items-center gap-2 rounded-xl px-2.5 text-[11px] font-medium transition-all ${
+                      isActive
+                        ? 'bg-surface-sc-highest text-ink ring-1 ring-primary'
+                        : 'bg-surface-sc-low text-ink-muted ring-1 ring-outline-variant/50 hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    <span
+                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-inset ring-black/20"
+                      style={{ backgroundColor: sw.bg, color: sw.color }}
+                    >
+                      {isActive && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                    </span>
+                    <span className="truncate">{sw.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

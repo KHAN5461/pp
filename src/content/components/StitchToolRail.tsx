@@ -10,7 +10,6 @@ import {
   Redo2,
   Smartphone,
   Tablet,
-  Type,
   Undo2,
   X,
 } from 'lucide-react';
@@ -38,7 +37,7 @@ interface StitchToolRailProps {
 
 /**
  * Slim Stitch bottom rail:
- * Select (V), Text (T), Comment (C), Canvas/System toggle, Viewport, Undo/Redo, and Export.
+ * Select (V), Move (M), Comment (C), Canvas/System toggle, Viewport, Undo/Redo, Export, and Close.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   theme,
@@ -68,7 +67,6 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
 
   const selectActive = activeTool === 'select' && !systemActive;
   const moveActive = activeTool === 'move' && !systemActive;
-  const textActive = activeTool === 'text' && !systemActive;
   const commentActive = activeTool === 'comment' && !systemActive;
 
   const nextViewport = cycleViewportMode(viewportMode);
@@ -129,24 +127,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           <Move className="h-4 w-4" strokeWidth={1.75} />
         </button>
 
-        {/* 2. Text (T) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (systemActive && onToggleSystem) onToggleSystem();
-            onSelectTool('text');
-          }}
-          aria-label="Text edit tool"
-          aria-pressed={textActive}
-          title="Text Edit Tool (T)"
-          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            textActive ? activeCircle : idleBtn
-          }`}
-        >
-          <Type className="h-4 w-4" strokeWidth={1.75} />
-        </button>
-
-        {/* 3. Comment (C) */}
+        {/* 2. Comment (C) */}
         <button
           type="button"
           onClick={() => {

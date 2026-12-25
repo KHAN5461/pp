@@ -493,6 +493,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
   return (
     <section
+      data-morph-ignore="true"
       aria-label="Morph Extension Popup"
       data-popup-status={status}
       data-popup-view={view}

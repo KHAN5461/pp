@@ -212,9 +212,9 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           disabled={modeDisabled}
           onClick={onOpenLens}
           title="Inspect tokens, design.md & assets (Alt+L)"
-          className={`flex min-h-[112px] flex-col justify-between rounded-[16px] p-3 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.97] disabled:opacity-45 ${focusRing} ${tileBg}`}
+          className={`flex min-h-[124px] flex-col rounded-[16px] border p-3 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] hover:-translate-y-[1px] active:scale-[0.97] disabled:opacity-45 ${borderCol} ${focusRing} ${tileBg}`}
         >
-          <div className="flex w-full items-start justify-between gap-2">
+          <div className="flex w-full items-center justify-between gap-2">
             <div
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                 isDark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-100 text-emerald-700'
@@ -235,24 +235,25 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             </span>
           </div>
 
-          <div className="mt-2.5 min-w-0">
+          <div className="mt-3 min-w-0">
             <div className="truncate text-[12.5px] font-semibold leading-tight">Morph Lens</div>
-            <div className={`mt-0.5 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
+            <div className={`mt-1 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
               Tokens, design.md &amp; assets
             </div>
-            {hasCurrentScan && lastScan && lastScan.paletteHexes.length > 0 && (
-              <div className="mt-2 flex items-center gap-1" aria-label="Scanned color palette">
-                {lastScan.paletteHexes.slice(0, 4).map((hex) => (
-                  <span
-                    key={hex}
-                    className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-black/15"
-                    style={{ backgroundColor: hex }}
-                    title={hex}
-                  />
-                ))}
-              </div>
-            )}
           </div>
+
+          {hasCurrentScan && lastScan && lastScan.paletteHexes.length > 0 && (
+            <div className="mt-auto flex items-center gap-1 pt-2.5" aria-label="Scanned color palette">
+              {lastScan.paletteHexes.slice(0, 4).map((hex) => (
+                <span
+                  key={hex}
+                  className="h-3 w-3 rounded-full ring-1 ring-inset ring-black/15"
+                  style={{ backgroundColor: hex }}
+                  title={hex}
+                />
+              ))}
+            </div>
+          )}
         </button>
 
         {/* Right Tile: AI Review */}
@@ -261,9 +262,9 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           disabled={modeDisabled}
           onClick={onOpenAiReview}
           title="Open Studio with @review focused in Companion"
-          className={`flex min-h-[112px] flex-col justify-between rounded-[16px] p-3 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.97] disabled:opacity-45 ${focusRing} ${tileBg}`}
+          className={`flex min-h-[124px] flex-col rounded-[16px] border p-3 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] hover:-translate-y-[1px] active:scale-[0.97] disabled:opacity-45 ${borderCol} ${focusRing} ${tileBg}`}
         >
-          <div className="flex w-full items-start justify-between gap-2">
+          <div className="flex w-full items-center justify-between gap-2">
             <div
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                 isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-700'
@@ -284,9 +285,9 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             </span>
           </div>
 
-          <div className="mt-2.5 min-w-0">
+          <div className="mt-3 min-w-0">
             <div className="truncate text-[12.5px] font-semibold leading-tight">AI Review</div>
-            <div className={`mt-0.5 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
+            <div className={`mt-1 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
               Top 3 UI &amp; a11y fixes for this tab
             </div>
           </div>

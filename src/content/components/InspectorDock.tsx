@@ -63,8 +63,10 @@ interface InspectorDockProps {
   renderFlash: boolean;
   runtimeErrors: RuntimeErrorEntry[];
   panelWindowMode?: MorphPanelWindowMode;
+  activeTool?: 'select' | 'move' | 'text' | 'comment';
   floatingBounds?: FloatingBounds;
   onToggleWindowMode?: () => void;
+  onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
   partnerOpen?: boolean;
   onTogglePartner?: () => void;
@@ -107,8 +109,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   renderFlash,
   runtimeErrors,
   panelWindowMode = 'side',
+  activeTool = 'select',
   floatingBounds,
   onToggleWindowMode,
+  onRequestFloat,
   onSaveFloatingBounds,
   partnerOpen = false,
   onTogglePartner,
@@ -313,9 +317,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   return (
     <MorphWindowFrame
       mode={effectiveWindowMode}
+      activeTool={activeTool}
       collapsed={collapsed}
       ariaLabel="Morph Inspector Drawer"
       floatingBounds={floatingBounds}
+      onRequestFloat={!isMobileViewport ? onRequestFloat : undefined}
       onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
       defaultWidth={Math.min(panelWidth, typeof window !== 'undefined' ? window.innerWidth - 24 : 380)}
       sideStyle={sideStyle}

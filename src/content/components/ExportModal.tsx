@@ -535,7 +535,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
         </div>
 
-        <div className="flex-1 overflow-auto bg-[#161616] p-4">
+        <div className="flex-1 overflow-auto bg-surface-sc-low p-4 text-ink">
           {viewMode === 'diff' ? (
             <div className="space-y-2.5">
               {edits.length === 0 ? (
@@ -566,7 +566,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             aria-label={`Include ${ed.target.component_name} in export`}
                           />
                         )}
-                        <span className="font-mono font-semibold text-sky-400">
+                        <span className="font-mono font-semibold text-primary">
                           &lt;{ed.target.component_name} /&gt;
                         </span>
                       </label>
@@ -582,9 +582,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1"
                           >
                             <span className="text-ink-muted">{d.property}:</span>
-                            <span className="text-rose-300">- {d.before || 'auto'}</span>
-                            <span className="text-emerald-300">+ {d.after}</span>
-                            <span className="ml-auto rounded bg-surface-input px-1.5 py-0.5 text-[11px] text-sky-300">
+                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-figma-red">- {d.before || 'auto'}</span>
+                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-figma-green">+ {d.after}</span>
+                            <span className="ml-auto rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-primary">
                               {d.tailwindSuggestion}
                             </span>
                           </div>
@@ -600,7 +600,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
             </div>
           ) : (
-            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-slate-200">
+            <pre className="whitespace-pre-wrap break-words rounded-2xl bg-surface-sc p-3.5 font-mono text-[11.5px] leading-relaxed text-ink ring-1 ring-outline-variant/60">
               {displayCode}
             </pre>
           )}

@@ -682,7 +682,12 @@ function tidyUpSiblings(vreId: string, gapPx = 12): void {
   const cs = getComputedStyle(el);
   const target = cs.display.includes('flex') || cs.display.includes('grid') ? el : el.parentElement;
   if (!target) return;
+  const targetCs = getComputedStyle(target);
   const snapped = Math.max(0, Math.round(gapPx / 4) * 4);
+  if (!targetCs.display.includes('flex') && !targetCs.display.includes('grid')) {
+    target.style.setProperty('display', 'flex');
+    target.style.setProperty('flex-direction', 'column');
+  }
   target.style.setProperty('gap', `${snapped}px`);
   postToContent({
     source: 'morph-page-bridge',

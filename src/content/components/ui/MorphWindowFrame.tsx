@@ -5,6 +5,7 @@ import { Z_LAYERS } from '../../zLayers';
 
 interface MorphWindowFrameProps {
   mode: MorphPanelWindowMode;
+  activeTool?: 'select' | 'move' | 'text' | 'comment';
   collapsed?: boolean;
   sideClassName?: string;
   sideStyle?: React.CSSProperties;
@@ -13,6 +14,7 @@ interface MorphWindowFrameProps {
   defaultWidth?: number;
   defaultHeight?: number;
   ariaLabel?: string;
+  onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: WindowBounds) => void;
   onBoundsChange?: (bounds: WindowBounds) => void;
   className?: string;
@@ -50,6 +52,7 @@ function computeDefaultFloatingBounds(defaultWidth: number, defaultHeight: numbe
  */
 export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
   mode,
+  activeTool = 'select',
   collapsed = false,
   sideClassName = 'fixed top-16 right-4 bottom-4',
   sideStyle,
@@ -58,6 +61,7 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
   defaultWidth = 288,
   defaultHeight = 620,
   ariaLabel,
+  onRequestFloat,
   onSaveFloatingBounds,
   onBoundsChange,
   className = '',
@@ -80,6 +84,7 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
     startX: number;
     startY: number;
     origin: WindowBounds;
+    pendingFloat?: boolean;
   } | null>(null);
   const latestBoundsRef = useRef<WindowBounds>(bounds);
   latestBoundsRef.current = bounds;
@@ -122,6 +127,12 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
       if (!drag) return;
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
+      if (drag.pendingFloat) {
+        if (Math.hypot(dx, dy) < 4) return;
+        drag.pendingFloat = false;
+        setIsFocused(true);
+        onRequestFloat?.();
+      }
       const next =
         drag.kind === 'move'
           ? {
@@ -138,8 +149,10 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
     };
 
     const onPointerUp = () => {
-      if (!dragRef.current) return;
+      const drag = dragRef.current;
+      if (!drag) return;
       dragRef.current = null;
+      if (drag.pendingFloat) return;
       onSaveFloatingBounds?.(latestBoundsRef.current);
       onBoundsChange?.(latestBoundsRef.current);
     };
@@ -152,12 +165,33 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [onBoundsChange, onSaveFloatingBounds]);
+  }, [onBoundsChange, onRequestFloat, onSaveFloatingBounds]);
 
   const startDrag = (kind: 'move' | 'resize') => (e: React.PointerEvent) => {
-    if (!isFloating || e.button !== 0) return;
+    if (e.button !== 0) return;
+    if (kind === 'resize' && !isFloating) return;
     const target = e.target as HTMLElement | null;
     if (kind === 'move' && target?.closest('button, input, select, textarea, a')) return;
+    if (kind === 'move' && !isFloating) {
+      if (!onRequestFloat || !frameRef.current) return;
+      const rect = frameRef.current.getBoundingClientRect();
+      e.preventDefault();
+      const origin: WindowBounds = {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+      latestBoundsRef.current = origin;
+      dragRef.current = {
+        kind: 'move',
+        startX: e.clientX,
+        startY: e.clientY,
+        origin,
+        pendingFloat: true,
+      };
+      return;
+    }
     e.preventDefault();
     dragRef.current = {
       kind,
@@ -166,6 +200,9 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
       origin: latestBoundsRef.current,
     };
   };
+
+  const canDragSurface = isFloating || Boolean(onRequestFloat);
+  const moveToolActive = activeTool === 'move' && canDragSurface;
 
   const floatingStyle: React.CSSProperties | undefined = isFloating
     ? {
@@ -184,17 +221,20 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
       ref={frameRef}
       data-morph-ignore="true"
       aria-label={ariaLabel}
-      onPointerDown={() => {
+      onPointerDown={(e) => {
         if (isFloating) setIsFocused(true);
+        if (moveToolActive) startDrag('move')(e);
       }}
       style={floatingStyle}
-      className={`${isFloating ? `fixed ${floatingClassName}` : sideClassName} ${className}`}
+      className={`${isFloating ? `fixed ${floatingClassName}` : sideClassName} ${
+        moveToolActive ? 'cursor-grab active:cursor-grabbing' : ''
+      } ${className}`}
     >
       {children({
         isFloating,
         dragHandleProps: {
           onPointerDown: startDrag('move'),
-          className: isFloating ? 'cursor-grab active:cursor-grabbing select-none' : '',
+          className: canDragSurface ? 'cursor-grab active:cursor-grabbing select-none' : '',
         },
       })}
       {isFloating && !collapsed && (

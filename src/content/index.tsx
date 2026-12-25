@@ -2034,6 +2034,7 @@ function mountShadowEditor() {
   host.style.position = 'fixed';
   host.style.inset = '0';
   host.style.zIndex = '2147483647';
+  host.style.isolation = 'isolate';
   host.style.pointerEvents = 'none';
 
   const shadowRoot = host.attachShadow({ mode: 'open' });

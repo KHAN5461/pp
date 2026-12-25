@@ -63,13 +63,55 @@ interface CompanionTurn extends CompanionTurnPayload {
 
 const MAX_COMPANION_TURNS = 8;
 const DEFAULT_VISIBLE_FIXES = 3;
+const PILL_POS_KEY = 'morph_companion_pill_pos';
+const PANEL_POS_KEY = 'morph_companion_panel_pos';
+
+interface FloatingPos {
+  x: number;
+  y: number;
+}
+
+function loadSavedPos(key: string): FloatingPos | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+    if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function savePos(key: string, pos: FloatingPos | null): void {
+  try {
+    if (pos === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(pos));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clampPos(pos: FloatingPos, el: HTMLElement | null): FloatingPos {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const w = el?.offsetWidth || 160;
+  const h = el?.offsetHeight || 44;
+  return {
+    x: Math.max(8, Math.min(vw - w - 8, Math.round(pos.x))),
+    y: Math.max(8, Math.min(vh - h - 8, Math.round(pos.y))),
+  };
+}
 
 interface StitchCompanionProps {
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
   selectedNode: FiberNodeInfo | null;
-  activeEditCount: number;
+  activeEditCount?: number;
+  activeTool?: 'select' | 'move' | 'text' | 'comment';
   theme: 'dark' | 'light';
   aiProvider?: MorphAiProvider;
   generating?: boolean;
@@ -96,7 +138,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpen,
   onClose,
   selectedNode,
-  activeEditCount,
+  activeEditCount: _activeEditCount = 0,
+  activeTool = 'select',
   theme,
   aiProvider = 'none',
   generating = false,
@@ -113,7 +156,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenIssueExport,
   onUndoLast,
   onCopyPrompt,
-  onOpenExport,
+  onOpenExport: _onOpenExport,
   onClearSelection,
   openReviewTrigger = 0,
 }) => {
@@ -133,12 +176,144 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; fileName?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [eyesVerifiedFlash, setEyesVerifiedFlash] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [pillPos, setPillPos] = useState<FloatingPos | null>(() => loadSavedPos(PILL_POS_KEY));
+  const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
+
+  const pillRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const pillDragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const panelDragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressPillClickRef = useRef(false);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const seenVerifiedIdsRef = useRef<Set<string>>(new Set());
   const lastReviewTriggerRef = useRef(0);
+
+  // Keep dragged pill / panel inside viewport on resize and drop focus when clicking outside
+  useEffect(() => {
+    const onResize = () => {
+      setPillPos((prev) => (prev ? clampPos(prev, pillRef.current) : null));
+      setPanelPos((prev) => (prev ? clampPos(prev, panelRef.current) : null));
+    };
+    const onOutsidePointer = (e: PointerEvent) => {
+      const path = e.composedPath?.() ?? [];
+      if (
+        (pillRef.current && path.includes(pillRef.current)) ||
+        (panelRef.current && path.includes(panelRef.current))
+      ) {
+        return;
+      }
+      setIsFocused(false);
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('pointerdown', onOutsidePointer, true);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onOutsidePointer, true);
+    };
+  }, []);
+
+  // Drag handlers for collapsed pill & expanded floating companion
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      if (pillDragRef.current) {
+        const d = pillDragRef.current;
+        const dx = e.clientX - d.startX;
+        const dy = e.clientY - d.startY;
+        if (!d.moved && Math.hypot(dx, dy) < 4) return;
+        d.moved = true;
+        suppressPillClickRef.current = true;
+        const next = clampPos({ x: d.originX + dx, y: d.originY + dy }, pillRef.current);
+        setPillPos(next);
+      } else if (panelDragRef.current) {
+        const d = panelDragRef.current;
+        const dx = e.clientX - d.startX;
+        const dy = e.clientY - d.startY;
+        if (!d.moved && Math.hypot(dx, dy) < 4) return;
+        d.moved = true;
+        const next = clampPos({ x: d.originX + dx, y: d.originY + dy }, panelRef.current);
+        setPanelPos(next);
+      }
+    };
+    const onPointerUp = () => {
+      if (pillDragRef.current) {
+        const moved = pillDragRef.current.moved;
+        pillDragRef.current = null;
+        if (moved) {
+          setPillPos((cur) => {
+            if (cur) savePos(PILL_POS_KEY, cur);
+            return cur;
+          });
+        }
+      }
+      if (panelDragRef.current) {
+        const moved = panelDragRef.current.moved;
+        panelDragRef.current = null;
+        if (moved) {
+          setPanelPos((cur) => {
+            if (cur) savePos(PANEL_POS_KEY, cur);
+            return cur;
+          });
+        }
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, []);
+
+  const startPillDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || !pillRef.current) return;
+    setIsFocused(true);
+    suppressPillClickRef.current = false;
+    const rect = pillRef.current.getBoundingClientRect();
+    pillDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      moved: false,
+    };
+  };
+
+  const startPanelDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !panelRef.current) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, input, textarea, select, a, [role="slider"]')) return;
+    setIsFocused(true);
+    const rect = panelRef.current.getBoundingClientRect();
+    panelDragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: rect.left,
+      originY: rect.top,
+      moved: false,
+    };
+  };
+
+  const companionZIndex = isFocused
+    ? Z_LAYERS.FLOATING_WINDOW_FOCUSED
+    : Z_LAYERS.FLOATING_WINDOW;
 
   const isDark = theme === 'dark';
   const eyePillClass = eyesVerifiedFlash
@@ -434,13 +609,31 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   if (!open) {
     return (
       <button
+        ref={pillRef}
         type="button"
-        onClick={onOpen}
+        onPointerDown={startPillDrag}
+        onClick={() => {
+          if (suppressPillClickRef.current) {
+            suppressPillClickRef.current = false;
+            return;
+          }
+          onOpen();
+        }}
+        onDoubleClick={(e) => {
+          e.preventDefault();
+          setPillPos(null);
+          savePos(PILL_POS_KEY, null);
+        }}
         aria-label="Ask Morph"
-        title="Ask Morph (/)"
+        title="Ask Morph (/) · Drag to move · Double-click to reset"
         data-morph-ignore="true"
-        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-auto morph-enter morph-pill-surface fixed bottom-[64px] left-3 flex h-9 items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] lg:bottom-4 lg:left-4"
+        style={{
+          zIndex: companionZIndex,
+          ...(pillPos ? { left: pillPos.x, top: pillPos.y, right: 'auto', bottom: 'auto' } : {}),
+        }}
+        className={`pointer-events-auto morph-enter morph-pill-surface fixed flex h-9 select-none items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] ${
+          pillPos ? '' : 'bottom-[64px] left-3 lg:bottom-4 lg:left-4'
+        } ${activeTool === 'move' ? 'cursor-grab active:cursor-grabbing ring-1 ring-primary/50' : 'cursor-pointer'}`}
       >
         <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full transition-colors morph-ease ${eyePillClass}`}>
           {eyesVerifiedFlash ? (
@@ -464,7 +657,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
   return (
     <div
+      ref={panelRef}
       data-morph-ignore="true"
+      onPointerDown={(e) => {
+        setIsFocused(true);
+        if (activeTool === 'move') startPanelDrag(e);
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -476,9 +674,14 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         const file = e.dataTransfer.files?.[0];
         if (file) handleImageFile(file);
       }}
-      style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className={`pointer-events-auto morph-enter morph-surface morph-glass fixed bottom-[68px] left-3 flex w-[340px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] p-4 text-ink sm:bottom-16 sm:left-4 ${
-        dragOver ? 'ring-2 ring-primary' : ''
+      style={{
+        zIndex: companionZIndex,
+        ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
+      }}
+      className={`pointer-events-auto morph-enter morph-surface morph-glass fixed flex w-[340px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] p-4 text-ink ${
+        panelPos ? '' : 'bottom-[68px] left-3 sm:bottom-16 sm:left-4'
+      } ${dragOver ? 'ring-2 ring-primary' : ''} ${
+        activeTool === 'move' ? 'cursor-grab active:cursor-grabbing select-none' : ''
       }`}
     >
       {/* Hidden image upload input for @diff */}
@@ -493,8 +696,18 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         }}
       />
 
-      {/* Calm Header */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Calm Header — drag to move, double-click to reset */}
+      <div
+        onPointerDown={startPanelDrag}
+        onDoubleClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('button')) return;
+          setPanelPos(null);
+          savePos(PANEL_POS_KEY, null);
+        }}
+        title="Drag to move AI Companion · Double-click to reset position"
+        className="flex cursor-grab select-none items-center justify-between gap-2 active:cursor-grabbing"
+      >
         <div className="flex items-center gap-2">
           <span
             aria-label={eyesVerifiedFlash ? 'HMR verified' : generating ? 'Generating' : 'Morph ready'}
@@ -527,15 +740,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          {activeEditCount > 0 && (
-            <button
-              type="button"
-              onClick={onOpenExport}
-              className="morph-press morph-pill-active h-7 rounded-full px-2.5 text-[11px] font-semibold"
-            >
-              Export · {activeEditCount}
-            </button>
-          )}
           <button
             type="button"
             onClick={onClose}

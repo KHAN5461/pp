@@ -270,6 +270,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   );
   const [savedVibe, setSavedVibe] = useState<Record<string, string> | null>(null);
   const [copiedStyle, setCopiedStyle] = useState<Record<string, string> | null>(null);
+  const [copiedStyleSource, setCopiedStyleSource] = useState<string | null>(null);
   const [multiSelectedVreIds, setMultiSelectedVreIds] = useState<string[]>([]);
   const [stackedLayers, setStackedLayers] = useState<StackedLayerItem[]>([]);
   const [editScope, setEditScope] = useState<'instance' | 'all-instances'>('instance');
@@ -1502,7 +1503,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     if (!node) return;
     const styles = extractCopyableStyles(node.computedBox);
     setCopiedStyle(styles);
+    setCopiedStyleSource(node.componentName);
     onToast(`Copied style from <${node.componentName} /> (⌥⌘V to paste)`);
+  }, [onToast]);
+
+  const handleClearCopiedStyle = useCallback(() => {
+    setCopiedStyle(null);
+    setCopiedStyleSource(null);
+    onToast('Cleared copied style');
   }, [onToast]);
 
   const handlePasteStyle = useCallback(() => {
@@ -1523,45 +1531,116 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (direction: 'forward' | 'backward') => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      const curZ = parseInt(getComputedStyle(document.querySelector(`[data-vre-id="${node.vreId}"]`) || document.body).zIndex, 10) || 0;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      if (!el) {
+        onToast('Could not locate selected element');
+        return;
+      }
+      const cs = getComputedStyle(el);
+      const isPositioned = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
+      const parent = el.parentElement;
+
+      // Reorder among siblings for normal flow elements so Forward/Backward is immediately visible
+      if (!isPositioned && parent && parent.children.length > 1) {
+        const sibling = direction === 'forward' ? el.nextElementSibling : el.previousElementSibling;
+        if (!sibling || sibling.id === 'visual-react-editor-root' || sibling.hasAttribute('data-morph-ignore')) {
+          onToast(direction === 'forward' ? `<${node.componentName} /> is already in front` : `<${node.componentName} /> is already at back`);
+          return;
+        }
+        if (direction === 'forward') {
+          parent.insertBefore(sibling, el);
+        } else {
+          parent.insertBefore(el, sibling);
+        }
+        setSelectedNode(inspectElementFallback(el));
+        recordStructuralIntent(node, 'z-order', [node.vreId], `Reorder <${node.componentName} /> ${direction} among siblings.`, { direction });
+        onToast(`Moved <${node.componentName} /> ${direction}`);
+        return;
+      }
+
+      // Positioned elements use stacking z-index
+      const parsedZ = parseInt(cs.zIndex, 10);
+      const curZ = Number.isFinite(parsedZ) ? parsedZ : 0;
       const nextZ = direction === 'forward' ? curZ + 10 : Math.max(0, curZ - 10);
-      handleStyleChange('position', 'relative');
+      if (cs.position === 'static') {
+        handleStyleChange('position', 'relative');
+      }
       handleStyleChange('zIndex', String(nextZ));
       recordStructuralIntent(node, 'z-order', [node.vreId], `Move <${node.componentName} /> ${direction} (z-index: ${nextZ}).`, { direction, zIndex: nextZ });
+      onToast(`Moved <${node.componentName} /> ${direction} (z:${nextZ})`);
     },
-    [handleStyleChange, recordStructuralIntent]
+    [handleStyleChange, inspectElementFallback, onToast, recordStructuralIntent]
   );
 
   const handleAlign = useCallback(
     (align: 'left' | 'center' | 'right') => {
-      const justify = align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end';
-      const textAlign = align;
-      handleStyleChange('textAlign', textAlign);
-      handleStyleChange('justifyContent', justify);
-      onToast(`Aligned ${align}`);
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      const cs = el ? getComputedStyle(el) : null;
+      const parentCs = el?.parentElement ? getComputedStyle(el.parentElement) : null;
+      const isFlexContainer = Boolean(cs && (cs.display.includes('flex') || cs.display.includes('grid')));
+      const inFlexParent = Boolean(parentCs && parentCs.display.includes('flex'));
+      const parentIsCol = Boolean(parentCs && parentCs.flexDirection.startsWith('column'));
+
+      if (inFlexParent && parentIsCol) {
+        handleStyleChange('alignSelf', align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end');
+      } else if (inFlexParent && !parentIsCol) {
+        handleStyleChange('marginLeft', align === 'left' ? '0px' : 'auto');
+        handleStyleChange('marginRight', align === 'right' ? '0px' : 'auto');
+      } else if (isFlexContainer) {
+        handleStyleChange('justifyContent', align === 'left' ? 'flex-start' : align === 'center' ? 'center' : 'flex-end');
+        handleStyleChange('textAlign', align);
+      } else {
+        handleStyleChange('textAlign', align);
+        handleStyleChange('marginLeft', align === 'left' ? '0px' : 'auto');
+        handleStyleChange('marginRight', align === 'right' ? '0px' : 'auto');
+      }
+      if (el) setSelectedNode(inspectElementFallback(el));
+      onToast(`Aligned <${node.componentName} /> ${align}`);
     },
-    [handleStyleChange, onToast]
+    [handleStyleChange, inspectElementFallback, onToast]
   );
 
   const handleTidyUp = useCallback(
     (gapPx = 12) => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      if (bridgeConnected) {
-        postToBridge({ source: 'morph-content-script', type: 'TIDY_UP_SIBLINGS', vreId: node.vreId, gapPx });
-      } else {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
-        const cs = el ? getComputedStyle(el) : null;
-        const target = el && cs && (cs.display.includes('flex') || cs.display.includes('grid')) ? el : el?.parentElement;
-        if (target) {
-          target.style.setProperty('gap', `${Math.max(0, Math.round(gapPx / 4) * 4)}px`);
-          if (el) setSelectedNode(inspectElementFallback(el));
-        }
+      const snapped = Math.max(0, Math.round(gapPx / 4) * 4);
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      if (!el) {
+        onToast('Could not locate selected element');
+        return;
       }
-      recordStructuralIntent(node, 'tidy-up', [node.vreId], `Normalize sibling gap to ${gapPx}px (4px Tailwind scale).`, { gapPx });
-      onToast(`Tidied spacing to ${gapPx}px`);
+      const cs = getComputedStyle(el);
+      const isSelfContainer = cs.display.includes('flex') || cs.display.includes('grid');
+      const target = isSelfContainer ? el : el.parentElement;
+      if (!target || target === document.body || target === document.documentElement) {
+        onToast('Select an item inside a section to tidy spacing');
+        return;
+      }
+      const targetCs = getComputedStyle(target);
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'TIDY_UP_SIBLINGS', vreId: node.vreId, gapPx: snapped });
+      }
+      if (!targetCs.display.includes('flex') && !targetCs.display.includes('grid')) {
+        target.style.setProperty('display', 'flex');
+        target.style.setProperty('flex-direction', 'column');
+      }
+      target.style.setProperty('gap', `${snapped}px`);
+      // Record edits when tidying the selected element itself so Undo/Export capture it
+      if (isSelfContainer) {
+        if (!targetCs.display.includes('flex') && !targetCs.display.includes('grid')) {
+          handleStyleChange('display', 'flex');
+          handleStyleChange('flexDirection', 'column');
+        }
+        handleStyleChange('gap', `${snapped}px`);
+      }
+      setSelectedNode(inspectElementFallback(el));
+      recordStructuralIntent(node, 'tidy-up', [node.vreId], `Normalize sibling gap to ${snapped}px (4px Tailwind scale).`, { gapPx: snapped });
+      onToast(`Tidied spacing to ${snapped}px`);
     },
-    [bridgeConnected, inspectElementFallback, onToast, postToBridge, recordStructuralIntent]
+    [bridgeConnected, handleStyleChange, inspectElementFallback, onToast, postToBridge, recordStructuralIntent]
   );
 
   const handleToggleLockVreId = useCallback(
@@ -1570,14 +1649,27 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         const isLocked = prev.some((n) => n.vreId === vreId);
         const nextLocked = !isLocked;
         setSelectedNode((cur) => (cur && cur.vreId === vreId ? { ...cur, isLocked: nextLocked } : cur));
-        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId, locked: nextLocked });
+        if (bridgeConnected) {
+          postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId, locked: nextLocked });
+        } else {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          if (el) {
+            if (nextLocked) {
+              el.setAttribute('data-vre-locked', 'true');
+              el.style.setProperty('pointer-events', 'none', 'important');
+            } else {
+              el.removeAttribute('data-vre-locked');
+              el.style.removeProperty('pointer-events');
+            }
+          }
+        }
         onToast(nextLocked ? `Locked <${componentName} />` : `Unlocked <${componentName} />`);
         return nextLocked
           ? [...prev, { vreId, componentName }]
           : prev.filter((n) => n.vreId !== vreId);
       });
     },
-    [onToast, postToBridge]
+    [bridgeConnected, onToast, postToBridge]
   );
 
   const handleToggleHideVreId = useCallback(
@@ -1586,37 +1678,69 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         const isHidden = prev.some((n) => n.vreId === vreId);
         const nextHidden = !isHidden;
         setSelectedNode((cur) => (cur && cur.vreId === vreId ? { ...cur, isHidden: nextHidden } : cur));
-        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId, hidden: nextHidden });
+        if (bridgeConnected) {
+          postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId, hidden: nextHidden });
+        } else {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          if (el) {
+            if (nextHidden) {
+              el.setAttribute('data-vre-hidden', 'true');
+              el.style.setProperty('opacity', '0', 'important');
+              el.style.setProperty('pointer-events', 'none', 'important');
+            } else {
+              el.removeAttribute('data-vre-hidden');
+              el.style.removeProperty('opacity');
+              el.style.removeProperty('pointer-events');
+            }
+          }
+        }
         onToast(nextHidden ? `Hidden <${componentName} />` : `Shown <${componentName} />`);
         return nextHidden
           ? [...prev, { vreId, componentName }]
           : prev.filter((n) => n.vreId !== vreId);
       });
     },
-    [onToast, postToBridge]
+    [bridgeConnected, onToast, postToBridge]
   );
 
   const handleUnlockAll = useCallback(() => {
     setLockedNodes((prev) => {
       prev.forEach((item) => {
-        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: item.vreId, locked: false });
+        if (bridgeConnected) {
+          postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: item.vreId, locked: false });
+        } else {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${item.vreId}"]`);
+          if (el) {
+            el.removeAttribute('data-vre-locked');
+            el.style.removeProperty('pointer-events');
+          }
+        }
       });
       return [];
     });
     setSelectedNode((cur) => (cur ? { ...cur, isLocked: false } : cur));
     onToast('Unlocked all layers');
-  }, [onToast, postToBridge]);
+  }, [bridgeConnected, onToast, postToBridge]);
 
   const handleShowAll = useCallback(() => {
     setHiddenNodes((prev) => {
       prev.forEach((item) => {
-        postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: item.vreId, hidden: false });
+        if (bridgeConnected) {
+          postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: item.vreId, hidden: false });
+        } else {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${item.vreId}"]`);
+          if (el) {
+            el.removeAttribute('data-vre-hidden');
+            el.style.removeProperty('opacity');
+            el.style.removeProperty('pointer-events');
+          }
+        }
       });
       return [];
     });
     setSelectedNode((cur) => (cur ? { ...cur, isHidden: false } : cur));
     onToast('Shown all hidden layers');
-  }, [onToast, postToBridge]);
+  }, [bridgeConnected, onToast, postToBridge]);
 
   const handleToggleLock = useCallback(() => {
     const node = selectedNodeRef.current;
@@ -1787,15 +1911,22 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           selectedNode={selectedNode}
           multiSelectedCount={multiSelectedVreIds.length}
           hasCopiedStyle={Boolean(copiedStyle)}
+          copiedStyleSource={copiedStyleSource}
           inspectorOpen={false}
           editScope={editScope}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
+          onResetQuickStyle={() => {
+            if (!selectedNode) return;
+            commitEdits((prev) => prev.filter((e) => e.vreId !== selectedNode.vreId));
+            onToast(`Reset <${selectedNode.componentName} /> styles`);
+          }}
           onSelectAncestor={handleSelectAncestor}
           onToggleEditScope={handleToggleEditScope}
           onDetachInstance={handleDetachInstance}
           onCopyStyle={handleCopyStyle}
           onPasteStyle={handlePasteStyle}
+          onClearCopiedStyle={handleClearCopiedStyle}
           onBringForward={() => handleZOrder('forward')}
           onSendBackward={() => handleZOrder('backward')}
           onAlign={handleAlign}
@@ -1836,8 +1967,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           renderFlash={renderFlash}
           runtimeErrors={runtimeErrors}
           panelWindowMode={panelWindowMode}
+          activeTool={activeTool}
           floatingBounds={floatingBounds}
           onToggleWindowMode={() => onToggleWindowMode?.()}
+          onRequestFloat={() => {
+            if (panelWindowMode !== 'floating') onToggleWindowMode?.();
+          }}
           onSaveFloatingBounds={(bounds) => onSaveFloatingBounds?.(bounds)}
           partnerOpen={partnerOpen}
           onTogglePartner={() => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion')}
@@ -1978,6 +2113,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onClose={() => onChangeLeftDrawer?.('none')}
             selectedNode={selectedNode}
             activeEditCount={edits.filter((e) => e.enabled).length}
+            activeTool={activeTool}
             theme={theme}
             aiProvider={aiProvider}
             generating={generatingVariants}
