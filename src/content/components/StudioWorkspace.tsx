@@ -39,10 +39,14 @@ import {
   buildStudioCommentsMarkdown,
   convertOverridesToEditSessions,
   reconcileSessionsWithOverrides,
+  resetSessionProperty,
   scanLayoutDebugFallback,
   upsertSessionStyle,
   type LiveOverrideRule,
 } from '../../utils/studioBridge';
+import type { SafeViewportBounds } from '../../utils/geometry';
+import type { IdeProtocol } from '../../utils/ideLinks';
+import { classifyElementKind } from '../../utils/quickStyle';
 import { useEditHistory } from '../hooks/useEditHistory';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
@@ -155,8 +159,11 @@ interface StudioWorkspaceProps {
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
   onDismissOnboarding?: () => void;
   onOpenSystemTab?: (action: QuickActionKind) => void;
+  ideProtocol?: IdeProtocol;
+  repoPath?: string;
   peekMode?: boolean;
   onPeekChange?: (peeking: boolean) => void;
+  onOverridePeekChange?: (peeking: boolean) => void;
   onCloseWorkspace: () => void;
   onToast: (msg: ToastInput) => void;
 }
@@ -206,8 +213,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onSaveFloatingBounds,
   onDismissOnboarding,
   onOpenSystemTab,
+  ideProtocol = 'cursor',
+  repoPath = '',
   peekMode = false,
   onPeekChange,
+  onOverridePeekChange,
   onCloseWorkspace,
   onToast,
 }) => {
@@ -801,9 +811,75 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
     const timer = window.setTimeout(() => {
       setResponsiveOverflows(scanResponsiveOverflows(document, window, 16));
-    }, 220);
+    }, 250);
     return () => window.clearTimeout(timer);
-  }, [active, viewportMode, edits.length]);
+  }, [active, viewportMode, edits]);
+
+  const recoveryStorageKey =
+    typeof window !== 'undefined' ? `morph_session_recovery_v1:${window.location.origin}` : '';
+  const hasCheckedRecoveryRef = useRef(false);
+
+  const clearRecoverySession = useCallback(() => {
+    if (!recoveryStorageKey || typeof chrome === 'undefined' || !chrome.storage?.local?.remove) return;
+    try {
+      void chrome.storage.local.remove(recoveryStorageKey);
+    } catch {
+      // Ignore storage teardown errors
+    }
+  }, [recoveryStorageKey]);
+
+  // Persist latest non-empty EditSession[] per origin for 24h recovery
+  useEffect(() => {
+    if (!active || !recoveryStorageKey) return;
+    if (edits.length === 0) return;
+    if (typeof chrome === 'undefined' || !chrome.storage?.local?.set) return;
+    const timer = window.setTimeout(() => {
+      try {
+        void chrome.storage.local.set({
+          [recoveryStorageKey]: { savedAt: Date.now(), edits },
+        });
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [active, edits, recoveryStorageKey]);
+
+  // Offer one-click recovery toast if Studio opens empty with a stored session from the last 24h
+  useEffect(() => {
+    if (!active || hasCheckedRecoveryRef.current || !recoveryStorageKey) return;
+    hasCheckedRecoveryRef.current = true;
+    if (editsRef.current.length > 0) return;
+    if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) return;
+    const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+    try {
+      chrome.storage.local.get(recoveryStorageKey, (data) => {
+        const entry = data?.[recoveryStorageKey] as
+          | { savedAt?: number; edits?: EditSession[] }
+          | undefined;
+        if (!entry || !Array.isArray(entry.edits) || entry.edits.length === 0) return;
+        if (typeof entry.savedAt !== 'number' || Date.now() - entry.savedAt > MAX_AGE_MS) {
+          clearRecoverySession();
+          return;
+        }
+        if (editsRef.current.length > 0) return;
+        const restored = entry.edits;
+        onToast({
+          message: `Restore ${restored.length} edit${restored.length === 1 ? '' : 's'} from earlier on this page?`,
+          tone: 'info',
+          actionLabel: 'Restore',
+          onAction: () => {
+            skipNextSyncRef.current = false;
+            setEdits(restored);
+            onSyncOverrideRulesRef.current(buildOverrideRulesFromSessions(restored));
+            onToast(`Restored ${restored.length} edit${restored.length === 1 ? '' : 's'}`);
+          },
+        });
+      });
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [active, clearRecoverySession, onToast, recoveryStorageKey, setEdits]);
 
   const ensureElementVreId = useCallback((el: HTMLElement): string => {
     const existing = el.getAttribute('data-vre-id');
@@ -1216,6 +1292,47 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       }
     },
     [bridgeConnected, commitEdits, inspectElementFallback, postToBridge, pulseManipulating, snapToScale, viewportMode]
+  );
+
+  const handleResetProperty = useCallback(
+    (property: string) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      commitEdits((prev) => resetSessionProperty(prev, node.vreId, property, snapToScale));
+      if (bridgeConnected) {
+        postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
+      } else {
+        requestAnimationFrame(() => {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+          if (el && selectedNodeRef.current?.vreId === node.vreId) {
+            setSelectedNode(inspectElementFallback(el));
+          }
+        });
+      }
+    },
+    [bridgeConnected, commitEdits, inspectElementFallback, postToBridge, snapToScale]
+  );
+
+  const handleEyedropper = useCallback(
+    async (target: 'auto' | 'color' = 'auto') => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      if (typeof window === 'undefined' || !('EyeDropper' in window)) return;
+      try {
+        const Dropper = (
+          window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }
+        ).EyeDropper;
+        const result = await new Dropper().open();
+        if (!result?.sRGBHex) return;
+        const prop =
+          target === 'color' || classifyElementKind(node) === 'text' ? 'color' : 'backgroundColor';
+        handleStyleChange(prop, result.sRGBHex, false);
+        onToast(`Sampled ${result.sRGBHex} → ${prop === 'color' ? 'Text' : 'Fill'}`);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+      }
+    },
+    [handleStyleChange, onToast]
   );
 
   const handleTextChange = useCallback(
@@ -2070,6 +2187,59 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     handleToggleHideVreId(node.vreId, node.componentName);
   }, [handleToggleHideVreId]);
 
+  const isVisibleInspectableEl = (el: Element): el is HTMLElement => {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el.id === 'visual-react-editor-root' || el.closest('#visual-react-editor-root')) return false;
+    if (el.closest('[data-morph-ignore="true"]')) return false;
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta' || tag === 'noscript') return false;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  const handleSelectChild = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+    if (!el) return;
+    const child = Array.from(el.children).find(isVisibleInspectableEl);
+    if (!child) return;
+    const vreId = ensureElementVreId(child);
+    handleSelectVreId(vreId);
+  }, [ensureElementVreId, handleSelectVreId]);
+
+  const handleSelectParent = useCallback(() => {
+    const node = selectedNodeRef.current;
+    if (!node) return;
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+    const parent = el?.parentElement;
+    if (!parent || parent === document.body || parent === document.documentElement) return;
+    if (!isVisibleInspectableEl(parent)) return;
+    const vreId = ensureElementVreId(parent);
+    handleSelectVreId(vreId);
+  }, [ensureElementVreId, handleSelectVreId]);
+
+  const handleSelectSibling = useCallback(
+    (dir: 1 | -1) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      const parent = el?.parentElement;
+      if (!el || !parent) return;
+      const siblings = Array.from(parent.children).filter(isVisibleInspectableEl);
+      if (siblings.length <= 1) return;
+      const idx = siblings.indexOf(el);
+      if (idx < 0) return;
+      const next = siblings[(idx + dir + siblings.length) % siblings.length];
+      if (!next) return;
+      const vreId = ensureElementVreId(next);
+      handleSelectVreId(vreId);
+    },
+    [ensureElementVreId, handleSelectVreId]
+  );
+
   useShortcuts({
     active,
     minimized,
@@ -2104,6 +2274,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       onToast(next === 'comment' ? 'Click any element to pin comment' : 'Comment Pin off');
     },
     onPeekChange,
+    onOverridePeekChange,
+    onSelectChild: handleSelectChild,
+    onSelectParent: handleSelectParent,
+    onSelectSibling: handleSelectSibling,
+    onEyedropper: (target) => {
+      void handleEyedropper(target);
+    },
     onUndo: handleUndo,
     onRedo: handleRedo,
     onDeleteSelected: handleDeleteSelected,
@@ -2146,6 +2323,29 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     !showExport &&
     !showCommandPalette &&
     !contextMenu;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const isRightDocked = rightDrawer !== 'none' && panelWindowMode !== 'floating';
+  const rightDrawerReserve = isRightDocked
+    ? rightDrawer === 'system'
+      ? 356
+      : dockSide === 'left'
+        ? 0
+        : (compactMode ? 280 : 380) + 28
+    : 0;
+  const leftDrawerReserve =
+    (showLayers ? 276 : 0) +
+    (partnerOpen ? 344 : 0) +
+    (isRightDocked && rightDrawer === 'inspector' && dockSide === 'left'
+      ? (compactMode ? 280 : 380) + 28
+      : 0);
+  const safeBounds: SafeViewportBounds = {
+    left: Math.min(vw - 260, 12 + leftDrawerReserve),
+    top: 12,
+    right: Math.max(260, vw - 12 - rightDrawerReserve),
+    bottom: Math.max(180, vh - 72),
+  };
 
   const startInlineEditOnSelected = () => {
     if (!selectedNode) return;
@@ -2232,6 +2432,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           copiedStyleSource={copiedStyleSource}
           inspectorOpen={false}
           editScope={editScope}
+          safeBounds={safeBounds}
+          ideProtocol={ideProtocol}
+          repoPath={repoPath}
+          onEyedropper={(target) => {
+            void handleEyedropper(target);
+          }}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
           onResetQuickStyle={() => {
@@ -2287,6 +2493,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           panelWindowMode={panelWindowMode}
           activeTool={activeTool}
           floatingBounds={floatingBounds}
+          ideProtocol={ideProtocol}
+          repoPath={repoPath}
           onToggleWindowMode={() => onToggleWindowMode?.()}
           onRequestFloat={() => {
             if (panelWindowMode !== 'floating') onToggleWindowMode?.();
@@ -2320,6 +2528,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onCopyText(md, 'Copied Markdown review bundle');
           }}
           onStyleChange={(prop, val) => handleStyleChange(prop, val, false)}
+          onResetProperty={handleResetProperty}
           onLoadFont={(family) => postToBridge({ source: 'morph-content-script', type: 'LOAD_FONT', fontFamily: family })}
           onTextChange={handleTextChange}
           onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
@@ -2383,6 +2592,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onRemoveEdit={(id) => commitEdits((prev) => prev.filter((e) => e.id !== id))}
           onClearAllEdits={() => {
             clearStructuralHistory();
+            clearRecoverySession();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             onToast('Cleared all Studio edits');
@@ -3000,6 +3210,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onToggleTheme={onToggleTheme}
           onRevertAll={() => {
             clearStructuralHistory();
+            clearRecoverySession();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
@@ -3020,6 +3231,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           stackedLayers={stackedLayers}
           hasCopiedStyle={Boolean(copiedStyle)}
           multiSelectedCount={multiSelectedVreIds.length}
+          safeBounds={safeBounds}
           onSelectLayer={handleSelectAncestor}
           onGroupInFlex={() => handleGroupInFlex('row')}
           onUngroup={handleUngroupWrapper}
@@ -3160,6 +3372,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onRevertAll={() => {
             clearStructuralHistory();
+            clearRecoverySession();
             commitEdits(() => []);
             onSyncOverrideRules([]);
             onToast('Reverted all live overrides');
@@ -3184,6 +3397,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             type="button"
             onClick={() => {
               clearStructuralHistory();
+              clearRecoverySession();
               commitEdits(() => []);
               onSyncOverrideRules([]);
               setHmrPrompt(false);

@@ -16,9 +16,11 @@ import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 interface TypographySectionProps {
   open: boolean;
   compactMode: boolean;
+  modifiedProps?: Set<string>;
   onToggle: () => void;
   getVal: (prop: string, fallback?: string) => string;
   onStyleChange: (prop: string, value: string) => void;
+  onResetProperty?: (prop: string) => void;
   onLoadFont: (fontFamily: string) => void;
   onNumericKeyDown: NumericKeyDownHandler;
 }
@@ -26,9 +28,11 @@ interface TypographySectionProps {
 export const TypographySection: React.FC<TypographySectionProps> = ({
   open,
   compactMode,
+  modifiedProps,
   onToggle,
   getVal,
   onStyleChange,
+  onResetProperty,
   onLoadFont,
   onNumericKeyDown,
 }) => (
@@ -81,6 +85,9 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
               label={<ALargeSmall className="h-3.5 w-3.5" strokeWidth={1.75} />}
               value={getVal('fontSize')}
               min={6}
+              modified={modifiedProps?.has('fontSize')}
+              onReset={onResetProperty ? () => onResetProperty('fontSize') : undefined}
+              twProp="fontSize"
               onChange={(v) => onStyleChange('fontSize', v)}
               title="Drag horizontally to scrub font size (Shift for 10px)"
             />
@@ -145,6 +152,8 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
                   label={<MoveVertical className="h-3.5 w-3.5" strokeWidth={1.75} />}
                   value={getVal('lineHeight')}
                   min={0}
+                  modified={modifiedProps?.has('lineHeight')}
+                  onReset={onResetProperty ? () => onResetProperty('lineHeight') : undefined}
                   onChange={(v) => onStyleChange('lineHeight', v)}
                   title="Drag horizontally to scrub line height"
                 />
@@ -166,6 +175,8 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
                   step={0.5}
                   shiftStep={2}
                   decimals={1}
+                  modified={modifiedProps?.has('letterSpacing')}
+                  onReset={onResetProperty ? () => onResetProperty('letterSpacing') : undefined}
                   onChange={(v) => onStyleChange('letterSpacing', v)}
                   title="Drag horizontally to scrub letter spacing"
                 />

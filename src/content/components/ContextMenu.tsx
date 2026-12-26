@@ -33,6 +33,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { FiberNodeInfo, StackedLayerItem } from '../../types/editor';
+import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../utils/geometry';
 
 type SubmenuId = 'layers' | 'arrange' | 'copy';
 
@@ -46,6 +47,7 @@ interface ContextMenuProps {
   stackedLayers?: StackedLayerItem[];
   hasCopiedStyle?: boolean;
   multiSelectedCount?: number;
+  safeBounds?: SafeViewportBounds;
   onEditText: () => void;
   onSelectParent: () => void;
   onSelectLayer?: (vreId: string) => void;
@@ -132,6 +134,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   stackedLayers = [],
   hasCopiedStyle = false,
   multiSelectedCount = 0,
+  safeBounds,
   onEditText,
   onSelectParent,
   onSelectLayer,
@@ -184,12 +187,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const menuW = 232;
   const submenuW = 216;
   const estimatedMenuH = 380;
-  const left = Math.max(8, Math.min(window.innerWidth - menuW - 8, x));
-  const top = Math.max(8, Math.min(window.innerHeight - estimatedMenuH - 8, y));
-  const flipSubmenuLeft = left + menuW + submenuW + 8 > window.innerWidth;
+  const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
+    left: 12,
+    top: 12,
+    right: window.innerWidth - 12,
+    bottom: Math.max(120, window.innerHeight - 72),
+  };
+  const clampedMenu = clampFloatingToolbarRect(
+    { left: x, top: y, width: 0, height: 0 },
+    { width: menuW, height: estimatedMenuH },
+    resolvedSafeBounds,
+    { gap: 0, align: 'start', preferPlacement: 'below' }
+  );
+  const left = clampedMenu.left;
+  const top = clampedMenu.top;
+  const flipSubmenuLeft = left + menuW + submenuW + 4 > resolvedSafeBounds.right;
   const submenuLeft = flipSubmenuLeft
-    ? Math.max(8, left - submenuW - 4)
-    : Math.min(window.innerWidth - submenuW - 8, left + menuW + 4);
+    ? Math.max(resolvedSafeBounds.left, left - submenuW - 4)
+    : Math.min(Math.max(resolvedSafeBounds.left, resolvedSafeBounds.right - submenuW), left + menuW + 4);
   const hasParent = node.hierarchy.length > 1;
   const canDetach = Boolean(onDetachInstance && (node.instanceCount ?? 1) > 1 && !node.isDetached);
   const hasSelectLayerMenu = hasParent || (stackedLayers.length > 0 && Boolean(onSelectLayer));
@@ -203,7 +218,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     cancelCloseTimer();
     const r = el.getBoundingClientRect();
     const estH = id === 'copy' ? 292 : id === 'arrange' ? 228 : 220;
-    setSubmenuTop(Math.max(8, Math.min(window.innerHeight - estH - 8, r.top - 4)));
+    const clampedSub = clampFloatingToolbarRect(
+      { left: submenuLeft, top: r.top - 4, width: 0, height: 0 },
+      { width: submenuW, height: estH },
+      resolvedSafeBounds,
+      { gap: 0, align: 'start', preferPlacement: 'below' }
+    );
+    setSubmenuTop(clampedSub.top);
     setActiveSubmenu(id);
   };
 

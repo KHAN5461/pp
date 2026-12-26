@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { EditSession, FiberNodeInfo } from '../../../../types/editor';
+import { mapCssToTailwind } from '../../../../utils/tailwindMapper';
+import { Z_LAYERS } from '../../../zLayers';
 
 export function stepCssValue(raw: string, delta: number, min = 0, fallbackUnit = 'px'): string {
   const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
@@ -116,6 +118,9 @@ export const ScrubLabel: React.FC<{
   shiftStep?: number;
   unit?: string;
   decimals?: number;
+  modified?: boolean;
+  onReset?: () => void;
+  twProp?: string;
   onChange: (next: string) => void;
   title?: string;
   className?: string;
@@ -128,11 +133,22 @@ export const ScrubLabel: React.FC<{
   shiftStep = 10,
   unit = 'px',
   decimals = 0,
+  modified = false,
+  onReset,
+  twProp,
   onChange,
   title,
   className = '',
 }) => {
+  const [hud, setHud] = useState<{ x: number; y: number; text: string } | null>(null);
+
   const startScrub = (e: React.PointerEvent<HTMLSpanElement>) => {
+    if (e.altKey && onReset) {
+      e.preventDefault();
+      e.stopPropagation();
+      onReset();
+      return;
+    }
     e.preventDefault();
     const target = e.currentTarget;
     target.setPointerCapture?.(e.pointerId);
@@ -143,6 +159,31 @@ export const ScrubLabel: React.FC<{
     const baseUnit = match ? match[2] : unit;
     const factor = Math.pow(10, decimals);
 
+    const formatHud = (valStr: string) => {
+      if (!twProp) return valStr;
+      const tw = mapCssToTailwind(twProp, valStr, true);
+      return tw && !tw.includes('[') ? `${tw} · ${valStr}` : valStr;
+    };
+
+    setHud({ x: e.clientX, y: e.clientY, text: formatHud(baseVal) });
+
+    const cleanup = () => {
+      setHud(null);
+      try {
+        target.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // Ignore if capture was already released
+      }
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') cleanup();
+    };
+
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const activeStep = ev.shiftKey ? shiftStep : step;
@@ -151,24 +192,51 @@ export const ScrubLabel: React.FC<{
       next = Math.max(min, next);
       if (max !== undefined) next = Math.min(max, next);
       const formatted = decimals > 0 ? next.toFixed(decimals).replace(/\.?0+$/, '') : String(next);
-      onChange(`${formatted}${baseUnit}`);
+      const nextVal = `${formatted}${baseUnit}`;
+      setHud({ x: ev.clientX, y: ev.clientY, text: formatHud(nextVal) });
+      onChange(nextVal);
     };
-    const onUp = () => {
-      target.releasePointerCapture?.(e.pointerId);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
+    const onUp = () => cleanup();
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('keydown', onKeyDown, true);
   };
 
+  const baseTitle = title || 'Drag horizontally to scrub (Shift for larger steps)';
+  const fullTitle = modified && onReset ? `${baseTitle} · Alt+Click to reset` : baseTitle;
+
   return (
-    <span
-      onPointerDown={startScrub}
-      title={title || 'Drag horizontally to scrub (Shift for larger steps)'}
-      className={`inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center text-[11px] font-medium text-ink-subtle transition-colors hover:text-primary active:text-primary ${className}`}
-    >
-      {label}
-    </span>
+    <>
+      <span
+        onPointerDown={startScrub}
+        title={fullTitle}
+        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 text-[11px] font-medium transition-colors hover:text-primary active:text-primary ${
+          modified ? 'text-primary' : 'text-ink-subtle'
+        } ${className}`}
+      >
+        {label}
+        {modified && (
+          <span
+            aria-hidden="true"
+            className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary"
+          />
+        )}
+      </span>
+      {hud && (
+        <div
+          role="status"
+          style={{
+            left: Math.min(window.innerWidth - 140, hud.x + 14),
+            top: Math.min(window.innerHeight - 36, hud.y + 14),
+            zIndex: Z_LAYERS.OVERLAY_MENUS,
+          }}
+          className="morph-pill-surface pointer-events-none fixed whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[11px] font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
+        >
+          {hud.text}
+        </div>
+      )}
+    </>
   );
 };

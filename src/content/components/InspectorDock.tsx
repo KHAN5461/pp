@@ -17,6 +17,7 @@ import {
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import { MorphWindowFrame } from './ui/MorphWindowFrame';
 import type { FloatingBounds, MorphPanelWindowMode } from '../../utils/settingsStore';
+import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import type {
   CommentCategory,
   DesignToken,
@@ -65,6 +66,8 @@ interface InspectorDockProps {
   panelWindowMode?: MorphPanelWindowMode;
   activeTool?: 'select' | 'move' | 'text' | 'comment';
   floatingBounds?: FloatingBounds;
+  ideProtocol?: IdeProtocol;
+  repoPath?: string;
   onToggleWindowMode?: () => void;
   onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
@@ -79,6 +82,7 @@ interface InspectorDockProps {
   onRemoveAnyComment: (vreId: string, commentId: string) => void;
   onCopyMarkdownBundle: () => void;
   onStyleChange: (property: string, value: string) => void;
+  onResetProperty?: (property: string) => void;
   onLoadFont: (fontFamily: string) => void;
   onTextChange: (text: string) => void;
   onAddComment: (text: string) => void;
@@ -111,6 +115,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   panelWindowMode = 'side',
   activeTool = 'select',
   floatingBounds,
+  ideProtocol = 'cursor',
+  repoPath = '',
   onToggleWindowMode,
   onRequestFloat,
   onSaveFloatingBounds,
@@ -125,6 +131,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onRemoveAnyComment,
   onCopyMarkdownBundle,
   onStyleChange,
+  onResetProperty,
   onLoadFont,
   onTextChange,
   onAddComment,
@@ -303,11 +310,23 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
         ...(isDockedLeft ? { left: 16 } : { right: 16 }),
       };
 
+  const sourceFile = selectedNode?.sourceLocation?.fileName ?? null;
+  const sourceLine = selectedNode?.sourceLocation?.lineNumber ?? null;
   const sourceShort = selectedNode
-    ? selectedNode.sourceLocation
-      ? `${selectedNode.sourceLocation.fileName.split('/').slice(-2).join('/')}:${selectedNode.sourceLocation.lineNumber}`
+    ? sourceFile
+      ? `${sourceFile.split(/[\\/]/).pop()}${sourceLine ? `:${sourceLine}` : ''}`
       : selectedNode.fallbackSelector
     : null;
+  const ideUrl = sourceFile ? buildIdeOpenUrl(sourceFile, sourceLine, ideProtocol, repoPath) : null;
+  const ideName = formatIdeLabel(ideProtocol);
+  const modifiedProps = new Set<string>(
+    activeEdit
+      ? [
+          ...Object.keys(activeEdit.overrides || {}).filter((k) => activeEdit.overrides[k] !== ''),
+          ...(activeEdit.styleDeltas || []).map((d) => d.property),
+        ]
+      : []
+  );
 
   const selectTab = (next: InspectorTab) => {
     setTab(next);
@@ -493,16 +512,22 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   {/* Slim Single-Row Subheader: file:line · Reset · Hide */}
                   {selectedNode && (
                     <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-full bg-surface-sc-low px-3 py-1.5">
-                      <p
-                        className="min-w-0 truncate font-mono text-[11px] text-ink-muted"
-                        title={
-                          selectedNode.sourceLocation
-                            ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
-                            : selectedNode.fallbackSelector
-                        }
-                      >
-                        {sourceShort}
-                      </p>
+                      {ideUrl && sourceFile ? (
+                        <a
+                          href={ideUrl}
+                          title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
+                          className="min-w-0 truncate font-mono text-[11px] font-medium text-primary transition-colors hover:text-primary-hover hover:underline"
+                        >
+                          {sourceShort}
+                        </a>
+                      ) : (
+                        <p
+                          className="min-w-0 truncate font-mono text-[11px] text-ink-muted"
+                          title={selectedNode.fallbackSelector}
+                        >
+                          {sourceShort}
+                        </p>
+                      )}
                       <div className="flex shrink-0 items-center gap-1">
                         {activeEdit && (
                           <button
@@ -571,8 +596,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
                         <FrameSection
                           selectedNode={selectedNode}
+                          modifiedProps={modifiedProps}
                           getVal={getVal}
                           onStyleChange={onStyleChange}
+                          onResetProperty={onResetProperty}
                           onNumericKeyDown={handleNumericKeyDown}
                         />
 
@@ -580,8 +607,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           designTokens={designTokens}
                           contrast={contrast}
                           hasEyeDropper={hasEyeDropper}
+                          modifiedProps={modifiedProps}
                           getVal={getVal}
                           onStyleChange={onStyleChange}
+                          onResetProperty={onResetProperty}
                           onEyedropper={handleEyedropper}
                           onNumericKeyDown={handleNumericKeyDown}
                         />
@@ -590,9 +619,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           <EffectsSection
                             open={effectsOpen}
                             hasEffect={hasEffect}
+                            modifiedProps={modifiedProps}
                             onToggle={() => setEffectsUserOpen((prev) => !(prev ?? hasEffect))}
                             getVal={getVal}
                             onStyleChange={onStyleChange}
+                            onResetProperty={onResetProperty}
                           />
                         )}
 
@@ -600,9 +631,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           <TypographySection
                             open={Boolean(openSections.typography)}
                             compactMode={compactMode}
+                            modifiedProps={modifiedProps}
                             onToggle={() => toggleSection('typography')}
                             getVal={getVal}
                             onStyleChange={onStyleChange}
+                            onResetProperty={onResetProperty}
                             onLoadFont={onLoadFont}
                             onNumericKeyDown={handleNumericKeyDown}
                           />
@@ -612,11 +645,13 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           open={Boolean(openSections.layout)}
                           linkPadding={linkPadding}
                           linkMargin={linkMargin}
+                          modifiedProps={modifiedProps}
                           onToggle={() => toggleSection('layout')}
                           onToggleLinkPadding={() => setLinkPadding((l) => !l)}
                           onToggleLinkMargin={() => setLinkMargin((l) => !l)}
                           getVal={getVal}
                           onStyleChange={onStyleChange}
+                          onResetProperty={onResetProperty}
                           onBoxSideChange={handleBoxSideChange}
                           onNumericKeyDown={handleNumericKeyDown}
                         />

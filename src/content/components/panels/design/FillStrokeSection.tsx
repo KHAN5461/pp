@@ -1,5 +1,5 @@
 import React from 'react';
-import { Palette, Pipette, Square } from 'lucide-react';
+import { Palette, Pipette, RotateCcw, Square } from 'lucide-react';
 import type { DesignToken } from '../../../../types/editor';
 import { ScrubLabel, cssColorToHex, type NumericKeyDownHandler } from './shared';
 
@@ -12,8 +12,10 @@ interface FillStrokeSectionProps {
   designTokens: DesignToken[];
   contrast: ContrastBadge | null;
   hasEyeDropper: boolean;
+  modifiedProps?: Set<string>;
   getVal: (prop: string, fallback?: string) => string;
   onStyleChange: (prop: string, value: string) => void;
+  onResetProperty?: (prop: string) => void;
   onEyedropper: (prop: string) => void;
   onNumericKeyDown: NumericKeyDownHandler;
 }
@@ -22,8 +24,10 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
   designTokens,
   contrast,
   hasEyeDropper,
+  modifiedProps,
   getVal,
   onStyleChange,
+  onResetProperty,
   onEyedropper,
   onNumericKeyDown,
 }) => {
@@ -53,9 +57,19 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
         { label: 'Text', prop: 'color' },
       ].map(({ label, prop }) => {
         const val = getVal(prop);
+        const isModified = Boolean(modifiedProps?.has(prop));
         return (
-          <div key={prop} className="flex items-center gap-2">
-            <span className="w-8 shrink-0 text-[11px] font-medium text-ink-subtle">{label}</span>
+          <div key={prop} className="group flex items-center gap-2">
+            <span
+              className={`flex w-10 shrink-0 items-center gap-1 text-[11px] font-medium ${
+                isModified ? 'text-primary' : 'text-ink-subtle'
+              }`}
+            >
+              <span>{label}</span>
+              {isModified && (
+                <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary" />
+              )}
+            </span>
             <div className="morph-field-tonal flex h-8 min-w-0 flex-1 items-center gap-2 px-2">
               <label className="relative h-5 w-5 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-inset ring-black/15">
                 <input
@@ -71,6 +85,17 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                 onChange={(e) => onStyleChange(prop, e.target.value)}
                 className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
               />
+              {isModified && onResetProperty && (
+                <button
+                  type="button"
+                  onClick={() => onResetProperty(prop)}
+                  aria-label={`Reset ${label}`}
+                  title={`Reset ${label}`}
+                  className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc-highest hover:text-primary group-hover:opacity-100 focus:opacity-100"
+                >
+                  <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                </button>
+              )}
               {hasEyeDropper && (
                 <button
                   type="button"
@@ -86,8 +111,17 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
         );
       })}
 
-      <div className="flex items-center gap-2">
-        <span className="w-8 shrink-0 text-[11px] font-medium text-ink-subtle">Border</span>
+      <div className="group flex items-center gap-2">
+        <span
+          className={`flex w-10 shrink-0 items-center gap-1 text-[11px] font-medium ${
+            modifiedProps?.has('borderWidth') ? 'text-primary' : 'text-ink-subtle'
+          }`}
+        >
+          <span>Border</span>
+          {modifiedProps?.has('borderWidth') && (
+            <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary" />
+          )}
+        </span>
         <label
           title="Border Width (drag icon or ↑/↓)"
           className="morph-field-tonal flex h-8 flex-1 items-center gap-1.5 px-2.5"
@@ -95,6 +129,8 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
           <ScrubLabel
             label={<Square className="h-3.5 w-3.5" strokeWidth={1.75} />}
             value={getVal('borderWidth', '0px')}
+            modified={modifiedProps?.has('borderWidth')}
+            onReset={onResetProperty ? () => onResetProperty('borderWidth') : undefined}
             onChange={(v) => onStyleChange('borderWidth', v)}
             title="Drag horizontally to scrub border width (Shift for 10px)"
           />

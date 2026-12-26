@@ -27,11 +27,13 @@ interface AutoLayoutSectionProps {
   open: boolean;
   linkPadding: boolean;
   linkMargin: boolean;
+  modifiedProps?: Set<string>;
   onToggle: () => void;
   onToggleLinkPadding: () => void;
   onToggleLinkMargin: () => void;
   getVal: (prop: string, fallback?: string) => string;
   onStyleChange: (prop: string, value: string) => void;
+  onResetProperty?: (prop: string) => void;
   onBoxSideChange: (group: 'padding' | 'margin', prop: string, val: string, linked: boolean) => void;
   onNumericKeyDown: NumericKeyDownHandler;
 }
@@ -40,11 +42,13 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
   open,
   linkPadding,
   linkMargin,
+  modifiedProps,
   onToggle,
   onToggleLinkPadding,
   onToggleLinkMargin,
   getVal,
   onStyleChange,
+  onResetProperty,
   onBoxSideChange,
   onNumericKeyDown,
 }) => (
@@ -128,6 +132,9 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                   <ScrubLabel
                     label={<BetweenHorizontalStart className="h-3.5 w-3.5" strokeWidth={1.75} />}
                     value={getVal('gap', '0px')}
+                    modified={modifiedProps?.has('gap')}
+                    onReset={onResetProperty ? () => onResetProperty('gap') : undefined}
+                    twProp="gap"
                     onChange={(v) => onStyleChange('gap', v)}
                     title="Drag horizontally to scrub gap (Shift for 10px)"
                   />
@@ -231,6 +238,9 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
             <ScrubLabel
               label={label}
               value={getVal(prop, '0px')}
+              modified={modifiedProps?.has(prop)}
+              onReset={onResetProperty ? () => onResetProperty(prop) : undefined}
+              twProp={prop}
               onChange={(v) => onBoxSideChange('padding', prop, v, linkPadding)}
               className="leading-none text-[10px]"
             />
@@ -281,6 +291,9 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               label={label}
               value={getVal(prop, '0px')}
               min={-999}
+              modified={modifiedProps?.has(prop)}
+              onReset={onResetProperty ? () => onResetProperty(prop) : undefined}
+              twProp={prop}
               onChange={(v) => onBoxSideChange('margin', prop, v, linkMargin)}
               className="leading-none text-[10px]"
             />

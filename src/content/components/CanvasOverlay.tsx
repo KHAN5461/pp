@@ -110,6 +110,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [commentOpen, setCommentOpen] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
   const [handleTip, setHandleTip] = useState<string | null>(null);
+  const [cursorHud, setCursorHud] = useState<{ x: number; y: number; label: string } | null>(null);
   const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
   const [altHeld, setAltHeld] = useState(false);
   const [localDragging, setLocalDragging] = useState(false);
@@ -144,6 +145,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Alt' || e.altKey) setAltHeld(true);
+      if (e.key === 'Escape') {
+        setCursorHud(null);
+        setHandleTip(null);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Alt' || !e.altKey) setAltHeld(false);
@@ -151,7 +156,11 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     const onMouseMove = (e: MouseEvent) => {
       setAltHeld(e.altKey);
     };
-    const onBlur = () => setAltHeld(false);
+    const onBlur = () => {
+      setAltHeld(false);
+      setCursorHud(null);
+      setHandleTip(null);
+    };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('mousemove', onMouseMove, true);
@@ -351,18 +360,24 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         }
       }
 
-      onResize(`${Math.round(nextW)}px`, `${Math.round(nextH)}px`, true);
+      const wRounded = Math.round(nextW);
+      const hRounded = Math.round(nextH);
+      setCursorHud({ x: ev.clientX, y: ev.clientY, label: `${wRounded} × ${hRounded}` });
+      onResize(`${wRounded}px`, `${hRounded}px`, true);
     };
 
     const onUp = () => {
       dragRef.current = null;
+      setCursorHud(null);
       endDragPulse();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointerup', onUp);
     };
 
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointerup', onUp);
   };
 
   const startMove = (e: React.MouseEvent) => {
@@ -394,24 +409,29 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         const deltaSteps = Math.round((isRow ? dx : dy) / 48);
         const targetIdx = Math.max(0, Math.min(siblingCount - 1, siblingIndex + deltaSteps));
         setDropPreviewIndex(targetIdx);
+        setCursorHud({ x: ev.clientX, y: ev.clientY, label: `index ${targetIdx}` });
         onFlexReorder(
           { mode: 'flex_grid', fromIndex: siblingIndex, toIndex: targetIdx },
           String(targetIdx - siblingIndex)
         );
       } else {
+        setCursorHud({ x: ev.clientX, y: ev.clientY, label: `${dx >= 0 ? '+' : ''}${dx}, ${dy >= 0 ? '+' : ''}${dy}px` });
         onMoveOffset(dx, dy, true);
       }
     };
 
     const onUp = () => {
       setDropPreviewIndex(null);
+      setCursorHud(null);
       endDragPulse();
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointerup', onUp);
     };
 
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointerup', onUp);
   };
 
   const isParentFlexOrGrid =
@@ -947,17 +967,22 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   const baseRadius = parseFloat(selectedNode.computedBox.borderRadius) || 0;
                   const onMove = (ev: MouseEvent) => {
                     const snapped = snapRadiusToTailwind(baseRadius + (ev.clientX - startX) * 0.6);
-                    setHandleTip(`${snapped.token} · ${snapped.px >= 9999 ? 'full' : `${snapped.px}px`}`);
+                    const tip = `${snapped.token} · ${snapped.px >= 9999 ? 'full' : `${snapped.px}px`}`;
+                    setHandleTip(tip);
+                    setCursorHud({ x: ev.clientX, y: ev.clientY, label: tip });
                     onAdjustRadius(snapped.px, snapped.token, true);
                   };
                   const onUp = () => {
                     setHandleTip(null);
+                    setCursorHud(null);
                     endDragPulse();
                     window.removeEventListener('mousemove', onMove);
                     window.removeEventListener('mouseup', onUp);
+                    window.removeEventListener('pointerup', onUp);
                   };
                   window.addEventListener('mousemove', onMove);
                   window.addEventListener('mouseup', onUp);
+                  window.addEventListener('pointerup', onUp);
                 }}
                 className="pointer-events-auto absolute left-2.5 top-2.5 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-figma-violet bg-white shadow-sm transition-transform hover:scale-125"
               />
@@ -983,17 +1008,22 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     const onMove = (ev: MouseEvent) => {
                       const delta = (isCol ? ev.clientY : ev.clientX) - startPos;
                       const snapped = snapGapToTailwind(baseGap + delta * 0.5);
-                      setHandleTip(`${snapped.token} · ${snapped.px}px`);
+                      const tip = `${snapped.token} · ${snapped.px}px`;
+                      setHandleTip(tip);
+                      setCursorHud({ x: ev.clientX, y: ev.clientY, label: tip });
                       onAdjustGap(snapped.px, snapped.token, true);
                     };
                     const onUp = () => {
                       setHandleTip(null);
+                      setCursorHud(null);
                       endDragPulse();
                       window.removeEventListener('mousemove', onMove);
                       window.removeEventListener('mouseup', onUp);
+                      window.removeEventListener('pointerup', onUp);
                     };
                     window.addEventListener('mousemove', onMove);
                     window.addEventListener('mouseup', onUp);
+                    window.addEventListener('pointerup', onUp);
                   }}
                   className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300 shadow-sm backdrop-blur"
                 >
@@ -1001,14 +1031,29 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 </div>
               )}
 
-            {/* Live Direct-Manipulation Tooltip */}
-            {handleTip && (
+            {/* Live Direct-Manipulation Tooltip (fallback when cursorHud isn't shown) */}
+            {handleTip && !cursorHud && (
               <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 font-mono text-[10px] font-semibold text-surface-sc-lowest shadow-lg">
                 {handleTip}
               </div>
             )}
           </div>
         </>
+      )}
+
+      {/* Live Cursor HUD Pill during Drag, Resize, Radius & Gap */}
+      {cursorHud && (
+        <div
+          role="status"
+          style={{
+            left: Math.min(window.innerWidth - 140, cursorHud.x + 14),
+            top: Math.min(window.innerHeight - 36, cursorHud.y + 14),
+            zIndex: Z_LAYERS.OVERLAY_MENUS,
+          }}
+          className="morph-pill-surface pointer-events-none fixed whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[11px] font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
+        >
+          {cursorHud.label}
+        </div>
       )}
     </div>
   );

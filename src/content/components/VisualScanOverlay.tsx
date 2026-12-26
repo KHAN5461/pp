@@ -124,6 +124,24 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   const [askDraft, setAskDraft] = useState('');
   const [copiedCard, setCopiedCard] = useState(false);
   const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [waveRunId, setWaveRunId] = useState(0);
+  const [waveActive, setWaveActive] = useState(false);
+  const [waveRevealed, setWaveRevealed] = useState(false);
+  const prevScanningRef = useRef(false);
+
+  useEffect(() => {
+    const wasScanning = prevScanningRef.current;
+    prevScanningRef.current = scanning;
+    if (scanning && !wasScanning) {
+      setWaveRunId((id) => id + 1);
+      setWaveActive(true);
+      setWaveRevealed(false);
+      const rafId = window.requestAnimationFrame(() => {
+        setWaveRevealed(true);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [scanning]);
 
   useEffect(() => {
     setAskDraft('');
@@ -346,29 +364,38 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
-      {/* 1. Zero-dependency WaveReveal radiating from right-click / Lens trigger origin */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <WaveReveal
-          type="center"
-          origin={waveOrigin}
-          duration={0.8}
-          colors={['#2563EB', '#38BDF8', '#10B981']}
-          revealed={!scanning}
-          className="pointer-events-none h-full w-full"
-          revealedContent={<div className="h-full w-full" />}
-        >
-          <div
-            className="h-full w-full"
-            style={{
-              ['--lens-origin-x' as string]: `${originX}px`,
-              ['--lens-origin-y' as string]: `${originY}px`,
-              background: isLight
-                ? 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.22) 0%, rgba(56,189,248,0.12) 38%, rgba(16,185,129,0.06) 66%, transparent 82%)'
-                : 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.28) 0%, rgba(56,189,248,0.14) 38%, rgba(16,185,129,0.08) 66%, transparent 82%)',
+      {/* 1. Zero-dependency WaveReveal radiating once per scan from right-click / Lens trigger origin */}
+      {waveActive && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+          <WaveReveal
+            key={waveRunId}
+            type="center"
+            origin={waveOrigin}
+            duration={0.8}
+            colors={['#2563EB', '#38BDF8', '#10B981']}
+            revealed={waveRevealed}
+            onRevealComplete={(didReveal) => {
+              if (didReveal) {
+                setWaveActive(false);
+                setWaveRevealed(false);
+              }
             }}
-          />
-        </WaveReveal>
-      </div>
+            className="pointer-events-none h-full w-full"
+            revealedContent={<div className="h-full w-full" />}
+          >
+            <div
+              className="h-full w-full"
+              style={{
+                ['--lens-origin-x' as string]: `${originX}px`,
+                ['--lens-origin-y' as string]: `${originY}px`,
+                background: isLight
+                  ? 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.22) 0%, rgba(56,189,248,0.12) 38%, rgba(16,185,129,0.06) 66%, transparent 82%)'
+                  : 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.28) 0%, rgba(56,189,248,0.14) 38%, rgba(16,185,129,0.08) 66%, transparent 82%)',
+              }}
+            />
+          </WaveReveal>
+        </div>
+      )}
 
       {/* 1b. Post-scan interactive component highlights */}
       {!scanning && postScanHighlights && !pickMode && !lensActionCard && discoveredRegions.length > 0 && (

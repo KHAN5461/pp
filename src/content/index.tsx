@@ -212,6 +212,7 @@ const EditorApp: React.FC = () => {
   const rightDrawerRef = useRef<RightDrawerSlot>('none');
   rightDrawerRef.current = rightDrawer;
   const [peekMode, setPeekMode] = useState(false);
+  const [overridePeek, setOverridePeek] = useState(false);
 
   const spotlightOpen = rightDrawer === 'system';
 
@@ -754,11 +755,12 @@ const EditorApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const activeRules = compareOriginal ? [] : previewOverrides;
+    const activeRules = compareOriginal || overridePeek ? [] : previewOverrides;
     postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules: activeRules });
     if (!bridgeConnectedRef.current) {
       applyOverridesDirect(activeRules);
     }
+    if (overridePeek) return;
 
     // Do not overwrite/clear persisted overrides before initial hydration commits
     if (!hasHydratedRouteOverridesRef.current) {
@@ -793,7 +795,7 @@ const EditorApp: React.FC = () => {
     } catch {
       // Ignore storage quota errors
     }
-  }, [compareOriginal, previewOverrides]);
+  }, [compareOriginal, overridePeek, previewOverrides]);
 
   useEffect(() => {
     syncCvdSvgFilter('none');
@@ -1692,12 +1694,16 @@ const EditorApp: React.FC = () => {
             onSaveFloatingBounds={handleSaveFloatingBounds}
             onDismissOnboarding={handleDismissOnboarding}
             onOpenSystemTab={handleOpenSystemTab}
+            ideProtocol={morphSettings.ideProtocol}
+            repoPath={morphSettings.repoPath}
             peekMode={peekMode}
             onPeekChange={setPeekMode}
+            onOverridePeekChange={setOverridePeek}
             onCloseWorkspace={() => {
               setRightDrawer('none');
               setLeftDrawer('none');
               setPeekMode(false);
+              setOverridePeek(false);
               setViewportMode('full');
               applyViewportMediaShim(null);
               setActiveSurface('none');
@@ -1889,7 +1895,7 @@ const EditorApp: React.FC = () => {
           )}
 
         {/* Zone 2: Right Contextual Drawer — System slot (mutually exclusive with Inspector & Bug Bot) */}
-        {rightDrawer === 'system' && snapshot && !scanning && (
+        {rightDrawer === 'system' && (scanning || Boolean(snapshot)) && (
           <SurfaceErrorBoundary
             name="Morph System Drawer"
             onReset={() => {
@@ -2000,6 +2006,17 @@ const EditorApp: React.FC = () => {
           onToggleCompare={() => setCompareOriginal((v) => !v)}
           onClose={() => setShowLensPalette(false)}
         />
+      )}
+
+      {overridePeek && !peekMode && (
+        <div
+          role="status"
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+          className="morph-enter morph-pill-surface pointer-events-none fixed inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-medium text-ink shadow-xl ring-1 ring-primary/50"
+        >
+          <span className="h-[5px] w-[5px] rounded-full bg-primary" />
+          <span>Original CSS · release \ to restore</span>
+        </div>
       )}
 
       {toast && !peekMode && (

@@ -5,15 +5,19 @@ import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 
 interface FrameSectionProps {
   selectedNode: FiberNodeInfo;
+  modifiedProps?: Set<string>;
   getVal: (prop: string, fallback?: string) => string;
   onStyleChange: (prop: string, value: string) => void;
+  onResetProperty?: (prop: string) => void;
   onNumericKeyDown: NumericKeyDownHandler;
 }
 
 export const FrameSection: React.FC<FrameSectionProps> = ({
   selectedNode,
+  modifiedProps,
   getVal,
   onStyleChange,
+  onResetProperty,
   onNumericKeyDown,
 }) => (
   <section className="morph-card-tonal space-y-2.5 p-3">
@@ -62,9 +66,11 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
         <ScrubLabel
           label="W"
           value={getVal('width')}
+          modified={modifiedProps?.has('width')}
+          onReset={onResetProperty ? () => onResetProperty('width') : undefined}
           onChange={(v) => onStyleChange('width', v)}
           title="Drag horizontally to scrub width (Shift for 10px)"
-          className="w-3.5"
+          className="w-auto min-w-[14px]"
         />
         <input
           type="text"
@@ -78,9 +84,11 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
         <ScrubLabel
           label="H"
           value={getVal('height')}
+          modified={modifiedProps?.has('height')}
+          onReset={onResetProperty ? () => onResetProperty('height') : undefined}
           onChange={(v) => onStyleChange('height', v)}
           title="Drag horizontally to scrub height (Shift for 10px)"
-          className="w-3.5"
+          className="w-auto min-w-[14px]"
         />
         <input
           type="text"
@@ -100,6 +108,9 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
         <ScrubLabel
           label={<Radius className="h-3.5 w-3.5" strokeWidth={1.75} />}
           value={getVal('borderRadius', '0px')}
+          modified={modifiedProps?.has('borderRadius')}
+          onReset={onResetProperty ? () => onResetProperty('borderRadius') : undefined}
+          twProp="borderRadius"
           onChange={(v) => onStyleChange('borderRadius', v)}
           title="Drag horizontally to scrub border radius (Shift for 10px)"
         />
@@ -124,6 +135,8 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
           shiftStep={0.1}
           decimals={2}
           unit=""
+          modified={modifiedProps?.has('opacity')}
+          onReset={onResetProperty ? () => onResetProperty('opacity') : undefined}
           onChange={(v) => onStyleChange('opacity', v)}
           title="Drag horizontally to scrub opacity (Shift for 0.1)"
         />

@@ -31,6 +31,11 @@ interface UseShortcutsOptions {
   onToggleCompanion?: () => void;
   onToggleCommentPin?: () => void;
   onPeekChange?: (peeking: boolean) => void;
+  onOverridePeekChange?: (peeking: boolean) => void;
+  onSelectChild?: () => void;
+  onSelectParent?: () => void;
+  onSelectSibling?: (dir: 1 | -1) => void;
+  onEyedropper?: (target: 'auto' | 'color') => void;
   onUndo: () => void;
   onRedo: () => void;
   onDeleteSelected: () => void;
@@ -79,6 +84,11 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleCompanion,
     onToggleCommentPin,
     onPeekChange,
+    onOverridePeekChange,
+    onSelectChild,
+    onSelectParent,
+    onSelectSibling,
+    onEyedropper,
     onUndo,
     onRedo,
     onDeleteSelected,
@@ -126,6 +136,13 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && onPeekChange) {
         e.preventDefault();
         if (!e.repeat) onPeekChange(true);
+        return;
+      }
+
+      // Hold bare \ for Override-Only Peek (disables live CSS overrides while keeping Studio visible)
+      if (e.key === '\\' && !e.ctrlKey && !e.metaKey && !e.altKey && onOverridePeekChange) {
+        e.preventDefault();
+        if (!e.repeat) onOverridePeekChange(true);
         return;
       }
 
@@ -234,6 +251,25 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const noModalOpen =
+          !showCommandPalette && !showExport && !hasContextMenu && !commentPopoverOpen;
+        if (selectedNode && noModalOpen && e.key === 'Enter') {
+          if (e.shiftKey && onSelectParent) {
+            e.preventDefault();
+            onSelectParent();
+            return;
+          }
+          if (!e.shiftKey && onSelectChild) {
+            e.preventDefault();
+            onSelectChild();
+            return;
+          }
+        }
+        if (selectedNode && noModalOpen && e.key === 'Tab' && onSelectSibling) {
+          e.preventDefault();
+          onSelectSibling(e.shiftKey ? -1 : 1);
+          return;
+        }
         if (e.key === '/' && onToggleCompanion) {
           e.preventDefault();
           onToggleCompanion();
@@ -245,6 +281,11 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
           return;
         }
         const lower = e.key.toLowerCase();
+        if (lower === 'i' && selectedNode && noModalOpen && onEyedropper) {
+          e.preventDefault();
+          onEyedropper(e.shiftKey ? 'color' : 'auto');
+          return;
+        }
         if (lower === 'c' && !e.shiftKey && onToggleCommentPin) {
           e.preventDefault();
           onToggleCommentPin();
@@ -305,10 +346,14 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       if (e.code === 'Space' && onPeekChange) {
         onPeekChange(false);
       }
+      if (e.key === '\\' && onOverridePeekChange) {
+        onOverridePeekChange(false);
+      }
     };
 
     const onBlur = () => {
       if (onPeekChange) onPeekChange(false);
+      if (onOverridePeekChange) onOverridePeekChange(false);
     };
 
     window.addEventListener('keydown', onKeyDown, true);
@@ -349,6 +394,11 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleCompanion,
     onToggleCommentPin,
     onPeekChange,
+    onOverridePeekChange,
+    onSelectChild,
+    onSelectParent,
+    onSelectSibling,
+    onEyedropper,
     onUndo,
     onRedo,
     onDeleteSelected,

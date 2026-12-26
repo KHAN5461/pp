@@ -55,7 +55,7 @@ import {
 
 interface VisualIntelligenceModalProps {
   activeAction: QuickActionKind;
-  snapshot: VisualScanSnapshot;
+  snapshot: VisualScanSnapshot | null;
   deepScan?: DeepScanReport | null;
   scanScore?: number | null;
   scanScoreDelta?: number | null;
@@ -354,15 +354,15 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   };
 
   const activePillar = resolveLensPillar(activeAction);
-  const designMdText = synthesizeDesignMd(snapshot, designTokens);
-  const cssVarsText = synthesizeCssVariables(snapshot, designTokens);
-  const unfixedAutoIssues = snapshot.auditIssues.filter(
-    (i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id)
-  );
-  const extractedAssets = snapshot.extractedAssets ?? [];
-  const headingOutline = snapshot.headingOutline ?? [];
-  const loadedFonts = snapshot.loadedFonts ?? [];
-  const focusableCount = snapshot.focusableElements?.length ?? 0;
+  const designMdText = snapshot ? synthesizeDesignMd(snapshot, designTokens) : '';
+  const cssVarsText = snapshot ? synthesizeCssVariables(snapshot, designTokens) : '';
+  const unfixedAutoIssues = snapshot
+    ? snapshot.auditIssues.filter((i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id))
+    : [];
+  const extractedAssets = snapshot?.extractedAssets ?? [];
+  const headingOutline = snapshot?.headingOutline ?? [];
+  const loadedFonts = snapshot?.loadedFonts ?? [];
+  const focusableCount = snapshot?.focusableElements?.length ?? 0;
   const hasEdits = liveCssDiff.trim().length > 0;
 
   const handleDownloadAssetZip = () => {
@@ -456,7 +456,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           {!isMobileViewport && <GripVertical className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />}
           <MorphLogo size={18} variant="dual" title="Morph Studio" />
           <h2 className="truncate text-[12px] font-semibold tracking-[-0.01em] text-ink">
-            {snapshot.title || 'Lens Inspector'}
+            {snapshot?.title || (scanning ? 'Scanning Page…' : 'Lens Inspector')}
           </h2>
         </div>
 
@@ -631,7 +631,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     <Icon className="h-3.5 w-3.5 shrink-0" />
                     <span>{pillar.shortLabel}</span>
                     {pillar.id === 'audit' && (() => {
-                      const remaining = snapshot.auditIssues.filter((i) => !appliedFixIds.includes(i.id)).length;
+                      const remaining = (snapshot?.auditIssues ?? []).filter(
+                        (i) => !appliedFixIds.includes(i.id)
+                      ).length;
                       return remaining > 0 ? (
                         <span
                           className={`rounded-full px-1.5 font-mono text-[9px] font-semibold tabular-nums ${
@@ -683,86 +685,88 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               revealed={Boolean(snapshot && !scanning)}
               className="min-h-full rounded-2xl"
               revealedContent={
-                <>
-                  {activeAction === 'design-md' && (
-                    <DesignMdTab
-                      snapshot={snapshot}
-                      designMdText={designMdText}
-                      cssVarsText={cssVarsText}
-                      onOpenAssets={() => onSelectTab('assets')}
-                      onTweakElementStyle={onTweakElementStyle}
-                      onCopyText={onCopyText}
-                    />
-                  )}
+                snapshot ? (
+                  <>
+                    {activeAction === 'design-md' && (
+                      <DesignMdTab
+                        snapshot={snapshot}
+                        designMdText={designMdText}
+                        cssVarsText={cssVarsText}
+                        onOpenAssets={() => onSelectTab('assets')}
+                        onTweakElementStyle={onTweakElementStyle}
+                        onCopyText={onCopyText}
+                      />
+                    )}
 
-                  {activeAction === 'grab-component' && (
-                    <GrabComponentTab
-                      snapshot={snapshot}
-                      grabbedNode={grabbedNode}
-                      onStartPickMode={onStartPickMode}
-                      onGrabLandmark={onGrabLandmark}
-                      onLocateElement={onLocateElement}
-                      onHoverElement={onHoverElement}
-                      onTweakElementStyle={onTweakElementStyle}
-                      onApplyElementText={onApplyElementText}
-                      onResetElement={onResetElement}
-                      onExtractSvgAsset={onExtractSvgAsset}
-                      onEditInStudio={onEditInStudio}
-                      onCopyText={onCopyText}
-                    />
-                  )}
+                    {activeAction === 'grab-component' && (
+                      <GrabComponentTab
+                        snapshot={snapshot}
+                        grabbedNode={grabbedNode}
+                        onStartPickMode={onStartPickMode}
+                        onGrabLandmark={onGrabLandmark}
+                        onLocateElement={onLocateElement}
+                        onHoverElement={onHoverElement}
+                        onTweakElementStyle={onTweakElementStyle}
+                        onApplyElementText={onApplyElementText}
+                        onResetElement={onResetElement}
+                        onExtractSvgAsset={onExtractSvgAsset}
+                        onEditInStudio={onEditInStudio}
+                        onCopyText={onCopyText}
+                      />
+                    )}
 
-                  {activeAction === 'page-audit' && (
-                    <PageAuditTab
-                      snapshot={snapshot}
-                      deepScan={deepScan}
-                      scanScore={scanScore}
-                      scanScoreDelta={scanScoreDelta}
-                      scanSynced={scanSynced}
-                      focusableCount={focusableCount}
-                      unfixedAutoIssues={unfixedAutoIssues}
-                      appliedFixIds={appliedFixIds}
-                      activeAuditIssueId={activeAuditIssueId}
-                      showTabOrder={showTabOrder}
-                      onToggleTabOrder={onToggleTabOrder}
-                      onLocateIssue={onLocateIssue}
-                      onLocateElement={onLocateElement}
-                      onHoverElement={onHoverElement}
-                      onApplyAuditFix={onApplyAuditFix}
-                      onFixAllAuditIssues={onFixAllAuditIssues}
-                      onEditInStudio={onEditInStudio}
-                      onCopyText={onCopyText}
-                    />
-                  )}
+                    {activeAction === 'page-audit' && (
+                      <PageAuditTab
+                        snapshot={snapshot}
+                        deepScan={deepScan}
+                        scanScore={scanScore}
+                        scanScoreDelta={scanScoreDelta}
+                        scanSynced={scanSynced}
+                        focusableCount={focusableCount}
+                        unfixedAutoIssues={unfixedAutoIssues}
+                        appliedFixIds={appliedFixIds}
+                        activeAuditIssueId={activeAuditIssueId}
+                        showTabOrder={showTabOrder}
+                        onToggleTabOrder={onToggleTabOrder}
+                        onLocateIssue={onLocateIssue}
+                        onLocateElement={onLocateElement}
+                        onHoverElement={onHoverElement}
+                        onApplyAuditFix={onApplyAuditFix}
+                        onFixAllAuditIssues={onFixAllAuditIssues}
+                        onEditInStudio={onEditInStudio}
+                        onCopyText={onCopyText}
+                      />
+                    )}
 
-                  {activeAction === 'assets' && (
-                    <AssetsTab
-                      snapshot={snapshot}
-                      extractedAssets={extractedAssets}
-                      headingOutline={headingOutline}
-                      loadedFonts={loadedFonts}
-                      onDownloadAssetZip={handleDownloadAssetZip}
-                      onDownloadFile={downloadFile}
-                      onLocateElement={onLocateElement}
-                      onCopyText={onCopyText}
-                    />
-                  )}
+                    {activeAction === 'assets' && (
+                      <AssetsTab
+                        snapshot={snapshot}
+                        extractedAssets={extractedAssets}
+                        headingOutline={headingOutline}
+                        loadedFonts={loadedFonts}
+                        onDownloadAssetZip={handleDownloadAssetZip}
+                        onDownloadFile={downloadFile}
+                        onLocateElement={onLocateElement}
+                        onCopyText={onCopyText}
+                      />
+                    )}
 
-                  {activeAction === 'theme-remix' && (
-                    <ThemeRemixTab
-                      snapshot={snapshot}
-                      activeRemixId={activeRemixId}
-                      onApplyRemix={(id, name, globalCss, patches) => {
-                        if (onApplyThemeRemix) {
-                          onApplyThemeRemix(id, name, globalCss, patches);
-                        } else {
-                          patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
-                        }
-                      }}
-                      onCopyText={onCopyText}
-                    />
-                  )}
-                </>
+                    {activeAction === 'theme-remix' && (
+                      <ThemeRemixTab
+                        snapshot={snapshot}
+                        activeRemixId={activeRemixId}
+                        onApplyRemix={(id, name, globalCss, patches) => {
+                          if (onApplyThemeRemix) {
+                            onApplyThemeRemix(id, name, globalCss, patches);
+                          } else {
+                            patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
+                          }
+                        }}
+                        onCopyText={onCopyText}
+                      />
+                    )}
+                  </>
+                ) : null
               }
             >
               <div className="morph-card-tonal space-y-3 p-4">
@@ -819,13 +823,15 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           {/* CALM STATUS & ACTION FOOTER */}
           <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[10px] text-ink-subtle">
             <span className="truncate font-mono tabular-nums">
-              {snapshot.componentsCount} sections · {snapshot.palette.length} colors ·{' '}
-              {snapshot.contrastPassCount}/{snapshot.contrastTotalCount} AA
+              {snapshot?.componentsCount ?? 0} sections · {snapshot?.palette.length ?? 0} colors ·{' '}
+              {snapshot?.contrastPassCount ?? 0}/{snapshot?.contrastTotalCount ?? 0} AA
             </span>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                disabled={!snapshot}
                 onClick={() => {
+                  if (!snapshot) return;
                   try {
                     const inventory = scanComponentInventory(document);
                     const structure = scanUxStructure(document);
@@ -871,7 +877,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                   }
                 }}
                 title="Copy full UI/UX analysis & checklist as AI-ready JSON prompt"
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-400 hover:bg-blue-500/15"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-400 hover:bg-blue-500/15 disabled:opacity-40"
               >
                 <FileJson2 className="h-2.5 w-2.5" />
                 <span>AI JSON</span>

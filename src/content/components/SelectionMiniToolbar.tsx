@@ -22,6 +22,7 @@ import {
   MoveVertical,
   Paintbrush,
   Palette,
+  Pipette,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
@@ -32,6 +33,8 @@ import {
   Unlink,
 } from 'lucide-react';
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
+import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../utils/geometry';
+import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
   FIT_CYCLE,
   FONT_SIZE_CYCLE,
@@ -57,6 +60,10 @@ interface SelectionMiniToolbarProps {
   copiedStyleSource?: string | null;
   inspectorOpen?: boolean;
   editScope?: 'instance' | 'all-instances';
+  safeBounds?: SafeViewportBounds;
+  ideProtocol?: IdeProtocol;
+  repoPath?: string;
+  onEyedropper?: (target: 'auto' | 'color') => void;
   onEditText: () => void;
   onApplyQuickStyle: (property: string, value: string) => void;
   onResetQuickStyle?: () => void;
@@ -89,6 +96,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   copiedStyleSource = null,
   inspectorOpen = false,
   editScope = 'instance',
+  safeBounds,
+  ideProtocol = 'cursor',
+  repoPath = '',
+  onEyedropper,
   onEditText,
   onApplyQuickStyle,
   onResetQuickStyle,
@@ -162,13 +173,32 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   };
 
   const rect = selectedNode.computedBox.rect;
-  const placeBelow = rect.top < 148 && rect.bottom + 96 < window.innerHeight;
-  const top = placeBelow ? rect.bottom + 12 : Math.max(16, rect.top - 86);
-  const clampedLeft = Math.max(12, Math.min(window.innerWidth - 380, rect.left));
+  const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
+    left: 12,
+    top: 12,
+    right: window.innerWidth - 12,
+    bottom: Math.max(120, window.innerHeight - 72),
+  };
+  const toolbarSize = multiSelectedCount >= 2 ? { width: 290, height: 42 } : { width: 320, height: 74 };
+  const clampedPos = clampFloatingToolbarRect(rect, toolbarSize, resolvedSafeBounds, {
+    gap: 10,
+    align: 'center',
+    preferPlacement: 'above',
+  });
+  const top = clampedPos.top;
+  const clampedLeft = clampedPos.left;
   const isText = selectedNode.textContent !== null;
   const elementKind = classifyElementKind(selectedNode);
   const instanceCount = selectedNode.instanceCount ?? 1;
   const ancestors = (selectedNode.ancestors ?? []).slice(0, 2).reverse();
+  const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window;
+  const sourceFile = selectedNode.sourceLocation?.fileName ?? null;
+  const sourceLine = selectedNode.sourceLocation?.lineNumber ?? null;
+  const sourceLabel = sourceFile
+    ? `${sourceFile.split(/[\\/]/).pop()}${sourceLine ? `:${sourceLine}` : ''}`
+    : null;
+  const ideUrl = sourceFile ? buildIdeOpenUrl(sourceFile, sourceLine, ideProtocol, repoPath) : null;
+  const ideName = formatIdeLabel(ideProtocol);
 
   // Extract live site colors when Quick Style is open or node changes
   const sitePalette = useMemo(
@@ -348,6 +378,16 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle tabular-nums">
             {Math.round(rect.width)}×{Math.round(rect.height)}
           </span>
+          {sourceLabel && ideUrl && (
+            <a
+              href={ideUrl}
+              onClick={(e) => e.stopPropagation()}
+              title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
+              className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-primary transition-colors hover:text-primary-hover hover:underline"
+            >
+              {sourceLabel}
+            </a>
+          )}
         </nav>
 
         {instanceCount > 1 && (
@@ -455,6 +495,18 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         >
           <Palette className="h-3.5 w-3.5" />
         </button>
+
+        {hasEyeDropper && onEyedropper && (
+          <button
+            type="button"
+            onClick={(e) => onEyedropper(e.shiftKey ? 'color' : 'auto')}
+            aria-label="Pick color from screen"
+            title="Eyedropper (I · Shift+I for text color)"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <Pipette className="h-3.5 w-3.5 text-ink-muted" />
+          </button>
+        )}
 
         <button
           type="button"

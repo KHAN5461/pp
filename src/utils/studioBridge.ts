@@ -270,6 +270,64 @@ export function upsertSessionStyle(
 }
 
 /**
+ * Removes a single CSS property override from an element's EditSession without touching other
+ * edited properties on the same element. Drops the session completely only when no overrides,
+ * notes, comments, text deltas, motion specs, or structural intents remain.
+ */
+export function resetSessionProperty(
+  edits: EditSession[],
+  vreId: string,
+  property: string,
+  snapToScale = true
+): EditSession[] {
+  const idx = edits.findIndex((e) => e.vreId === vreId);
+  if (idx < 0) return edits;
+
+  const cur = edits[idx];
+  const hasOverride = Object.prototype.hasOwnProperty.call(cur.overrides, property);
+  const clearsTransformReorder = property === 'transform' && cur.layoutReorder?.mode === 'transform';
+  const clearsDeleted = property === 'display' && Boolean(cur.deleted);
+  if (!hasOverride && !clearsTransformReorder && !clearsDeleted) {
+    return edits;
+  }
+
+  const nextOverrides = { ...cur.overrides };
+  delete nextOverrides[property];
+
+  const nextDeltas = computeStyleDeltas(cur.baselineBox, nextOverrides, snapToScale);
+  const nextLayoutReorder = clearsTransformReorder ? null : cur.layoutReorder;
+  const nextDeleted = clearsDeleted ? false : cur.deleted;
+
+  const hasRemaining =
+    Object.keys(nextOverrides).length > 0 ||
+    nextDeltas.length > 0 ||
+    (cur.comments?.length ?? 0) > 0 ||
+    Boolean(cur.textDelta) ||
+    Boolean(nextDeleted) ||
+    Boolean(cur.duplicated) ||
+    Boolean(nextLayoutReorder) ||
+    Boolean(cur.motionSpec) ||
+    Boolean(cur.userIntentNote?.trim()) ||
+    Boolean(cur.structuralIntents?.length);
+
+  if (!hasRemaining) {
+    return edits.filter((_, i) => i !== idx);
+  }
+
+  const updated: EditSession = {
+    ...cur,
+    overrides: nextOverrides,
+    styleDeltas: nextDeltas,
+    layoutReorder: nextLayoutReorder,
+    deleted: nextDeleted,
+    updatedAt: Date.now(),
+  };
+  const next = edits.slice();
+  next[idx] = updated;
+  return next;
+}
+
+/**
  * Isolated-world fallback scanner for Z-Index stacking contexts and horizontal overflow culprits
  * when strict CSP prevents MAIN-world page-bridge.ts execution.
  */

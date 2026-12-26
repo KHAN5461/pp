@@ -294,3 +294,69 @@ export function findMarqueeLcaIndex(
   return common[common.length - 1];
 }
 
+export interface SafeViewportBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface FloatingToolbarAnchor {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export interface FloatingToolbarSize {
+  width: number;
+  height: number;
+}
+
+export interface FloatingToolbarRect {
+  left: number;
+  top: number;
+  placement: 'above' | 'below';
+}
+
+/**
+ * Computes a collision-free position for a floating toolbar or popover inside `safeBounds`.
+ * Prefers placing above `anchorRect` (when `align === 'center'`), auto-flips below if the top
+ * edge would clip, and strictly clamps both axes inside `safeBounds`.
+ */
+export function clampFloatingToolbarRect(
+  anchorRect: FloatingToolbarAnchor,
+  toolbarSize: FloatingToolbarSize,
+  safeBounds: SafeViewportBounds,
+  options?: { gap?: number; align?: 'center' | 'start'; preferPlacement?: 'above' | 'below' }
+): FloatingToolbarRect {
+  const gap = options?.gap ?? 8;
+  const align = options?.align ?? 'center';
+  const preferPlacement = options?.preferPlacement ?? 'above';
+
+  const maxLeft = Math.max(safeBounds.left, safeBounds.right - toolbarSize.width);
+  const rawLeft =
+    align === 'start'
+      ? anchorRect.left
+      : anchorRect.left + anchorRect.width / 2 - toolbarSize.width / 2;
+  const left = Math.max(safeBounds.left, Math.min(rawLeft, maxLeft));
+
+  const maxTop = Math.max(safeBounds.top, safeBounds.bottom - toolbarSize.height);
+  const aboveTop = anchorRect.top - toolbarSize.height - gap;
+  const belowTop = anchorRect.top + anchorRect.height + gap;
+
+  let placement: 'above' | 'below' = preferPlacement;
+  let rawTop = preferPlacement === 'above' ? aboveTop : belowTop;
+
+  if (preferPlacement === 'above' && aboveTop < safeBounds.top) {
+    placement = 'below';
+    rawTop = belowTop;
+  } else if (preferPlacement === 'below' && belowTop > maxTop && aboveTop >= safeBounds.top) {
+    placement = 'above';
+    rawTop = aboveTop;
+  }
+
+  const top = Math.max(safeBounds.top, Math.min(rawTop, maxTop));
+
+  return { left, top, placement };
+}
