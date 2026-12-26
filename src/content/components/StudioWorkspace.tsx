@@ -2218,6 +2218,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {showMiniToolbar && selectedNode && (
         <SelectionMiniToolbar
           selectedNode={selectedNode}
+          designTokens={designTokens}
+          editCount={activeEdit?.styleDeltas.length ?? 0}
           multiSelectedCount={multiSelectedVreIds.length}
           hasCopiedStyle={Boolean(copiedStyle)}
           copiedStyleSource={copiedStyleSource}

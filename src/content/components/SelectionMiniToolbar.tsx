@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   AlignCenter,
@@ -6,6 +6,7 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  Ban,
   Check,
   ChevronRight,
   ClipboardPaste,
@@ -13,6 +14,8 @@ import {
   Eye,
   EyeOff,
   Group,
+  Image as ImageIcon,
+  LayoutGrid,
   Lock,
   MessageSquarePlus,
   MoreHorizontal,
@@ -28,10 +31,27 @@ import {
   Unlock,
   Unlink,
 } from 'lucide-react';
-import type { FiberNodeInfo } from '../../types/editor';
+import type { DesignToken, FiberNodeInfo } from '../../types/editor';
+import {
+  FIT_CYCLE,
+  FONT_SIZE_CYCLE,
+  FONT_WEIGHT_CYCLE,
+  GAP_CYCLE,
+  PADDING_CYCLE,
+  RADIUS_CYCLE,
+  SHADOW_CYCLE,
+  classifyElementKind,
+  extractSitePaletteHexes,
+  normalizeHex,
+  pickReadableInk,
+  stepCycleValue,
+  type CycleStep,
+} from '../../utils/quickStyle';
 
 interface SelectionMiniToolbarProps {
   selectedNode: FiberNodeInfo;
+  designTokens?: DesignToken[];
+  editCount?: number;
   multiSelectedCount?: number;
   hasCopiedStyle?: boolean;
   copiedStyleSource?: string | null;
@@ -60,17 +80,10 @@ interface SelectionMiniToolbarProps {
   onOpenInspector: () => void;
 }
 
-const QUICK_PADDING_STEPS = ['8px', '12px', '16px', '24px'];
-const QUICK_RADIUS_STEPS = ['0px', '8px', '12px', '9999px'];
-const QUICK_SURFACE_SWATCHES = [
-  { label: 'Obsidian', bg: '#18181b', color: '#f4f4f5' },
-  { label: 'Cobalt', bg: '#2563eb', color: '#ffffff' },
-  { label: 'Paper', bg: '#f4f4f5', color: '#18181b' },
-  { label: 'Emerald', bg: '#059669', color: '#ffffff' },
-];
-
 export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   selectedNode,
+  designTokens,
+  editCount = 0,
   multiSelectedCount = 0,
   hasCopiedStyle = false,
   copiedStyleSource = null,
@@ -99,10 +112,25 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onOpenInspector,
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'position' | 'more'>('none');
+  const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
+  const deltaTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const flashDelta = (text: string) => {
+    setDeltaFlash(text);
+    if (deltaTimerRef.current) window.clearTimeout(deltaTimerRef.current);
+    deltaTimerRef.current = window.setTimeout(() => setDeltaFlash(null), 1900);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (deltaTimerRef.current) window.clearTimeout(deltaTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     setOpenMenu('none');
+    setDeltaFlash(null);
   }, [selectedNode.vreId]);
 
   useEffect(() => {
@@ -131,28 +159,94 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   const rect = selectedNode.computedBox.rect;
   const placeBelow = rect.top < 148 && rect.bottom + 96 < window.innerHeight;
   const top = placeBelow ? rect.bottom + 12 : Math.max(16, rect.top - 86);
-  const clampedLeft = Math.max(12, Math.min(window.innerWidth - 360, rect.left));
+  const clampedLeft = Math.max(12, Math.min(window.innerWidth - 380, rect.left));
   const isText = selectedNode.textContent !== null;
+  const elementKind = classifyElementKind(selectedNode);
   const instanceCount = selectedNode.instanceCount ?? 1;
   const ancestors = (selectedNode.ancestors ?? []).slice(0, 2).reverse();
 
-  // Compute active Quick Style indicators from current node styles
+  // Extract live site colors when Quick Style is open or node changes
+  const sitePalette = useMemo(
+    () => extractSitePaletteHexes(designTokens, 6),
+    [designTokens, selectedNode.vreId]
+  );
+
+  // Current computed values for cycle pills
   const padBox = selectedNode.computedBox.padding;
-  const activePadding =
+  const curPad =
     padBox.top === padBox.right && padBox.right === padBox.bottom && padBox.bottom === padBox.left
       ? padBox.top
-      : null;
-  const activeRadius = selectedNode.computedBox.borderRadius;
-  const normalizeColor = (c?: string) => (c || '').replace(/\s+/g, '').toLowerCase();
-  const hexToRgbStr = (hex: string) => {
-    const clean = hex.replace('#', '');
-    if (clean.length !== 6) return '';
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    return `rgb(${r},${g},${b})`;
+      : padBox.top;
+  const curRadius = selectedNode.computedBox.borderRadius;
+  const curGap = selectedNode.computedBox.gap;
+  const curSize = selectedNode.computedBox.fontSize;
+  const curWeight = selectedNode.computedBox.fontWeight;
+  const curShadow = selectedNode.computedBox.boxShadow;
+  const curBgHex = normalizeHex(selectedNode.computedBox.backgroundColor);
+
+  const cycleControl = (
+    label: string,
+    property: string,
+    steps: CycleStep[],
+    currentRaw: string | undefined,
+    dir: 1 | -1
+  ) => {
+    const { next, prevLabel } = stepCycleValue(steps, currentRaw, dir);
+    onApplyQuickStyle(property, next.value);
+    flashDelta(`${label}: ${prevLabel} → ${next.label} (${next.tw})`);
   };
-  const currentBgNorm = normalizeColor(selectedNode.computedBox.backgroundColor);
+
+  const buildCycleDefs = (): Array<{
+    key: string;
+    label: string;
+    property: string;
+    steps: CycleStep[];
+    current: string | undefined;
+    display: string;
+  }> => {
+    const padLabel = curPad === '0px' ? '0' : curPad || '0';
+    const radLabel =
+      parseFloat(curRadius || '0') >= 999 ? 'full' : curRadius === '0px' ? '0' : curRadius || '0';
+    const gapLabel = curGap === '0px' ? '0' : curGap || '0';
+    const sizeLabel = curSize || '14px';
+    const wtLabel = curWeight || '400';
+    const shadowLabel =
+      !curShadow || curShadow === 'none'
+        ? 'none'
+        : curShadow.includes('28px')
+          ? 'lg'
+          : curShadow.includes('12px')
+            ? 'md'
+            : 'sm';
+
+    if (elementKind === 'text') {
+      return [
+        { key: 'size', label: 'Size', property: 'fontSize', steps: FONT_SIZE_CYCLE, current: curSize, display: sizeLabel },
+        { key: 'weight', label: 'Weight', property: 'fontWeight', steps: FONT_WEIGHT_CYCLE, current: curWeight, display: wtLabel },
+        { key: 'pad', label: 'Pad', property: 'padding', steps: PADDING_CYCLE, current: curPad, display: padLabel },
+      ];
+    }
+    if (elementKind === 'container') {
+      return [
+        { key: 'gap', label: 'Gap', property: 'gap', steps: GAP_CYCLE, current: curGap, display: gapLabel },
+        { key: 'pad', label: 'Pad', property: 'padding', steps: PADDING_CYCLE, current: curPad, display: padLabel },
+        { key: 'radius', label: 'Radius', property: 'borderRadius', steps: RADIUS_CYCLE, current: curRadius, display: radLabel },
+      ];
+    }
+    if (elementKind === 'image') {
+      return [
+        { key: 'radius', label: 'Radius', property: 'borderRadius', steps: RADIUS_CYCLE, current: curRadius, display: radLabel },
+        { key: 'fit', label: 'Fit', property: 'objectFit', steps: FIT_CYCLE, current: 'cover', display: 'cover' },
+      ];
+    }
+    return [
+      { key: 'pad', label: 'Pad', property: 'padding', steps: PADDING_CYCLE, current: curPad, display: padLabel },
+      { key: 'radius', label: 'Radius', property: 'borderRadius', steps: RADIUS_CYCLE, current: curRadius, display: radLabel },
+      { key: 'shadow', label: 'Shadow', property: 'boxShadow', steps: SHADOW_CYCLE, current: shadowLabel === 'none' ? 'none' : curShadow, display: shadowLabel },
+    ];
+  };
+
+  const cycleDefs = buildCycleDefs();
 
   // Multi-select batch bar mode
   if (multiSelectedCount >= 2) {
@@ -214,86 +308,127 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       className="pointer-events-auto fixed flex flex-col gap-1"
     >
-      {/* Slim Ancestor Breadcrumb + Optional Instance Scope Pill */}
-      {(ancestors.length > 0 || instanceCount > 1) && (
-        <div className="flex w-fit max-w-[340px] items-center gap-1">
-          {ancestors.length > 0 && (
-            <nav
-              aria-label="Component ancestors"
-              className="morph-glass flex min-w-0 items-center gap-0.5 overflow-hidden rounded-full px-2 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
-            >
-              {ancestors.map((anc) => (
-                <React.Fragment key={anc.vreId}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectAncestor?.(anc.vreId)}
-                    title={`Select <${anc.componentName} /> (${anc.tagName})`}
-                    className="truncate font-mono hover:text-ink"
-                  >
-                    {anc.componentName}
-                  </button>
-                  <ChevronRight className="h-2.5 w-2.5 shrink-0 text-ink-subtle" />
-                </React.Fragment>
-              ))}
-              <span className="truncate font-mono font-semibold text-primary">
-                {selectedNode.componentName}
-              </span>
-            </nav>
-          )}
-
-          {instanceCount > 1 && (
-            <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[11px] ring-1 ring-outline-variant/75">
+      {/* Unified Breadcrumb + Live W×H + Change Dot + Instance Scope Pill */}
+      <div className="flex w-fit max-w-[380px] flex-wrap items-center gap-1">
+        <nav
+          aria-label="Component ancestors"
+          className="morph-glass flex min-w-0 items-center gap-1 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
+        >
+          {ancestors.map((anc) => (
+            <React.Fragment key={anc.vreId}>
               <button
                 type="button"
-                onClick={onToggleEditScope}
-                title="Toggle editing this instance vs all matching instances"
-                className={`rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
-                  editScope === 'all-instances'
-                    ? 'bg-primary text-white'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
+                onClick={() => onSelectAncestor?.(anc.vreId)}
+                title={`Select <${anc.componentName} /> (${anc.tagName})`}
+                className="truncate font-mono hover:text-ink"
               >
-                {editScope === 'all-instances' ? `All ${instanceCount}` : `1 of ${instanceCount}`}
+                {anc.componentName}
               </button>
-              {onDetachInstance && !selectedNode.isDetached && (
-                <button
-                  type="button"
-                  onClick={onDetachInstance}
-                  aria-label="Detach instance"
-                  title="Detach instance (Opt+Cmd+B)"
-                  className="flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-                >
-                  <Unlink className="h-2.5 w-2.5" />
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+              <ChevronRight className="h-2.5 w-2.5 shrink-0 text-ink-subtle" />
+            </React.Fragment>
+          ))}
+          <span
+            className="flex min-w-0 items-center gap-1 truncate font-mono font-semibold text-primary"
+            title={`Selected ${elementKind}: <${selectedNode.componentName} />`}
+          >
+            {editCount > 0 && (
+              <span
+                aria-label={`${editCount} edit${editCount === 1 ? '' : 's'}`}
+                title={`${editCount} edit${editCount === 1 ? '' : 's'} on <${selectedNode.componentName} />`}
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+              />
+            )}
+            <span className="truncate">{selectedNode.componentName}</span>
+          </span>
+          <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle tabular-nums">
+            {Math.round(rect.width)}×{Math.round(rect.height)}
+          </span>
+        </nav>
 
-      {/* Main Compact Action Row */}
+        {instanceCount > 1 && (
+          <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[11px] ring-1 ring-outline-variant/75">
+            <button
+              type="button"
+              onClick={onToggleEditScope}
+              title="Toggle editing this instance vs all matching instances"
+              className={`rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
+                editScope === 'all-instances'
+                  ? 'bg-primary text-white'
+                  : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              {editScope === 'all-instances' ? `All ${instanceCount}` : `1 of ${instanceCount}`}
+            </button>
+            {onDetachInstance && !selectedNode.isDetached && (
+              <button
+                type="button"
+                onClick={onDetachInstance}
+                aria-label="Detach instance"
+                title="Detach instance (Opt+Cmd+B)"
+                className="flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+              >
+                <Unlink className="h-2.5 w-2.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Main Compact Contextual Action Row */}
       <div
         role="toolbar"
         aria-label={`Quick actions for ${selectedNode.componentName}`}
         className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full p-1 text-ink ring-1 ring-outline-variant/85"
       >
-        <button
-          type="button"
-          onClick={onEditText}
-          disabled={!isText}
-          aria-label="Edit text"
-          title={isText ? 'Edit text inline (T)' : 'No direct text node'}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high disabled:opacity-35"
-        >
-          <Type className="h-3.5 w-3.5 text-ink-muted" />
-        </button>
+        {/* Contextual Primary Action by Element Type */}
+        {elementKind === 'image' ? (
+          <button
+            type="button"
+            onClick={() => cycleControl('Fit', 'objectFit', FIT_CYCLE, 'cover', 1)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              cycleControl('Fit', 'objectFit', FIT_CYCLE, 'cover', -1);
+            }}
+            aria-label="Cycle image fit"
+            title="Cycle image fit (cover / contain / fill)"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-ink-muted" />
+          </button>
+        ) : elementKind === 'container' ? (
+          <button
+            type="button"
+            onClick={() => toggleMenu('position')}
+            aria-label="Layout & gap controls"
+            title={`Container <${selectedNode.componentName} /> · ${selectedNode.computedBox.display} · gap ${curGap || '0'}`}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-ink-muted" />
+          </button>
+        ) : isText ? (
+          <button
+            type="button"
+            onClick={onEditText}
+            aria-label="Edit text"
+            title={`Edit text <${selectedNode.componentName} /> · ${curSize || 'auto'} · ${curWeight || '400'} (T)`}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <Type className="h-3.5 w-3.5 text-ink-muted" />
+          </button>
+        ) : null}
 
         <button
           type="button"
           onClick={() => toggleMenu('style')}
           aria-expanded={openMenu === 'style'}
           aria-label="Quick style"
-          title="Quick spacing, radius & color"
+          title={
+            elementKind === 'text'
+              ? `Quick style · Size ${curSize || 'auto'} · Weight ${curWeight || '400'}`
+              : elementKind === 'container'
+                ? `Quick style · Gap ${curGap || '0'} · Pad ${curPad || '0'}`
+                : `Quick style · Pad ${curPad || '0'} · Radius ${curRadius || '0'}`
+          }
           className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             openMenu === 'style'
               ? 'bg-primary-container text-on-primary-container'
@@ -302,38 +437,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         >
           <Palette className="h-3.5 w-3.5" />
         </button>
-
-        {(onCopyStyle || onPasteStyle) && (
-          <button
-            type="button"
-            onClick={() => (hasCopiedStyle && onPasteStyle ? onPasteStyle() : onCopyStyle?.())}
-            onContextMenu={(e) => {
-              if (!hasCopiedStyle || !onClearCopiedStyle) return;
-              e.preventDefault();
-              onClearCopiedStyle();
-            }}
-            aria-label={hasCopiedStyle ? 'Paste style' : 'Copy style'}
-            title={
-              hasCopiedStyle
-                ? `Paste style from <${copiedStyleSource || 'element'} /> (⌥⌘V) · Right-click to clear`
-                : 'Copy style — colors, radius, padding & font (⌥⌘C)'
-            }
-            className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-              hasCopiedStyle
-                ? 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/45 hover:bg-emerald-500/30'
-                : 'text-ink hover:bg-surface-sc-high'
-            }`}
-          >
-            {hasCopiedStyle ? (
-              <>
-                <ClipboardPaste className="h-3.5 w-3.5" />
-                <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              </>
-            ) : (
-              <Paintbrush className="h-3.5 w-3.5" />
-            )}
-          </button>
-        )}
 
         <button
           type="button"
@@ -354,7 +457,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           type="button"
           onClick={onAskAgent}
           aria-label="Ask Morph"
-          title="Attach to Ask Morph companion (/)"
+          title={`Ask Morph about <${selectedNode.componentName} /> (/)`}
           className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
         >
           <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
@@ -383,31 +486,53 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           aria-expanded={openMenu === 'more'}
           aria-label="More actions"
           title={
-            onDetachInstance && instanceCount > 1 && !selectedNode.isDetached
-              ? 'Duplicate, Detach, Ungroup, Delete'
-              : 'Duplicate, Ungroup, Delete'
+            hasCopiedStyle
+              ? `More actions · Paste style ready from <${copiedStyleSource || 'element'} />`
+              : 'Copy style, Duplicate, Ungroup, Delete'
           }
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+          className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
             openMenu === 'more'
               ? 'bg-surface-sc-high text-ink'
               : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
           }`}
         >
           <MoreHorizontal className="h-3.5 w-3.5" />
+          {hasCopiedStyle && (
+            <span
+              aria-hidden="true"
+              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
+            />
+          )}
         </button>
       </div>
 
-      {/* Quick Style Popover */}
+      {/* Transient Smart Live-Change Delta Pill */}
+      {deltaFlash && (
+        <div
+          role="status"
+          className="morph-enter w-fit rounded-full bg-surface-sc-highest px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-ink shadow-md ring-1 ring-primary/35 tabular-nums"
+        >
+          {deltaFlash}
+        </div>
+      )}
+
+      {/* Compact 1-Row Cycle Pills + Live Site Palette Quick Style Popover */}
       {openMenu === 'style' && (
-        <div className="morph-surface morph-enter morph-glass w-[288px] space-y-2.5 rounded-2xl p-3 text-ink ring-1 ring-outline-variant/85">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-[-0.01em] text-ink">
-              Quick Style
+        <div className="morph-surface morph-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
+              <span>Quick Style</span>
+              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
+                {elementKind}
+              </span>
             </span>
             {onResetQuickStyle && (
               <button
                 type="button"
-                onClick={onResetQuickStyle}
+                onClick={() => {
+                  onResetQuickStyle();
+                  flashDelta('Reset element styles');
+                }}
                 className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
@@ -416,97 +541,76 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             )}
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-medium text-ink-subtle">Padding</span>
-              {activePadding && (
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                  {activePadding}
+          {/* 1-Row Click-to-Cycle Pills (Shift / Right-click steps backward) */}
+          <div className={`grid gap-1.5 ${cycleDefs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {cycleDefs.map((def) => (
+              <button
+                key={def.key}
+                type="button"
+                onClick={(e) =>
+                  cycleControl(def.label, def.property, def.steps, def.current, e.shiftKey ? -1 : 1)
+                }
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  cycleControl(def.label, def.property, def.steps, def.current, -1);
+                }}
+                title={`Click to cycle ${def.label} · Shift / Right-click to step back`}
+                className="group flex flex-col items-center justify-center rounded-xl bg-surface-sc-low px-2 py-1.5 ring-1 ring-outline-variant/55 transition-colors hover:bg-surface-sc-high hover:ring-primary/45 active:scale-[0.97]"
+              >
+                <span className="text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
+                  {def.label}
                 </span>
-              )}
-            </div>
-            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
-              {QUICK_PADDING_STEPS.map((val) => {
-                const isActive = activePadding === val;
-                return (
-                  <button
-                    key={val}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => onApplyQuickStyle('padding', val)}
-                    className={`rounded-full py-1 font-mono text-[11px] font-medium transition-colors ${
-                      isActive
-                        ? 'morph-pill-active shadow-sm'
-                        : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-                    }`}
-                  >
-                    {val}
-                  </button>
-                );
-              })}
-            </div>
+                <span className="mt-0.5 font-mono text-[11.5px] font-semibold text-ink tabular-nums group-hover:text-primary">
+                  {def.display}
+                </span>
+              </button>
+            ))}
           </div>
 
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-medium text-ink-subtle">Radius</span>
-              {activeRadius && (
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-                  {activeRadius === '9999px' ? 'full' : activeRadius}
-                </span>
-              )}
+          {/* Live Site Surface Row: None + Extracted Website Colors */}
+          <div className="space-y-1.5 border-t border-outline-variant/45 pt-2">
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[10px] font-medium text-ink-subtle">Surface</span>
+              <span className="font-mono text-[10px] text-ink-muted">
+                {curBgHex ?? 'none'}
+              </span>
             </div>
-            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
-              {QUICK_RADIUS_STEPS.map((val) => {
-                const isActive =
-                  activeRadius === val || (val === '9999px' && parseFloat(activeRadius) >= 999);
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyQuickStyle('backgroundColor', 'transparent');
+                  flashDelta('Surface: bg-transparent');
+                }}
+                aria-label="No background color"
+                title="No color (transparent)"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-sc-low ring-1 transition-transform hover:scale-105 ${
+                  !curBgHex ? 'ring-2 ring-primary text-primary' : 'ring-outline-variant/70 text-ink-subtle hover:text-ink'
+                }`}
+              >
+                <Ban className="h-3.5 w-3.5" />
+              </button>
+              {sitePalette.map((hex) => {
+                const isActive = curBgHex === hex;
+                const ink = pickReadableInk(hex);
                 return (
                   <button
-                    key={val}
+                    key={hex}
                     type="button"
-                    aria-pressed={isActive}
-                    onClick={() => onApplyQuickStyle('borderRadius', val)}
-                    className={`rounded-full py-1 font-mono text-[11px] font-medium transition-colors ${
-                      isActive
-                        ? 'morph-pill-active shadow-sm'
-                        : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-                    }`}
-                  >
-                    {val === '9999px' ? 'full' : val}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-[10.5px] font-medium text-ink-subtle">Surface</span>
-            <div className="grid grid-cols-2 gap-1.5">
-              {QUICK_SURFACE_SWATCHES.map((sw) => {
-                const isActive = currentBgNorm === hexToRgbStr(sw.bg);
-                return (
-                  <button
-                    key={sw.label}
-                    type="button"
+                    aria-label={`Set surface ${hex}`}
                     aria-pressed={isActive}
                     onClick={() => {
-                      onApplyQuickStyle('backgroundColor', sw.bg);
-                      onApplyQuickStyle('color', sw.color);
+                      onApplyQuickStyle('backgroundColor', hex);
+                      onApplyQuickStyle('color', ink);
+                      flashDelta(`Surface: ${hex}`);
                     }}
-                    title={`${sw.label} (${sw.bg})`}
-                    className={`flex h-8 items-center gap-2 rounded-xl px-2.5 text-[11px] font-medium transition-all ${
-                      isActive
-                        ? 'bg-surface-sc-highest text-ink ring-1 ring-primary'
-                        : 'bg-surface-sc-low text-ink-muted ring-1 ring-outline-variant/50 hover:bg-surface-sc-high hover:text-ink'
+                    title={`Site color ${hex} (auto-contrasts text)`}
+                    className={`flex h-7 flex-1 items-center justify-center rounded-full ring-1 transition-transform hover:scale-105 ${
+                      isActive ? 'ring-2 ring-primary ring-offset-1 ring-offset-surface' : 'ring-inset ring-black/20'
                     }`}
+                    style={{ backgroundColor: hex, color: ink }}
                   >
-                    <span
-                      className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-inset ring-black/20"
-                      style={{ backgroundColor: sw.bg, color: sw.color }}
-                    >
-                      {isActive && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
-                    </span>
-                    <span className="truncate">{sw.label}</span>
+                    {isActive && <Check className="h-3 w-3" strokeWidth={3} />}
                   </button>
                 );
               })}
@@ -624,7 +728,59 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
       {/* Overflow (...) Popover */}
       {openMenu === 'more' && (
-        <div className="morph-surface morph-enter morph-glass w-[196px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
+        <div className="morph-surface morph-enter morph-glass w-[216px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
+          {onCopyStyle && (
+            <button
+              type="button"
+              onClick={() => {
+                onCopyStyle();
+                flashDelta(`Copied style from <${selectedNode.componentName} />`);
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <Paintbrush className="h-3.5 w-3.5" />
+                Copy style
+              </span>
+              <kbd className="font-mono text-[10.5px] text-ink-subtle">⌥⌘C</kbd>
+            </button>
+          )}
+          {hasCopiedStyle && onPasteStyle && (
+            <div className="flex items-center gap-0.5 rounded-xl bg-emerald-500/12 pr-1 text-emerald-400">
+              <button
+                type="button"
+                onClick={() => {
+                  onPasteStyle();
+                  flashDelta(`Pasted from <${copiedStyleSource || 'element'} />`);
+                  setOpenMenu('none');
+                }}
+                className="flex flex-1 items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-emerald-500/15"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Paste style</span>
+                </span>
+                <kbd className="font-mono text-[10.5px] opacity-80">⌥⌘V</kbd>
+              </button>
+              {onClearCopiedStyle && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClearCopiedStyle();
+                    setOpenMenu('none');
+                  }}
+                  title="Clear copied style"
+                  className="rounded-lg px-1.5 py-1 text-[10px] text-emerald-300/80 hover:bg-emerald-500/20 hover:text-emerald-200"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+          {(onCopyStyle || (hasCopiedStyle && onPasteStyle)) && (
+            <div className="my-1 border-t border-outline-variant/45" />
+          )}
           {onDuplicate && (
             <button
               type="button"

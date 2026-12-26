@@ -692,8 +692,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               height: rect.height,
             }}
           >
-            {/* Hierarchy Breadcrumb Bar: hidden on tiny elements so it never covers them */}
-            {!isSmallForPath && (
+            {/* Hierarchy Breadcrumb Bar: hidden when SelectionMiniToolbar renders the unified pill */}
+            {!isSmallForPath && !hideActionBar && (
               <div
                 className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl backdrop-blur ${
                   placePathBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
