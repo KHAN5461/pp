@@ -111,7 +111,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onAskAgent,
   onOpenInspector,
 }) => {
-  const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'position' | 'more'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'layout' | 'style' | 'position' | 'more'>('none');
   const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
   const deltaTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -136,8 +136,13 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   useEffect(() => {
     if (openMenu === 'none') return;
     const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (rootRef.current && target && !rootRef.current.contains(target)) {
+      const root = rootRef.current;
+      if (!root) return;
+      // Use composedPath() so clicks inside the Shadow DOM root are never misclassified as outside clicks
+      const inside = typeof e.composedPath === 'function'
+        ? e.composedPath().includes(root)
+        : Boolean(e.target instanceof Node && root.contains(e.target));
+      if (!inside) {
         setOpenMenu('none');
       }
     };
@@ -152,7 +157,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     };
   }, [openMenu]);
 
-  const toggleMenu = (target: 'style' | 'position' | 'more') => {
+  const toggleMenu = (target: 'layout' | 'style' | 'position' | 'more') => {
     setOpenMenu((prev) => (prev === target ? 'none' : target));
   };
 
@@ -308,8 +313,8 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       className="pointer-events-auto fixed flex flex-col gap-1"
     >
-      {/* Unified Breadcrumb + Live W×H + Change Dot + Instance Scope Pill */}
-      <div className="flex w-fit max-w-[380px] flex-wrap items-center gap-1">
+      {/* Unified Breadcrumb + Live W×H + Change Dot + Instance Scope Pill + Transient Delta */}
+      <div className="flex w-fit max-w-[440px] flex-wrap items-center gap-1">
         <nav
           aria-label="Component ancestors"
           className="morph-glass flex min-w-0 items-center gap-1 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
@@ -372,6 +377,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             )}
           </div>
         )}
+        {deltaFlash && (
+          <div
+            role="status"
+            className="morph-enter shrink-0 rounded-full bg-surface-sc-highest px-2 py-0.5 font-mono text-[10px] font-medium text-ink shadow-md ring-1 ring-primary/40 tabular-nums"
+          >
+            {deltaFlash}
+          </div>
+        )}
       </div>
 
       {/* Main Compact Contextual Action Row */}
@@ -398,12 +411,17 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         ) : elementKind === 'container' ? (
           <button
             type="button"
-            onClick={() => toggleMenu('position')}
+            onClick={() => toggleMenu('layout')}
+            aria-expanded={openMenu === 'layout'}
             aria-label="Layout & gap controls"
-            title={`Container <${selectedNode.componentName} /> · ${selectedNode.computedBox.display} · gap ${curGap || '0'}`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+            title={`Auto Layout · ${selectedNode.computedBox.display} · gap ${curGap || '0'}`}
+            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+              openMenu === 'layout'
+                ? 'bg-primary-container text-on-primary-container'
+                : 'text-ink hover:bg-surface-sc-high'
+            }`}
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-ink-muted" />
+            <LayoutGrid className="h-3.5 w-3.5" />
           </button>
         ) : isText ? (
           <button
@@ -506,13 +524,128 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         </button>
       </div>
 
-      {/* Transient Smart Live-Change Delta Pill */}
-      {deltaFlash && (
-        <div
-          role="status"
-          className="morph-enter w-fit rounded-full bg-surface-sc-highest px-2.5 py-0.5 font-mono text-[10.5px] font-medium text-ink shadow-md ring-1 ring-primary/35 tabular-nums"
-        >
-          {deltaFlash}
+      {/* Dedicated Auto Layout & Gap Popover (for Flex / Grid containers) */}
+      {openMenu === 'layout' && (
+        <div className="morph-surface morph-enter morph-glass w-[248px] space-y-2.5 rounded-2xl p-2.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
+              <span>Auto Layout</span>
+              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
+                {selectedNode.computedBox.display.includes('grid') ? 'grid' : 'flex'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={(e) => cycleControl('Gap', 'gap', GAP_CYCLE, curGap, e.shiftKey ? -1 : 1)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                cycleControl('Gap', 'gap', GAP_CYCLE, curGap, -1);
+              }}
+              title="Click to cycle gap · Shift / Right-click to step back"
+              className="rounded-full bg-surface-sc-low px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink ring-1 ring-outline-variant/60 transition-colors hover:bg-surface-sc-high hover:text-primary tabular-nums"
+            >
+              gap {curGap === '0px' ? '0' : curGap || '0'}
+            </button>
+          </div>
+
+          <div className="space-y-1">
+            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Direction</span>
+            <div className="grid grid-cols-2 gap-1 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {(
+                [
+                  { label: 'Row', value: 'row', tw: 'flex-row' },
+                  { label: 'Column', value: 'column', tw: 'flex-col' },
+                ] as const
+              ).map((dir) => {
+                const isActive =
+                  dir.value === 'column'
+                    ? (selectedNode.computedBox.flexDirection || '').startsWith('column')
+                    : !(selectedNode.computedBox.flexDirection || '').startsWith('column');
+                return (
+                  <button
+                    key={dir.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      if (!selectedNode.computedBox.display.includes('flex')) {
+                        onApplyQuickStyle('display', 'flex');
+                      }
+                      onApplyQuickStyle('flexDirection', dir.value);
+                      flashDelta(`Direction: ${dir.tw}`);
+                    }}
+                    className={`rounded-full py-1 text-[11px] font-medium transition-colors ${
+                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {dir.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Justify</span>
+            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {(
+                [
+                  { label: 'Start', value: 'flex-start', tw: 'justify-start' },
+                  { label: 'Center', value: 'center', tw: 'justify-center' },
+                  { label: 'Split', value: 'space-between', tw: 'justify-between' },
+                  { label: 'End', value: 'flex-end', tw: 'justify-end' },
+                ] as const
+              ).map((j) => {
+                const isActive = selectedNode.computedBox.justifyContent === j.value;
+                return (
+                  <button
+                    key={j.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      onApplyQuickStyle('justifyContent', j.value);
+                      flashDelta(j.tw);
+                    }}
+                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
+                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {j.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Align Items</span>
+            <div className="grid grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {(
+                [
+                  { label: 'Start', value: 'flex-start', tw: 'items-start' },
+                  { label: 'Center', value: 'center', tw: 'items-center' },
+                  { label: 'End', value: 'flex-end', tw: 'items-end' },
+                ] as const
+              ).map((a) => {
+                const isActive = selectedNode.computedBox.alignItems === a.value;
+                return (
+                  <button
+                    key={a.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      onApplyQuickStyle('alignItems', a.value);
+                      flashDelta(a.tw);
+                    }}
+                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
+                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {a.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
@@ -584,11 +717,12 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 }}
                 aria-label="No background color"
                 title="No color (transparent)"
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-sc-low ring-1 transition-transform hover:scale-105 ${
+                className={`flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-sc-low px-2 text-[10.5px] font-medium ring-1 transition-transform hover:scale-105 ${
                   !curBgHex ? 'ring-2 ring-primary text-primary' : 'ring-outline-variant/70 text-ink-subtle hover:text-ink'
                 }`}
               >
-                <Ban className="h-3.5 w-3.5" />
+                <Ban className="h-3 w-3" />
+                <span>None</span>
               </button>
               {sitePalette.map((hex) => {
                 const isActive = curBgHex === hex;

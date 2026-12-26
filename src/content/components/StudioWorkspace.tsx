@@ -1206,9 +1206,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       }
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
+      } else if (!transient) {
+        requestAnimationFrame(() => {
+          const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+          if (el && selectedNodeRef.current?.vreId === node.vreId) {
+            setSelectedNode(inspectElementFallback(el));
+          }
+        });
       }
     },
-    [bridgeConnected, commitEdits, postToBridge, pulseManipulating, snapToScale, viewportMode]
+    [bridgeConnected, commitEdits, inspectElementFallback, postToBridge, pulseManipulating, snapToScale, viewportMode]
   );
 
   const handleTextChange = useCallback(
@@ -2184,7 +2191,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           openCommentTrigger={openCommentTrigger}
           closeCommentTrigger={closeCommentTrigger}
           onCommentOpenChange={setCommentPopoverOpen}
-          hideActionBar={showMiniToolbar}
+          hideActionBar={showMiniToolbar || rightDrawer === 'inspector'}
           onSelectBreadcrumb={handleSelectVreId}
           onResize={handleResize}
           onMoveOffset={handleMoveOffset}
