@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Code2,
@@ -18,6 +19,7 @@ import {
 import { ACTION_ICONS, PILLAR_ICONS } from '../icons';
 import type { ScanDiffSummary } from '../../utils/scanDiff';
 import { MorphLogo } from '../../components/MorphLogo';
+import { WaveReveal } from '../../components/motion/wave-reveal';
 import type {
   DesignToken,
   FiberNodeInfo,
@@ -60,6 +62,9 @@ interface VisualIntelligenceModalProps {
   scanDiff?: ScanDiffSummary | null;
   scanSynced?: boolean;
   scanError?: string | null;
+  scanning?: boolean;
+  scanStageIndex?: number;
+  scanProgress?: number;
   designTokens: DesignToken[];
   grabbedNode: FiberNodeInfo | null;
   liveCssDiff: string;
@@ -133,6 +138,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   scanDiff = null,
   scanSynced = false,
   scanError = null,
+  scanning = false,
+  scanStageIndex = 0,
+  scanProgress = 0,
   designTokens,
   grabbedNode,
   liveCssDiff,
@@ -430,7 +438,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         >
           <span
             aria-hidden="true"
-            className={`absolute inset-y-4 w-[2px] rounded-full bg-indigo-400/0 transition-colors group-hover:bg-indigo-400/75 group-active:bg-indigo-400 ${
+            className={`absolute inset-y-4 w-[2px] rounded-full bg-primary/0 transition-colors group-hover:bg-primary/75 group-active:bg-primary ${
               prefs.side === 'right' ? 'left-0' : 'right-0'
             }`}
           />
@@ -461,7 +469,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 aria-label="Auto-Peek on scroll"
                 title={autoPeek ? 'Auto-Peek ON (dims inspector while scrolling)' : 'Auto-Peek OFF'}
                 className={`rounded-md p-1 transition hover:bg-surface-hover hover:text-ink ${
-                  autoPeek ? 'text-indigo-400' : 'text-ink-subtle'
+                  autoPeek ? 'text-primary' : 'text-ink-subtle'
                 }`}
               >
                 <EyeOff className="h-3.5 w-3.5" />
@@ -557,8 +565,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 
           {/* CONTEXTUAL LIVE-EDIT ACTION STRIP (only appears when edits exist) */}
           {(canUndo || hasEdits) && (
-            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-surface-border bg-indigo-500/[0.06] px-3 py-1.5">
-              <span className="font-mono text-[10px] font-medium text-indigo-400">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-surface-border bg-primary/[0.06] px-3 py-1.5">
+              <span className="font-mono text-[10px] font-medium text-primary">
                 Live edits active
               </span>
               <div className="flex items-center gap-1">
@@ -590,7 +598,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     <button
                       type="button"
                       onClick={() => onCopyText(liveCssDiff, 'Copied all live CSS changes')}
-                      className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-indigo-500"
+                      className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-primary-hover"
                     >
                       <Code2 className="h-3 w-3" />
                       <span>Copy CSS</span>
@@ -669,84 +677,143 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 
           {/* SCROLLABLE INSPECTOR BODY */}
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-            {activeAction === 'design-md' && (
-              <DesignMdTab
-                snapshot={snapshot}
-                designMdText={designMdText}
-                cssVarsText={cssVarsText}
-                onOpenAssets={() => onSelectTab('assets')}
-                onTweakElementStyle={onTweakElementStyle}
-                onCopyText={onCopyText}
-              />
-            )}
+            <WaveReveal
+              type="vertical"
+              duration={0.6}
+              revealed={Boolean(snapshot && !scanning)}
+              className="min-h-full rounded-2xl"
+              revealedContent={
+                <>
+                  {activeAction === 'design-md' && (
+                    <DesignMdTab
+                      snapshot={snapshot}
+                      designMdText={designMdText}
+                      cssVarsText={cssVarsText}
+                      onOpenAssets={() => onSelectTab('assets')}
+                      onTweakElementStyle={onTweakElementStyle}
+                      onCopyText={onCopyText}
+                    />
+                  )}
 
-            {activeAction === 'grab-component' && (
-              <GrabComponentTab
-                snapshot={snapshot}
-                grabbedNode={grabbedNode}
-                onStartPickMode={onStartPickMode}
-                onGrabLandmark={onGrabLandmark}
-                onLocateElement={onLocateElement}
-                onHoverElement={onHoverElement}
-                onTweakElementStyle={onTweakElementStyle}
-                onApplyElementText={onApplyElementText}
-                onResetElement={onResetElement}
-                onExtractSvgAsset={onExtractSvgAsset}
-                onEditInStudio={onEditInStudio}
-                onCopyText={onCopyText}
-              />
-            )}
+                  {activeAction === 'grab-component' && (
+                    <GrabComponentTab
+                      snapshot={snapshot}
+                      grabbedNode={grabbedNode}
+                      onStartPickMode={onStartPickMode}
+                      onGrabLandmark={onGrabLandmark}
+                      onLocateElement={onLocateElement}
+                      onHoverElement={onHoverElement}
+                      onTweakElementStyle={onTweakElementStyle}
+                      onApplyElementText={onApplyElementText}
+                      onResetElement={onResetElement}
+                      onExtractSvgAsset={onExtractSvgAsset}
+                      onEditInStudio={onEditInStudio}
+                      onCopyText={onCopyText}
+                    />
+                  )}
 
-            {activeAction === 'page-audit' && (
-              <PageAuditTab
-                snapshot={snapshot}
-                deepScan={deepScan}
-                scanScore={scanScore}
-                scanScoreDelta={scanScoreDelta}
-                scanSynced={scanSynced}
-                focusableCount={focusableCount}
-                unfixedAutoIssues={unfixedAutoIssues}
-                appliedFixIds={appliedFixIds}
-                activeAuditIssueId={activeAuditIssueId}
-                showTabOrder={showTabOrder}
-                onToggleTabOrder={onToggleTabOrder}
-                onLocateIssue={onLocateIssue}
-                onLocateElement={onLocateElement}
-                onHoverElement={onHoverElement}
-                onApplyAuditFix={onApplyAuditFix}
-                onFixAllAuditIssues={onFixAllAuditIssues}
-                onEditInStudio={onEditInStudio}
-                onCopyText={onCopyText}
-              />
-            )}
+                  {activeAction === 'page-audit' && (
+                    <PageAuditTab
+                      snapshot={snapshot}
+                      deepScan={deepScan}
+                      scanScore={scanScore}
+                      scanScoreDelta={scanScoreDelta}
+                      scanSynced={scanSynced}
+                      focusableCount={focusableCount}
+                      unfixedAutoIssues={unfixedAutoIssues}
+                      appliedFixIds={appliedFixIds}
+                      activeAuditIssueId={activeAuditIssueId}
+                      showTabOrder={showTabOrder}
+                      onToggleTabOrder={onToggleTabOrder}
+                      onLocateIssue={onLocateIssue}
+                      onLocateElement={onLocateElement}
+                      onHoverElement={onHoverElement}
+                      onApplyAuditFix={onApplyAuditFix}
+                      onFixAllAuditIssues={onFixAllAuditIssues}
+                      onEditInStudio={onEditInStudio}
+                      onCopyText={onCopyText}
+                    />
+                  )}
 
-            {activeAction === 'assets' && (
-              <AssetsTab
-                snapshot={snapshot}
-                extractedAssets={extractedAssets}
-                headingOutline={headingOutline}
-                loadedFonts={loadedFonts}
-                onDownloadAssetZip={handleDownloadAssetZip}
-                onDownloadFile={downloadFile}
-                onLocateElement={onLocateElement}
-                onCopyText={onCopyText}
-              />
-            )}
+                  {activeAction === 'assets' && (
+                    <AssetsTab
+                      snapshot={snapshot}
+                      extractedAssets={extractedAssets}
+                      headingOutline={headingOutline}
+                      loadedFonts={loadedFonts}
+                      onDownloadAssetZip={handleDownloadAssetZip}
+                      onDownloadFile={downloadFile}
+                      onLocateElement={onLocateElement}
+                      onCopyText={onCopyText}
+                    />
+                  )}
 
-            {activeAction === 'theme-remix' && (
-              <ThemeRemixTab
-                snapshot={snapshot}
-                activeRemixId={activeRemixId}
-                onApplyRemix={(id, name, globalCss, patches) => {
-                  if (onApplyThemeRemix) {
-                    onApplyThemeRemix(id, name, globalCss, patches);
-                  } else {
-                    patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
-                  }
-                }}
-                onCopyText={onCopyText}
-              />
-            )}
+                  {activeAction === 'theme-remix' && (
+                    <ThemeRemixTab
+                      snapshot={snapshot}
+                      activeRemixId={activeRemixId}
+                      onApplyRemix={(id, name, globalCss, patches) => {
+                        if (onApplyThemeRemix) {
+                          onApplyThemeRemix(id, name, globalCss, patches);
+                        } else {
+                          patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
+                        }
+                      }}
+                      onCopyText={onCopyText}
+                    />
+                  )}
+                </>
+              }
+            >
+              <div className="morph-card-tonal space-y-3 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11.5px] font-semibold text-ink">Scanning Live Page</span>
+                  <span className="font-mono text-[10.5px] font-medium text-primary tabular-nums">
+                    {Math.max(0, Math.min(100, Math.round(scanProgress)))}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sc-high">
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-100 ease-out"
+                    style={{ width: `${Math.max(8, Math.min(100, Math.round(scanProgress)))}%` }}
+                  />
+                </div>
+                <ol className="space-y-2 pt-1">
+                  {(['Mapping DOM', 'Extracting Tokens', 'Auditing Contrast'] as const).map(
+                    (label, idx) => {
+                      const done = scanStageIndex > idx;
+                      const activeStep = scanStageIndex === idx;
+                      return (
+                        <li key={label} className="flex items-center gap-2.5 text-[11px]">
+                          <span
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold transition-colors ${
+                              done
+                                ? 'bg-emerald-500 text-white'
+                                : activeStep
+                                ? 'bg-primary text-white'
+                                : 'bg-surface-sc-high text-ink-subtle'
+                            }`}
+                          >
+                            {done ? <Check className="h-3 w-3" /> : idx + 1}
+                          </span>
+                          <span
+                            className={
+                              done
+                                ? 'text-ink-muted'
+                                : activeStep
+                                ? 'font-semibold text-ink'
+                                : 'text-ink-subtle'
+                            }
+                          >
+                            {label}
+                          </span>
+                        </li>
+                      );
+                    }
+                  )}
+                </ol>
+              </div>
+            </WaveReveal>
           </div>
 
           {/* CALM STATUS & ACTION FOOTER */}

@@ -7,17 +7,16 @@ export const SCAN_STAGES = [
   'Extracting assets & layout specs',
 ] as const;
 
-const SCAN_STAGE_THRESHOLDS_MS = [0, 650, 1320] as const;
-
 export function getScanProgress(elapsedMs: number, durationMs = SCAN_DURATION_MS): number {
   if (durationMs <= 0) return 100;
   const clamped = Math.max(0, Math.min(durationMs, elapsedMs));
   return Math.round((clamped / durationMs) * 100);
 }
 
-export function getScanStageIndex(elapsedMs: number): number {
-  if (elapsedMs >= SCAN_STAGE_THRESHOLDS_MS[2]) return 2;
-  if (elapsedMs >= SCAN_STAGE_THRESHOLDS_MS[1]) return 1;
+export function getScanStageIndex(elapsedMs: number, durationMs = SCAN_DURATION_MS): number {
+  const safeDuration = Math.max(1, durationMs);
+  if (elapsedMs >= safeDuration * 0.66) return 2;
+  if (elapsedMs >= safeDuration * 0.33) return 1;
   return 0;
 }
 

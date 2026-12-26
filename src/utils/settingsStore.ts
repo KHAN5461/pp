@@ -3,7 +3,7 @@ import type { IdeProtocol } from './ideLinks';
 export type MorphThemePreference = 'system' | 'dark' | 'light';
 export type MorphDefaultDrawer = 'none' | 'system';
 export type MorphPanelWindowMode = 'side' | 'floating';
-export type MorphAiProvider = 'none' | 'gemini' | 'openai' | 'anthropic';
+export type MorphAiProvider = 'none' | 'gemini' | 'openai' | 'anthropic' | 'custom';
 
 export interface FloatingBounds {
   x: number;
@@ -30,15 +30,18 @@ export interface MorphSettings {
   aiProvider: MorphAiProvider;
   aiApiKey: string;
   aiModel: string;
+  aiBaseUrl: string;
 }
 
 export const MORPH_SETTINGS_KEY = 'morph_settings_v1';
 export const DEFAULT_MCP_PORT = 4567;
+export const DEFAULT_CUSTOM_AI_BASE_URL = 'http://localhost:11434/v1';
 export const DEFAULT_AI_MODELS: Record<MorphAiProvider, string> = {
   none: '',
   gemini: 'gemini-2.5-flash',
   openai: 'gpt-4o-mini',
   anthropic: 'claude-3-5-sonnet-latest',
+  custom: 'llama3.2-vision',
 };
 
 export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
@@ -58,13 +61,14 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   aiProvider: 'none',
   aiApiKey: '',
   aiModel: DEFAULT_AI_MODELS.gemini,
+  aiBaseUrl: DEFAULT_CUSTOM_AI_BASE_URL,
 };
 
 const VALID_THEMES = new Set<MorphThemePreference>(['system', 'dark', 'light']);
 const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'system']);
 const VALID_WINDOW_MODES = new Set<MorphPanelWindowMode>(['side', 'floating']);
 const VALID_IDES = new Set<IdeProtocol>(['vscode', 'cursor', 'windsurf', 'zed']);
-const VALID_AI_PROVIDERS = new Set<MorphAiProvider>(['none', 'gemini', 'openai', 'anthropic']);
+const VALID_AI_PROVIDERS = new Set<MorphAiProvider>(['none', 'gemini', 'openai', 'anthropic', 'custom']);
 
 const LEGACY_STORAGE_KEYS = {
   theme: 'morph_studio_theme',
@@ -210,6 +214,7 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     : DEFAULT_MORPH_SETTINGS.aiProvider;
   const aiModelRaw = typeof src.aiModel === 'string' ? src.aiModel.trim() : '';
   const aiModel = aiModelRaw || DEFAULT_AI_MODELS[aiProvider === 'none' ? 'gemini' : aiProvider];
+  const aiBaseUrl = normalizeAiBaseUrl(src.aiBaseUrl);
 
   return {
     theme,
@@ -237,7 +242,23 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     aiProvider,
     aiApiKey: typeof src.aiApiKey === 'string' ? src.aiApiKey.trim() : DEFAULT_MORPH_SETTINGS.aiApiKey,
     aiModel,
+    aiBaseUrl,
   };
+}
+
+export function normalizeAiBaseUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return DEFAULT_CUSTOM_AI_BASE_URL;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_CUSTOM_AI_BASE_URL;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return DEFAULT_CUSTOM_AI_BASE_URL;
+    }
+    return trimmed;
+  } catch {
+    return DEFAULT_CUSTOM_AI_BASE_URL;
+  }
 }
 
 export function resolveEffectiveTheme(

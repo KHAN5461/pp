@@ -823,6 +823,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           prompt: message.prompt,
           nodeSummary: message.nodeSummary,
           screenshotDataUrl: message.screenshotDataUrl,
+          referenceRestyle: message.referenceRestyle,
           tasteInstruction: message.tasteInstruction,
           designContext: message.designContext,
           childSlots: message.childSlots as import('./utils/aiDesignContext').ChildSlotSummary[] | undefined,

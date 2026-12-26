@@ -864,6 +864,10 @@ describe('scanTiming', () => {
     expect(getScanStageIndex(700)).toBe(1);
     expect(getScanStageIndex(1400)).toBe(2);
 
+    expect(getScanStageIndex(0, 820)).toBe(0);
+    expect(getScanStageIndex(300, 820)).toBe(1);
+    expect(getScanStageIndex(600, 820)).toBe(2);
+
     expect(getRevealedRegionCount(0, 12)).toBe(0);
     expect(getRevealedRegionCount(400, 12)).toBeGreaterThan(0);
     expect(getRevealedRegionCount(400, 12)).toBeLessThan(12);

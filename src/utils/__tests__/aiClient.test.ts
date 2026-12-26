@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildOpenAiCompatibleChatUrl,
+  buildOpenAiCompatibleHeaders,
+  detectReferenceRestyleIntent,
   generateLiveStyleVariants,
   normalizeCopyResponse,
   normalizeCritiqueResponse,
   normalizeVariantResponse,
+  requestRemoteVariants,
 } from '../aiClient';
 import { DEFAULT_AI_MODELS } from '../settingsStore';
 
@@ -118,5 +122,120 @@ describe('aiClient', () => {
     expect(fixes[1].lens).toBe('usability');
     expect(fixes[1].severity).toBe('medium');
     expect(fixes[1].textOverride).toBe('Save changes');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('builds OpenAI-compatible chat URLs and omits Authorization when API key is blank', () => {
+    expect(buildOpenAiCompatibleChatUrl('http://localhost:11434/v1/')).toBe(
+      'http://localhost:11434/v1/chat/completions'
+    );
+    expect(
+      buildOpenAiCompatibleChatUrl('https://openrouter.ai/api/v1/chat/completions')
+    ).toBe('https://openrouter.ai/api/v1/chat/completions');
+
+    expect(buildOpenAiCompatibleHeaders('')).toEqual({
+      'Content-Type': 'application/json',
+    });
+    expect(buildOpenAiCompatibleHeaders('   ')).toEqual({
+      'Content-Type': 'application/json',
+    });
+    expect(buildOpenAiCompatibleHeaders('sk-local-123')).toEqual({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer sk-local-123',
+    });
+  });
+
+  it('detects reference restyle intent when image and element are active', () => {
+    expect(detectReferenceRestyleIntent('', true, true)).toBe(true);
+    expect(detectReferenceRestyleIntent('match this look', true, true)).toBe(true);
+    expect(detectReferenceRestyleIntent('restyle the card', true, true)).toBe(true);
+    expect(detectReferenceRestyleIntent('explain spacing', true, true)).toBe(false);
+    expect(detectReferenceRestyleIntent('', true, false)).toBe(false);
+    expect(detectReferenceRestyleIntent('match this', false, true)).toBe(false);
+  });
+
+  it('delegates requestRemoteVariants through a pluggable AiTransport and supports custom fetch without key', async () => {
+    const fakeTransport = {
+      id: 'fake',
+      execute: vi.fn(async () => ({
+        ok: true as const,
+        text: JSON.stringify({
+          variants: [
+            {
+              id: 't1',
+              label: 'Clean',
+              summary: 'Tight spacing',
+              cssOverrides: { padding: '16px' },
+              tailwindClasses: ['p-4'],
+            },
+          ],
+        }),
+      })),
+    };
+
+    const transportRes = await requestRemoteVariants(
+      {
+        prompt: 'refine card',
+        nodeSummary: { componentName: 'Card' },
+        settings: {
+          aiProvider: 'custom',
+          aiApiKey: '',
+          aiModel: 'llama3.2-vision',
+          aiBaseUrl: 'http://localhost:11434/v1',
+        },
+      },
+      fakeTransport
+    );
+    expect(fakeTransport.execute).toHaveBeenCalledTimes(1);
+    expect(transportRes.ok).toBe(true);
+    if (transportRes.ok) {
+      expect(transportRes.variants?.[0].cssOverrides.padding).toBe('16px');
+    }
+
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                variants: [
+                  {
+                    id: 'ollama-1',
+                    label: 'Local',
+                    summary: 'Ollama result',
+                    cssOverrides: { borderRadius: '12px' },
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const customRes = await requestRemoteVariants({
+      prompt: 'match reference',
+      referenceRestyle: true,
+      nodeSummary: { componentName: 'HeroCard' },
+      settings: {
+        aiProvider: 'custom',
+        aiApiKey: '',
+        aiModel: 'llama3.2-vision',
+        aiBaseUrl: 'http://localhost:11434/v1/',
+      },
+    });
+    expect(customRes.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const callArgs = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(callArgs[0]).toBe('http://localhost:11434/v1/chat/completions');
+    expect((callArgs[1].headers as Record<string, string>).Authorization).toBeUndefined();
+    const sentBody = JSON.parse(String(callArgs[1].body));
+    expect(sentBody.response_format).toBeUndefined();
+    expect(sentBody.model).toBe('llama3.2-vision');
   });
 });

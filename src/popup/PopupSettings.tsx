@@ -22,10 +22,12 @@ import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
   DEFAULT_AI_MODELS,
+  DEFAULT_CUSTOM_AI_BASE_URL,
   type MorphAiProvider,
   type MorphPanelWindowMode,
   type MorphSettings,
   buildMcpConfigJson,
+  normalizeAiBaseUrl,
   normalizeMcpPort,
   resolveEffectiveTheme,
 } from '../utils/settingsStore';
@@ -48,9 +50,10 @@ const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
   { id: 'gemini', label: 'Gemini' },
   { id: 'openai', label: 'OpenAI' },
   { id: 'anthropic', label: 'Claude' },
+  { id: 'custom', label: 'Custom' },
 ];
 
-const AI_PROVIDER_ORIGINS: Record<Exclude<MorphAiProvider, 'none'>, string> = {
+const AI_PROVIDER_ORIGINS: Partial<Record<Exclude<MorphAiProvider, 'none'>, string>> = {
   gemini: 'https://generativelanguage.googleapis.com/*',
   openai: 'https://api.openai.com/*',
   anthropic: 'https://api.anthropic.com/*',
@@ -60,7 +63,22 @@ const AI_PROVIDER_DISPLAY_NAMES: Record<Exclude<MorphAiProvider, 'none'>, string
   gemini: 'Gemini',
   openai: 'OpenAI',
   anthropic: 'Anthropic',
+  custom: 'Custom / Local',
 };
+
+function resolveCustomHostOrigin(baseUrl: string): { origin: string | null; isLocalhost: boolean } {
+  const safeUrl = normalizeAiBaseUrl(baseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
+  try {
+    const parsed = new URL(safeUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+      return { origin: null, isLocalhost: true };
+    }
+    return { origin: `${parsed.protocol}//${parsed.hostname}/*`, isLocalhost: false };
+  } catch {
+    return { origin: null, isLocalhost: true };
+  }
+}
 
 export const PopupSettings: React.FC<PopupSettingsProps> = ({
   isDark,
@@ -79,6 +97,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const [clearedDone, setClearedDone] = useState(false);
   const [testedOnce, setTestedOnce] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState(settings.aiApiKey);
+  const [baseUrlDraft, setBaseUrlDraft] = useState(settings.aiBaseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
   const [apiPermStatus, setApiPermStatus] = useState<'checking' | 'granted' | 'needed' | 'unsupported'>('checking');
   const [keySavedFlash, setKeySavedFlash] = useState(false);
 
@@ -87,11 +106,26 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   }, [settings.aiApiKey]);
 
   useEffect(() => {
+    setBaseUrlDraft(settings.aiBaseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
+  }, [settings.aiBaseUrl]);
+
+  useEffect(() => {
     if (settings.aiProvider === 'none') {
       setApiPermStatus('granted');
       return;
     }
-    const origin = AI_PROVIDER_ORIGINS[settings.aiProvider];
+    const origin =
+      settings.aiProvider === 'custom'
+        ? (() => {
+            const info = resolveCustomHostOrigin(settings.aiBaseUrl);
+            return info.isLocalhost ? null : info.origin;
+          })()
+        : AI_PROVIDER_ORIGINS[settings.aiProvider] ?? null;
+
+    if (!origin) {
+      setApiPermStatus('granted');
+      return;
+    }
     if (typeof chrome === 'undefined' || !chrome.permissions?.contains) {
       setApiPermStatus('unsupported');
       return;
@@ -105,10 +139,21 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [settings.aiProvider]);
+  }, [settings.aiProvider, settings.aiBaseUrl]);
 
   const requestProviderPermission = async (provider: Exclude<MorphAiProvider, 'none'>) => {
-    const origin = AI_PROVIDER_ORIGINS[provider];
+    const origin =
+      provider === 'custom'
+        ? (() => {
+            const info = resolveCustomHostOrigin(baseUrlDraft);
+            return info.isLocalhost ? null : info.origin;
+          })()
+        : AI_PROVIDER_ORIGINS[provider] ?? null;
+
+    if (!origin) {
+      setApiPermStatus('granted');
+      return;
+    }
     if (typeof chrome === 'undefined' || !chrome.permissions?.contains || !chrome.permissions?.request) {
       return;
     }
@@ -127,7 +172,10 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 
   const handleSaveApiKey = async () => {
     if (settings.aiProvider === 'none') return;
-    onUpdateSettings({ aiApiKey: apiKeyDraft.trim() });
+    onUpdateSettings({
+      aiApiKey: apiKeyDraft.trim(),
+      ...(settings.aiProvider === 'custom' ? { aiBaseUrl: normalizeAiBaseUrl(baseUrlDraft) } : {}),
+    });
     await requestProviderPermission(settings.aiProvider);
     setKeySavedFlash(true);
     window.setTimeout(() => setKeySavedFlash(false), 1600);
@@ -220,13 +268,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 
   return (
     <div
-      className="flex max-h-[420px] flex-col gap-2.5 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
+      className="flex max-h-[520px] flex-col gap-2.5 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
       style={{
         scrollbarColor: isDark ? '#2E3342 transparent' : '#CFCBC0 transparent',
       }}
     >
       {/* Pinned Top Segmented Pills: Theme (Dark | Light) & Inspector (Side | Float) */}
-      <section className={`relative z-10 flex flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
+      <section className={`relative z-10 flex shrink-0 flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
         <div className="flex items-center justify-between gap-2">
           <span className={`text-[11.5px] font-medium ${mutedText}`}>Theme</span>
           <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
@@ -285,7 +333,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
       </section>
 
       {/* Accordion 1: AI Partner (Optional BYOK) */}
-      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
+      <section className={`relative z-10 shrink-0 overflow-hidden rounded-[16px] ${cardBg}`}>
         {renderAccordionHeader(
           'ai',
           'AI Partner',
@@ -297,11 +345,13 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               ? 'Gemini'
               : settings.aiProvider === 'openai'
                 ? 'OpenAI'
-                : 'Claude'
+                : settings.aiProvider === 'custom'
+                  ? 'Custom'
+                  : 'Claude'
         )}
         {openSection === 'ai' && (
           <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className={`grid grid-cols-4 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-0.5 text-[10.5px] ${segTrack}`}>
               {AI_PROVIDER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -329,13 +379,38 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               </p>
             ) : (
               <>
+                {settings.aiProvider === 'custom' && (
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="morph-ai-base-url" className={`text-[11px] ${mutedText}`}>
+                      Base URL
+                    </label>
+                    <input
+                      id="morph-ai-base-url"
+                      type="url"
+                      value={baseUrlDraft}
+                      onChange={(e) => {
+                        setBaseUrlDraft(e.target.value);
+                      }}
+                      onBlur={() => {
+                        const safe = normalizeAiBaseUrl(baseUrlDraft);
+                        setBaseUrlDraft(safe);
+                        onUpdateSettings({ aiBaseUrl: safe });
+                      }}
+                      placeholder="http://localhost:11434/v1 or https://openrouter.ai/api/v1"
+                      className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                    />
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-1">
                   <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
                     {settings.aiProvider === 'gemini'
                       ? 'Gemini API Key'
                       : settings.aiProvider === 'openai'
                         ? 'OpenAI API Key'
-                        : 'Anthropic API Key'}
+                        : settings.aiProvider === 'custom'
+                          ? 'API Key (optional for local Ollama/LM Studio)'
+                          : 'Anthropic API Key'}
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -351,7 +426,9 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                           ? 'AIza…'
                           : settings.aiProvider === 'openai'
                             ? 'sk-…'
-                            : 'sk-ant-…'
+                            : settings.aiProvider === 'custom'
+                              ? 'Optional for localhost'
+                              : 'sk-ant-…'
                       }
                       autoComplete="off"
                       className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
@@ -376,7 +453,11 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     type="text"
                     value={settings.aiModel}
                     onChange={(e) => onUpdateSettings({ aiModel: e.target.value })}
-                    placeholder={DEFAULT_AI_MODELS[settings.aiProvider]}
+                    placeholder={
+                      settings.aiProvider === 'custom'
+                        ? 'llama3.2-vision'
+                        : DEFAULT_AI_MODELS[settings.aiProvider]
+                    }
                     className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                   />
                 </div>
@@ -449,7 +530,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
       </section>
 
       {/* Accordion 2: Developer / MCP */}
-      <section className={`relative z-10 overflow-hidden rounded-[16px] ${cardBg}`}>
+      <section className={`relative z-10 shrink-0 overflow-hidden rounded-[16px] ${cardBg}`}>
         {renderAccordionHeader(
           'mcp',
           'Developer / MCP',

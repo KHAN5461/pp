@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_AI_MODELS,
+  DEFAULT_CUSTOM_AI_BASE_URL,
   DEFAULT_MCP_PORT,
   DEFAULT_MORPH_SETTINGS,
   MORPH_SETTINGS_KEY,
@@ -8,6 +9,7 @@ import {
   buildMcpEndpoints,
   isHostBlocked,
   loadMorphSettings,
+  normalizeAiBaseUrl,
   normalizeBlockedHosts,
   normalizeMcpPort,
   normalizeMorphSettings,
@@ -276,5 +278,36 @@ describe('settingsStore', () => {
     expect(saved.aiProvider).toBe('anthropic');
     expect(saved.aiModel).toBe('claude-3-5-sonnet-latest');
     expect(saved.aiApiKey).toBe('sk-ant-demo');
+  });
+
+  it('supports custom OpenAI-compatible provider with backward-compatible aiBaseUrl default', async () => {
+    const mem = createMemoryStorage();
+    // Simulate legacy record missing aiBaseUrl
+    mem.data.set(MORPH_SETTINGS_KEY, {
+      theme: 'dark',
+      aiProvider: 'openai',
+      aiApiKey: 'sk-old',
+      aiModel: 'gpt-4o-mini',
+    });
+    (globalThis as unknown as { chrome: unknown }).chrome = mem.chrome;
+
+    const loaded = await loadMorphSettings();
+    expect(loaded.aiProvider).toBe('openai');
+    expect(loaded.aiBaseUrl).toBe(DEFAULT_CUSTOM_AI_BASE_URL);
+
+    expect(normalizeAiBaseUrl('http://localhost:11434/v1///')).toBe('http://localhost:11434/v1');
+    expect(normalizeAiBaseUrl('ftp://invalid.host/v1')).toBe(DEFAULT_CUSTOM_AI_BASE_URL);
+    expect(normalizeAiBaseUrl('')).toBe(DEFAULT_CUSTOM_AI_BASE_URL);
+
+    const custom = await saveMorphSettings({
+      aiProvider: 'custom',
+      aiBaseUrl: 'https://openrouter.ai/api/v1/',
+      aiModel: 'qwen2.5-coder',
+      aiApiKey: '',
+    });
+    expect(custom.aiProvider).toBe('custom');
+    expect(custom.aiBaseUrl).toBe('https://openrouter.ai/api/v1');
+    expect(custom.aiModel).toBe('qwen2.5-coder');
+    expect(custom.aiApiKey).toBe('');
   });
 });

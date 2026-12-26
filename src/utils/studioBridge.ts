@@ -196,6 +196,13 @@ export function buildOverrideRulesFromSessions(edits: EditSession[]): LiveOverri
     }
     if (Object.keys(styles).length > 0) {
       rules.push({ vreId: ed.vreId, styles });
+      if (ed.applyScope === 'all_instances' && ed.batchSiblingVreIds?.length) {
+        for (const sibId of ed.batchSiblingVreIds) {
+          if (sibId && sibId !== ed.vreId) {
+            rules.push({ vreId: sibId, styles });
+          }
+        }
+      }
     }
   }
   return rules;

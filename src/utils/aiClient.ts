@@ -9,12 +9,67 @@ import {
   type StyleVariantChildPatch,
 } from './aiIntentParser';
 import type { CompanionFixItem } from './companionCritique';
-import { DEFAULT_AI_MODELS, type MorphAiProvider } from './settingsStore';
+import {
+  DEFAULT_AI_MODELS,
+  DEFAULT_CUSTOM_AI_BASE_URL,
+  normalizeAiBaseUrl,
+  type MorphAiProvider,
+} from './settingsStore';
 
 export interface AiClientSettings {
   aiProvider: MorphAiProvider;
   aiApiKey: string;
   aiModel: string;
+  aiBaseUrl?: string;
+}
+
+export type AiTransportResult =
+  | { ok: true; text: string }
+  | { ok: false; error: string };
+
+export interface AiTransport {
+  readonly id: string;
+  execute(req: RemoteVariantRequest): Promise<AiTransportResult>;
+}
+
+/**
+ * Builds the OpenAI-compatible `/chat/completions` URL from a custom base URL.
+ */
+export function buildOpenAiCompatibleChatUrl(baseUrl?: string): string {
+  const normalized = normalizeAiBaseUrl(baseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
+  if (normalized.endsWith('/chat/completions')) return normalized;
+  return `${normalized}/chat/completions`;
+}
+
+/**
+ * Builds request headers for OpenAI-compatible endpoints, omitting Authorization
+ * when the API key is blank (e.g., local Ollama / LM Studio).
+ */
+export function buildOpenAiCompatibleHeaders(apiKey?: string): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const trimmed = (apiKey || '').trim();
+  if (trimmed) {
+    headers.Authorization = `Bearer ${trimmed}`;
+  }
+  return headers;
+}
+
+const REFERENCE_RESTYLE_RE =
+  /\b(match this|make it look like|restyle|copy (?:this|the) style|same style|like (?:the|this) screenshot|match (?:the )?reference|inspired by this)\b/i;
+
+/**
+ * Detects whether an attached screenshot should trigger a live reference-restyle
+ * instead of a passive diff overlay.
+ */
+export function detectReferenceRestyleIntent(
+  prompt: string,
+  hasImage: boolean,
+  hasSelectedNode: boolean
+): boolean {
+  if (!hasImage || !hasSelectedNode) return false;
+  const trimmed = (prompt || '').trim();
+  if (!trimmed) return true;
+  return REFERENCE_RESTYLE_RE.test(trimmed);
 }
 
 export interface GeneratedStyleVariant {
@@ -48,6 +103,7 @@ export interface RemoteVariantRequest {
   prompt: string;
   nodeSummary: NodeSummaryPayload;
   screenshotDataUrl?: string;
+  referenceRestyle?: boolean;
   tasteInstruction?: string;
   designContext?: string;
   childSlots?: ChildSlotSummary[];
@@ -248,7 +304,8 @@ function buildSystemPrompt(
   task: 'style' | 'critic' | 'copy',
   tasteInstruction?: string,
   designContext?: string,
-  hasChildSlots = false
+  hasChildSlots = false,
+  referenceRestyle = false
 ): string {
   const base =
     task === 'copy'
@@ -272,6 +329,11 @@ function buildSystemPrompt(
             '- camelCase CSS keys only. Never include url(), @import, javascript:, or expression().',
             '- Enforce WCAG AA contrast (>= 4.5:1) and clear typographic hierarchy.',
             '- Snap spacing and border-radius values to 4px, 8px, 12px, 16px, 24px, 32px.',
+            ...(referenceRestyle
+              ? [
+                  '- Reference Restyle Mode: Carefully analyze the attached reference screenshot and extract its surface palette, border/shadow depth, corner radius, spacing rhythm, and typography hierarchy. Map those tokens directly into structured cssOverrides and childPatches matching the live childSlots.',
+                ]
+              : []),
             ...(hasChildSlots
               ? ['- When childSlots are provided, include childPatches so container, heading, subtext, and CTA button refine cohesively together (include the matching vreId).']
               : []),
@@ -310,15 +372,13 @@ function parseDataUrlParts(dataUrl?: string): { mimeType: string; base64: string
   return { mimeType: m[1], base64: m[2] };
 }
 
-async function callByokText(
-  req: RemoteVariantRequest
-): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const { aiProvider, aiApiKey, aiModel } = req.settings;
+async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResult> {
+  const { aiProvider, aiApiKey, aiModel, aiBaseUrl } = req.settings;
   if (aiProvider === 'none') {
     return { ok: false, error: 'BYOK disabled' };
   }
   const key = (aiApiKey || '').trim();
-  if (!key) {
+  if (aiProvider !== 'custom' && !key) {
     return { ok: false, error: `${aiProvider} API key is empty` };
   }
 
@@ -327,7 +387,8 @@ async function callByokText(
     task,
     req.tasteInstruction,
     req.designContext,
-    Boolean(req.childSlots && req.childSlots.length > 0)
+    Boolean(req.childSlots && req.childSlots.length > 0),
+    Boolean(req.referenceRestyle)
   );
   const userPrompt = JSON.stringify({
     request: req.prompt.trim().slice(0, 450),
@@ -361,31 +422,38 @@ async function callByokText(
       return { ok: true, text: data.candidates?.[0]?.content?.parts?.[0]?.text ?? '' };
     }
 
-    if (aiProvider === 'openai') {
+    if (aiProvider === 'openai' || aiProvider === 'custom') {
+      const isCustom = aiProvider === 'custom';
+      const url = isCustom
+        ? buildOpenAiCompatibleChatUrl(aiBaseUrl)
+        : 'https://api.openai.com/v1/chat/completions';
+      const headers = buildOpenAiCompatibleHeaders(key);
       const userContent: string | Array<Record<string, unknown>> = img
         ? [
             { type: 'text', text: userPrompt },
             { type: 'image_url', image_url: { url: req.screenshotDataUrl } },
           ]
         : userPrompt;
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      const bodyPayload: Record<string, unknown> = {
+        model,
+        temperature: 0.55,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent },
+        ],
+      };
+      if (!isCustom) {
+        bodyPayload.response_format = { type: 'json_object' };
+      }
+      const res = await fetch(url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${key}`,
-        },
+        headers,
         signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          temperature: 0.55,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userContent },
-          ],
-        }),
+        body: JSON.stringify(bodyPayload),
       });
-      if (!res.ok) return { ok: false, error: formatAiHttpError('OpenAI', res.status) };
+      if (!res.ok) {
+        return { ok: false, error: formatAiHttpError(isCustom ? 'Custom AI' : 'OpenAI', res.status) };
+      }
       const data = (await res.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
@@ -439,6 +507,51 @@ async function callByokText(
   }
 }
 
+export const ByokTransport: AiTransport = {
+  id: 'byok',
+  execute: callByokText,
+};
+
+interface BuiltInLanguageModelSession {
+  prompt(input: string): Promise<string>;
+  destroy?: () => void;
+}
+
+interface BuiltInLanguageModelApi {
+  availability?: () => Promise<string>;
+  create(options?: { systemPrompt?: string }): Promise<BuiltInLanguageModelSession>;
+}
+
+/**
+ * Progressive offline fallback using Chrome's built-in on-device `LanguageModel` API
+ * when available and `aiProvider === 'none'`.
+ */
+async function tryOnDeviceLanguageModel(
+  systemPrompt: string,
+  userPrompt: string
+): Promise<string | null> {
+  if (typeof globalThis === 'undefined' || !('LanguageModel' in globalThis)) {
+    return null;
+  }
+  try {
+    const api = (globalThis as unknown as { LanguageModel?: BuiltInLanguageModelApi }).LanguageModel;
+    if (!api || typeof api.create !== 'function') return null;
+    if (typeof api.availability === 'function') {
+      const state = await api.availability();
+      if (state === 'unavailable' || state === 'no') return null;
+    }
+    const session = await api.create({ systemPrompt });
+    try {
+      const out = await session.prompt(userPrompt);
+      return typeof out === 'string' && out.trim() ? out : null;
+    } finally {
+      session.destroy?.();
+    }
+  } catch {
+    return null;
+  }
+}
+
 function formatAiHttpError(provider: string, status: number): string {
   const hint =
     status === 401
@@ -458,12 +571,13 @@ function formatAiHttpError(provider: string, status: number): string {
  * Never logs API keys or headers.
  */
 export async function requestRemoteVariants(
-  req: RemoteVariantRequest
+  req: RemoteVariantRequest,
+  transport: AiTransport = ByokTransport
 ): Promise<
   | { ok: true; variants?: GeneratedStyleVariant[]; rewrites?: CopyRewriteCandidate[]; fixes?: CompanionFixItem[] }
   | { ok: false; error: string }
 > {
-  const res = await callByokText(req);
+  const res = await transport.execute(req);
   if (!res.ok) return res;
   const task = req.task ?? 'style';
 
@@ -510,9 +624,19 @@ export async function generateLiveStyleVariants(params: {
   designContext?: string;
   childSlots?: ChildSlotSummary[];
   screenshotDataUrl?: string;
+  referenceRestyle?: boolean;
   settings: AiClientSettings;
 }): Promise<GenerateVariantsResult> {
-  const { prompt, node, tasteInstruction, designContext, childSlots, screenshotDataUrl, settings } = params;
+  const {
+    prompt,
+    node,
+    tasteInstruction,
+    designContext,
+    childSlots,
+    screenshotDataUrl,
+    referenceRestyle,
+    settings,
+  } = params;
   const localFallback = () => toGeneratedVariants(buildLocalStyleVariants(prompt, node));
 
   if (settings.aiProvider === 'none') {
@@ -531,6 +655,7 @@ export async function generateLiveStyleVariants(params: {
         prompt,
         nodeSummary: buildNodeSummary(node),
         screenshotDataUrl,
+        referenceRestyle,
         tasteInstruction,
         designContext,
         childSlots,
@@ -580,6 +705,14 @@ export async function generateCopyRewrites(params: {
   const localFallback = () => buildCopyRewrites(node?.textContent, prompt);
 
   if (settings.aiProvider === 'none') {
+    const rawOnDevice = await tryOnDeviceLanguageModel(
+      buildSystemPrompt('copy', tasteInstruction),
+      JSON.stringify({ request: prompt.trim().slice(0, 320), element: buildNodeSummary(node) })
+    );
+    if (rawOnDevice) {
+      const rewrites = normalizeCopyResponse(rawOnDevice);
+      if (rewrites.length > 0) return { source: 'local', rewrites };
+    }
     return { source: 'local', rewrites: localFallback() };
   }
 
@@ -617,7 +750,19 @@ export async function generateByokCritiqueFixes(params: {
   settings: AiClientSettings;
 }): Promise<CompanionFixItem[]> {
   const { prompt, node, tasteInstruction, designContext, childSlots, screenshotDataUrl, settings } = params;
-  if (settings.aiProvider === 'none') return [];
+  if (settings.aiProvider === 'none') {
+    const rawOnDevice = await tryOnDeviceLanguageModel(
+      buildSystemPrompt('critic', tasteInstruction, designContext),
+      JSON.stringify({ request: prompt.trim().slice(0, 320), element: buildNodeSummary(node) })
+    );
+    if (rawOnDevice) {
+      const fixes = normalizeCritiqueResponse(rawOnDevice, node?.vreId);
+      if (fixes.length > 0) {
+        return fixes.map((f) => ({ ...f, componentName: node?.componentName }));
+      }
+    }
+    return [];
+  }
   if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') return [];
   try {
     const msg: ExtensionMessage = {

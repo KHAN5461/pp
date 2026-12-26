@@ -390,6 +390,7 @@ export interface EditSession {
   duplicated?: boolean;
   viewportContext?: 'full' | 'tablet' | 'mobile';
   applyScope?: 'single' | 'all_instances';
+  batchSiblingVreIds?: string[];
   isDetached?: boolean;
   isLocked?: boolean;
   isHidden?: boolean;
@@ -616,6 +617,7 @@ export type ExtensionMessage =
         backgroundColor?: string;
       };
       screenshotDataUrl?: string;
+      referenceRestyle?: boolean;
       tasteInstruction?: string;
       designContext?: string;
       childSlots?: Array<{
@@ -627,8 +629,9 @@ export type ExtensionMessage =
         styles: Record<string, string | undefined>;
       }>;
       settings: {
-        aiProvider: 'none' | 'gemini' | 'openai' | 'anthropic';
+        aiProvider: 'none' | 'gemini' | 'openai' | 'anthropic' | 'custom';
         aiApiKey: string;
         aiModel: string;
+        aiBaseUrl?: string;
       };
     };

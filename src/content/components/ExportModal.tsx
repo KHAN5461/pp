@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Ticket, Upload, Wifi, X } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
+import { WaveReveal } from '../../components/motion/wave-reveal';
 import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
@@ -678,74 +679,92 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               className="hidden"
             />
 
-            {mcpEnabled && (
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-              >
-                {copied ? <Check className="h-3.5 w-3.5 text-figma-green" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied
-                  ? 'Copied!'
-                  : viewMode === 'json'
-                  ? 'Copy JSON'
-                  : viewMode === 'prompt'
-                  ? 'Copy Prompt'
-                  : viewMode === 'issue'
-                  ? 'Copy Issue'
-                  : viewMode === 'summary'
-                  ? 'Copy Summary'
-                  : viewMode === 'diff'
-                  ? 'Copy Diff'
-                  : viewMode === 'patch'
-                  ? 'Copy Patch'
-                  : 'Copy Config'}
-              </button>
-            )}
+            <WaveReveal
+              type="center"
+              duration={0.45}
+              colors={['#10B981', '#34D399', '#2563EB']}
+              revealed={copied}
+              className="rounded-lg"
+              revealedContent={
+                <div
+                  role="status"
+                  className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-[11px] font-semibold text-white"
+                >
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                  <span>Copied — paste into Cursor or Claude Code</span>
+                </div>
+              }
+            >
+              <div className="flex items-center gap-2">
+                {mcpEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-3 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {viewMode === 'json'
+                      ? 'Copy JSON'
+                      : viewMode === 'prompt'
+                      ? 'Copy Prompt'
+                      : viewMode === 'issue'
+                      ? 'Copy Issue'
+                      : viewMode === 'summary'
+                      ? 'Copy Summary'
+                      : viewMode === 'diff'
+                      ? 'Copy Diff'
+                      : viewMode === 'patch'
+                      ? 'Copy Patch'
+                      : 'Copy Config'}
+                  </button>
+                )}
 
-            <div className="relative flex items-center">
-              {mcpEnabled ? (
-                <button
-                  type="button"
-                  onClick={handlePushHttp}
-                  className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  Push to MCP
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-indigo-600 px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-500"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied
-                    ? 'Copied!'
-                    : viewMode === 'json'
-                    ? 'Copy JSON'
-                    : viewMode === 'prompt'
-                    ? 'Copy Prompt'
-                    : viewMode === 'issue'
-                    ? 'Copy Issue'
-                    : viewMode === 'summary'
-                    ? 'Copy Summary'
-                    : viewMode === 'diff'
-                    ? 'Copy Diff'
-                    : viewMode === 'patch'
-                    ? 'Copy Patch'
-                    : 'Copy Config'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowMoreMenu((v) => !v)}
-                aria-label="More export options"
-                title="More export options"
-                className="flex items-center rounded-r-lg border-l border-white/20 bg-indigo-600 px-2 py-1.5 text-white hover:bg-indigo-500"
-              >
-                <ChevronDown className="h-3.5 w-3.5" />
-              </button>
+                <div className="relative flex items-center">
+                  {mcpEnabled ? (
+                    <button
+                      type="button"
+                      onClick={handlePushHttp}
+                      className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Push to MCP
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleCopy}
+                      className="flex items-center gap-1.5 whitespace-nowrap rounded-l-lg bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {viewMode === 'json'
+                        ? 'Copy JSON'
+                        : viewMode === 'prompt'
+                        ? 'Copy Prompt'
+                        : viewMode === 'issue'
+                        ? 'Copy Issue'
+                        : viewMode === 'summary'
+                        ? 'Copy Summary'
+                        : viewMode === 'diff'
+                        ? 'Copy Diff'
+                        : viewMode === 'patch'
+                        ? 'Copy Patch'
+                        : 'Copy Config'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreMenu((v) => !v)}
+                    aria-label="More export options"
+                    title="More export options"
+                    className="flex items-center rounded-r-lg border-l border-white/20 bg-primary px-2 py-1.5 text-white hover:bg-primary-hover"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </WaveReveal>
+
+            <div className="relative">
 
               {showMoreMenu && (
                 <div className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-48 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 opacity-100 shadow-2xl">

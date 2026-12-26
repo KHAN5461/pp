@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check, Palette, RotateCcw } from 'lucide-react';
+import { WaveReveal } from '../../../components/motion/wave-reveal';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { THEME_REMIX_OPTIONS } from '../../../utils/visualAnalyzer';
 
@@ -44,11 +45,10 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
       <div className="space-y-2">
         {THEME_REMIX_OPTIONS.map((opt) => {
           const isActive = effectiveActive === opt.id;
-          return (
+          const renderCard = (active: boolean) => (
             <div
-              key={opt.id}
               className={`rounded-2xl border p-3 transition-colors ${
-                isActive
+                active
                   ? 'border-primary/70 bg-primary/[0.08]'
                   : 'border-surface-border bg-surface-elevated/60 hover:border-outline-variant'
               }`}
@@ -59,7 +59,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     <span className="truncate text-[11.5px] font-semibold text-ink">
                       {opt.name}
                     </span>
-                    {isActive && (
+                    {active && (
                       <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                     )}
                   </div>
@@ -97,16 +97,30 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                       onApplyRemix(opt.id, opt.name, opt.globalCss, opt.buildPatches(snapshot))
                     }
                     className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${
-                      isActive
+                      active
                         ? 'bg-primary text-white'
                         : 'bg-ink text-surface-elevated hover:opacity-90'
                     }`}
                   >
-                    {isActive ? 'Active' : opt.id === 'remix-original' ? 'Restore' : 'Preview'}
+                    {active ? 'Active' : opt.id === 'remix-original' ? 'Restore' : 'Preview'}
                   </button>
                 </div>
               </div>
             </div>
+          );
+
+          return (
+            <WaveReveal
+              key={opt.id}
+              type="horizontal"
+              duration={0.55}
+              revealed={isActive}
+              colors={opt.swatches.slice(0, 3)}
+              className="rounded-2xl"
+              revealedContent={renderCard(true)}
+            >
+              {renderCard(false)}
+            </WaveReveal>
           );
         })}
       </div>

@@ -17,8 +17,11 @@ export async function postScanToMcp(
   snap: VisualScanSnapshot,
   deep: DeepScanReport,
   score: number,
-  settings: Pick<MorphSettings, 'mcpPort' | 'mcpToken'>
+  settings: Pick<MorphSettings, 'mcpEnabled' | 'mcpPort' | 'mcpToken'>
 ): Promise<PostScanResult> {
+  if (!settings.mcpEnabled) {
+    return { synced: false, scoreDelta: null, statusMsg: `Local scan · Score ${score}/100` };
+  }
   if (typeof chrome !== 'undefined' && chrome.runtime?.id === 'morph-web-studio') {
     return { synced: false, scoreDelta: null, statusMsg: `Local scan · Score ${score}/100` };
   }
@@ -86,7 +89,7 @@ export function clearTimerIds(ids: number[]): void {
  * Manages scan milestone timer cleanup and MCP backend sync state updates.
  */
 export function useVisualScanSync(opts: {
-  getSettings: () => Pick<MorphSettings, 'mcpPort' | 'mcpToken'>;
+  getSettings: () => Pick<MorphSettings, 'mcpEnabled' | 'mcpPort' | 'mcpToken'>;
   onSetDeepScanReport: (deep: DeepScanReport) => void;
   onSetScanScore: (score: number) => void;
   onSetScanSynced: (synced: boolean) => void;

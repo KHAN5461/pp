@@ -46,6 +46,12 @@ export interface SiblingStyleSummary {
   backgroundColor?: string;
 }
 
+export interface TokenPaletteSummary {
+  colors: string[];
+  fonts: string[];
+  radii: string[];
+}
+
 export interface CompactDesignContext {
   designContext: string;
   childSlots: ChildSlotSummary[];
@@ -53,6 +59,7 @@ export interface CompactDesignContext {
   parentContext?: ParentContextSummary;
   siblingStyle?: SiblingStyleSummary;
   repoClasses: string[];
+  tokenPalette: TokenPaletteSummary;
 }
 
 function parseRgbLuminance(color: string): number | null {
@@ -302,8 +309,67 @@ export function buildCompactDesignContext(
 
   const colorTokens = designTokens
     .filter((t) => t.category === 'color')
-    .slice(0, 8)
+    .slice(0, 10)
     .map((t) => `${t.name}: ${t.value}`);
+
+  // Collect computed :root CSS color custom properties when running in a browser
+  const rootCssVars: string[] = [];
+  if (hasDom && typeof document.styleSheets !== 'undefined') {
+    try {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const seenVars = new Set<string>(colorTokens.map((c) => c.split(':')[0].trim()));
+      const sheets = Array.from(document.styleSheets).slice(0, 6);
+      for (const sheet of sheets) {
+        let rules: CSSRuleList | undefined;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue; // Cross-origin stylesheet
+        }
+        if (!rules) continue;
+        for (const rule of Array.from(rules).slice(0, 80)) {
+          if (!(rule instanceof CSSStyleRule) || rule.selectorText !== ':root') continue;
+          for (let i = 0; i < rule.style.length && rootCssVars.length < 10; i++) {
+            const prop = rule.style[i];
+            if (!prop.startsWith('--') || seenVars.has(prop)) continue;
+            const val = rootStyle.getPropertyValue(prop).trim();
+            if (/^(#[0-9a-f]{3,8}|rgb\(|rgba\(|hsl\()/i.test(val)) {
+              seenVars.add(prop);
+              rootCssVars.push(`${prop}: ${val}`);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore stylesheet access errors
+    }
+  }
+
+  const paletteColors: string[] = [];
+  const seenColor = new Set<string>();
+  const pushColor = (entry: string) => {
+    const clean = entry.trim();
+    if (!clean || paletteColors.length >= 10 || seenColor.has(clean.toLowerCase())) return;
+    seenColor.add(clean.toLowerCase());
+    paletteColors.push(clean);
+  };
+  for (const c of colorTokens) pushColor(c);
+  for (const c of baseline?.colors ?? []) pushColor(c);
+  for (const c of rootCssVars) pushColor(c);
+
+  const fontSet: string[] = [];
+  const pushFont = (raw?: string) => {
+    const clean = (raw || '').replace(/["']/g, '').split(',')[0].trim();
+    if (!clean || fontSet.length >= 2) return;
+    if (!fontSet.some((f) => f.toLowerCase() === clean.toLowerCase())) fontSet.push(clean);
+  };
+  pushFont(bodyFont);
+  for (const t of designTokens) {
+    if (/font/i.test(t.name)) pushFont(t.value);
+  }
+  if (h1) {
+    pushFont(window.getComputedStyle(h1).fontFamily);
+  }
 
   const radiusTokens =
     baseline?.radii.length
@@ -313,20 +379,26 @@ export function buildCompactDesignContext(
           .slice(0, 5)
           .map((t) => t.value);
 
+  const tokenPalette: TokenPaletteSummary = {
+    colors: paletteColors,
+    fonts: fontSet,
+    radii: radiusTokens,
+  };
+
   const lines: string[] = [
     `# DESIGN CONTEXT (${polarity.toUpperCase()} theme · ${hostname})`,
     `Surface: ${rgbToHexShort(bodyBg)} | Primary Ink: ${rgbToHexShort(bodyColor)}`,
-    `Typography: ${bodyFont || 'Inter'} | Body: ${bodySize} | H1: ${h1Size}`,
+    `Typography: ${fontSet.join(', ') || 'Inter'} | Body: ${bodySize} | H1: ${h1Size}`,
     `Spacing Scale: 4px, 8px, 12px, 16px, 24px, 32px`,
     `Radii Scale: ${radiusTokens.length > 0 ? radiusTokens.join(', ') : '6px, 8px, 12px, 16px, 9999px'}`,
   ];
 
-  if (baseline?.colors.length) {
-    lines.push(`Brand Palette: ${baseline.colors.slice(0, 8).join(', ')}`);
+  if (paletteColors.length > 0) {
+    lines.push(`tokenPalette: ${paletteColors.join(' | ')}`);
   }
-  if (colorTokens.length > 0) {
-    lines.push(`CSS Vars: ${colorTokens.join(' | ')}`);
-  }
+  lines.push(
+    'Token Lock Rule: Prefer existing tokenPalette colors, fonts, and Tailwind classes from this page; only invent new hex colors if the user explicitly asks for a new color.'
+  );
 
   const childSlots = collectChildSlots(rootEl);
   if (childSlots.length > 0) {
@@ -379,5 +451,75 @@ export function buildCompactDesignContext(
     ...(parentContext ? { parentContext } : {}),
     ...(siblingStyle ? { siblingStyle } : {}),
     repoClasses,
+    tokenPalette,
   };
+}
+
+const BATCH_SCOPE_RE =
+  /\b(all\s+(?:cards|buttons|items|links|badges|chips|rows|tabs|inputs|pills)|every\s+(?:card|button|item|link|badge|chip|row|tab|input|pill)|these\s+(?:cards|buttons|items|links|badges|chips|rows|tabs)|siblings?|in\s+this\s+group)\b/i;
+
+/**
+ * Detects whether a user prompt asks to batch-style matching siblings in the same group.
+ */
+export function detectBatchScopeIntent(prompt: string): boolean {
+  return BATCH_SCOPE_RE.test((prompt || '').trim());
+}
+
+/**
+ * Finds visible sibling elements inside the same parent that match the target element's
+ * component name or share its tag and structural classes (excluding Morph-ignored nodes).
+ */
+export function findMatchingSiblings(
+  rootEl: HTMLElement | null,
+  componentName?: string,
+  maxSiblings = 12
+): HTMLElement[] {
+  const parent = rootEl?.parentElement;
+  if (!rootEl || !parent) return [];
+
+  const targetTag = rootEl.tagName;
+  const targetClasses = new Set(
+    (typeof rootEl.className === 'string' ? rootEl.className : '')
+      .split(/\s+/)
+      .filter((c) => c.length > 1 && !c.startsWith('hover:') && !c.startsWith('focus:'))
+  );
+  const compKey = componentName?.trim();
+
+  const matches: HTMLElement[] = [];
+  for (const child of Array.from(parent.children)) {
+    if (matches.length >= maxSiblings) break;
+    if (child === rootEl || !(child instanceof HTMLElement)) continue;
+    if (child.id === 'visual-react-editor-root' || child.closest('[data-morph-ignore="true"]')) {
+      continue;
+    }
+    if (child.hidden || child.getAttribute('aria-hidden') === 'true') continue;
+    if (typeof window !== 'undefined') {
+      const cs = window.getComputedStyle(child);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    }
+
+    const childComp = child.getAttribute('data-morph-component');
+    if (compKey && childComp && childComp === compKey) {
+      matches.push(child);
+      continue;
+    }
+
+    if (child.tagName !== targetTag) continue;
+    if (targetClasses.size === 0) {
+      matches.push(child);
+      continue;
+    }
+    const childClasses = (typeof child.className === 'string' ? child.className : '')
+      .split(/\s+/)
+      .filter(Boolean);
+    let overlap = 0;
+    for (const c of childClasses) {
+      if (targetClasses.has(c)) overlap += 1;
+    }
+    if (overlap >= 1 || childClasses.length === 0) {
+      matches.push(child);
+    }
+  }
+
+  return matches;
 }

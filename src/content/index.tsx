@@ -519,8 +519,8 @@ const EditorApp: React.FC = () => {
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      // Match @beui/wave-reveal default total duration (0.42s gather + 1.6s sweep + 0.9s linger)
-      const totalMs = prefersReduced ? SCAN_REDUCED_DURATION_MS : 2960;
+      // Crisp WaveReveal scan sweep (0.12s gather + 0.8s wave + 0.22s linger)
+      const totalMs = prefersReduced ? SCAN_REDUCED_DURATION_MS : 820;
       const startedAt = performance.now();
       let settled = false;
 
@@ -547,7 +547,7 @@ const EditorApp: React.FC = () => {
         const elapsed = performance.now() - startedAt;
         const pct = getScanProgress(elapsed, totalMs);
         setScanProgress(pct);
-        setScanStageIndex(getScanStageIndex(elapsed));
+        setScanStageIndex(getScanStageIndex(elapsed, totalMs));
         setRevealedCount(getRevealedRegionCount(elapsed, snap.regions.length, totalMs));
         if (elapsed >= totalMs) {
           finalize();
@@ -1684,6 +1684,7 @@ const EditorApp: React.FC = () => {
             aiProvider={morphSettings.aiProvider}
             aiApiKey={morphSettings.aiApiKey}
             aiModel={morphSettings.aiModel}
+            aiBaseUrl={morphSettings.aiBaseUrl}
             panelWindowMode={morphSettings.panelWindowMode}
             floatingBounds={morphSettings.floatingBounds}
             hasSeenOnboarding={Boolean(morphSettings.hasSeenOnboarding)}
@@ -1907,6 +1908,9 @@ const EditorApp: React.FC = () => {
               scanDiff={scanDiff}
               scanSynced={scanSynced}
               scanError={scanError}
+              scanning={scanning}
+              scanStageIndex={scanStageIndex}
+              scanProgress={scanProgress}
               designTokens={designTokens}
               grabbedNode={grabbedNode}
               liveCssDiff={liveCssDiff}

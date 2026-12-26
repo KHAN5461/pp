@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCompactDesignContext } from '../aiDesignContext';
+import { buildCompactDesignContext, detectBatchScopeIntent } from '../aiDesignContext';
 import { normalizeVariantResponse } from '../aiClient';
 
 describe('aiDesignContext', () => {
@@ -12,8 +12,19 @@ describe('aiDesignContext', () => {
     expect(ctx.designContext).toContain('--primary: #3b82f6');
     expect(ctx.designContext).toContain('12px');
     expect(ctx.designContext).toContain('Spacing Scale: 4px, 8px, 12px, 16px, 24px, 32px');
+    expect(ctx.designContext).toContain('Token Lock Rule:');
+    expect(ctx.designContext).toContain('tokenPalette:');
+    expect(ctx.tokenPalette.colors).toContain('--primary: #3b82f6');
     expect(ctx.childSlots).toEqual([]);
     expect(ctx.repoClasses).toEqual([]);
+  });
+
+  it('detects batch-scope styling intent in natural language prompts', () => {
+    expect(detectBatchScopeIntent('Make all cards slightly rounder')).toBe(true);
+    expect(detectBatchScopeIntent('Tighten padding on every button in this group')).toBe(true);
+    expect(detectBatchScopeIntent('Apply to siblings too')).toBe(true);
+    expect(detectBatchScopeIntent('Make this card slightly rounder')).toBe(false);
+    expect(detectBatchScopeIntent('Increase heading font weight')).toBe(false);
   });
 
   it('normalizes diagnosis and plan fields alongside healed multi-node patches', () => {

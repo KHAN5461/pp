@@ -9,7 +9,7 @@ interface AgentCanvasWidgetsProps {
   agentVariants: AgentVariantProposal | null;
   activeVariantId: string | null;
   onReplyQuestion: (requestId: string, answer: string) => void;
-  onPreviewVariant: (variant: AgentVariantOption) => void;
+  onPreviewVariant: (variant: AgentVariantOption | null) => void;
   onAcceptVariant: (requestId: string, variant: AgentVariantOption) => void;
   onDismissVariants: (requestId: string) => void;
 }
@@ -173,7 +173,11 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
               <button
                 key={v.id}
                 type="button"
-                onClick={() => onPreviewVariant(v)}
+                onMouseEnter={() => onPreviewVariant(v)}
+                onFocus={() => onPreviewVariant(v)}
+                onMouseLeave={() => onPreviewVariant(null)}
+                onBlur={() => onPreviewVariant(null)}
+                onClick={() => onAcceptVariant(agentVariants.requestId, v)}
                 title={v.tailwindClasses || v.label}
                 className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
                   isSelected

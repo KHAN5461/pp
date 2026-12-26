@@ -21,6 +21,7 @@ import type {
 import { buildLayoutBadgeText } from '../../utils/domHelpers';
 import { normalizeMarqueeRect, type MarqueeRect } from '../../utils/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
+import { WaveReveal } from '../../components/motion/wave-reveal';
 
 export interface LensActionCardData {
   vreId?: string;
@@ -345,25 +346,29 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
-      {/* 1. Pure-CSS Google-Lens radial wave radiating from right-click origin */}
-      {scanning && (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+      {/* 1. Zero-dependency WaveReveal radiating from right-click / Lens trigger origin */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <WaveReveal
+          type="center"
+          origin={waveOrigin}
+          duration={0.8}
+          colors={['#2563EB', '#38BDF8', '#10B981']}
+          revealed={!scanning}
+          className="pointer-events-none h-full w-full"
+          revealedContent={<div className="h-full w-full" />}
+        >
           <div
-            className="morph-lens-wave fixed inset-0"
+            className="h-full w-full"
             style={{
               ['--lens-origin-x' as string]: `${originX}px`,
               ['--lens-origin-y' as string]: `${originY}px`,
               background: isLight
-                ? 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.28) 0%, rgba(14,165,233,0.14) 36%, rgba(99,102,241,0.06) 62%, transparent 78%)'
-                : 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(96,165,250,0.34) 0%, rgba(56,189,248,0.16) 36%, rgba(129,140,248,0.08) 62%, transparent 78%)',
+                ? 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.22) 0%, rgba(56,189,248,0.12) 38%, rgba(16,185,129,0.06) 66%, transparent 82%)'
+                : 'radial-gradient(circle at var(--lens-origin-x) var(--lens-origin-y), rgba(37,99,235,0.28) 0%, rgba(56,189,248,0.14) 38%, rgba(16,185,129,0.08) 66%, transparent 82%)',
             }}
           />
-          <div
-            className="morph-lens-ring fixed h-[360px] w-[360px] rounded-full border-2 border-sky-400/70 shadow-[0_0_48px_rgba(56,189,248,0.45)]"
-            style={{ left: `${originX}px`, top: `${originY}px` }}
-          />
-        </div>
-      )}
+        </WaveReveal>
+      </div>
 
       {/* 1b. Post-scan interactive component highlights */}
       {!scanning && postScanHighlights && !pickMode && !lensActionCard && discoveredRegions.length > 0 && (
@@ -384,27 +389,27 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                   width: rect.width,
                   height: rect.height,
                 }}
-                className="morph-post-scan-highlight group pointer-events-auto fixed rounded-lg border border-indigo-400/55 bg-indigo-500/[0.04] text-left transition-colors hover:border-indigo-400 hover:bg-indigo-500/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                className="morph-post-scan-highlight group pointer-events-auto fixed rounded-lg border border-primary/60 bg-primary/[0.05] text-left transition-colors hover:border-primary hover:bg-primary/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <span className="pointer-events-none absolute -top-5 left-0 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-indigo-600/95 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
+                <span className="pointer-events-none absolute -top-5 left-0 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
                   <span>&lt;{reg.componentName} /&gt;</span>
-                  <span className="text-indigo-200 tabular-nums">
+                  <span className="text-white/85 tabular-nums">
                     {Math.round(rect.width)}×{Math.round(rect.height)}
                   </span>
                 </span>
-                <span aria-hidden="true" className="absolute -left-px -top-px h-1.5 w-1.5 rounded-tl-[3px] border-l-2 border-t-2 border-indigo-400/80" />
-                <span aria-hidden="true" className="absolute -right-px -top-px h-1.5 w-1.5 rounded-tr-[3px] border-r-2 border-t-2 border-indigo-400/80" />
-                <span aria-hidden="true" className="absolute -bottom-px -left-px h-1.5 w-1.5 rounded-bl-[3px] border-b-2 border-l-2 border-indigo-400/80" />
-                <span aria-hidden="true" className="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-br-[3px] border-b-2 border-r-2 border-indigo-400/80" />
+                <span aria-hidden="true" className="absolute -left-px -top-px h-1.5 w-1.5 rounded-tl-[3px] border-l-2 border-t-2 border-primary" />
+                <span aria-hidden="true" className="absolute -right-px -top-px h-1.5 w-1.5 rounded-tr-[3px] border-r-2 border-t-2 border-primary" />
+                <span aria-hidden="true" className="absolute -bottom-px -left-px h-1.5 w-1.5 rounded-bl-[3px] border-b-2 border-l-2 border-primary" />
+                <span aria-hidden="true" className="absolute -bottom-px -right-px h-1.5 w-1.5 rounded-br-[3px] border-b-2 border-r-2 border-primary" />
               </button>
             );
           })}
           {(onOpenReport || onDismissHighlights) && (
             <div
               data-morph-ignore="true"
-              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-xl border border-indigo-500/35 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-lg backdrop-blur-md"
+              className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] text-ink shadow-lg"
             >
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-400" />
+              <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
               <span className="font-medium tabular-nums">
                 {discoveredRegions.length} component{discoveredRegions.length === 1 ? '' : 's'} mapped
               </span>
@@ -412,7 +417,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 <button
                   type="button"
                   onClick={onOpenReport}
-                  className="inline-flex shrink-0 items-center rounded-md bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-indigo-500"
+                  className="inline-flex shrink-0 items-center rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
                 >
                   Open Report
                 </button>
@@ -423,10 +428,10 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                   onClick={onDismissHighlights}
                   title="Dismiss highlights (Esc)"
                   aria-label="Dismiss highlights"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-ink-muted whitespace-nowrap transition-colors hover:bg-surface-hover hover:text-ink"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-ink-muted whitespace-nowrap transition-colors hover:bg-surface-hover hover:text-ink"
                 >
                   <span>Dismiss</span>
-                  <kbd className="hidden rounded bg-surface-input px-1 font-mono text-[11px] text-ink-subtle sm:inline">
+                  <kbd className="hidden rounded bg-surface-sc-high px-1 font-mono text-[11px] text-ink-subtle sm:inline">
                     Esc
                   </kbd>
                 </button>
@@ -441,9 +446,9 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         <>
           <div
             data-morph-ignore="true"
-            className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full border border-sky-500/40 bg-surface/95 px-3.5 py-1.5 text-[11.5px] text-ink backdrop-blur-md"
+            className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11.5px] text-ink"
           >
-            <Target className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <Target className="h-3.5 w-3.5 shrink-0 text-primary" />
             <span className="font-medium">
               Click a component or drag a box to scan with Morph Lens
             </span>
@@ -455,7 +460,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             onClick={onCancelPick}
             aria-label="Close Morph Lens"
             title="Close (Esc)"
-            className="pointer-events-auto morph-surface fixed right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border border-surface-border bg-surface/95 text-ink-muted transition-colors hover:text-ink"
+            className="pointer-events-auto morph-pill-surface fixed right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -570,7 +575,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
               ),
               zIndex: Z_LAYERS.OVERLAY_MENUS,
             }}
-            className="pointer-events-auto morph-surface morph-enter fixed flex flex-col gap-2.5 rounded-2xl border border-surface-border bg-surface/96 p-3 text-ink backdrop-blur-xl"
+            className="pointer-events-auto morph-surface morph-enter fixed flex flex-col gap-2.5 rounded-2xl bg-surface-sc p-3 text-ink ring-1 ring-outline-variant/85"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -652,7 +657,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 onClick={() => onLensExtractTokens?.(lensActionCard)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover"
               >
-                <Palette className="h-3 w-3 text-indigo-400" />
+                <Palette className="h-3 w-3 text-primary" />
                 <span className="truncate">Extract Tokens</span>
               </button>
               <button
@@ -767,7 +772,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         <div
           aria-hidden="true"
           data-morph-hover-highlight={hoverTarget.vreId}
-          className="pointer-events-none fixed rounded-md border-[1.5px] border-dashed border-indigo-400/90 bg-indigo-500/[0.06] transition-all duration-75"
+          className="pointer-events-none fixed rounded-md border-[1.5px] border-dashed border-primary bg-primary/[0.06] transition-all duration-75"
           style={{
             top: liveHoverRect.top - 2,
             left: liveHoverRect.left - 2,
@@ -776,7 +781,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           }}
         >
           <div
-            className={`absolute left-0 inline-flex max-w-[260px] items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-600/95 px-2 py-0.5 text-[11px] font-medium text-white shadow-md ${
+            className={`absolute left-0 inline-flex max-w-[260px] items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-white shadow-md ${
               computeTagPlacement(liveHoverRect, window.innerHeight) === 'below'
                 ? 'top-full mt-1'
                 : 'bottom-full mb-1'
@@ -784,7 +789,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           >
             <span className="truncate font-semibold">{hoverTarget.label}</span>
             {hoverTarget.meta && (
-              <span className="shrink-0 font-mono text-[11px] text-indigo-200 tabular-nums">
+              <span className="shrink-0 font-mono text-[11px] text-white/85 tabular-nums">
                 {hoverTarget.meta}
               </span>
             )}

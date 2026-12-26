@@ -62,6 +62,7 @@ import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
 import {
   DEFAULT_AI_MODELS,
+  DEFAULT_CUSTOM_AI_BASE_URL,
   buildMcpEndpoints,
   type FloatingBounds,
   type MorphAiProvider,
@@ -78,7 +79,16 @@ import {
   generateCopyRewrites,
   generateLiveStyleVariants,
 } from '../../utils/aiClient';
-import { buildCompactDesignContext } from '../../utils/aiDesignContext';
+import {
+  buildCompactDesignContext,
+  detectBatchScopeIntent,
+  findMatchingSiblings,
+} from '../../utils/aiDesignContext';
+import { autoHealCssOverrides } from '../../utils/aiAutoHeal';
+import {
+  scanResponsiveOverflows,
+  type ResponsiveOverflowFinding,
+} from '../../utils/responsiveAudit';
 import {
   formatTastePrompt,
   loadTasteProfile as loadPassiveTasteProfile,
@@ -137,6 +147,7 @@ interface StudioWorkspaceProps {
   aiProvider?: MorphAiProvider;
   aiApiKey?: string;
   aiModel?: string;
+  aiBaseUrl?: string;
   panelWindowMode?: MorphPanelWindowMode;
   floatingBounds?: FloatingBounds;
   hasSeenOnboarding?: boolean;
@@ -187,6 +198,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   aiProvider = 'none',
   aiApiKey = '',
   aiModel = DEFAULT_AI_MODELS.gemini,
+  aiBaseUrl = DEFAULT_CUSTOM_AI_BASE_URL,
   panelWindowMode = 'side',
   floatingBounds,
   hasSeenOnboarding = true,
@@ -778,6 +790,52 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     pushLocalGestureSnapshot();
     onPushUndoSnapshotRef.current?.();
   }, [pushLocalGestureSnapshot]);
+
+  const lastBatchScopeRef = useRef(false);
+  const [responsiveOverflows, setResponsiveOverflows] = useState<ResponsiveOverflowFinding[]>([]);
+
+  useEffect(() => {
+    if (!active || (viewportMode !== 'mobile' && viewportMode !== 'tablet')) {
+      setResponsiveOverflows([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setResponsiveOverflows(scanResponsiveOverflows(document, window, 16));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [active, viewportMode, edits.length]);
+
+  const ensureElementVreId = useCallback((el: HTMLElement): string => {
+    const existing = el.getAttribute('data-vre-id');
+    if (existing) return existing;
+    const id = `vre-auto-${Math.random().toString(36).slice(2, 9)}`;
+    el.setAttribute('data-vre-id', id);
+    return id;
+  }, []);
+
+  const handleFixMobileOverflows = useCallback(() => {
+    if (responsiveOverflows.length === 0) return;
+    const count = responsiveOverflows.length;
+    const targets = responsiveOverflows.map((finding) => {
+      const vreId = finding.vreId || ensureElementVreId(finding.element);
+      const node = inspectElementFallback(finding.element);
+      return {
+        node: node.vreId === vreId ? node : { ...node, vreId },
+        patch: finding.patch,
+      };
+    });
+    commitEdits((prev) => {
+      let next = prev;
+      for (const { node, patch } of targets) {
+        for (const [prop, val] of Object.entries(patch)) {
+          next = upsertSessionStyle(next, node, prop, val, viewportMode, snapToScale);
+        }
+      }
+      return next;
+    });
+    setResponsiveOverflows([]);
+    onToast(`Fixed ${count} mobile overflow${count === 1 ? '' : 's'}`);
+  }, [commitEdits, ensureElementVreId, inspectElementFallback, onToast, responsiveOverflows, snapToScale, viewportMode]);
 
   useEffect(() => {
     setStudioMode(initialMode);
@@ -2371,6 +2429,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             generating={generatingVariants}
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
+            responsiveOverflowCount={responsiveOverflows.length}
+            onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
@@ -2420,10 +2480,36 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onApplyStyleVariant={(variant: StyleVariantCandidate) => {
               if (!selectedNode) return;
               const childPatches = variant.childPatches ?? [];
+              const targetEl = document.querySelector<HTMLElement>(
+                `[data-vre-id="${selectedNode.vreId}"]`
+              );
+              const useBatch = lastBatchScopeRef.current || editScope === 'all-instances';
+              const siblingEls = useBatch
+                ? findMatchingSiblings(targetEl, selectedNode.componentName)
+                : [];
+              const siblingVreIds = siblingEls.map((el) => ensureElementVreId(el));
+              const healedVariant = targetEl
+                ? autoHealCssOverrides(variant.cssOverrides, targetEl)
+                : { cssOverrides: variant.cssOverrides, healedReasons: [] };
+              const finalOverrides = healedVariant.cssOverrides;
+
               commitEdits((prev) => {
                 let next = prev;
-                for (const [k, v] of Object.entries(variant.cssOverrides)) {
+                for (const [k, v] of Object.entries(finalOverrides)) {
                   next = upsertSessionStyle(next, selectedNode, k, v, viewportMode, snapToScale);
+                }
+                if (siblingVreIds.length > 0) {
+                  const idx = next.findIndex((e) => e.vreId === selectedNode.vreId);
+                  if (idx >= 0) {
+                    next = next.slice();
+                    next[idx] = {
+                      ...next[idx],
+                      applyScope: 'all_instances',
+                      batchSiblingVreIds: Array.from(
+                        new Set([...(next[idx].batchSiblingVreIds ?? []), ...siblingVreIds])
+                      ),
+                    };
+                  }
                 }
                 for (const cp of childPatches) {
                   if (!cp.vreId) continue;
@@ -2496,14 +2582,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 });
               }
               const count = childPatches.length;
+              const mergedReasons = Array.from(
+                new Set([...(variant.healedReasons ?? []), ...healedVariant.healedReasons])
+              );
               const healNote =
-                variant.healedReasons && variant.healedReasons.length > 0
-                  ? ` · auto-fixed ${variant.healedReasons.join(', ')}`
+                mergedReasons.length > 0
+                  ? ` · auto-fixed ${mergedReasons.join(', ')}`
                   : '';
               onToast(
-                count > 0
-                  ? `Applied "${variant.label}" (+${count} child slot${count === 1 ? '' : 's'})${healNote}`
-                  : `Applied "${variant.label}" variant${healNote}`
+                siblingVreIds.length > 0
+                  ? `Updated <${selectedNode.componentName} /> + ${siblingVreIds.length} sibling${siblingVreIds.length === 1 ? '' : 's'}${healNote}`
+                  : count > 0
+                    ? `Applied "${variant.label}" (+${count} child slot${count === 1 ? '' : 's'})${healNote}`
+                    : `Applied "${variant.label}" variant${healNote}`
               );
             }}
             onPreviewCopyRewrite={(text: string | null) => {
@@ -2627,12 +2718,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               setShowExport(true);
             }}
             onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
-              const { action, cleanedPrompt, pastedImage } = submission;
-              const activeSettings = { aiProvider, aiApiKey, aiModel };
+              const { action, cleanedPrompt, pastedImage, referenceRestyle } = submission;
+              const activeSettings = { aiProvider, aiApiKey, aiModel, aiBaseUrl };
               const tasteInstruction = buildTrainedAiInstruction(tasteProfile);
               const targetEl = selectedNode
                 ? document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`)
                 : null;
+              const isBatchIntent =
+                detectBatchScopeIntent(cleanedPrompt) || editScope === 'all-instances';
+              lastBatchScopeRef.current = isBatchIntent;
 
               let reply = '';
               let appliedSummary: string | undefined;
@@ -2650,17 +2744,40 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
               try {
                 if (action === 'style') {
-                  if (selectedNode) {
+                  let siblingCount = 0;
+                  if (selectedNode && !referenceRestyle) {
                     const parsed = parseDesignIntentToCss(cleanedPrompt, selectedNode);
                     if (parsed.confidence !== 'none') {
+                      const siblingVreIds = isBatchIntent
+                        ? findMatchingSiblings(targetEl, selectedNode.componentName).map((el) =>
+                            ensureElementVreId(el)
+                          )
+                        : [];
+                      siblingCount = siblingVreIds.length;
                       commitEdits((prev) => {
                         let next = prev;
                         for (const [prop, val] of Object.entries(parsed.cssOverrides)) {
                           next = upsertSessionStyle(next, selectedNode, prop, val, viewportMode, snapToScale);
                         }
+                        if (siblingVreIds.length > 0) {
+                          const idx = next.findIndex((e) => e.vreId === selectedNode.vreId);
+                          if (idx >= 0) {
+                            next = next.slice();
+                            next[idx] = {
+                              ...next[idx],
+                              applyScope: 'all_instances',
+                              batchSiblingVreIds: Array.from(
+                                new Set([...(next[idx].batchSiblingVreIds ?? []), ...siblingVreIds])
+                              ),
+                            };
+                          }
+                        }
                         return next;
                       });
-                      appliedSummary = parsed.summary;
+                      appliedSummary =
+                        siblingCount > 0
+                          ? `Updated <${selectedNode.componentName} /> + ${siblingCount} sibling${siblingCount === 1 ? '' : 's'}`
+                          : parsed.summary;
                       tailwindClasses = parsed.tailwindClasses;
                       canUndo = true;
                     }
@@ -2683,32 +2800,49 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     }
                   }
                   const variantRes = await generateLiveStyleVariants({
-                    prompt: cleanedPrompt || 'refine polish and hierarchy',
+                    prompt:
+                      cleanedPrompt ||
+                      (referenceRestyle
+                        ? 'match the reference screenshot style'
+                        : 'refine polish and hierarchy'),
                     node: selectedNode,
                     tasteInstruction: mergedTaste,
                     designContext: compactCtx?.designContext,
                     childSlots: compactCtx?.childSlots,
                     screenshotDataUrl: autoShot,
+                    referenceRestyle,
                     settings: activeSettings,
                   });
                   styleVariants =
                     variantRes.variants.length > 0
-                      ? variantRes.variants.map((v) => ({
-                          id: v.id,
-                          label: v.label,
-                          summary: v.summary,
-                          ...(v.diagnosis ? { diagnosis: v.diagnosis } : {}),
-                          ...(v.plan ? { plan: v.plan } : {}),
-                          ...(v.healedReasons ? { healedReasons: v.healedReasons } : {}),
-                          cssOverrides: v.cssOverrides,
-                          tailwindClasses: v.tailwindClasses,
-                          ...(v.childPatches ? { childPatches: v.childPatches } : {}),
-                        }))
+                      ? variantRes.variants.map((v) => {
+                          const healed = targetEl
+                            ? autoHealCssOverrides(v.cssOverrides, targetEl)
+                            : { cssOverrides: v.cssOverrides, healedReasons: [] };
+                          const reasons = Array.from(
+                            new Set([...(v.healedReasons ?? []), ...healed.healedReasons])
+                          );
+                          return {
+                            id: v.id,
+                            label: v.label,
+                            summary: v.summary,
+                            ...(v.diagnosis ? { diagnosis: v.diagnosis } : {}),
+                            ...(v.plan ? { plan: v.plan } : {}),
+                            ...(reasons.length > 0 ? { healedReasons: reasons } : {}),
+                            cssOverrides: healed.cssOverrides,
+                            tailwindClasses: v.tailwindClasses,
+                            ...(v.childPatches ? { childPatches: v.childPatches } : {}),
+                          };
+                        })
                       : buildLocalStyleVariants(cleanedPrompt, selectedNode);
                   reply = selectedNode
-                    ? appliedSummary
-                      ? `Applied live on <${selectedNode.componentName} />. Hover a variant to compare.`
-                      : `3 style options for <${selectedNode.componentName} />.`
+                    ? referenceRestyle
+                      ? `Extracted 3 restyle options from your reference. Hover to preview live on <${selectedNode.componentName} />.`
+                      : appliedSummary
+                        ? siblingCount > 0
+                          ? `Updated <${selectedNode.componentName} /> + ${siblingCount} sibling${siblingCount === 1 ? '' : 's'}. Hover a variant to compare.`
+                          : `Applied live on <${selectedNode.componentName} />. Hover a variant to compare.`
+                        : `3 style options for <${selectedNode.componentName} />.`
                     : 'Select an element to preview style options live.';
                 } else if (action === 'review') {
                   const localFixes = runCompanionCritiqueOnDom({
@@ -3078,7 +3212,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           setAgentQuestion(null);
           onToast('Sent reply to agent');
         }}
-        onPreviewVariant={(variant: AgentVariantOption) => {
+        onPreviewVariant={(variant: AgentVariantOption | null) => {
+          if (!variant) {
+            onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
+            setActiveVariantId(null);
+            return;
+          }
           setActiveVariantId(variant.id);
           if (agentVariants) {
             onSyncOverrideRules([{ vreId: agentVariants.vreId, styles: variant.styles }], { transient: true });
@@ -3087,7 +3226,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }
         }}
         onAcceptVariant={(requestId, variant) => {
-          setActiveVariantId(variant.id);
+          setActiveVariantId(null);
+          if (typeof window !== 'undefined') {
+            void recordTasteSignal(window.location.hostname, {
+              kind: 'styles',
+              styles: variant.styles,
+            });
+          }
           const isStudioAiVariant =
             requestId.startsWith('local-ai-') || requestId.startsWith('byok-ai-');
           if (isStudioAiVariant && selectedNode) {

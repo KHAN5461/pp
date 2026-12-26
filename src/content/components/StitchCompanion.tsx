@@ -31,6 +31,7 @@ import {
   type CompanionCommandId,
   type CompanionRouteAction,
 } from '../../utils/companionMentions';
+import { detectReferenceRestyleIntent } from '../../utils/aiClient';
 import { CompanionMentionMenu } from './CompanionMentionMenu';
 import type { DesignDiffMode, DesignDiffState } from './DesignDiffOverlay';
 
@@ -40,6 +41,7 @@ export interface CompanionSubmission {
   action: CompanionRouteAction;
   command: CompanionCommandId | null;
   pastedImage?: { dataUrl: string; fileName?: string };
+  referenceRestyle?: boolean;
 }
 
 export interface CompanionTurnPayload {
@@ -131,6 +133,8 @@ interface StitchCompanionProps {
   onOpenExport: () => void;
   onClearSelection?: () => void;
   openReviewTrigger?: number;
+  responsiveOverflowCount?: number;
+  onFixMobileOverflows?: () => void;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
@@ -159,6 +163,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenExport: _onOpenExport,
   onClearSelection,
   openReviewTrigger = 0,
+  responsiveOverflowCount = 0,
+  onFixMobileOverflows,
 }) => {
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
@@ -399,16 +405,20 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       const dataUrl = typeof reader.result === 'string' ? reader.result : '';
       if (!dataUrl) return;
       setPendingImage({ dataUrl, fileName: file.name || 'reference.png' });
-      onUpdateDesignDiff({
-        imageDataUrl: dataUrl,
-        fileName: file.name || 'reference.png',
-        mode: 'opacity',
-        opacity: 50,
-        splitPercent: 50,
-        offsetX: 0,
-        offsetY: 0,
-      });
-      setPinnedCommand('diff');
+      if (!selectedNode) {
+        onUpdateDesignDiff({
+          imageDataUrl: dataUrl,
+          fileName: file.name || 'reference.png',
+          mode: 'opacity',
+          opacity: 50,
+          splitPercent: 50,
+          offsetX: 0,
+          offsetY: 0,
+        });
+        setPinnedCommand('diff');
+      } else if (pinnedCommand === 'diff') {
+        setPinnedCommand(null);
+      }
       textareaRef.current?.focus();
     };
     reader.readAsDataURL(file);
@@ -435,24 +445,33 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     const activeCommand = explicitCommand !== undefined ? explicitCommand : pinnedCommand;
     if (!text && !pendingImage && !activeCommand) return;
 
+    const isRefRestyle =
+      activeCommand !== 'diff' &&
+      activeCommand !== 'review' &&
+      activeCommand !== 'issue' &&
+      detectReferenceRestyleIntent(text, Boolean(pendingImage), Boolean(selectedNode));
+
     const routed = routeCompanionPrompt({
       prompt: text,
-      pinnedCommand: activeCommand,
-      hasPastedImage: Boolean(pendingImage),
+      pinnedCommand: isRefRestyle ? null : activeCommand,
+      hasPastedImage: isRefRestyle ? false : Boolean(pendingImage),
     });
 
     const submission: CompanionSubmission = {
       rawPrompt:
         text ||
-        (pendingImage
-          ? 'Compare reference screenshot'
-          : routed.command
-            ? `@${routed.command}`
-            : 'Refine selection'),
+        (isRefRestyle
+          ? 'Match reference screenshot'
+          : pendingImage
+            ? 'Compare reference screenshot'
+            : routed.command
+              ? `@${routed.command}`
+              : 'Refine selection'),
       cleanedPrompt: routed.cleanedPrompt,
-      action: routed.action,
-      command: routed.command,
+      action: isRefRestyle ? 'style' : routed.action,
+      command: isRefRestyle ? null : routed.command,
       pastedImage: pendingImage ?? undefined,
+      referenceRestyle: isRefRestyle || undefined,
     };
 
     const result = await onSubmitPartnerTurn(submission);
@@ -813,7 +832,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                             key={variant.id}
                             type="button"
                             onMouseEnter={() => onPreviewStyleVariant?.(variant)}
+                            onFocus={() => onPreviewStyleVariant?.(variant)}
                             onMouseLeave={() => onPreviewStyleVariant?.(null)}
+                            onBlur={() => onPreviewStyleVariant?.(null)}
                             onClick={() => {
                               setAppliedVariantId(variant.id);
                               onApplyStyleVariant?.(variant);
@@ -845,7 +866,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           <div
                             key={rw.id}
                             onMouseEnter={() => onPreviewCopyRewrite?.(rw.text)}
+                            onFocus={() => onPreviewCopyRewrite?.(rw.text)}
                             onMouseLeave={() => onPreviewCopyRewrite?.(null)}
+                            onBlur={() => onPreviewCopyRewrite?.(null)}
                             className="flex items-center justify-between gap-2 rounded-[14px] bg-surface-sc-high px-3 py-2"
                           >
                             <div className="min-w-0 flex-1">
@@ -1100,6 +1123,22 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       {/* Active Diff controls when overlay is visible outside the latest turn */}
       {designDiff && !turns[turns.length - 1]?.showDiffControls && renderDiffControls()}
 
+      {/* One-click Mobile Overflow Fix chip (only when responsive viewport finds issues) */}
+      {responsiveOverflowCount > 0 && onFixMobileOverflows && (
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={onFixMobileOverflows}
+            className="morph-press inline-flex h-7 items-center gap-1.5 rounded-full bg-primary-container px-3 text-[11px] font-semibold text-on-primary-container hover:opacity-90"
+          >
+            <Sparkles className="h-3 w-3" strokeWidth={1.75} />
+            <span>
+              Fix {responsiveOverflowCount} mobile overflow{responsiveOverflowCount === 1 ? '' : 's'}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Calm Composer with AT MOST 1 Context Pill Row Above Textarea */}
       <div className="relative flex flex-col gap-2 rounded-2xl border border-surface-border bg-surface-input p-3 transition-colors focus-within:border-primary/65">
         {mentionQuery !== null && (
@@ -1144,18 +1183,25 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
               </span>
             )}
             {pendingImage && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                <ImageIcon className="h-3 w-3 shrink-0 text-primary" />
-                <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
-                <button
-                  type="button"
-                  aria-label="Remove pasted image"
-                  onClick={() => setPendingImage(null)}
-                  className="rounded-full text-ink-muted hover:text-ink"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
+              <>
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                  <ImageIcon className="h-3 w-3 shrink-0 text-primary" />
+                  <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove pasted image"
+                    onClick={() => setPendingImage(null)}
+                    className="rounded-full text-ink-muted hover:text-ink"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+                {selectedNode && pinnedCommand !== 'diff' && (
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-semibold text-on-primary-container">
+                    Reference restyle
+                  </span>
+                )}
+              </>
             )}
           </div>
         )}
