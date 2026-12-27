@@ -150,9 +150,10 @@ interface StitchCompanionProps {
   onClearSelection?: () => void;
   openReviewTrigger?: number;
   wholeSiteReviewTrigger?: { id: number; sectionScope?: SiteSectionItem | null } | null;
+  directorVerificationNotes?: Readonly<Record<string, string>>;
   onPreviewDirectorPatch?: (patch: LiveDesignPatch | null) => void;
-  onApplyDirectorPatch?: (patch: LiveDesignPatch) => void;
-  onApplyAllDirectorPatches?: (patches: LiveDesignPatch[]) => void;
+  onApplyDirectorPatch?: (patch: LiveDesignPatch) => boolean | void | Promise<boolean>;
+  onApplyAllDirectorPatches?: (patches: LiveDesignPatch[]) => string[] | void | Promise<string[]>;
   onCopyRedesignPrompt?: (
     card: StructuralRedesignCard,
     brief: WholeSiteBrief,
@@ -190,6 +191,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onClearSelection,
   openReviewTrigger = 0,
   wholeSiteReviewTrigger = null,
+  directorVerificationNotes,
   onPreviewDirectorPatch,
   onApplyDirectorPatch,
   onApplyAllDirectorPatches,
@@ -1102,18 +1104,38 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                       auditScore={turn.directorAuditScore ?? null}
                       liveEditCount={activeEditCount}
                       appliedPatchIds={appliedDirectorPatchIds}
+                      verificationNotes={directorVerificationNotes}
                       onPreviewPatch={onPreviewDirectorPatch}
                       onApplyPatch={(patch) => {
                         setAppliedDirectorPatchIds((prev) => new Set(prev).add(patch.id));
-                        onApplyDirectorPatch?.(patch);
+                        void Promise.resolve(onApplyDirectorPatch?.(patch)).then((ok) => {
+                          if (ok === false) {
+                            setAppliedDirectorPatchIds((prev) => {
+                              const next = new Set(prev);
+                              next.delete(patch.id);
+                              return next;
+                            });
+                          }
+                        });
                       }}
                       onApplyAllPatches={(patches) => {
+                        const batchIds = patches.map((p) => p.id);
                         setAppliedDirectorPatchIds((prev) => {
                           const next = new Set(prev);
-                          for (const p of patches) next.add(p.id);
+                          for (const id of batchIds) next.add(id);
                           return next;
                         });
-                        onApplyAllDirectorPatches?.(patches);
+                        void Promise.resolve(onApplyAllDirectorPatches?.(patches)).then((keptIds) => {
+                          if (!Array.isArray(keptIds)) return;
+                          const keptSet = new Set(keptIds);
+                          setAppliedDirectorPatchIds((prev) => {
+                            const next = new Set(prev);
+                            for (const id of batchIds) {
+                              if (!keptSet.has(id)) next.delete(id);
+                            }
+                            return next;
+                          });
+                        });
                       }}
                       onCopyRedesignPrompt={(card, options) => {
                         if (turn.directorBrief) {

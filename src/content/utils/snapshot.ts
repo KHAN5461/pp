@@ -100,3 +100,45 @@ export async function captureCleanElementSnapshot(
   if (!cropped) return { dataUrl: null, error: 'Element bounds outside viewport' };
   return { dataUrl: cropped };
 }
+
+export async function downscaleDataUrl(
+  dataUrl: string,
+  maxWidth = 768,
+  quality = 0.65
+): Promise<string | null> {
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = dataUrl;
+    });
+    if (!img.width || !img.height) return null;
+    const scale = Math.min(1, maxWidth / img.width);
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', quality);
+  } catch {
+    return null;
+  }
+}
+
+export async function captureViewportThumbnail(options?: {
+  maxWidth?: number;
+  quality?: number;
+  hideOverrides?: boolean;
+}): Promise<{ dataUrl: string | null; error?: string }> {
+  const tab = await captureHudFreeTab({ hideOverrides: options?.hideOverrides });
+  if (!tab.dataUrl) return tab;
+  const thumb = await downscaleDataUrl(
+    tab.dataUrl,
+    options?.maxWidth ?? 768,
+    options?.quality ?? 0.65
+  );
+  if (!thumb) return { dataUrl: null, error: 'Failed to compress viewport thumbnail' };
+  return { dataUrl: thumb };
+}

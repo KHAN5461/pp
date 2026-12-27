@@ -58,7 +58,11 @@ import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
 import { useSessionRecovery } from '../hooks/useSessionRecovery';
 import { useShortcuts } from '../hooks/useShortcuts';
 import { useTreeNavigation } from '../hooks/useTreeNavigation';
-import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
+import {
+  captureCleanElementSnapshot,
+  captureHudFreeTab,
+  captureViewportThumbnail,
+} from '../utils/snapshot';
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
 import { LayersDrawer, type LayerNodeEntry } from './LayersDrawer';
@@ -130,6 +134,11 @@ import {
   findMatchingSiblings,
 } from '../../utils/aiDesignContext';
 import { autoHealCssOverrides } from '../../utils/aiAutoHeal';
+import {
+  measureDirectorPatchBaseline,
+  verifyAppliedLivePatch,
+  type DirectorPatchBaseline,
+} from '../../utils/directorVerify';
 import {
   formatTastePrompt,
   loadTasteProfile as loadPassiveTasteProfile,
@@ -700,6 +709,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const textOnlyRedoRef = useRef<number[]>([]);
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const [directorVerificationNotes, setDirectorVerificationNotes] = useState<Record<string, string>>({});
   const clearStructuralHistory = useCallback(() => {
     structuralUndoRef.current = [];
     structuralRedoRef.current = [];
@@ -2954,10 +2964,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 { transient: true }
               );
             }}
-            onApplyDirectorPatch={(patch: LiveDesignPatch) => {
+            directorVerificationNotes={directorVerificationNotes}
+            onApplyDirectorPatch={async (patch: LiveDesignPatch): Promise<boolean> => {
               if (patch.needsTarget) {
                 onToast({ message: `Pick an element first for "${patch.title}"`, tone: 'warning' });
-                return;
+                return false;
               }
               const isCtaPatch =
                 patch.id === 'patch-optical-rhythm' ||
@@ -2980,11 +2991,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     : selectedNode;
               if (!node) {
                 onToast({ message: `No live DOM target found for "${patch.title}"`, tone: 'warning' });
-                return;
+                return false;
               }
               const healed = targetEl
                 ? autoHealCssOverrides(patch.cssOverrides, targetEl)
                 : { cssOverrides: patch.cssOverrides };
+              const baseline: DirectorPatchBaseline | undefined = targetEl
+                ? measureDirectorPatchBaseline(targetEl)
+                : undefined;
+
               commitEdits((prev) => {
                 let next = prev;
                 for (const [k, v] of Object.entries(healed.cssOverrides)) {
@@ -2992,10 +3007,47 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 }
                 return next;
               });
-              onToast({ message: `Applied "${patch.title}" (${patch.lawBadge})`, tone: 'success' });
+
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+              const verdict = targetEl
+                ? verifyAppliedLivePatch(targetEl, patch, baseline)
+                : { ok: true, note: 'Verified · Applied' };
+
+              if (!verdict.ok) {
+                popUndo();
+                setDirectorVerificationNotes((prev) => {
+                  if (!(patch.id in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[patch.id];
+                  return next;
+                });
+                onToast({
+                  message: `Rolled back "${patch.title}" — ${verdict.reason || 'verification check failed'}`,
+                  tone: 'warning',
+                });
+                return false;
+              }
+
+              if (verdict.note) {
+                setDirectorVerificationNotes((prev) => ({ ...prev, [patch.id]: verdict.note! }));
+              }
+              onToast({
+                message: verdict.note
+                  ? `Applied "${patch.title}" (${verdict.note})`
+                  : `Applied "${patch.title}" (${patch.lawBadge})`,
+                tone: 'success',
+              });
+              return true;
             }}
-            onApplyAllDirectorPatches={(patches: LiveDesignPatch[]) => {
-              const resolved: Array<{ node: FiberNodeInfo; cssOverrides: Record<string, string> }> = [];
+            onApplyAllDirectorPatches={async (patches: LiveDesignPatch[]): Promise<string[]> => {
+              const resolved: Array<{
+                patch: LiveDesignPatch;
+                node: FiberNodeInfo;
+                targetEl: HTMLElement | null;
+                cssOverrides: Record<string, string>;
+                baseline?: DirectorPatchBaseline;
+              }> = [];
               for (const patch of patches) {
                 if (patch.needsTarget) continue;
                 const isCtaPatch =
@@ -3021,11 +3073,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 const healed = targetEl
                   ? autoHealCssOverrides(patch.cssOverrides, targetEl)
                   : { cssOverrides: patch.cssOverrides };
-                resolved.push({ node, cssOverrides: healed.cssOverrides });
+                const baseline = targetEl ? measureDirectorPatchBaseline(targetEl) : undefined;
+                resolved.push({ patch, node, targetEl, cssOverrides: healed.cssOverrides, baseline });
               }
               if (resolved.length === 0) {
                 onToast({ message: 'No live DOM targets found for safe fixes', tone: 'warning' });
-                return;
+                return [];
               }
               commitEdits((prev) => {
                 let next = prev;
@@ -3036,10 +3089,68 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 }
                 return next;
               });
+
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+              const passedEntries: typeof resolved = [];
+              const rolledBackEntries: Array<{ title: string; reason: string; id: string }> = [];
+              const nextNotes: Record<string, string> = {};
+
+              for (const entry of resolved) {
+                const verdict = entry.targetEl
+                  ? verifyAppliedLivePatch(entry.targetEl, entry.patch, entry.baseline)
+                  : { ok: true, note: 'Verified · Applied' };
+                if (verdict.ok) {
+                  passedEntries.push(entry);
+                  if (verdict.note) nextNotes[entry.patch.id] = verdict.note;
+                } else {
+                  rolledBackEntries.push({
+                    id: entry.patch.id,
+                    title: entry.patch.title,
+                    reason: verdict.reason || 'verification check failed',
+                  });
+                }
+              }
+
+              if (rolledBackEntries.length > 0) {
+                popUndo();
+                if (passedEntries.length > 0) {
+                  commitEdits((prev) => {
+                    let next = prev;
+                    for (const entry of passedEntries) {
+                      for (const [k, v] of Object.entries(entry.cssOverrides)) {
+                        next = upsertSessionStyle(next, entry.node, k, v, viewportMode, snapToScale);
+                      }
+                    }
+                    return next;
+                  });
+                }
+                setDirectorVerificationNotes((prev) => {
+                  const next = { ...prev, ...nextNotes };
+                  for (const rb of rolledBackEntries) delete next[rb.id];
+                  return next;
+                });
+                const firstRb = rolledBackEntries[0];
+                const rbSuffix =
+                  rolledBackEntries.length > 1
+                    ? ` (+${rolledBackEntries.length - 1} more)`
+                    : '';
+                onToast({
+                  message:
+                    passedEntries.length > 0
+                      ? `Applied ${passedEntries.length} verified fix${passedEntries.length === 1 ? '' : 'es'}; rolled back "${firstRb.title}"${rbSuffix} — ${firstRb.reason}`
+                      : `Rolled back "${firstRb.title}"${rbSuffix} — ${firstRb.reason}`,
+                  tone: 'warning',
+                });
+                return passedEntries.map((e) => e.patch.id);
+              }
+
+              setDirectorVerificationNotes((prev) => ({ ...prev, ...nextNotes }));
               onToast({
-                message: `Applied ${resolved.length} safe fix${resolved.length === 1 ? '' : 'es'} (Cmd+Z to undo)`,
+                message: `Verified & applied ${passedEntries.length} safe fix${passedEntries.length === 1 ? '' : 'es'} (Cmd+Z to undo)`,
                 tone: 'success',
               });
+              return passedEntries.map((e) => e.patch.id);
             }}
             onCopyRedesignPrompt={(
               card: StructuralRedesignCard,
@@ -3526,12 +3637,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       auditScore: latestScanScore ?? null,
                       pageTextSample,
                     });
+                    let viewportShot: string | undefined;
+                    if (
+                      activeSettings.aiProvider === 'gemini' ||
+                      activeSettings.aiProvider === 'openai' ||
+                      activeSettings.aiProvider === 'anthropic'
+                    ) {
+                      viewportShot = await Promise.race([
+                        captureViewportThumbnail({ maxWidth: 768, quality: 0.65 }).then(
+                          (r) => r.dataUrl ?? undefined
+                        ),
+                        new Promise<undefined>((resolve) =>
+                          window.setTimeout(() => resolve(undefined), 800)
+                        ),
+                      ]);
+                    }
                     const plan = await generateWholeSiteReview({
                       brief,
                       sectionScope: submission.sectionScope ?? null,
                       liveEdits: edits,
                       settings: activeSettings,
                       userNote: cleanedPrompt || undefined,
+                      viewportScreenshotDataUrl: viewportShot,
                     });
                     directorPlan = plan;
                     directorAuditScore = brief.auditScore;

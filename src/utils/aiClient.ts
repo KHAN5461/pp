@@ -1174,8 +1174,16 @@ export async function generateWholeSiteReview(params: {
   liveEdits?: EditSession[];
   settings: AiClientSettings;
   userNote?: string;
+  viewportScreenshotDataUrl?: string;
 }): Promise<SiteDesignDirectorPlan> {
-  const { brief, sectionScope = null, liveEdits = [], settings, userNote } = params;
+  const {
+    brief,
+    sectionScope = null,
+    liveEdits = [],
+    settings,
+    userNote,
+    viewportScreenshotDataUrl,
+  } = params;
 
   const localFallback = (): SiteDesignDirectorPlan => {
     const offline = buildOfflineDesignDirectorPlan(brief, liveEdits);
@@ -1226,6 +1234,14 @@ export async function generateWholeSiteReview(params: {
   ]);
   const knowledgeBlock = formatKnowledgePromptBlock(selection);
   const siteBriefSummary = serializeCompactBriefForPrompt(brief, sectionScope);
+  const supportsVision =
+    settings.aiProvider === 'gemini' ||
+    settings.aiProvider === 'openai' ||
+    settings.aiProvider === 'anthropic';
+  const attachedScreenshot =
+    supportsVision && viewportScreenshotDataUrl && viewportScreenshotDataUrl.trim().length > 0
+      ? viewportScreenshotDataUrl
+      : undefined;
 
   if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
     try {
@@ -1239,6 +1255,7 @@ export async function generateWholeSiteReview(params: {
             : 'Perform a whole-site design director review and return Track A livePatches and Track B redesignBlueprints.'),
         knowledgeBlock,
         siteBriefSummary,
+        ...(attachedScreenshot ? { screenshotDataUrl: attachedScreenshot } : {}),
         nodeSummary: {
           componentName: sectionScope?.componentName || brief.title || 'WholeSite',
         },

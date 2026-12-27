@@ -360,4 +360,54 @@ describe('aiClient', () => {
     expect(String(sentMsg.knowledgeBlock || '')).toContain('Design Knowledge Grounding');
     expect(fallbackPlan.source).toBe('local');
   });
+
+  it('attaches viewportScreenshotDataUrl only for gemini/openai/anthropic and omits for custom Ollama', async () => {
+    const brief: WholeSiteBrief = {
+      url: 'https://vision.test',
+      title: 'Vision Test',
+      archetype: 'saas',
+      archetypeConfidence: 'high',
+      archetypeReasons: ['Detected pricing'],
+      sections: [{ vreId: 'vre-hero', role: 'hero', label: 'Hero', componentName: 'Hero' }],
+      designMdSummary: 'Palette: #FFFFFF, #0F172A',
+      paletteHexes: ['#FFFFFF', '#0F172A'],
+      fontFamilies: ['Inter'],
+      auditScore: 80,
+      auditIssueCounts: { contrast: 0, overflow: 0, typography: 0, tapTarget: 0, total: 0 },
+      topAuditIssues: [],
+    };
+    const fakeShot = 'data:image/jpeg;base64,AAAA';
+    const sendMessage = vi.fn(async () => ({ ok: false, error: 'offline' }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+
+    await generateWholeSiteReview({
+      brief,
+      viewportScreenshotDataUrl: fakeShot,
+      settings: { aiProvider: 'gemini', aiApiKey: 'k', aiModel: DEFAULT_AI_MODELS.gemini },
+    });
+    await generateWholeSiteReview({
+      brief,
+      viewportScreenshotDataUrl: fakeShot,
+      settings: { aiProvider: 'openai', aiApiKey: 'k', aiModel: DEFAULT_AI_MODELS.openai },
+    });
+    await generateWholeSiteReview({
+      brief,
+      viewportScreenshotDataUrl: fakeShot,
+      settings: { aiProvider: 'anthropic', aiApiKey: 'k', aiModel: DEFAULT_AI_MODELS.anthropic },
+    });
+    await generateWholeSiteReview({
+      brief,
+      viewportScreenshotDataUrl: fakeShot,
+      settings: { aiProvider: 'custom', aiApiKey: '', aiModel: 'llama3.2' },
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(4);
+    const calls = sendMessage.mock.calls.map(
+      (c) => (c as unknown as Array<Record<string, unknown>>)[0]
+    );
+    expect(calls[0].screenshotDataUrl).toBe(fakeShot);
+    expect(calls[1].screenshotDataUrl).toBe(fakeShot);
+    expect(calls[2].screenshotDataUrl).toBe(fakeShot);
+    expect(calls[3].screenshotDataUrl).toBeUndefined();
+  });
 });

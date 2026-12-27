@@ -19,6 +19,7 @@ interface DirectorPlanCardsProps {
   auditScore?: number | null;
   liveEditCount: number;
   appliedPatchIds: ReadonlySet<string>;
+  verificationNotes?: Readonly<Record<string, string>>;
   onPreviewPatch?: (patch: LiveDesignPatch | null) => void;
   onApplyPatch?: (patch: LiveDesignPatch) => void;
   onApplyAllPatches?: (patches: LiveDesignPatch[]) => void;
@@ -218,6 +219,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   auditScore = null,
   liveEditCount,
   appliedPatchIds,
+  verificationNotes,
   onPreviewPatch,
   onApplyPatch,
   onApplyAllPatches,
@@ -310,11 +312,15 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                         <span className="inline-flex items-center rounded-md bg-surface-sc-highest px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB]">
                           {patch.lawBadge}
                         </span>
-                        {patch.verificationNote && (
-                          <span className="inline-flex items-center rounded-full bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#10B981]">
-                            {patch.verificationNote}
-                          </span>
-                        )}
+                        {(() => {
+                          const vNote = verificationNotes?.[patch.id] ?? patch.verificationNote;
+                          if (!vNote) return null;
+                          return (
+                            <span className="inline-flex items-center rounded-full bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#10B981]">
+                              {vNote}
+                            </span>
+                          );
+                        })()}
                         {needsTarget && (
                           <span className="inline-flex items-center rounded-md bg-[#F59E0B]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] dark:text-[#FBBF24]">
                             Pick element
