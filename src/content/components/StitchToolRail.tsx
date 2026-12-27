@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { cycleViewportMode } from '../../utils/shellState';
+import { KeycapTooltip } from './ui/KeycapTooltip';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
@@ -56,9 +57,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
 }) => {
   const isDark = theme === 'dark';
   const activeCircle = 'morph-pill-active';
-  const idleBtn = isDark
-    ? 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-    : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
+  const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
 
   const selectActive = activeTool === 'select' && !systemActive;
@@ -70,12 +69,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
     viewportMode === 'mobile' ? Smartphone : viewportMode === 'tablet' ? Tablet : Monitor;
   const vpLabel =
     viewportMode === 'mobile' ? '390px' : viewportMode === 'tablet' ? '768px' : 'Full';
-  const vpTitle =
+  const vpTooltip =
     viewportMode === 'mobile'
-      ? 'Mobile (390px) — click for Full'
+      ? 'Viewport: Mobile · click for Full'
       : viewportMode === 'tablet'
-      ? 'Tablet (768px) — click for Mobile'
-      : 'Desktop (100%) — click for Tablet';
+      ? 'Viewport: Tablet · click for Mobile'
+      : 'Viewport: Desktop · click for Tablet';
 
   return (
     <div
@@ -88,174 +87,183 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-full p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {/* 1. Select (V) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (systemActive && onToggleSystem) onToggleSystem();
-            onSelectTool('select');
-          }}
-          aria-label="Select tool"
-          aria-pressed={selectActive}
-          title="Canvas — Select (V)"
-          className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            selectActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-          }`}
-        >
-          <span
-            key={selectActive ? 'select-on' : 'select-off'}
-            className={`inline-flex ${selectActive ? 'morph-tool-active-pop' : ''}`}
+        <KeycapTooltip label="Select Tool" shortcut="V">
+          <button
+            type="button"
+            onClick={() => {
+              if (systemActive && onToggleSystem) onToggleSystem();
+              onSelectTool('select');
+            }}
+            aria-label="Select tool [V]"
+            aria-pressed={selectActive}
+            className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              selectActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+            }`}
           >
-            <MousePointer2 className="h-4 w-4" strokeWidth={1.75} />
-          </span>
-        </button>
+            <span
+              key={selectActive ? 'select-on' : 'select-off'}
+              className={`inline-flex ${selectActive ? 'morph-tool-active-pop' : ''}`}
+            >
+              <MousePointer2 className="h-4 w-4" strokeWidth={1.75} />
+            </span>
+          </button>
+        </KeycapTooltip>
 
         {/* 1b. Move (M) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (systemActive && onToggleSystem) onToggleSystem();
-            onSelectTool('move');
-          }}
-          aria-label="Move tool"
-          aria-pressed={moveActive}
-          title="Move & Drag Tool (M)"
-          className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            moveActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-          }`}
-        >
-          <span
-            key={moveActive ? 'move-on' : 'move-off'}
-            className={`inline-flex ${moveActive ? 'morph-tool-active-pop' : ''}`}
+        <KeycapTooltip label="Move Tool" shortcut="M">
+          <button
+            type="button"
+            onClick={() => {
+              if (systemActive && onToggleSystem) onToggleSystem();
+              onSelectTool('move');
+            }}
+            aria-label="Move tool [M]"
+            aria-pressed={moveActive}
+            className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              moveActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+            }`}
           >
-            <Move className="h-4 w-4" strokeWidth={1.75} />
-          </span>
-        </button>
+            <span
+              key={moveActive ? 'move-on' : 'move-off'}
+              className={`inline-flex ${moveActive ? 'morph-tool-active-pop' : ''}`}
+            >
+              <Move className="h-4 w-4" strokeWidth={1.75} />
+            </span>
+          </button>
+        </KeycapTooltip>
 
         {/* 2. Comment (C) */}
-        <button
-          type="button"
-          onClick={() => {
-            if (systemActive && onToggleSystem) onToggleSystem();
-            onSelectTool(commentActive ? 'select' : 'comment');
-          }}
-          aria-label="Comment pin tool"
-          aria-pressed={commentActive}
-          title="Comment Pin Tool (C)"
-          className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-            commentActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-          }`}
-        >
-          <span
-            key={commentActive ? 'comment-on' : 'comment-off'}
-            className={`inline-flex ${commentActive ? 'morph-tool-active-pop' : ''}`}
+        <KeycapTooltip label="Pin Comment" shortcut="C">
+          <button
+            type="button"
+            onClick={() => {
+              if (systemActive && onToggleSystem) onToggleSystem();
+              onSelectTool(commentActive ? 'select' : 'comment');
+            }}
+            aria-label="Comment pin tool [C]"
+            aria-pressed={commentActive}
+            className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              commentActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+            }`}
           >
-            <MessageSquare className="h-4 w-4" strokeWidth={1.75} />
-          </span>
-        </button>
+            <span
+              key={commentActive ? 'comment-on' : 'comment-off'}
+              className={`inline-flex ${commentActive ? 'morph-tool-active-pop' : ''}`}
+            >
+              <MessageSquare className="h-4 w-4" strokeWidth={1.75} />
+            </span>
+          </button>
+        </KeycapTooltip>
 
         {onToggleSystem && (
           <>
             <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
             {/* 4. System Drawer toggle */}
-            <button
-              type="button"
-              onClick={onToggleSystem}
-              aria-label="Toggle Design System"
-              aria-pressed={systemActive}
-              title={systemActive ? 'Back to Canvas' : 'Open Design System, Audit & Remix'}
-              className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ${
-                systemActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-              }`}
-            >
-              <span
-                key={systemActive ? 'system-on' : 'system-off'}
-                className={`inline-flex ${systemActive ? 'morph-tool-active-pop' : ''}`}
+            <KeycapTooltip label={systemActive ? 'Back to Canvas' : 'Design System & Audit'} shortcut="⇧E">
+              <button
+                type="button"
+                onClick={onToggleSystem}
+                aria-label="Toggle Design System [Shift+E]"
+                aria-pressed={systemActive}
+                className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium ${
+                  systemActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+                }`}
               >
-                <Layers className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              </span>
-              <span className="hidden sm:inline">System</span>
-            </button>
+                <span
+                  key={systemActive ? 'system-on' : 'system-off'}
+                  className={`inline-flex ${systemActive ? 'morph-tool-active-pop' : ''}`}
+                >
+                  <Layers className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                </span>
+                <span className="hidden sm:inline">System</span>
+              </button>
+            </KeycapTooltip>
           </>
         )}
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
         {/* 5. Single cycling CSS Responsive Viewport control */}
-        <button
-          type="button"
-          onClick={() => onSetViewportMode(nextViewport)}
-          aria-label={`Viewport: ${vpLabel}`}
-          title={vpTitle}
-          className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium sm:px-2.5 ${
-            viewportMode !== 'full' ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-          }`}
-        >
-          <span key={viewportMode} className="morph-tool-active-pop inline-flex">
-            <ActiveVpIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-          </span>
-          <span className="hidden font-mono text-[11px] sm:inline">{vpLabel}</span>
-        </button>
+        <KeycapTooltip label={vpTooltip} shortcut={vpLabel}>
+          <button
+            type="button"
+            onClick={() => onSetViewportMode(nextViewport)}
+            aria-label={`Viewport: ${vpLabel}`}
+            className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium sm:px-2.5 ${
+              viewportMode !== 'full' ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+            }`}
+          >
+            <span key={viewportMode} className="morph-tool-active-pop inline-flex">
+              <ActiveVpIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            </span>
+            <span className="hidden font-mono text-[11px] sm:inline">{vpLabel}</span>
+          </button>
+        </KeycapTooltip>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
         {/* 6. Undo / Redo */}
         <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={onUndo}
-            disabled={!canUndo}
-            aria-label="Undo"
-            title="Undo (⌘Z)"
-            className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
-          >
-            <Undo2 className="morph-tool-icon-undo h-4 w-4" strokeWidth={1.75} />
-          </button>
-          <button
-            type="button"
-            onClick={onRedo}
-            disabled={!canRedo}
-            aria-label="Redo"
-            title="Redo (⌘⇧Z)"
-            className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
-          >
-            <Redo2 className="morph-tool-icon-redo h-4 w-4" strokeWidth={1.75} />
-          </button>
+          <KeycapTooltip label="Undo" shortcut="⌘Z">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo [Cmd+Z]"
+              className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
+            >
+              <Undo2 className="morph-tool-icon-undo h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </KeycapTooltip>
+          <KeycapTooltip label="Redo" shortcut="⌘⇧Z">
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Redo [Cmd+Shift+Z]"
+              className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${idleBtn}`}
+            >
+              <Redo2 className="morph-tool-icon-redo h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </KeycapTooltip>
         </div>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
         {/* 7. Export — single solid primary CTA on Tool Rail */}
-        <button
-          type="button"
-          onClick={onOpenExport}
-          aria-label="Export edits"
-          title="Export edits to Agent JSON, Prompt, Patch, or MCP (⌘K for Commands)"
-          className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover"
-        >
-          {mcpConnected && (
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
-          )}
-          <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-          <span>Export</span>
-          {activeCount > 0 && (
-            <span className="rounded-full bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold">
-              {activeCount}
-            </span>
-          )}
-        </button>
+        <KeycapTooltip label="Export Prompt, Diff & PR Card" shortcut="⌘E">
+          <button
+            type="button"
+            onClick={onOpenExport}
+            aria-label="Export edits [Cmd+E]"
+            className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover"
+          >
+            {mcpConnected && (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />
+            )}
+            <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            <span>Export</span>
+            {activeCount > 0 && (
+              <span className="rounded-full bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-bold">
+                {activeCount}
+              </span>
+            )}
+          </button>
+        </KeycapTooltip>
 
         {onCloseStudio && (
           <>
             <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
-            <button
-              type="button"
-              onClick={onCloseStudio}
-              aria-label="Close Morph Studio"
-              title="Close Morph (Alt+M)"
-              className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${idleBtn}`}
-            >
-              <X className="h-4 w-4" strokeWidth={1.75} />
-            </button>
+            <KeycapTooltip label="Close Morph Studio" shortcut="Alt+M">
+              <button
+                type="button"
+                onClick={onCloseStudio}
+                aria-label="Close Morph Studio [Alt+M]"
+                className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${idleBtn}`}
+              >
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            </KeycapTooltip>
           </>
         )}
       </div>

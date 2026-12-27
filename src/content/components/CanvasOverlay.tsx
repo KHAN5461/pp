@@ -10,6 +10,7 @@ import type {
   ZIndexBadge,
 } from '../../types/editor';
 import { computeAnyToAnyRedlines } from '../../utils/geometry';
+import { safeQueryVreElement } from '../../utils/domHelpers';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../utils/canvasMath';
 import {
   computeLiveAlignmentGuides,
@@ -187,7 +188,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       );
       return;
     }
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+    const el = safeQueryVreElement(selectedNode.vreId);
     if (!el) return;
     setLiveGuides(computeLiveAlignmentGuides(el));
   }, [
@@ -224,7 +225,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       const next: Array<{ vreId: string; top: number; left: number }> = [];
       for (const id of editedVreIds) {
         if (selectedNode && id === selectedNode.vreId) continue;
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+        const el = safeQueryVreElement(id);
         if (!el) continue;
         const rect = el.getBoundingClientRect();
         if (
@@ -273,7 +274,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         : null;
 
     for (const id of editedVreIds) {
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`);
+      const el = safeQueryVreElement(id);
       if (el) {
         ro?.observe(el);
         mo?.observe(el, {

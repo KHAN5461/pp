@@ -95,13 +95,23 @@ export function buildAgentPrompt(
       }
 
       if (ed.style_deltas.length > 0) {
-        const twSuggestions = Array.from(
-          new Set(
-            ed.style_deltas
-              .map((d) => (d.tailwind_suggestion || '').trim())
-              .filter(Boolean)
-          )
-        );
+        const formatTw = (d: (typeof ed.style_deltas)[number]) => {
+          const raw = (d.tailwind_suggestion || '').trim();
+          if (!raw) return '';
+          if (d.pseudo_state === 'hover' && !raw.startsWith('hover:')) return `hover:${raw}`;
+          if (d.pseudo_state === 'focus' && !raw.startsWith('focus-visible:') && !raw.startsWith('focus:')) {
+            return `focus-visible:${raw}`;
+          }
+          return raw;
+        };
+        const formatProp = (d: (typeof ed.style_deltas)[number]) =>
+          d.pseudo_state === 'hover'
+            ? `hover:${d.property}`
+            : d.pseudo_state === 'focus'
+            ? `focus-visible:${d.property}`
+            : d.property;
+
+        const twSuggestions = Array.from(new Set(ed.style_deltas.map(formatTw).filter(Boolean)));
         const currentTw = includeCurrentClasses ? (ed.target.current_tailwind || '').trim() : '';
 
         if (mode === 'compact') {
@@ -111,7 +121,7 @@ export function buildAgentPrompt(
             lines.push(`   - Tailwind: \`${twSuggestions.join(' ')}\``);
           }
           const compactDeltas = ed.style_deltas
-            .map((d) => `${d.property}: ${d.before || 'auto'}→${d.after}`)
+            .map((d) => `${formatProp(d)}: ${d.before || 'auto'}→${d.after}`)
             .join(', ');
           lines.push(`   - Delta: ${compactDeltas}`);
         } else {
@@ -119,7 +129,7 @@ export function buildAgentPrompt(
             lines.push(`   - Current: \`${currentTw}\``);
           }
           const deltaStr = ed.style_deltas
-            .map((d) => `\`${d.property}: ${d.before || 'auto'} → ${d.after}\` (\`${d.tailwind_suggestion}\`)`)
+            .map((d) => `\`${formatProp(d)}: ${d.before || 'auto'} → ${d.after}\` (\`${formatTw(d)}\`)`)
             .join(', ');
           lines.push(`   - Styles: ${deltaStr}`);
         }
@@ -220,8 +230,23 @@ export function buildIssueMarkdown(input: IssueTicketInput): string {
       ? `${ed.target.source_file}${ed.target.source_line ? `:${ed.target.source_line}` : ''}`
       : ed.target.fallback_selector;
     for (const d of ed.style_deltas) {
+      const propLabel =
+        d.pseudo_state === 'hover'
+          ? `hover:${d.property}`
+          : d.pseudo_state === 'focus'
+          ? `focus-visible:${d.property}`
+          : d.property;
+      const twLabel =
+        d.pseudo_state === 'hover' && d.tailwind_suggestion && !d.tailwind_suggestion.startsWith('hover:')
+          ? `hover:${d.tailwind_suggestion}`
+          : d.pseudo_state === 'focus' &&
+            d.tailwind_suggestion &&
+            !d.tailwind_suggestion.startsWith('focus-visible:') &&
+            !d.tailwind_suggestion.startsWith('focus:')
+          ? `focus-visible:${d.tailwind_suggestion}`
+          : d.tailwind_suggestion;
       styleRows.push(
-        `| \`<${ed.target.component_name} />\` (\`${loc}\`) | \`${d.property}\` | \`${d.before || 'auto'}\` | \`${d.after}\` | \`${d.tailwind_suggestion}\` |`
+        `| \`<${ed.target.component_name} />\` (\`${loc}\`) | \`${propLabel}\` | \`${d.before || 'auto'}\` | \`${d.after}\` | \`${twLabel}\` |`
       );
     }
     if (ed.text_delta) {

@@ -1,9 +1,26 @@
-import type { AgentJsonManifest, EditSession, ExtensionMessage } from './types/editor';
+import type { AgentJsonManifest, ExtensionMessage } from './types/editor';
 import { requestRemoteVariants } from './utils/aiClient';
 import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
+import {
+  SESSION_PREFIX,
+  createStoredSessionRecord,
+  getSessionKeysToPrune,
+  readStoredSessionEdits,
+} from './utils/sessionStorage';
 
 const TAB_STATE_PREFIX = 'morph_tab_active_';
-const SESSION_PREFIX = 'morph_session_';
+
+async function pruneStoredSessions(): Promise<void> {
+  try {
+    const all = await chrome.storage.local.get(null);
+    const keysToPrune = getSessionKeysToPrune(all);
+    if (keysToPrune.length > 0) {
+      await chrome.storage.local.remove(keysToPrune);
+    }
+  } catch {
+    // Ignore storage cleanup failures during service worker teardown
+  }
+}
 
 interface StudioChannel {
   port: chrome.runtime.Port;
@@ -448,6 +465,7 @@ function registerMorphContextMenus() {
 if (chrome.runtime?.onInstalled) {
   chrome.runtime.onInstalled.addListener(() => {
     registerMorphContextMenus();
+    void pruneStoredSessions();
   });
 }
 
@@ -744,7 +762,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       case 'SAVE_SESSION': {
         try {
           const key = `${SESSION_PREFIX}${message.sessionKey}`;
-          await chrome.storage.local.set({ [key]: message.edits });
+          await chrome.storage.local.set({
+            [key]: createStoredSessionRecord(message.edits),
+          });
+          await pruneStoredSessions();
           sendResponse({ ok: true });
         } catch (err) {
           sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Failed to save session' });
@@ -756,7 +777,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         try {
           const key = `${SESSION_PREFIX}${message.sessionKey}`;
           const data = await chrome.storage.local.get(key);
-          sendResponse({ edits: (data[key] as EditSession[] | undefined) ?? [] });
+          sendResponse({ edits: readStoredSessionEdits(data[key]) });
         } catch {
           sendResponse({ edits: [] });
         }

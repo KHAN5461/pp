@@ -1,0 +1,233 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CHECKLIST_STORAGE_KEY,
+  COMMAND_GROUP_ORDER,
+  DEFAULT_CHECKLIST_STATE,
+  FIRST_RUN_CHECKLIST_STEPS,
+  SEEN_TIPS_STORAGE_KEY,
+  SHORTCUT_MAP_COLUMNS,
+  countChecklistCompleted,
+  getDefaultInspectorSections,
+  groupAndFilterCommands,
+  isChecklistComplete,
+  loadChecklistState,
+  loadSeenTips,
+  markTipSeen,
+  saveChecklistState,
+  selectAdaptiveMicroTip,
+  type SearchableCommand,
+} from '../discoveryState';
+
+function createMemoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+describe('adaptive micro-tips', () => {
+  it('picks contextual tips and graduates cleanly using morph_seen_tips_v1', () => {
+    const store = createMemoryStorage();
+    expect(SEEN_TIPS_STORAGE_KEY).toBe('morph_seen_tips_v1');
+
+    let seen = loadSeenTips(store);
+    expect(seen).toEqual([]);
+
+    const companionTip = selectAdaptiveMicroTip({
+      hasSelectedContainer: true,
+      hasEdits: true,
+      colorSectionOpen: true,
+      companionOpen: true,
+      seenTips: seen,
+    });
+    expect(companionTip?.id).toBe('companion-mentions');
+
+    seen = markTipSeen(seen, 'companion-mentions', store);
+    expect(JSON.parse(store.getItem(SEEN_TIPS_STORAGE_KEY) ?? '[]')).toEqual([
+      'companion-mentions',
+    ]);
+    const peekTip = selectAdaptiveMicroTip({
+      hasSelectedContainer: true,
+      hasEdits: true,
+      colorSectionOpen: true,
+      companionOpen: true,
+      seenTips: seen,
+    });
+    expect(peekTip?.id).toBe('peek-compare');
+
+    seen = markTipSeen(seen, 'peek-compare', store);
+    const treeTip = selectAdaptiveMicroTip({
+      hasSelectedContainer: true,
+      hasEdits: true,
+      colorSectionOpen: true,
+      companionOpen: false,
+      seenTips: seen,
+    });
+    expect(treeTip?.id).toBe('tree-nav');
+
+    seen = markTipSeen(seen, 'tree-nav', store);
+    const eyeTip = selectAdaptiveMicroTip({
+      hasSelectedContainer: true,
+      hasEdits: true,
+      colorSectionOpen: true,
+      companionOpen: false,
+      seenTips: seen,
+    });
+    expect(eyeTip?.id).toBe('eyedropper');
+
+    // Fallback default shortcuts tip before retiring completely
+    seen = markTipSeen(seen, 'eyedropper', store);
+    const defaultTip = selectAdaptiveMicroTip({
+      hasSelectedContainer: false,
+      hasEdits: false,
+      colorSectionOpen: false,
+      companionOpen: false,
+      seenTips: seen,
+    });
+    expect(defaultTip?.id).toBe('shortcuts-default');
+    expect(defaultTip?.text).toContain('Press ?');
+
+    seen = markTipSeen(seen, 'shortcuts-default', store);
+    expect(
+      selectAdaptiveMicroTip({
+        hasSelectedContainer: true,
+        hasEdits: true,
+        colorSectionOpen: true,
+        companionOpen: true,
+        seenTips: seen,
+      })
+    ).toBeNull();
+  });
+
+  it('ignores malformed storage entries safely', () => {
+    const store = createMemoryStorage();
+    store.setItem(SEEN_TIPS_STORAGE_KEY, 'not-json');
+    expect(loadSeenTips(store)).toEqual([]);
+    store.setItem(SEEN_TIPS_STORAGE_KEY, JSON.stringify(['eyedropper', 'unknown-tip', 'eyedropper']));
+    expect(loadSeenTips(store)).toEqual(['eyedropper']);
+  });
+});
+
+describe('smart inspector section auto-expand', () => {
+  it('opens exactly the 2 most relevant sections per element kind', () => {
+    expect(getDefaultInspectorSections('text')).toEqual({
+      typography: true,
+      fill: true,
+      frame: false,
+      effects: false,
+      layout: false,
+    });
+    expect(getDefaultInspectorSections('container')).toEqual({
+      layout: true,
+      frame: true,
+      typography: false,
+      fill: false,
+      effects: false,
+    });
+    expect(getDefaultInspectorSections('image')).toEqual({
+      frame: true,
+      effects: true,
+      layout: false,
+      typography: false,
+      fill: false,
+    });
+    expect(getDefaultInspectorSections('button')).toEqual({
+      fill: true,
+      frame: true,
+      layout: false,
+      typography: false,
+      effects: false,
+    });
+  });
+});
+
+describe('first-run 3-step checklist', () => {
+  it('persists step progress and detects full completion', () => {
+    const store = createMemoryStorage();
+    expect(FIRST_RUN_CHECKLIST_STEPS).toHaveLength(3);
+    expect(loadChecklistState(store)).toEqual(DEFAULT_CHECKLIST_STATE);
+
+    const step1 = saveChecklistState({ ...DEFAULT_CHECKLIST_STATE, tweakedStyle: true }, store);
+    expect(countChecklistCompleted(step1)).toBe(1);
+    expect(isChecklistComplete(step1)).toBe(false);
+
+    const step2 = saveChecklistState({ ...step1, measuredOrMoved: true }, store);
+    expect(countChecklistCompleted(step2)).toBe(2);
+    expect(isChecklistComplete(step2)).toBe(false);
+
+    const step3 = saveChecklistState({ ...step2, exportedPrompt: true }, store);
+    expect(countChecklistCompleted(step3)).toBe(3);
+    expect(isChecklistComplete(step3)).toBe(true);
+
+    const persisted = loadChecklistState(store);
+    expect(persisted).toEqual(step3);
+    expect(JSON.parse(store.getItem(CHECKLIST_STORAGE_KEY) ?? '{}').exportedPrompt).toBe(true);
+  });
+});
+
+describe('command palette grouping and keyword search', () => {
+  const sample: SearchableCommand[] = [
+    {
+      id: 'ungroup',
+      label: 'Ungroup Wrapper Element',
+      category: 'Edit & Layout',
+      shortcut: '⇧⌘G',
+      keywords: ['ungroup', 'unwrap', 'flex'],
+    },
+    {
+      id: 'auto-peek',
+      label: 'Toggle Auto-Peek on scroll',
+      category: 'Inspect & Peek',
+      keywords: ['auto', 'peek', 'scroll'],
+    },
+    {
+      id: 'eyedropper',
+      label: 'Sample Color with EyeDropper',
+      category: 'Edit & Layout',
+      shortcut: 'I',
+      keywords: ['color', 'pipette', 'hex'],
+    },
+    {
+      id: 'companion',
+      label: 'Ask Morph (@review, @diff, @issue)',
+      category: 'AI & Lens',
+      shortcut: '/',
+      keywords: ['ai', 'review', 'diff', 'issue'],
+    },
+    {
+      id: 'pr-card',
+      label: 'Copy Visual PR Card (PNG Summary)',
+      category: 'Export & IDE',
+      keywords: ['pr', 'pull request', 'png', 'summary'],
+    },
+  ];
+
+  it('orders groups into the 4 plain-English intent sections', () => {
+    const { groups } = groupAndFilterCommands(sample, '');
+    expect(groups.map((g) => g.name)).toEqual([...COMMAND_GROUP_ORDER]);
+  });
+
+  it('matches auto-peek, color, ungroup, and PR keywords', () => {
+    expect(groupAndFilterCommands(sample, 'auto-peek').flat.map((c) => c.id)).toContain('auto-peek');
+    expect(groupAndFilterCommands(sample, 'color').flat.map((c) => c.id)).toContain('eyedropper');
+    expect(groupAndFilterCommands(sample, 'ungroup').flat.map((c) => c.id)).toContain('ungroup');
+    expect(groupAndFilterCommands(sample, 'PR').flat.map((c) => c.id)).toContain('pr-card');
+  });
+
+  it('organizes shortcut sheet into the exact 3 columns', () => {
+    expect(SHORTCUT_MAP_COLUMNS.map((c) => c.title)).toEqual([
+      'Canvas & Tree',
+      'Styling & Peek',
+      'AI, Lens & Export',
+    ]);
+    const canvasKeys = SHORTCUT_MAP_COLUMNS[0].rows.map((r) => r.keys);
+    expect(canvasKeys).toEqual(['V', 'M', 'C', 'Enter', 'Shift+Enter', 'Tab', 'Alt+Hover', 'Shift+A']);
+    const styleKeys = SHORTCUT_MAP_COLUMNS[1].rows.map((r) => r.keys);
+    expect(styleKeys).toEqual(['I', 'Shift+I', 'Space', '\\', '⌘Z', 'Del']);
+    const aiKeys = SHORTCUT_MAP_COLUMNS[2].rows.map((r) => r.keys);
+    expect(aiKeys).toEqual(['/', '@review', '@diff', '@issue', 'Alt+L', '⌘K', '⌘E']);
+  });
+});

@@ -41,6 +41,7 @@ import {
   inferSemanticComponentName,
   runUniversalVisualScan,
 } from '../utils/domScanner';
+import type { LiveOverrideRule } from '../utils/studioBridge';
 import {
   CVD_SVG_ID,
   GLOBAL_PREVIEW_STYLE_ID,
@@ -233,9 +234,9 @@ const EditorApp: React.FC = () => {
 
   const [activePreviewTitle, setActivePreviewTitle] = useState<string | null>(null);
   const [viewportMode, setViewportMode] = useState<'full' | 'tablet' | 'mobile'>('full');
-  const [overrideStack, setOverrideStack] = useState<
-    UndoRedoStack<Array<{ vreId: string; styles: Record<string, string> }>>
-  >(() => createUndoStack([]));
+  const [overrideStack, setOverrideStack] = useState<UndoRedoStack<LiveOverrideRule[]>>(() =>
+    createUndoStack([])
+  );
   const overrideStackRef = useRef(overrideStack);
   overrideStackRef.current = overrideStack;
   const previewOverrides = overrideStack.present;
@@ -777,6 +778,7 @@ const EditorApp: React.FC = () => {
       const key = getRouteStorageKey();
       const persisted: PersistedStyleEntry[] = [];
       for (const rule of previewOverrides) {
+        if (rule.pseudoState && rule.pseudoState !== 'default') continue;
         if (!rule.styles || Object.keys(rule.styles).length === 0) continue;
         const el = document.querySelector<HTMLElement>(`[data-vre-id="${rule.vreId}"]`);
         if (!el) continue;
@@ -1005,6 +1007,7 @@ const EditorApp: React.FC = () => {
         document.getElementById(VIEWPORT_STYLE_ID)?.remove();
         showToast('Cleared site overrides');
       } else if (msg.type === 'ROUTE_CHANGED') {
+        postToBridge({ source: 'morph-content-script', type: 'ROUTE_CHANGED' });
         previousMetricsRef.current = null;
         setScanDiff(null);
         setScanScoreDelta(null);

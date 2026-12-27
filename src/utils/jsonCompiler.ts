@@ -1,5 +1,5 @@
-import type { AgentJsonManifest, EditSession, KeyframeStop, MotionSpec } from '../types/editor';
-import { extractComputedTailwind } from './tailwindMapper';
+import type { AgentJsonManifest, EditSession, KeyframeStop, MotionSpec, PseudoStateMode } from '../types/editor';
+import { extractComputedTailwind, prefixTailwindForPseudoState } from './tailwindMapper';
 
 export const EASING_PRESETS: Array<{ label: string; value: string; framerEase: string }> = [
   { label: 'Ease Out (Cubic)', value: 'cubic-bezier(0.22, 1, 0.36, 1)', framerEase: '[0.22, 1, 0.36, 1]' },
@@ -140,7 +140,12 @@ function buildEditSummary(edit: EditSession): string {
   if (edit.styleDeltas.length > 0) {
     const tw = edit.styleDeltas
       .slice(0, 4)
-      .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
+      .map((d) =>
+        prefixTailwindForViewport(
+          prefixTailwindForPseudoState(d.tailwindSuggestion, d.pseudoState),
+          edit.viewportContext
+        )
+      )
       .join(' ');
     parts.push(`apply ${tw}${edit.styleDeltas.length > 4 ? '…' : ''}`);
   }
@@ -226,7 +231,11 @@ export function compileAgentJson(
           property: d.property,
           before: d.before,
           after: d.after,
-          tailwind_suggestion: prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext),
+          tailwind_suggestion: prefixTailwindForViewport(
+            prefixTailwindForPseudoState(d.tailwindSuggestion, d.pseudoState),
+            edit.viewportContext
+          ),
+          ...(d.pseudoState && d.pseudoState !== 'default' ? { pseudo_state: d.pseudoState } : {}),
         })),
         layout_reorder: edit.layoutReorder,
         motion_spec: edit.motionSpec
@@ -280,15 +289,41 @@ export function generateTailwindCssPatch(edits: EditSession[]): string {
       if (edit.styleDeltas.length > 0) {
         const selector = edit.target.fallback_selector || `[data-component="${edit.target.component_name}"]`;
         const twClasses = edit.styleDeltas
-          .map((d) => prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext))
+          .map((d) =>
+            prefixTailwindForViewport(
+              prefixTailwindForPseudoState(d.tailwindSuggestion, d.pseudoState),
+              edit.viewportContext
+            )
+          )
           .filter(Boolean);
-        lines.push(`${selector} {`);
+
+        const byState = new Map<PseudoStateMode, typeof edit.styleDeltas>();
         for (const d of edit.styleDeltas) {
-          const cssProp = d.property.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-          const tw = prefixTailwindForViewport(d.tailwindSuggestion, edit.viewportContext);
-          lines.push(`  ${cssProp}: ${d.after}; /* ${d.before || 'auto'} -> ${d.after}${tw ? ` | ${tw}` : ''} */`);
+          const st: PseudoStateMode = d.pseudoState ?? 'default';
+          const list = byState.get(st) ?? [];
+          list.push(d);
+          byState.set(st, list);
         }
-        lines.push(`}`);
+        for (const state of ['default', 'hover', 'focus'] as const) {
+          const deltas = byState.get(state);
+          if (!deltas || deltas.length === 0) continue;
+          const stateSelector =
+            state === 'hover'
+              ? `${selector}:hover`
+              : state === 'focus'
+              ? `${selector}:focus-visible`
+              : selector;
+          lines.push(`${stateSelector} {`);
+          for (const d of deltas) {
+            const cssProp = d.property.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+            const tw = prefixTailwindForViewport(
+              prefixTailwindForPseudoState(d.tailwindSuggestion, d.pseudoState),
+              edit.viewportContext
+            );
+            lines.push(`  ${cssProp}: ${d.after}; /* ${d.before || 'auto'} -> ${d.after}${tw ? ` | ${tw}` : ''} */`);
+          }
+          lines.push(`}`);
+        }
         if (twClasses.length > 0) {
           lines.push(`/* Tailwind: ${twClasses.join(' ')} */`);
         }

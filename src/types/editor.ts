@@ -113,11 +113,14 @@ export interface FiberNodeInfo {
   siblingGuides: SiblingGuide[];
 }
 
+export type PseudoStateMode = 'default' | 'hover' | 'focus';
+
 export interface StyleDelta {
   property: string;
   before: string;
   after: string;
   tailwindSuggestion: string;
+  pseudoState?: PseudoStateMode;
 }
 
 export interface LayoutReorder {
@@ -481,6 +484,7 @@ export interface AgentJsonManifest {
       before: string;
       after: string;
       tailwind_suggestion: string;
+      pseudo_state?: PseudoStateMode;
     }>;
     layout_reorder: LayoutReorder | null;
     motion_spec: {
@@ -534,7 +538,16 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'EXTRACT_ASSET'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_RUNTIME_ERRORS' }
   | { source: 'morph-content-script'; type: 'EXTRACT_PAGE_SKELETON'; requestId?: string }
-  | { source: 'morph-content-script'; type: 'APPLY_OVERRIDES'; rules: Array<{ vreId: string; styles: Record<string, string> }> }
+  | {
+      source: 'morph-content-script';
+      type: 'APPLY_OVERRIDES';
+      rules: Array<{
+        vreId: string;
+        styles: Record<string, string>;
+        pseudoState?: PseudoStateMode;
+        pinned?: boolean;
+      }>;
+    }
   | { source: 'morph-content-script'; type: 'APPLY_GLOBAL_CSS'; css: string }
   | { source: 'morph-content-script'; type: 'APPLY_TEXT'; vreId: string; text: string }
   | { source: 'morph-content-script'; type: 'START_INLINE_EDIT'; vreId: string; mode: 'cursor' | 'overwrite' | 'backspace'; initialChar?: string }
@@ -557,6 +570,7 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'TIDY_UP_SIBLINGS'; vreId: string; gapPx?: number }
   | { source: 'morph-content-script'; type: 'LOAD_FONT'; fontFamily: string }
   | { source: 'morph-content-script'; type: 'REHYDRATE_TARGETS'; targets: Array<{ vreId: string; selector: string; text?: string }> }
+  | { source: 'morph-content-script'; type: 'ROUTE_CHANGED' }
   | { source: 'morph-content-script'; type: 'REVERT_ALL' };
 
 // Messages between Popup / Background / Content Script

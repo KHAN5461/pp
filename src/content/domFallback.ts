@@ -10,10 +10,12 @@ import {
   CVD_SVG_MATRICES,
   type VisionFilterOption,
 } from '../utils/visualAnalyzer';
+import { formatOverrideRulesCss, type LiveOverrideRule } from '../utils/studioBridge';
 import {
   buildDeterministicSelector,
   buildFallbackHierarchy,
   computeElementSiblingGuides,
+  safeQueryVreElement,
 } from '../utils/domHelpers';
 import {
   extractCleanElementHtml,
@@ -141,7 +143,17 @@ export function syncCvdSvgFilter(visionId: VisionFilterOption['id']): void {
   svg.style.width = '0';
   svg.style.height = '0';
   svg.style.pointerEvents = 'none';
-  svg.innerHTML = `<defs><filter id="${filterId}" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="${matrix}" /></filter></defs>`;
+  const ns = 'http://www.w3.org/2000/svg';
+  const defs = document.createElementNS(ns, 'defs');
+  const filter = document.createElementNS(ns, 'filter');
+  filter.setAttribute('id', filterId);
+  filter.setAttribute('color-interpolation-filters', 'linearRGB');
+  const feColorMatrix = document.createElementNS(ns, 'feColorMatrix');
+  feColorMatrix.setAttribute('type', 'matrix');
+  feColorMatrix.setAttribute('values', matrix);
+  filter.appendChild(feColorMatrix);
+  defs.appendChild(filter);
+  svg.replaceChildren(defs);
   if (!existing) {
     document.documentElement.appendChild(svg);
   }
@@ -182,23 +194,14 @@ export function harvestTokensFallback(): DesignToken[] {
   return tokens.slice(0, 48);
 }
 
-export function applyOverridesDirect(rules: Array<{ vreId: string; styles: Record<string, string> }>): void {
+export function applyOverridesDirect(rules: LiveOverrideRule[]): void {
   let styleEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = document.createElement('style');
     styleEl.id = OVERRIDE_STYLE_ID;
     document.head.appendChild(styleEl);
   }
-  const cssBlocks: string[] = [];
-  for (const rule of rules) {
-    const entries = Object.entries(rule.styles).filter(([, v]) => v !== '');
-    if (entries.length === 0) continue;
-    const decls = entries
-      .map(([prop, val]) => `  ${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${val} !important;`)
-      .join('\n');
-    cssBlocks.push(`[data-vre-id="${rule.vreId}"] {\n${decls}\n}`);
-  }
-  styleEl.textContent = cssBlocks.join('\n');
+  styleEl.textContent = formatOverrideRulesCss(rules);
 }
 
 export function applyGlobalCssDirect(css: string): void {
@@ -251,7 +254,7 @@ export function playAnimationDirect(
   delay: number,
   easing: string
 ): void {
-  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  const el = safeQueryVreElement(vreId);
   if (!el || keyframes.length < 2) return;
   el.animate(
     keyframes

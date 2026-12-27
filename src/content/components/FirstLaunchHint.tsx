@@ -1,74 +1,99 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
+import {
+  FIRST_RUN_CHECKLIST_STEPS,
+  countChecklistCompleted,
+  isChecklistComplete,
+  type FirstRunChecklistState,
+} from '../../utils/discoveryState';
 
-const STORAGE_KEY = 'morph_hint_dismissed_v1';
-const AUTO_HIDE_MS = 10_000;
+interface FirstLaunchHintProps {
+  checklist: FirstRunChecklistState;
+  onDismiss: () => void;
+}
 
 /**
- * Calm 1-time 10-second discoverability hint strip above the bottom dock.
- * Auto-hides after 10s or on dismiss, persisted in localStorage.
+ * Interactive 3-step live first-run checklist perched calmly above the bottom rail.
+ * Each item ticks Emerald (#10B981) automatically when completed.
+ * Once all 3 finish, it fades out cleanly and stays dismissed permanently.
  */
-export const FirstLaunchHint: React.FC = () => {
-  const [visible, setVisible] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY) !== '1';
-    } catch {
-      return false;
-    }
-  });
-
-  const dismiss = () => {
-    setVisible(false);
-    try {
-      localStorage.setItem(STORAGE_KEY, '1');
-    } catch {
-      // Ignore storage quota / privacy mode errors
-    }
-  };
+export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onDismiss }) => {
+  const [fadingOut, setFadingOut] = useState(false);
+  const completedCount = countChecklistCompleted(checklist);
+  const allComplete = isChecklistComplete(checklist);
 
   useEffect(() => {
-    if (!visible) return;
-    const timer = window.setTimeout(dismiss, AUTO_HIDE_MS);
-    return () => window.clearTimeout(timer);
-  }, [visible]);
+    if (checklist.dismissed || !allComplete) return;
+    const fadeTimer = window.setTimeout(() => setFadingOut(true), 1200);
+    const doneTimer = window.setTimeout(() => onDismiss(), 1650);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, [allComplete, checklist.dismissed, onDismiss]);
 
-  if (!visible) return null;
+  if (checklist.dismissed) return null;
 
   return (
-    <div
+    <aside
       data-morph-ignore="true"
       role="status"
       aria-live="polite"
+      aria-label="First-run checklist"
       style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className="morph-enter morph-pill-surface pointer-events-auto fixed bottom-[62px] left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2 rounded-full px-3 py-1 text-[10.5px] text-ink-muted"
+      className={`morph-enter pointer-events-auto fixed bottom-[64px] left-1/2 w-[308px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[18px] bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant/85 transition-opacity duration-300 ${
+        fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
+      }`}
     >
-      <span className="truncate whitespace-nowrap">
-        <kbd className="rounded bg-surface-sc-high px-1 py-0.5 font-mono text-[9.5px] font-medium text-ink">
-          Alt+Hover
-        </kbd>{' '}
-        measure ·{' '}
-        <kbd className="rounded bg-surface-sc-high px-1 py-0.5 font-mono text-[9.5px] font-medium text-ink">
-          /
-        </kbd>{' '}
-        Ask AI ·{' '}
-        <kbd className="rounded bg-surface-sc-high px-1 py-0.5 font-mono text-[9.5px] font-medium text-ink">
-          ⌘V
-        </kbd>{' '}
-        Design Diff ·{' '}
-        <kbd className="rounded bg-surface-sc-high px-1 py-0.5 font-mono text-[9.5px] font-medium text-ink">
-          Dbl-click
-        </kbd>{' '}
-        edit
-      </span>
-      <button
-        type="button"
-        onClick={dismiss}
-        aria-label="Dismiss shortcut hint"
-        className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-surface-sc-high hover:text-ink"
-      >
-        <X className="h-3 w-3" />
-      </button>
-    </div>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold tracking-[-0.01em] text-ink">
+            {allComplete ? 'You are all set' : 'Quick start'}
+          </span>
+          <span
+            className={`font-mono text-[10px] font-semibold tabular-nums ${
+              allComplete ? 'text-[#10B981]' : 'text-ink-subtle'
+            }`}
+          >
+            {completedCount}/3
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Skip checklist"
+          className="morph-press rounded-full bg-surface-sc-low px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+        >
+          Skip
+        </button>
+      </div>
+
+      <ul className="space-y-1.5">
+        {FIRST_RUN_CHECKLIST_STEPS.map((step) => {
+          const done = checklist[step.key];
+          return (
+            <li
+              key={step.key}
+              className="flex items-center gap-2 text-[11px] leading-snug"
+            >
+              {done ? (
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981] text-white">
+                  <Check className="h-2.5 w-2.5" strokeWidth={2.75} />
+                </span>
+              ) : (
+                <Circle
+                  className="h-4 w-4 shrink-0 text-ink-subtle/70"
+                  strokeWidth={1.75}
+                />
+              )}
+              <span className={done ? 'text-ink-muted line-through' : 'text-ink'}>
+                {step.label}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
   );
 };

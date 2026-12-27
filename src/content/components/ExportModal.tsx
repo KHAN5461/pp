@@ -20,6 +20,9 @@ import { copyToClipboardSafe, downloadFile } from '../../utils/download';
 import { buildPrSummaryMarkdown } from '../../utils/ideLinks';
 import type { AiTasteProfile } from '../../utils/antiSlop';
 import { compileResponsiveSummary } from '../../utils/studioBridge';
+import { safeQueryVreElement } from '../../utils/domHelpers';
+import { computePreExportGuardrails } from '../../utils/preExportGuardrails';
+import { copyPrCardToClipboard, renderVisualPrCardBlob } from '../../utils/prCardRenderer';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 import {
   DEFAULT_MCP_PORT,
@@ -39,6 +42,8 @@ interface ExportModalProps {
   tasteProfile?: AiTasteProfile;
   initialViewMode?: ExportViewMode;
   fixItems?: IssueFixSummary[];
+  responsiveOverflowCount?: number;
+  onAutoFixGuardrails?: (affectedContrastVreIds: string[]) => void;
   onToggleEditEnabled?: (id: string) => void;
   onImportSession: (edits: EditSession[]) => void;
   onRevertAll: () => void;
@@ -52,6 +57,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   tasteProfile,
   initialViewMode = 'prompt',
   fixItems = [],
+  responsiveOverflowCount = 0,
+  onAutoFixGuardrails,
   onToggleEditEnabled,
   onImportSession,
   onRevertAll,
@@ -62,9 +69,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [minified, setMinified] = useState(false);
   const [stack, setStack] = useState<TargetStack>('react-tailwind');
   const [viewMode, setViewMode] = useState<ExportViewMode>(initialViewMode);
+  const [issueSubView, setIssueSubView] = useState<'issue' | 'summary'>(
+    initialViewMode === 'summary' ? 'summary' : 'issue'
+  );
   const [promptMode, setPromptMode] = useState<PromptBuildMode>('compact');
   const [copied, setCopied] = useState(false);
+  const [renderingCard, setRenderingCard] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+  const primaryTab: 'prompt' | 'diff' | 'setup' =
+    viewMode === 'setup'
+      ? 'setup'
+      : viewMode === 'diff' || viewMode === 'patch'
+      ? 'diff'
+      : 'prompt';
   const [mcpToken, setMcpToken] = useState<string>('');
   const [repoPath, setRepoPath] = useState<string>('');
   const [mcpPort, setMcpPort] = useState<number>(DEFAULT_MCP_PORT);
@@ -138,6 +156,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   // MCP health check runs after settings load above
 
   const responsiveSummary = compileResponsiveSummary(edits);
+  const guardrails = computePreExportGuardrails(edits, responsiveOverflowCount, (id) =>
+    safeQueryVreElement(id)
+  );
 
   const manifest = compileAgentJson(
     edits,
@@ -243,6 +264,44 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
+  const handleCopyVisualCard = async () => {
+    if (renderingCard) return;
+    setRenderingCard(true);
+    try {
+      const primary = edits.find((e) => e.enabled);
+      let previewDataUrl: string | null = primary ? beforeSnapshots[primary.vreId] ?? null : null;
+      if (!previewDataUrl && primary && chrome.runtime?.id && chrome.runtime.id !== 'morph-web-studio') {
+        try {
+          const cap = await captureHudFreeTab();
+          if (cap.dataUrl) {
+            previewDataUrl = await cropDataUrl(cap.dataUrl, primary.baselineBox.rect);
+          }
+        } catch {
+          previewDataUrl = null;
+        }
+      }
+      const blob = await renderVisualPrCardBlob({
+        edits,
+        pageUrl: window.location.href,
+        previewDataUrl,
+        contrastPass: guardrails.contrastIssues === 0,
+        overflowCount: guardrails.overflowIssues,
+      });
+      const result = await copyPrCardToClipboard(blob);
+      if (result === 'copied') {
+        setBridgeStatus({ state: 'ok', msg: 'Copied Visual PR Card PNG' });
+      } else if (result === 'downloaded') {
+        setBridgeStatus({ state: 'ok', msg: 'Downloaded Visual PR Card PNG' });
+      } else {
+        setBridgeStatus({ state: 'error', msg: 'Could not render Visual PR Card PNG.' });
+      }
+    } catch {
+      setBridgeStatus({ state: 'error', msg: 'Could not render Visual PR Card PNG.' });
+    } finally {
+      setRenderingCard(false);
+    }
+  };
+
   const captureCroppedScreenshots = async (): Promise<Record<string, ScreenshotPair> | undefined> => {
     const activeEdits = edits.filter((e) => e.enabled);
     if (!chrome.runtime?.id || activeEdits.length === 0) return undefined;
@@ -344,6 +403,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <div
       style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
       className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="morph-surface morph-enter morph-glass flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85">
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
@@ -367,14 +429,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-2.5 border-b border-outline-variant/60 bg-surface-sc-low px-5 py-3">
-          <div className="flex flex-wrap items-center gap-1 rounded-full bg-surface-input p-0.5">
+          {/* 3 Primary Tabs: Prompt | Diff | Connect IDE */}
+          <div role="tablist" aria-label="Export views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-input p-0.5">
             {(
               [
-                ['prompt', `Prompt (${frameworkLabel(detectedFw)})`],
-                ['issue', 'Issue'],
-                ['json', 'Agent JSON'],
-                ['summary', 'PR Summary'],
-                ['patch', 'CSS Patch'],
+                ['prompt', `Prompt`],
                 ['diff', 'Diff'],
                 ['setup', 'Connect IDE'],
               ] as const
@@ -382,39 +441,195 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 key={id}
                 type="button"
-                onClick={() => setViewMode(id)}
-                className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  viewMode === id
-                    ? 'bg-primary text-white shadow-sm'
+                role="tab"
+                aria-selected={primaryTab === id}
+                onClick={() => {
+                  if (id === 'prompt') {
+                    setViewMode(
+                      viewMode === 'issue' || viewMode === 'summary' || viewMode === 'json'
+                        ? viewMode
+                        : 'prompt'
+                    );
+                  } else if (id === 'diff') {
+                    setViewMode(viewMode === 'patch' ? 'patch' : 'diff');
+                  } else {
+                    setViewMode('setup');
+                  }
+                }}
+                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
+                  primaryTab === id
+                    ? 'bg-[#2563EB] text-white font-semibold'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                {id === 'issue' && <Ticket className="h-3 w-3" />}
-                {id === 'patch' && <Code2 className="h-3 w-3" />}
-                {id === 'diff' && <FileCode2 className="h-3 w-3" />}
-                {id === 'setup' && <Terminal className="h-3 w-3" />}
+                {id === 'diff' && <FileCode2 className="h-3.5 w-3.5" />}
+                {id === 'setup' && <Terminal className="h-3.5 w-3.5" />}
                 <span>{label}</span>
               </button>
             ))}
           </div>
 
-          {viewMode === 'prompt' && (
+          {/* Prompt Sub-Pill: Agent Prompt | Issue / PR | Agent JSON */}
+          {primaryTab === 'prompt' && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'prompt'}
+                  onClick={() => setViewMode('prompt')}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    viewMode === 'prompt'
+                      ? 'bg-surface-sc-highest text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Agent Prompt ({frameworkLabel(detectedFw)})
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'issue' || viewMode === 'summary'}
+                  onClick={() => setViewMode(issueSubView)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    viewMode === 'issue' || viewMode === 'summary'
+                      ? 'bg-surface-sc-highest text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Ticket className="h-3 w-3" />
+                  <span>Issue / PR</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'json'}
+                  onClick={() => setViewMode('json')}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    viewMode === 'json'
+                      ? 'bg-surface-sc-highest text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>Agent JSON</span>
+                </button>
+              </div>
+
+              {viewMode === 'prompt' && (
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
+                    {(
+                      [
+                        ['compact', 'Compact'],
+                        ['json', 'Full'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={promptMode === mode}
+                        onClick={() => setPromptMode(mode)}
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                          promptMode === mode
+                            ? 'bg-[#2563EB] text-white'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="font-mono text-[10.5px] tabular-nums text-ink-muted">
+                    {`~${promptTokens} tok`}
+                    {promptMode === 'compact' && fullJsonPromptTokens > promptTokens
+                      ? ` · -${Math.round((1 - promptTokens / fullJsonPromptTokens) * 100)}%`
+                      : ''}
+                  </span>
+                </div>
+              )}
+
+              {(viewMode === 'issue' || viewMode === 'summary') && (
+                <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
+                  {(
+                    [
+                      ['issue', 'Issue Ticket'],
+                      ['summary', 'PR Summary'],
+                    ] as const
+                  ).map(([sub, label]) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      aria-pressed={viewMode === sub}
+                      onClick={() => {
+                        setIssueSubView(sub);
+                        setViewMode(sub);
+                      }}
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        viewMode === sub
+                          ? 'bg-[#2563EB] text-white'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Diff Sub-Pill: Visual Diff | CSS Patch */}
+          {primaryTab === 'diff' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'diff'}
+                  onClick={() => setViewMode('diff')}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    viewMode === 'diff'
+                      ? 'bg-surface-sc-highest text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <FileDiff className="h-3 w-3" />
+                  <span>Visual Diff</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={viewMode === 'patch'}
+                  onClick={() => setViewMode('patch')}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                    viewMode === 'patch'
+                      ? 'bg-surface-sc-highest text-ink font-semibold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Code2 className="h-3 w-3" />
+                  <span>CSS Patch</span>
+                </button>
+              </div>
+              <span className="text-[10.5px] text-ink-subtle">
+                {edits.filter((e) => e.enabled).length} selected for patch
+              </span>
+            </div>
+          )}
+
+          {viewMode === 'json' && (
+            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-ink-muted">
               <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
                 {(
                   [
-                    ['compact', 'Compact'],
-                    ['json', 'Full JSON'],
+                    [true, 'Compact'],
+                    [false, 'Full'],
                   ] as const
-                ).map(([mode, label]) => (
+                ).map(([isCompact, label]) => (
                   <button
-                    key={mode}
+                    key={label}
                     type="button"
-                    aria-pressed={promptMode === mode}
-                    onClick={() => setPromptMode(mode)}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                      promptMode === mode
-                        ? 'bg-primary text-white shadow-sm'
+                    aria-pressed={minified === isCompact}
+                    onClick={() => setMinified(isCompact)}
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                      minified === isCompact
+                        ? 'bg-[#2563EB] text-white'
                         : 'text-ink-muted hover:text-ink'
                     }`}
                   >
@@ -422,17 +637,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   </button>
                 ))}
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-                {`~${promptTokens} tok`}
-                {promptMode === 'compact' && fullJsonPromptTokens > promptTokens
-                  ? ` · ${Math.round((1 - promptTokens / fullJsonPromptTokens) * 100)}% smaller`
-                  : ''}
-              </span>
-            </div>
-          )}
-
-          {viewMode === 'json' && (
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
               <select
                 value={stack}
                 onChange={(e) => setStack(e.target.value as TargetStack)}
@@ -451,15 +655,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   className="accent-figma-blue"
                 />
                 Prompt wrapper
-              </label>
-              <label className="flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={minified}
-                  onChange={(e) => setMinified(e.target.checked)}
-                  className="accent-figma-blue"
-                />
-                Minify
               </label>
               <input
                 type="password"
@@ -532,6 +727,43 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <span>
                 {mcpHealth === 'online' ? 'MCP Online' : mcpHealth === 'checking' ? 'Pinging...' : 'MCP Offline · Ping'}
               </span>
+            </button>
+          )}
+        </div>
+
+        {/* Pre-Export Guardrail Strip (WCAG AA + Mobile Overflow Gate) */}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 px-5 py-1.5 text-[11px] font-medium ${
+            guardrails.allClear
+              ? 'bg-emerald-500/10 text-emerald-400'
+              : 'bg-amber-500/10 text-amber-400'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                guardrails.allClear ? 'bg-[#10B981]' : 'bg-amber-400'
+              }`}
+            />
+            {guardrails.allClear ? (
+              <span>WCAG AA pass · 0 mobile overflows</span>
+            ) : (
+              <span>
+                {guardrails.contrastIssues} contrast / {guardrails.overflowIssues} overflow warning
+                {guardrails.contrastIssues + guardrails.overflowIssues === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+          {!guardrails.allClear && onAutoFixGuardrails && (
+            <button
+              type="button"
+              onClick={() => onAutoFixGuardrails(guardrails.affectedContrastVreIds)}
+              className="morph-press inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-500/30"
+            >
+              Auto-Fix
             </button>
           )}
         </div>
@@ -668,6 +900,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <FileCode2 className="h-3.5 w-3.5" />
               Spec
             </button>
+            {(viewMode === 'issue' || viewMode === 'summary' || primaryTab === 'diff') && (
+              <button
+                type="button"
+                disabled={renderingCard}
+                onClick={handleCopyVisualCard}
+                className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink hover:bg-surface-hover disabled:opacity-50"
+                title="Render and copy a 2x retina Visual PR Card PNG"
+              >
+                <Camera className="h-3.5 w-3.5 text-primary" />
+                {renderingCard ? 'Rendering…' : 'Copy Visual PR Card PNG'}
+              </button>
+            )}
           </div>
 
           <div className="relative flex items-center gap-2">

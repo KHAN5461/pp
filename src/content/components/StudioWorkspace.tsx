@@ -15,6 +15,7 @@ import type {
   OverflowCulprit,
   PageSkeleton,
   PageToContentMessage,
+  PseudoStateMode,
   QuickActionKind,
   RightDrawerSlot,
   RuntimeErrorEntry,
@@ -25,7 +26,7 @@ import type {
   ZIndexBadge,
 } from '../../types/editor';
 import { Z_LAYERS } from '../zLayers';
-import { extractComputedTailwind } from '../../utils/tailwindMapper';
+import { computeStyleDeltas, extractComputedTailwind } from '../../utils/tailwindMapper';
 import { createStructuralIntent, extractCopyableStyles } from '../../utils/canvasMath';
 import {
   buildTrainedAiInstruction,
@@ -47,8 +48,12 @@ import {
 import type { SafeViewportBounds } from '../../utils/geometry';
 import type { IdeProtocol } from '../../utils/ideLinks';
 import { classifyElementKind } from '../../utils/quickStyle';
+import { safeQuerySelector, safeQueryVreElement } from '../../utils/domHelpers';
 import { useEditHistory } from '../hooks/useEditHistory';
+import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
+import { useSessionRecovery } from '../hooks/useSessionRecovery';
 import { useShortcuts } from '../hooks/useShortcuts';
+import { useTreeNavigation } from '../hooks/useTreeNavigation';
 import { captureCleanElementSnapshot, captureHudFreeTab } from '../utils/snapshot';
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
@@ -62,8 +67,21 @@ import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
 import { FirstLaunchHint } from './FirstLaunchHint';
+import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
+import { isFlexOrGridContainer } from '../../utils/shellState';
+import {
+  loadChecklistState,
+  loadSeenTips,
+  markTipSeen,
+  saveChecklistState,
+  selectAdaptiveMicroTip,
+  type AdaptiveTipId,
+  type FirstRunChecklistKey,
+  type FirstRunChecklistState,
+  type ShortcutActionKey,
+} from '../../utils/discoveryState';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_CUSTOM_AI_BASE_URL,
@@ -89,10 +107,6 @@ import {
   findMatchingSiblings,
 } from '../../utils/aiDesignContext';
 import { autoHealCssOverrides } from '../../utils/aiAutoHeal';
-import {
-  scanResponsiveOverflows,
-  type ResponsiveOverflowFinding,
-} from '../../utils/responsiveAudit';
 import {
   formatTastePrompt,
   loadTasteProfile as loadPassiveTasteProfile,
@@ -262,6 +276,53 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [issueFixItems, setIssueFixItems] = useState<IssueFixSummary[]>([]);
   const [designDiff, setDesignDiff] = useState<DesignDiffState | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showShortcutSheet, setShowShortcutSheet] = useState(false);
+  const [autoPeek, setAutoPeek] = useState(true);
+  const [closeToolbarPopoverTrigger, setCloseToolbarPopoverTrigger] = useState(0);
+  const [seenTips, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
+  const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
+
+  const closeOtherFloatingSurfaces = useCallback(
+    (keep: 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'none') => {
+      if (keep !== 'context') setContextMenu(null);
+      if (keep !== 'palette') setShowCommandPalette(false);
+      if (keep !== 'shortcuts') setShowShortcutSheet(false);
+      if (keep !== 'export') setShowExport(false);
+      if (keep !== 'toolbar') setCloseToolbarPopoverTrigger((n) => n + 1);
+    },
+    []
+  );
+
+  const retireTip = useCallback((tipId: AdaptiveTipId) => {
+    setSeenTips((prev) => (prev.includes(tipId) ? prev : markTipSeen(prev, tipId)));
+  }, []);
+
+  const markChecklistStep = useCallback((key: FirstRunChecklistKey) => {
+    setChecklist((prev) => {
+      if (prev[key] || prev.dismissed) return prev;
+      return saveChecklistState({ ...prev, [key]: true });
+    });
+  }, []);
+
+  const dismissChecklist = useCallback(() => {
+    setChecklist((prev) => {
+      if (prev.dismissed) return prev;
+      return saveChecklistState({ ...prev, dismissed: true });
+    });
+    onDismissOnboarding?.();
+  }, [onDismissOnboarding]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onAltDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt' && !e.repeat) {
+        retireTip('tree-nav');
+        markChecklistStep('measuredOrMoved');
+      }
+    };
+    window.addEventListener('keydown', onAltDown, true);
+    return () => window.removeEventListener('keydown', onAltDown, true);
+  }, [active, markChecklistStep, retireTip]);
   const [lockedNodes, setLockedNodes] = useState<LayerNodeEntry[]>([]);
   const [hiddenNodes, setHiddenNodes] = useState<LayerNodeEntry[]>([]);
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
@@ -281,6 +342,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // Selection & hover
   const [hoveredNode, setHoveredNode] = useState<FiberNodeInfo | null>(null);
   const [selectedNode, setSelectedNode] = useState<FiberNodeInfo | null>(initialNode);
+  const [pseudoState, setPseudoState] = useState<PseudoStateMode>('default');
+  const pseudoStateRef = useRef<PseudoStateMode>('default');
+  pseudoStateRef.current = pseudoState;
+
+  useEffect(() => {
+    setPseudoState('default');
+  }, [selectedNode?.vreId]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
   const [isManipulating, setIsManipulating] = useState(false);
   const manipulatingTimerRef = useRef<number | null>(null);
@@ -363,7 +431,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (!hasPageMutation) return;
       const cur = selectedNodeRef.current;
       if (!cur) return;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${cur.vreId}"]`);
+      const el = safeQueryVreElement(cur.vreId);
       if (!el || !el.isConnected) {
         clearStale();
       }
@@ -390,22 +458,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (cached && cached.isConnected && cached.getAttribute('data-vre-id') === vreId) {
         return cached;
       }
-      const byVre = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      const byVre = safeQueryVreElement(vreId);
       if (byVre) {
         selectedElRef.current = byVre;
         return byVre;
       }
       const sel = selectedNodeRef.current?.fallbackSelector;
       if (sel) {
-        try {
-          const bySel = document.querySelector<HTMLElement>(sel);
-          if (bySel && !bySel.closest('[data-morph-ignore="true"], #visual-react-editor-root')) {
-            bySel.setAttribute('data-vre-id', vreId);
-            selectedElRef.current = bySel;
-            return bySel;
-          }
-        } catch {
-          // Ignore invalid fallback selector
+        const bySel = safeQuerySelector(sel);
+        if (bySel) {
+          bySel.setAttribute('data-vre-id', vreId);
+          selectedElRef.current = bySel;
+          return bySel;
         }
       }
       selectedElRef.current = null;
@@ -720,7 +784,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           vreId: msg.vreId,
         });
       } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+        const el = safeQueryVreElement(msg.vreId);
         if (!el) {
           try {
             port?.postMessage({
@@ -802,84 +866,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [pushLocalGestureSnapshot]);
 
   const lastBatchScopeRef = useRef(false);
-  const [responsiveOverflows, setResponsiveOverflows] = useState<ResponsiveOverflowFinding[]>([]);
-
-  useEffect(() => {
-    if (!active || (viewportMode !== 'mobile' && viewportMode !== 'tablet')) {
-      setResponsiveOverflows([]);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setResponsiveOverflows(scanResponsiveOverflows(document, window, 16));
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [active, viewportMode, edits]);
-
-  const recoveryStorageKey =
-    typeof window !== 'undefined' ? `morph_session_recovery_v1:${window.location.origin}` : '';
-  const hasCheckedRecoveryRef = useRef(false);
-
-  const clearRecoverySession = useCallback(() => {
-    if (!recoveryStorageKey || typeof chrome === 'undefined' || !chrome.storage?.local?.remove) return;
-    try {
-      void chrome.storage.local.remove(recoveryStorageKey);
-    } catch {
-      // Ignore storage teardown errors
-    }
-  }, [recoveryStorageKey]);
-
-  // Persist latest non-empty EditSession[] per origin for 24h recovery
-  useEffect(() => {
-    if (!active || !recoveryStorageKey) return;
-    if (edits.length === 0) return;
-    if (typeof chrome === 'undefined' || !chrome.storage?.local?.set) return;
-    const timer = window.setTimeout(() => {
-      try {
-        void chrome.storage.local.set({
-          [recoveryStorageKey]: { savedAt: Date.now(), edits },
-        });
-      } catch {
-        // Ignore storage quota errors
-      }
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [active, edits, recoveryStorageKey]);
-
-  // Offer one-click recovery toast if Studio opens empty with a stored session from the last 24h
-  useEffect(() => {
-    if (!active || hasCheckedRecoveryRef.current || !recoveryStorageKey) return;
-    hasCheckedRecoveryRef.current = true;
-    if (editsRef.current.length > 0) return;
-    if (typeof chrome === 'undefined' || !chrome.storage?.local?.get) return;
-    const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-    try {
-      chrome.storage.local.get(recoveryStorageKey, (data) => {
-        const entry = data?.[recoveryStorageKey] as
-          | { savedAt?: number; edits?: EditSession[] }
-          | undefined;
-        if (!entry || !Array.isArray(entry.edits) || entry.edits.length === 0) return;
-        if (typeof entry.savedAt !== 'number' || Date.now() - entry.savedAt > MAX_AGE_MS) {
-          clearRecoverySession();
-          return;
-        }
-        if (editsRef.current.length > 0) return;
-        const restored = entry.edits;
-        onToast({
-          message: `Restore ${restored.length} edit${restored.length === 1 ? '' : 's'} from earlier on this page?`,
-          tone: 'info',
-          actionLabel: 'Restore',
-          onAction: () => {
-            skipNextSyncRef.current = false;
-            setEdits(restored);
-            onSyncOverrideRulesRef.current(buildOverrideRulesFromSessions(restored));
-            onToast(`Restored ${restored.length} edit${restored.length === 1 ? '' : 's'}`);
-          },
-        });
-      });
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [active, clearRecoverySession, onToast, recoveryStorageKey, setEdits]);
 
   const ensureElementVreId = useCallback((el: HTMLElement): string => {
     const existing = el.getAttribute('data-vre-id');
@@ -889,29 +875,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     return id;
   }, []);
 
-  const handleFixMobileOverflows = useCallback(() => {
-    if (responsiveOverflows.length === 0) return;
-    const count = responsiveOverflows.length;
-    const targets = responsiveOverflows.map((finding) => {
-      const vreId = finding.vreId || ensureElementVreId(finding.element);
-      const node = inspectElementFallback(finding.element);
-      return {
-        node: node.vreId === vreId ? node : { ...node, vreId },
-        patch: finding.patch,
-      };
-    });
-    commitEdits((prev) => {
-      let next = prev;
-      for (const { node, patch } of targets) {
-        for (const [prop, val] of Object.entries(patch)) {
-          next = upsertSessionStyle(next, node, prop, val, viewportMode, snapToScale);
-        }
-      }
-      return next;
-    });
-    setResponsiveOverflows([]);
-    onToast(`Fixed ${count} mobile overflow${count === 1 ? '' : 's'}`);
-  }, [commitEdits, ensureElementVreId, inspectElementFallback, onToast, responsiveOverflows, snapToScale, viewportMode]);
+  const { clearRecoverySession } = useSessionRecovery({
+    active,
+    edits,
+    editsRef,
+    skipNextSyncRef,
+    onSyncOverrideRulesRef,
+    setEdits,
+    onToast,
+  });
+
+  const { responsiveOverflows, handleFixMobileOverflows } = useResponsiveAudit({
+    active,
+    viewportMode,
+    edits,
+    snapToScale,
+    ensureElementVreId,
+    inspectElementFallback,
+    commitEdits,
+    onToast,
+  });
 
   useEffect(() => {
     setStudioMode(initialMode);
@@ -919,9 +902,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   useEffect(() => {
     if (openExportTrigger > 0) {
+      closeOtherFloatingSurfaces('export');
       setShowExport(true);
+      markChecklistStep('exportedPrompt');
     }
-  }, [openExportTrigger]);
+  }, [closeOtherFloatingSurfaces, markChecklistStep, openExportTrigger]);
 
   const activeToolRef = useRef(activeTool);
   activeToolRef.current = activeTool;
@@ -938,9 +923,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (prev === 'comment' && nextTool !== 'comment') {
         setCloseCommentTrigger((t) => t + 1);
       }
+      if (nextTool === 'move') {
+        markChecklistStep('measuredOrMoved');
+      }
       setActiveTool(nextTool);
     },
-    []
+    [markChecklistStep]
   );
 
   // Seed initial selected node & live Lens overrides into Studio sessions once upon entering Studio
@@ -963,7 +951,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         initialOverrideRules,
         (vreId) => {
           if (initialNode && initialNode.vreId === vreId) return initialNode;
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          const el = safeQueryVreElement(vreId);
           return el ? inspectElementFallback(el) : null;
         },
         editsRef.current,
@@ -995,7 +983,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           return selectedNodeRef.current;
         }
         if (initialNode && initialNode.vreId === vreId) return initialNode;
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        const el = safeQueryVreElement(vreId);
         return el ? inspectElementFallback(el) : null;
       },
       viewportMode,
@@ -1028,11 +1016,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         return;
       }
     }
-    const rules = buildOverrideRulesFromSessions(edits);
+    const pinnedState =
+      selectedNode && pseudoState !== 'default'
+        ? { vreId: selectedNode.vreId, pseudoState }
+        : null;
+    const rules = buildOverrideRulesFromSessions(edits, pinnedState);
     const transient = lastCommitTransientRef.current;
     lastCommitTransientRef.current = false;
     onSyncOverrideRulesRef.current(rules, { transient });
-  }, [active, edits]);
+  }, [active, edits, pseudoState, selectedNode?.vreId]);
 
   // Enable MAIN-world page-bridge hover/click/contextmenu picking while Studio is active
   useEffect(() => {
@@ -1040,9 +1032,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     postToBridge({
       source: 'morph-content-script',
       type: 'SET_PICK_MODE',
-      enabled: !minimized && !showExport && !showCommandPalette,
+      enabled: !minimized && !showExport && !showCommandPalette && !showShortcutSheet,
     });
-  }, [active, minimized, postToBridge, showCommandPalette, showExport]);
+  }, [active, minimized, postToBridge, showCommandPalette, showExport, showShortcutSheet]);
 
   // Sync wireframe & layout debug flags with page-bridge or isolated fallback
   useEffect(() => {
@@ -1119,6 +1111,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }
         }
       } else if (msg.type === 'CONTEXT_SELECT_NODE') {
+        closeOtherFloatingSurfaces('context');
         setSelectedNode(msg.payload);
         setContextMenu({ x: msg.x, y: msg.y, node: msg.payload });
         setStackedLayers([]);
@@ -1240,6 +1233,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       e.preventDefault();
       e.stopPropagation();
       const node = inspectElementFallback(el);
+      closeOtherFloatingSurfaces('context');
       setSelectedNode(node);
       setContextMenu({ x: e.clientX, y: e.clientY, node });
     };
@@ -1266,8 +1260,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       ) {
         pulseManipulating(180);
       }
+      const activePseudo = pseudoStateRef.current;
+      if (!transient) {
+        markChecklistStep('tweakedStyle');
+      }
       commitEdits(
-        (prev) => upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale),
+        (prev) =>
+          upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale, activePseudo),
         transient
       );
       if (
@@ -1284,26 +1283,29 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
       } else if (!transient) {
         requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+          const el = safeQueryVreElement(node.vreId);
           if (el && selectedNodeRef.current?.vreId === node.vreId) {
             setSelectedNode(inspectElementFallback(el));
           }
         });
       }
     },
-    [bridgeConnected, commitEdits, inspectElementFallback, postToBridge, pulseManipulating, snapToScale, viewportMode]
+    [bridgeConnected, commitEdits, inspectElementFallback, markChecklistStep, postToBridge, pulseManipulating, snapToScale, viewportMode]
   );
 
   const handleResetProperty = useCallback(
     (property: string) => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      commitEdits((prev) => resetSessionProperty(prev, node.vreId, property, snapToScale));
+      const activePseudo = pseudoStateRef.current;
+      commitEdits((prev) =>
+        resetSessionProperty(prev, node.vreId, property, snapToScale, activePseudo)
+      );
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'REQUEST_REFRESH', vreId: node.vreId });
       } else {
         requestAnimationFrame(() => {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+          const el = safeQueryVreElement(node.vreId);
           if (el && selectedNodeRef.current?.vreId === node.vreId) {
             setSelectedNode(inspectElementFallback(el));
           }
@@ -1326,13 +1328,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (!result?.sRGBHex) return;
         const prop =
           target === 'color' || classifyElementKind(node) === 'text' ? 'color' : 'backgroundColor';
+        retireTip('eyedropper');
         handleStyleChange(prop, result.sRGBHex, false);
         onToast(`Sampled ${result.sRGBHex} → ${prop === 'color' ? 'Text' : 'Fill'}`);
       } catch (err) {
         if ((err as { name?: string })?.name === 'AbortError') return;
       }
     },
-    [handleStyleChange, onToast]
+    [handleStyleChange, onToast, retireTip]
   );
 
   const handleTextChange = useCallback(
@@ -1343,7 +1346,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: node.vreId, text: nextText });
       } else {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+        const el = safeQueryVreElement(node.vreId);
         if (el) el.textContent = nextText;
       }
       setSelectedNode({ ...node, textContent: nextText });
@@ -1448,7 +1451,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
       } else {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        const el = safeQueryVreElement(vreId);
         if (el) {
           setSelectedNode(inspectElementFallback(el));
         }
@@ -1757,7 +1760,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const selected = selectedNodeRef.current;
       const targetId = vreIdOverride || selected?.vreId;
       if (!targetId) return;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetId}"]`);
+      const el = safeQueryVreElement(targetId);
       const targetNode =
         selected && selected.vreId === targetId
           ? selected
@@ -1807,7 +1810,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const handleUngroupWrapper = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+    const el = safeQueryVreElement(node.vreId);
     const parent = el?.parentElement;
     if (!el || !parent) {
       onToast('Element is no longer in the DOM');
@@ -1905,7 +1908,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         postToBridge({ source: 'morph-content-script', type: 'GROUP_IN_FLEX', vreIds: ids, direction });
       } else {
         const els = ids
-          .map((id) => document.querySelector<HTMLElement>(`[data-vre-id="${id}"]`))
+          .map((id) => safeQueryVreElement(id))
           .filter((e): e is HTMLElement => Boolean(e));
         const parent = els[0]?.parentElement;
         if (els.length >= 2 && parent && els.every((e) => e.parentElement === parent)) {
@@ -1964,7 +1967,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (direction: 'forward' | 'backward') => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      const el = safeQueryVreElement(node.vreId);
       if (!el) {
         onToast('Could not locate selected element');
         return;
@@ -2009,7 +2012,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     (align: 'left' | 'center' | 'right') => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      const el = safeQueryVreElement(node.vreId);
       const cs = el ? getComputedStyle(el) : null;
       const parentCs = el?.parentElement ? getComputedStyle(el.parentElement) : null;
       const isFlexContainer = Boolean(cs && (cs.display.includes('flex') || cs.display.includes('grid')));
@@ -2040,7 +2043,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const node = selectedNodeRef.current;
       if (!node) return;
       const snapped = Math.max(0, Math.round(gapPx / 4) * 4);
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+      const el = safeQueryVreElement(node.vreId);
       if (!el) {
         onToast('Could not locate selected element');
         return;
@@ -2085,7 +2088,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (bridgeConnected) {
           postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId, locked: nextLocked });
         } else {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          const el = safeQueryVreElement(vreId);
           if (el) {
             if (nextLocked) {
               el.setAttribute('data-vre-locked', 'true');
@@ -2114,7 +2117,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (bridgeConnected) {
           postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId, hidden: nextHidden });
         } else {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          const el = safeQueryVreElement(vreId);
           if (el) {
             if (nextHidden) {
               el.setAttribute('data-vre-hidden', 'true');
@@ -2142,7 +2145,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (bridgeConnected) {
           postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_LOCK', vreId: item.vreId, locked: false });
         } else {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${item.vreId}"]`);
+          const el = safeQueryVreElement(item.vreId);
           if (el) {
             el.removeAttribute('data-vre-locked');
             el.style.removeProperty('pointer-events');
@@ -2161,7 +2164,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (bridgeConnected) {
           postToBridge({ source: 'morph-content-script', type: 'SET_LAYER_VISIBILITY', vreId: item.vreId, hidden: false });
         } else {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${item.vreId}"]`);
+          const el = safeQueryVreElement(item.vreId);
           if (el) {
             el.removeAttribute('data-vre-hidden');
             el.style.removeProperty('opacity');
@@ -2187,63 +2190,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     handleToggleHideVreId(node.vreId, node.componentName);
   }, [handleToggleHideVreId]);
 
-  const isVisibleInspectableEl = (el: Element): el is HTMLElement => {
-    if (!(el instanceof HTMLElement)) return false;
-    if (el.id === 'visual-react-editor-root' || el.closest('#visual-react-editor-root')) return false;
-    if (el.closest('[data-morph-ignore="true"]')) return false;
-    const tag = el.tagName.toLowerCase();
-    if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta' || tag === 'noscript') return false;
-    const cs = window.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  };
-
-  const handleSelectChild = useCallback(() => {
-    const node = selectedNodeRef.current;
-    if (!node) return;
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
-    if (!el) return;
-    const child = Array.from(el.children).find(isVisibleInspectableEl);
-    if (!child) return;
-    const vreId = ensureElementVreId(child);
-    handleSelectVreId(vreId);
-  }, [ensureElementVreId, handleSelectVreId]);
-
-  const handleSelectParent = useCallback(() => {
-    const node = selectedNodeRef.current;
-    if (!node) return;
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
-    const parent = el?.parentElement;
-    if (!parent || parent === document.body || parent === document.documentElement) return;
-    if (!isVisibleInspectableEl(parent)) return;
-    const vreId = ensureElementVreId(parent);
-    handleSelectVreId(vreId);
-  }, [ensureElementVreId, handleSelectVreId]);
-
-  const handleSelectSibling = useCallback(
-    (dir: 1 | -1) => {
-      const node = selectedNodeRef.current;
-      if (!node) return;
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
-      const parent = el?.parentElement;
-      if (!el || !parent) return;
-      const siblings = Array.from(parent.children).filter(isVisibleInspectableEl);
-      if (siblings.length <= 1) return;
-      const idx = siblings.indexOf(el);
-      if (idx < 0) return;
-      const next = siblings[(idx + dir + siblings.length) % siblings.length];
-      if (!next) return;
-      const vreId = ensureElementVreId(next);
-      handleSelectVreId(vreId);
-    },
-    [ensureElementVreId, handleSelectVreId]
-  );
+  const { handleSelectChild, handleSelectParent, handleSelectSibling } = useTreeNavigation({
+    selectedNodeRef,
+    ensureElementVreId,
+    handleSelectVreId,
+  });
 
   useShortcuts({
     active,
     minimized,
     showCommandPalette,
+    showShortcutSheet,
     showExport,
     showLayers,
     companionOpen: partnerOpen,
@@ -2255,8 +2212,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     activeEdit,
     postToBridge,
     onToggleMinimized: () => setMinimized((m) => !m),
-    onToggleCommandPalette: () => setShowCommandPalette((p) => !p),
+    onToggleCommandPalette: () => {
+      setShowCommandPalette((p) => {
+        const next = !p;
+        if (next) closeOtherFloatingSurfaces('palette');
+        return next;
+      });
+    },
     onCloseCommandPalette: () => setShowCommandPalette(false),
+    onToggleShortcutSheet: () => {
+      setShowShortcutSheet((p) => {
+        const next = !p;
+        if (next) closeOtherFloatingSurfaces('shortcuts');
+        return next;
+      });
+    },
+    onCloseShortcutSheet: () => setShowShortcutSheet(false),
+    onDiscoveryEvent: (event) => {
+      if (event === 'tree-nav') retireTip('tree-nav');
+      else if (event === 'peek-space' || event === 'peek-override') retireTip('peek-compare');
+      else if (event === 'eyedropper') retireTip('eyedropper');
+      else if (event === 'alt-redline') {
+        retireTip('tree-nav');
+        markChecklistStep('measuredOrMoved');
+      }
+    },
     onCloseContextMenu: () => setContextMenu(null),
     onCloseCommentPopover: () => setCloseCommentTrigger((t) => t + 1),
     onCloseExport: () => setShowExport(false),
@@ -2264,7 +2244,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onCloseCompanion: () => onChangeLeftDrawer?.('none'),
     onCloseRightDrawer: () => onChangeRightDrawer?.('none'),
     onDeselect: () => setSelectedNode(null),
-    onToggleExport: () => setShowExport((e) => !e),
+    onToggleExport: () => {
+      setShowExport((e) => {
+        const next = !e;
+        if (next) {
+          closeOtherFloatingSurfaces('export');
+          markChecklistStep('exportedPrompt');
+        }
+        return next;
+      });
+    },
     onToggleLayers: () => onChangeLeftDrawer?.(leftDrawer === 'layers' ? 'none' : 'layers'),
     onToggleWireframe: () => setWireframe((w) => !w),
     onToggleCompanion: () => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion'),
@@ -2304,7 +2293,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   if (!active) return null;
 
   const allPins = edits.flatMap((ed) => {
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${ed.vreId}"]`);
+    const el = safeQueryVreElement(ed.vreId);
     if (!el || !ed.comments?.length) return [];
     const r = el.getBoundingClientRect();
     return ed.comments.map((c, idx) => ({
@@ -2319,10 +2308,126 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const showMiniToolbar =
     !minimized &&
     Boolean(selectedNode) &&
-    rightDrawer === 'none' &&
+    rightDrawer !== 'system' &&
     !showExport &&
     !showCommandPalette &&
+    !showShortcutSheet &&
     !contextMenu;
+
+  const activeAdaptiveTip = selectAdaptiveMicroTip({
+    hasSelectedContainer: Boolean(selectedNode && isFlexOrGridContainer(selectedNode)),
+    hasEdits: edits.some((e) => e.enabled),
+    colorSectionOpen: Boolean(selectedNode && studioMode === 'design'),
+    companionOpen: partnerOpen,
+    seenTips,
+  });
+
+  const handleShortcutAction = (action: ShortcutActionKey) => {
+    switch (action) {
+      case 'select-tool':
+        switchTool('select');
+        break;
+      case 'move-tool':
+        switchTool('move');
+        break;
+      case 'comment-tool':
+        switchTool('comment');
+        onToast('Click any element to pin comment');
+        break;
+      case 'layers':
+        onChangeLeftDrawer?.(leftDrawer === 'layers' ? 'none' : 'layers');
+        break;
+      case 'group-flex':
+        handleGroupInFlex('row');
+        break;
+      case 'ungroup':
+        handleUngroupWrapper();
+        break;
+      case 'duplicate':
+        handleDuplicate();
+        break;
+      case 'undo':
+        handleUndo();
+        break;
+      case 'redo':
+        handleRedo();
+        break;
+      case 'eyedropper':
+        if (!selectedNode) onToast('Select an element first, then press I');
+        else void handleEyedropper('auto');
+        break;
+      case 'eyedropper-color':
+        if (!selectedNode) onToast('Select an element first, then press Shift+I');
+        else void handleEyedropper('color');
+        break;
+      case 'delete':
+        handleDeleteSelected();
+        break;
+      case 'pseudo-hover':
+        if (!selectedNode) onToast('Select an element to pin :hover');
+        else {
+          setPseudoState((s) => (s === 'hover' ? 'default' : 'hover'));
+          onChangeRightDrawer?.('inspector');
+        }
+        break;
+      case 'pseudo-focus':
+        if (!selectedNode) onToast('Select an element to pin :focus');
+        else {
+          setPseudoState((s) => (s === 'focus' ? 'default' : 'focus'));
+          onChangeRightDrawer?.('inspector');
+        }
+        break;
+      case 'override-peek':
+        retireTip('peek-compare');
+        onOverridePeekChange?.(true);
+        window.setTimeout(() => onOverridePeekChange?.(false), 1800);
+        onToast('Showing original CSS (hold \\ anytime)');
+        break;
+      case 'space-peek':
+        retireTip('peek-compare');
+        onPeekChange?.(true);
+        window.setTimeout(() => onPeekChange?.(false), 1800);
+        break;
+      case 'wireframe':
+        setWireframe((w) => !w);
+        break;
+      case 'viewport-mobile':
+        onSetViewportMode('mobile');
+        break;
+      case 'viewport-tablet':
+        onSetViewportMode('tablet');
+        break;
+      case 'companion':
+        onChangeLeftDrawer?.('companion');
+        break;
+      case 'system':
+        onSwitchToLens();
+        break;
+      case 'theme-remix':
+        onOpenSystemTab?.('theme-remix');
+        break;
+      case 'dev-mode':
+        setStudioMode('dev');
+        onChangeRightDrawer?.('inspector');
+        break;
+      case 'command-palette':
+        closeOtherFloatingSurfaces('palette');
+        setShowCommandPalette(true);
+        break;
+      case 'export':
+        closeOtherFloatingSurfaces('export');
+        setExportInitialMode('prompt');
+        setShowExport(true);
+        markChecklistStep('exportedPrompt');
+        break;
+      case 'export-pr-card':
+        closeOtherFloatingSurfaces('export');
+        setExportInitialMode('summary');
+        setShowExport(true);
+        markChecklistStep('exportedPrompt');
+        break;
+    }
+  };
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -2352,7 +2457,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     if (bridgeConnected) {
       postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: selectedNode.vreId, mode: 'cursor' });
     } else {
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+      const el = safeQueryVreElement(selectedNode.vreId);
       if (el) {
         el.contentEditable = 'true';
         el.focus();
@@ -2430,7 +2535,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           multiSelectedCount={multiSelectedVreIds.length}
           hasCopiedStyle={Boolean(copiedStyle)}
           copiedStyleSource={copiedStyleSource}
-          inspectorOpen={false}
+          inspectorOpen={rightDrawer === 'inspector'}
+          companionOpen={partnerOpen}
+          closePopoverTrigger={closeToolbarPopoverTrigger}
+          onPopoverOpenChange={(open) => {
+            if (open) closeOtherFloatingSurfaces('toolbar');
+          }}
           editScope={editScope}
           safeBounds={safeBounds}
           ideProtocol={ideProtocol}
@@ -2486,6 +2596,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           dockSide={dockSide}
           compactMode={compactMode}
           snapToScale={snapToScale}
+          pseudoState={pseudoState}
+          onChangePseudoState={setPseudoState}
           zIndexMap={zIndexMap}
           overflowAudit={overflowAudit}
           renderFlash={renderFlash}
@@ -2495,19 +2607,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           floatingBounds={floatingBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
+          autoPeek={autoPeek}
           onToggleWindowMode={() => onToggleWindowMode?.()}
           onRequestFloat={() => {
             if (panelWindowMode !== 'floating') onToggleWindowMode?.();
           }}
           onSaveFloatingBounds={(bounds) => onSaveFloatingBounds?.(bounds)}
-          partnerOpen={partnerOpen}
-          onTogglePartner={() => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion')}
           onToggleZIndexMap={() => setZIndexMap((z) => !z)}
           onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
           onToggleRenderFlash={() => setRenderFlash((r) => !r)}
           onExtractAsset={() => {
             if (!selectedNode) return;
-            const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+            const el = safeQueryVreElement(selectedNode.vreId);
             const svg = el?.tagName.toLowerCase() === 'svg' ? el : el?.querySelector('svg');
             if (svg) onCopyText(svg.outerHTML, 'Copied inline <svg>');
             else onToast('No SVG found inside selection');
@@ -2598,6 +2709,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onToast('Cleared all Studio edits');
           }}
           onSelectEdit={handleSelectVreId}
+          onOpenCommandPalette={() => {
+            closeOtherFloatingSurfaces('palette');
+            setShowCommandPalette(true);
+          }}
+          onOpenShortcutSheet={() => {
+            closeOtherFloatingSurfaces('shortcuts');
+            setShowShortcutSheet(true);
+          }}
+          adaptiveTip={activeAdaptiveTip}
+          onDismissTip={retireTip}
         />
         </SurfaceErrorBoundary>
       )}
@@ -2699,9 +2820,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onApplyStyleVariant={(variant: StyleVariantCandidate) => {
               if (!selectedNode) return;
               const childPatches = variant.childPatches ?? [];
-              const targetEl = document.querySelector<HTMLElement>(
-                `[data-vre-id="${selectedNode.vreId}"]`
-              );
+              const targetEl = safeQueryVreElement(selectedNode.vreId);
               const useBatch = lastBatchScopeRef.current || editScope === 'all-instances';
               const siblingEls = useBatch
                 ? findMatchingSiblings(targetEl, selectedNode.componentName)
@@ -2732,7 +2851,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 }
                 for (const cp of childPatches) {
                   if (!cp.vreId) continue;
-                  const childEl = document.querySelector<HTMLElement>(`[data-vre-id="${cp.vreId}"]`);
+                  const childEl = safeQueryVreElement(cp.vreId);
                   if (!childEl) continue;
                   const childNode = inspectElementFallback(childEl);
                   for (const [k, v] of Object.entries(cp.cssOverrides)) {
@@ -2818,7 +2937,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             }}
             onPreviewCopyRewrite={(text: string | null) => {
               if (!selectedNode) return;
-              const el = document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`);
+              const el = safeQueryVreElement(selectedNode.vreId);
               if (text === null) {
                 const restore = previewTextRestoreRef.current;
                 if (restore && restore.vreId === selectedNode.vreId) {
@@ -2860,7 +2979,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
                 const restore = previewTextRestoreRef.current;
                 if (restore) {
-                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${restore.vreId}"]`);
+                  const el = safeQueryVreElement(restore.vreId);
                   if (el) el.textContent = restore.text;
                   previewTextRestoreRef.current = null;
                 }
@@ -2878,7 +2997,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 );
               }
               if (item.textOverride) {
-                const el = document.querySelector<HTMLElement>(`[data-vre-id="${targetVreId}"]`);
+                const el = safeQueryVreElement(targetVreId);
                 if (el) {
                   if (!previewTextRestoreRef.current) {
                     previewTextRestoreRef.current = { vreId: targetVreId, text: el.textContent ?? '' };
@@ -2890,7 +3009,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onApplyFixItem={(item: CompanionFixItem) => {
               const targetVreId = item.vreId || selectedNode?.vreId;
               const targetEl = targetVreId
-                ? document.querySelector<HTMLElement>(`[data-vre-id="${targetVreId}"]`)
+                ? safeQueryVreElement(targetVreId)
                 : null;
               const node =
                 selectedNode && selectedNode.vreId === targetVreId
@@ -2933,15 +3052,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   rationale: f.rationale,
                 }))
               );
+              closeOtherFloatingSurfaces('export');
               setExportInitialMode('issue');
               setShowExport(true);
             }}
             onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
               const { action, cleanedPrompt, pastedImage, referenceRestyle } = submission;
+              if (action === 'review' || action === 'diff' || action === 'issue') {
+                retireTip('companion-mentions');
+              }
               const activeSettings = { aiProvider, aiApiKey, aiModel, aiBaseUrl };
               const tasteInstruction = buildTrainedAiInstruction(tasteProfile);
               const targetEl = selectedNode
-                ? document.querySelector<HTMLElement>(`[data-vre-id="${selectedNode.vreId}"]`)
+                ? safeQueryVreElement(selectedNode.vreId)
                 : null;
               const isBatchIntent =
                 detectBatchScopeIntent(cleanedPrompt) || editScope === 'all-instances';
@@ -3168,13 +3291,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 showDiffControls,
               };
             }}
-            onOpenExport={() => setShowExport(true)}
+            onOpenExport={() => {
+              closeOtherFloatingSurfaces('export');
+              setShowExport(true);
+            }}
             onClearSelection={() => setSelectedNode(null)}
           />
           </SurfaceErrorBoundary>
 
-          {/* 1-time 10s discoverability hint strip */}
-          <FirstLaunchHint />
+          {/* Interactive 3-step live first-run checklist */}
+          <FirstLaunchHint checklist={checklist} onDismiss={dismissChecklist} />
 
           {/* Zone 3: Slim Bottom Dock (Select, Text, Comment, System, Viewport, Undo/Redo, Export) */}
           <StitchToolRail
@@ -3194,7 +3320,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onRedo={handleRedo}
             onSetViewportMode={onSetViewportMode}
             onToggleSystem={onSwitchToLens}
-            onOpenExport={() => setShowExport(true)}
+            onOpenExport={() => {
+              closeOtherFloatingSurfaces('export');
+              setExportInitialMode('prompt');
+              setShowExport(true);
+              markChecklistStep('exportedPrompt');
+            }}
             onCloseStudio={onCloseWorkspace}
           />
         </>
@@ -3206,7 +3337,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           theme={theme}
           editCount={edits.filter((e) => e.enabled).length}
           onExpand={() => setMinimized(false)}
-          onQuickExport={() => setShowExport(true)}
+          onQuickExport={() => {
+            closeOtherFloatingSurfaces('export');
+            setShowExport(true);
+          }}
           onToggleTheme={onToggleTheme}
           onRevertAll={() => {
             clearStructuralHistory();
@@ -3244,7 +3378,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onToggleLock={handleToggleLock}
           onToggleHide={handleToggleHide}
           onEditText={() => {
-            const el = document.querySelector<HTMLElement>(`[data-vre-id="${contextMenu.node.vreId}"]`);
+            const el = safeQueryVreElement(contextMenu.node.vreId);
             if (bridgeConnected) {
               postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: contextMenu.node.vreId, mode: 'cursor' });
             } else if (el) {
@@ -3265,7 +3399,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }}
           onCenterInParent={() => {
             const node = contextMenu.node;
-            const el = document.querySelector<HTMLElement>(`[data-vre-id="${node.vreId}"]`);
+            const el = safeQueryVreElement(node.vreId);
             const parentDisplay = el?.parentElement ? window.getComputedStyle(el.parentElement).display : '';
             pulseManipulating(220);
             commitEdits((prev) => {
@@ -3320,10 +3454,55 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           mode="studio"
           theme={theme}
           systemOpen={rightDrawer === 'system'}
+          companionOpen={partnerOpen}
+          hasSelection={Boolean(selectedNode)}
+          pseudoState={pseudoState}
           onToggleSystem={onSwitchToLens}
+          onToggleCompanion={() => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion')}
+          onToggleAutoPeek={() => setAutoPeek((p) => !p)}
           onRemixTheme={() => onOpenSystemTab?.('theme-remix')}
-          onOpenExport={() => setShowExport(true)}
+          onOpenExport={() => {
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('prompt');
+            setShowExport(true);
+            markChecklistStep('exportedPrompt');
+          }}
+          onOpenExportPrCard={() => {
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('summary');
+            setShowExport(true);
+            markChecklistStep('exportedPrompt');
+          }}
+          onOpenShortcuts={() => {
+            closeOtherFloatingSurfaces('shortcuts');
+            setShowShortcutSheet(true);
+          }}
+          onEyedropper={() => {
+            if (!selectedNode) onToast('Select an element first, then press I');
+            else void handleEyedropper('auto');
+          }}
+          onUngroup={handleUngroupWrapper}
+          onDuplicate={() => handleDuplicate()}
+          onPinPseudoState={(state) => {
+            if (!selectedNode) onToast('Select an element to pin pseudo-state');
+            else {
+              setPseudoState(state);
+              onChangeRightDrawer?.('inspector');
+            }
+          }}
+          onToggleOverridePeek={() => {
+            retireTip('peek-compare');
+            onOverridePeekChange?.(true);
+            window.setTimeout(() => onOverridePeekChange?.(false), 1800);
+            onToast('Showing original CSS (hold \\ anytime)');
+          }}
+          onToggleSpacePeek={() => {
+            retireTip('peek-compare');
+            onPeekChange?.(true);
+            window.setTimeout(() => onPeekChange?.(false), 1800);
+          }}
           compactMode={compactMode}
+          autoPeek={autoPeek}
           wireframe={wireframe}
           showLayers={showLayers}
           viewportMode={viewportMode}
@@ -3346,6 +3525,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         />
       )}
 
+      {showShortcutSheet && (
+        <ShortcutsModal
+          onRunAction={handleShortcutAction}
+          onShowHint={(msg) => onToast(msg)}
+          onClose={() => setShowShortcutSheet(false)}
+        />
+      )}
+
       {showExport && (
         <SurfaceErrorBoundary
           name="Export Modal"
@@ -3359,6 +3546,58 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           edits={edits}
           initialViewMode={exportInitialMode}
           fixItems={issueFixItems}
+          responsiveOverflowCount={responsiveOverflows.length}
+          onAutoFixGuardrails={(affectedContrastVreIds) => {
+            const fixedContrast = affectedContrastVreIds.length;
+            const fixedOverflow = responsiveOverflows.length;
+            if (fixedContrast === 0 && fixedOverflow === 0) return;
+            const overflowTargets = responsiveOverflows.map((finding) => {
+              const vreId = finding.vreId || ensureElementVreId(finding.element);
+              const node = inspectElementFallback(finding.element);
+              return {
+                node: node.vreId === vreId ? node : { ...node, vreId },
+                patch: finding.patch,
+              };
+            });
+            commitEdits((prev) => {
+              let next = prev;
+              if (fixedContrast > 0) {
+                const targetSet = new Set(affectedContrastVreIds);
+                next = next.map((ed) => {
+                  if (!targetSet.has(ed.vreId)) return ed;
+                  const el = safeQueryVreElement(ed.vreId);
+                  const healed = autoHealCssOverrides(ed.overrides, el);
+                  const pseudoDeltas = ed.styleDeltas.filter(
+                    (d) => d.pseudoState && d.pseudoState !== 'default'
+                  );
+                  return {
+                    ...ed,
+                    overrides: healed.cssOverrides,
+                    styleDeltas: [
+                      ...computeStyleDeltas(ed.baselineBox, healed.cssOverrides, snapToScale),
+                      ...pseudoDeltas,
+                    ],
+                    updatedAt: Date.now(),
+                  };
+                });
+              }
+              for (const { node, patch } of overflowTargets) {
+                for (const [prop, val] of Object.entries(patch)) {
+                  next = upsertSessionStyle(next, node, prop, val, viewportMode, snapToScale);
+                }
+              }
+              return next;
+            });
+            if (fixedContrast > 0 && fixedOverflow > 0) {
+              onToast(`Auto-fixed ${fixedContrast} contrast and ${fixedOverflow} overflow warning(s)`);
+            } else if (fixedOverflow > 0) {
+              onToast(`Fixed ${fixedOverflow} mobile overflow${fixedOverflow === 1 ? '' : 's'}`);
+            } else {
+              onToast(
+                `Auto-fixed ${fixedContrast} contrast warning${fixedContrast === 1 ? '' : 's'}`
+              );
+            }
+          }}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
           tasteProfile={tasteProfile}
           onToggleEditEnabled={(id) => {
@@ -3506,39 +3745,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }}
       />
 
-      {!minimized && !hasSeenOnboarding && leftDrawer === 'none' && (
-        <aside
-          data-morph-ignore="true"
-          role="dialog"
-          aria-label="Quick start tips"
-          style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-          className="pointer-events-auto morph-surface morph-enter fixed bottom-16 left-4 w-[296px] rounded-2xl bg-surface-sc p-3.5 text-[11px] text-ink shadow-2xl ring-1 ring-outline-variant/85"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-semibold tracking-tight text-ink">Quick start</span>
-            <button
-              type="button"
-              onClick={() => onDismissOnboarding?.()}
-              className="rounded-md bg-surface-sc-high px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-            >
-              Got it
-            </button>
-          </div>
-          <ol className="space-y-1.5 text-[10.5px] leading-relaxed text-ink-muted">
-            <li>
-              <span className="font-semibold text-ink">1. Select</span> — Double-click to drill in, or{' '}
-              <kbd className="rounded bg-surface-elevated px-1 py-px font-mono text-[9.5px] text-ink">⌘Click</kbd> a leaf.
-            </li>
-            <li>
-              <span className="font-semibold text-ink">2. Peek</span> — Hold{' '}
-              <kbd className="rounded bg-surface-elevated px-1 py-px font-mono text-[9.5px] text-ink">Space</kbd> to see the clean app.
-            </li>
-            <li>
-              <span className="font-semibold text-ink">3. Lens</span> — Right-click → Scan with Morph Lens.
-            </li>
-          </ol>
-        </aside>
-      )}
+      {/* Unified first-run experience now lives in FirstLaunchHint 3-step live checklist */}
+      {false && hasSeenOnboarding && onDismissOnboarding && null}
     </div>
   );
 };

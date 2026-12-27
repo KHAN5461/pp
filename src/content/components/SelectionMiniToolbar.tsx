@@ -4,8 +4,6 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ArrowDown,
-  ArrowUp,
   Ban,
   Check,
   ChevronRight,
@@ -14,12 +12,9 @@ import {
   Eye,
   EyeOff,
   Group,
-  Image as ImageIcon,
-  LayoutGrid,
   Lock,
   MessageSquarePlus,
   MoreHorizontal,
-  MoveVertical,
   Paintbrush,
   Palette,
   Pipette,
@@ -33,6 +28,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
+import { KeycapTooltip } from './ui/KeycapTooltip';
 import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../utils/geometry';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
@@ -59,6 +55,9 @@ interface SelectionMiniToolbarProps {
   hasCopiedStyle?: boolean;
   copiedStyleSource?: string | null;
   inspectorOpen?: boolean;
+  companionOpen?: boolean;
+  closePopoverTrigger?: number;
+  onPopoverOpenChange?: (open: boolean) => void;
   editScope?: 'instance' | 'all-instances';
   safeBounds?: SafeViewportBounds;
   ideProtocol?: IdeProtocol;
@@ -95,6 +94,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   hasCopiedStyle = false,
   copiedStyleSource = null,
   inspectorOpen = false,
+  companionOpen = false,
+  closePopoverTrigger = 0,
+  onPopoverOpenChange,
   editScope = 'instance',
   safeBounds,
   ideProtocol = 'cursor',
@@ -109,8 +111,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onCopyStyle,
   onPasteStyle,
   onClearCopiedStyle,
-  onBringForward,
-  onSendBackward,
   onAlign,
   onTidyUp,
   onToggleLock,
@@ -122,7 +122,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onAskAgent,
   onOpenInspector,
 }) => {
-  const [openMenu, setOpenMenu] = useState<'none' | 'layout' | 'style' | 'position' | 'more'>('none');
+  const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'more'>('none');
   const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
   const deltaTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -145,11 +145,22 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   }, [selectedNode.vreId]);
 
   useEffect(() => {
+    if (inspectorOpen) setOpenMenu('none');
+  }, [inspectorOpen]);
+
+  useEffect(() => {
+    if (closePopoverTrigger > 0) setOpenMenu('none');
+  }, [closePopoverTrigger]);
+
+  useEffect(() => {
+    onPopoverOpenChange?.(openMenu !== 'none');
+  }, [onPopoverOpenChange, openMenu]);
+
+  useEffect(() => {
     if (openMenu === 'none') return;
     const onPointerDown = (e: PointerEvent) => {
       const root = rootRef.current;
       if (!root) return;
-      // Use composedPath() so clicks inside the Shadow DOM root are never misclassified as outside clicks
       const inside = typeof e.composedPath === 'function'
         ? e.composedPath().includes(root)
         : Boolean(e.target instanceof Node && root.contains(e.target));
@@ -168,7 +179,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     };
   }, [openMenu]);
 
-  const toggleMenu = (target: 'layout' | 'style' | 'position' | 'more') => {
+  const toggleMenu = (target: 'style' | 'more') => {
     setOpenMenu((prev) => (prev === target ? 'none' : target));
   };
 
@@ -179,7 +190,11 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     right: window.innerWidth - 12,
     bottom: Math.max(120, window.innerHeight - 72),
   };
-  const toolbarSize = multiSelectedCount >= 2 ? { width: 290, height: 42 } : { width: 320, height: 74 };
+  const toolbarSize = inspectorOpen
+    ? { width: 320, height: 30 }
+    : multiSelectedCount >= 2
+      ? { width: 260, height: 42 }
+      : { width: 220, height: 68 };
   const clampedPos = clampFloatingToolbarRect(rect, toolbarSize, resolvedSafeBounds, {
     gap: 10,
     align: 'center',
@@ -187,11 +202,11 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   });
   const top = clampedPos.top;
   const clampedLeft = clampedPos.left;
-  const isText = selectedNode.textContent !== null;
   const elementKind = classifyElementKind(selectedNode);
+  const showEditTextButton = elementKind === 'text' || elementKind === 'button';
   const instanceCount = selectedNode.instanceCount ?? 1;
-  const ancestors = (selectedNode.ancestors ?? []).slice(0, 2).reverse();
-  const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window;
+  const ancestors = (selectedNode.ancestors ?? []).slice(0, inspectorOpen ? 1 : 2).reverse();
+  const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window && Boolean(onEyedropper);
   const sourceFile = selectedNode.sourceLocation?.fileName ?? null;
   const sourceLine = selectedNode.sourceLocation?.lineNumber ?? null;
   const sourceLabel = sourceFile
@@ -200,18 +215,13 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   const ideUrl = sourceFile ? buildIdeOpenUrl(sourceFile, sourceLine, ideProtocol, repoPath) : null;
   const ideName = formatIdeLabel(ideProtocol);
 
-  // Extract live site colors when Quick Style is open or node changes
   const sitePalette = useMemo(
     () => extractSitePaletteHexes(designTokens, 6),
     [designTokens, selectedNode.vreId]
   );
 
-  // Current computed values for cycle pills
   const padBox = selectedNode.computedBox.padding;
-  const curPad =
-    padBox.top === padBox.right && padBox.right === padBox.bottom && padBox.bottom === padBox.left
-      ? padBox.top
-      : padBox.top;
+  const curPad = padBox.top;
   const curRadius = selectedNode.computedBox.borderRadius;
   const curGap = selectedNode.computedBox.gap;
   const curSize = selectedNode.computedBox.fontSize;
@@ -283,10 +293,122 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
   const cycleDefs = buildCycleDefs();
 
+  const breadcrumbPill = (
+    <div className="flex w-fit max-w-[440px] items-center gap-1">
+      <nav
+        aria-label="Component ancestors"
+        className="morph-glass flex min-w-0 items-center gap-1 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
+      >
+        {ancestors.map((anc) => (
+          <React.Fragment key={anc.vreId}>
+            <button
+              type="button"
+              onClick={() => onSelectAncestor?.(anc.vreId)}
+              title={`Select <${anc.componentName} /> (${anc.tagName})`}
+              className="truncate font-mono hover:text-ink"
+            >
+              {anc.componentName}
+            </button>
+            <ChevronRight className="h-2.5 w-2.5 shrink-0 text-ink-subtle" />
+          </React.Fragment>
+        ))}
+        <span
+          className="flex min-w-0 items-center gap-1 truncate font-mono font-semibold text-primary"
+          title={`Selected ${elementKind}: <${selectedNode.componentName} />`}
+        >
+          <span className="truncate">&lt;{selectedNode.componentName} /&gt;</span>
+        </span>
+        {!inspectorOpen && (
+          <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle tabular-nums">
+            {Math.round(rect.width)}×{Math.round(rect.height)}
+          </span>
+        )}
+        {sourceLabel && (
+          ideUrl ? (
+            <a
+              href={ideUrl}
+              onClick={(e) => e.stopPropagation()}
+              title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
+              className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-primary transition-colors hover:text-primary-hover hover:underline"
+            >
+              {sourceLabel}
+            </a>
+          ) : (
+            <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle">
+              {sourceLabel}
+            </span>
+          )
+        )}
+        {editCount > 0 && (
+          <span
+            aria-label={`${editCount} edit${editCount === 1 ? '' : 's'}`}
+            className="ml-0.5 shrink-0 rounded-full bg-[#2563EB] px-1.5 py-px font-mono text-[9.5px] font-semibold leading-none text-white tabular-nums"
+          >
+            {editCount}
+          </span>
+        )}
+      </nav>
+
+      {instanceCount > 1 && (
+        <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[10.5px] ring-1 ring-outline-variant/75">
+          <button
+            type="button"
+            onClick={onToggleEditScope}
+            title="Toggle editing this instance vs all matching instances"
+            className={`rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
+              editScope === 'all-instances'
+                ? 'bg-[#2563EB] text-white'
+                : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            {editScope === 'all-instances' ? `All ${instanceCount}` : `1/${instanceCount}`}
+          </button>
+          {onDetachInstance && !selectedNode.isDetached && !inspectorOpen && (
+            <KeycapTooltip label="Detach instance" shortcut="⌥⌘B">
+              <button
+                type="button"
+                onClick={onDetachInstance}
+                aria-label="Detach instance [Opt+Cmd+B]"
+                className="flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+              >
+                <Unlink className="h-2.5 w-2.5" />
+              </button>
+            </KeycapTooltip>
+          )}
+        </div>
+      )}
+
+      {deltaFlash && !inspectorOpen && (
+        <div
+          role="status"
+          className="morph-enter shrink-0 rounded-full bg-surface-sc-highest px-2 py-0.5 font-mono text-[10px] font-medium text-ink shadow-md ring-1 ring-primary/40 tabular-nums"
+        >
+          {deltaFlash}
+        </div>
+      )}
+    </div>
+  );
+
+  // When InspectorDock is open: collapse to a single ultra-clean 1-line breadcrumb pill
+  if (inspectorOpen) {
+    return (
+      <div
+        ref={rootRef}
+        data-morph-ignore="true"
+        style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="pointer-events-auto fixed"
+      >
+        {breadcrumbPill}
+      </div>
+    );
+  }
+
   // Multi-select batch bar mode
   if (multiSelectedCount >= 2) {
     return (
       <div
+        ref={rootRef}
         data-morph-ignore="true"
         style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
         onMouseDown={(e) => e.stopPropagation()}
@@ -301,35 +423,43 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             {multiSelectedCount} selected
           </span>
           {onGroupInFlex && (
-            <button
-              type="button"
-              onClick={() => onGroupInFlex('row')}
-              title="Group in Flex (Shift+A)"
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-            >
-              <Group className="h-3.5 w-3.5 text-primary" />
-              <span>Group</span>
-            </button>
+            <KeycapTooltip label="Group in Flex" shortcut="⇧A">
+              <button
+                type="button"
+                onClick={() => onGroupInFlex('row')}
+                aria-label="Group in Flex [Shift+A]"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+              >
+                <Group className="h-3.5 w-3.5 text-primary" />
+                <span>Group</span>
+              </button>
+            </KeycapTooltip>
           )}
           {onTidyUp && (
-            <button
-              type="button"
-              onClick={() => onTidyUp(12)}
-              title="Tidy sibling spacing"
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Tidy</span>
-            </button>
+            <KeycapTooltip label="Tidy sibling spacing">
+              <button
+                type="button"
+                onClick={() => onTidyUp(12)}
+                aria-label="Tidy sibling spacing"
+                className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                <span>Tidy</span>
+              </button>
+            </KeycapTooltip>
           )}
-          <button
-            type="button"
-            onClick={onAskAgent}
-            title="Ask Morph about selection (/)"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-surface-sc-lowest transition-opacity hover:opacity-90"
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-          </button>
+          {!companionOpen && (
+            <KeycapTooltip label="Ask Morph" shortcut="/">
+              <button
+                type="button"
+                onClick={onAskAgent}
+                aria-label="Ask Morph about selection [/]"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-surface-sc-lowest transition-opacity hover:opacity-90"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5" />
+              </button>
+            </KeycapTooltip>
+          )}
         </div>
       </div>
     );
@@ -343,365 +473,101 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       onMouseDown={(e) => e.stopPropagation()}
       className="pointer-events-auto fixed flex flex-col gap-1"
     >
-      {/* Unified Breadcrumb + Live W×H + Change Dot + Instance Scope Pill + Transient Delta */}
-      <div className="flex w-fit max-w-[440px] flex-wrap items-center gap-1">
-        <nav
-          aria-label="Component ancestors"
-          className="morph-glass flex min-w-0 items-center gap-1 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
-        >
-          {ancestors.map((anc) => (
-            <React.Fragment key={anc.vreId}>
-              <button
-                type="button"
-                onClick={() => onSelectAncestor?.(anc.vreId)}
-                title={`Select <${anc.componentName} /> (${anc.tagName})`}
-                className="truncate font-mono hover:text-ink"
-              >
-                {anc.componentName}
-              </button>
-              <ChevronRight className="h-2.5 w-2.5 shrink-0 text-ink-subtle" />
-            </React.Fragment>
-          ))}
-          <span
-            className="flex min-w-0 items-center gap-1 truncate font-mono font-semibold text-primary"
-            title={`Selected ${elementKind}: <${selectedNode.componentName} />`}
-          >
-            {editCount > 0 && (
-              <span
-                aria-label={`${editCount} edit${editCount === 1 ? '' : 's'}`}
-                title={`${editCount} edit${editCount === 1 ? '' : 's'} on <${selectedNode.componentName} />`}
-                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
-              />
-            )}
-            <span className="truncate">{selectedNode.componentName}</span>
-          </span>
-          <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle tabular-nums">
-            {Math.round(rect.width)}×{Math.round(rect.height)}
-          </span>
-          {sourceLabel && ideUrl && (
-            <a
-              href={ideUrl}
-              onClick={(e) => e.stopPropagation()}
-              title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
-              className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-primary transition-colors hover:text-primary-hover hover:underline"
-            >
-              {sourceLabel}
-            </a>
-          )}
-        </nav>
+      {breadcrumbPill}
 
-        {instanceCount > 1 && (
-          <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[11px] ring-1 ring-outline-variant/75">
-            <button
-              type="button"
-              onClick={onToggleEditScope}
-              title="Toggle editing this instance vs all matching instances"
-              className={`rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
-                editScope === 'all-instances'
-                  ? 'bg-primary text-white'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              {editScope === 'all-instances' ? `All ${instanceCount}` : `1 of ${instanceCount}`}
-            </button>
-            {onDetachInstance && !selectedNode.isDetached && (
-              <button
-                type="button"
-                onClick={onDetachInstance}
-                aria-label="Detach instance"
-                title="Detach instance (Opt+Cmd+B)"
-                className="flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-              >
-                <Unlink className="h-2.5 w-2.5" />
-              </button>
-            )}
-          </div>
-        )}
-        {deltaFlash && (
-          <div
-            role="status"
-            className="morph-enter shrink-0 rounded-full bg-surface-sc-highest px-2 py-0.5 font-mono text-[10px] font-medium text-ink shadow-md ring-1 ring-primary/40 tabular-nums"
-          >
-            {deltaFlash}
-          </div>
-        )}
-      </div>
-
-      {/* Main Compact Contextual Action Row */}
+      {/* Strictly capped ≤ 5 buttons: Edit Text (text/button), Quick Style, Eyedropper, Open Inspector, More */}
       <div
         role="toolbar"
         aria-label={`Quick actions for ${selectedNode.componentName}`}
         className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full p-1 text-ink ring-1 ring-outline-variant/85"
       >
-        {/* Contextual Primary Action by Element Type */}
-        {elementKind === 'image' ? (
+        {showEditTextButton && (
+          <KeycapTooltip label={`Edit text · ${curSize || 'auto'}`} shortcut="T">
+            <button
+              type="button"
+              onClick={onEditText}
+              aria-label="Edit text [T]"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+            >
+              <Type className="h-3.5 w-3.5 text-ink-muted" />
+            </button>
+          </KeycapTooltip>
+        )}
+
+        <KeycapTooltip label="Quick Style">
           <button
             type="button"
-            onClick={() => cycleControl('Fit', 'objectFit', FIT_CYCLE, 'cover', 1)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              cycleControl('Fit', 'objectFit', FIT_CYCLE, 'cover', -1);
-            }}
-            aria-label="Cycle image fit"
-            title="Cycle image fit (cover / contain / fill)"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
-          >
-            <ImageIcon className="h-3.5 w-3.5 text-ink-muted" />
-          </button>
-        ) : elementKind === 'container' ? (
-          <button
-            type="button"
-            onClick={() => toggleMenu('layout')}
-            aria-expanded={openMenu === 'layout'}
-            aria-label="Layout & gap controls"
-            title={`Auto Layout · ${selectedNode.computedBox.display} · gap ${curGap || '0'}`}
+            onClick={() => toggleMenu('style')}
+            aria-expanded={openMenu === 'style'}
+            aria-label="Quick style"
             className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-              openMenu === 'layout'
-                ? 'bg-primary-container text-on-primary-container'
+              openMenu === 'style'
+                ? 'bg-[#2563EB] text-white'
                 : 'text-ink hover:bg-surface-sc-high'
             }`}
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
+            <Palette className="h-3.5 w-3.5" />
           </button>
-        ) : isText ? (
-          <button
-            type="button"
-            onClick={onEditText}
-            aria-label="Edit text"
-            title={`Edit text <${selectedNode.componentName} /> · ${curSize || 'auto'} · ${curWeight || '400'} (T)`}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
-          >
-            <Type className="h-3.5 w-3.5 text-ink-muted" />
-          </button>
-        ) : null}
+        </KeycapTooltip>
 
-        <button
-          type="button"
-          onClick={() => toggleMenu('style')}
-          aria-expanded={openMenu === 'style'}
-          aria-label="Quick style"
-          title={
-            elementKind === 'text'
-              ? `Quick style · Size ${curSize || 'auto'} · Weight ${curWeight || '400'}`
-              : elementKind === 'container'
-                ? `Quick style · Gap ${curGap || '0'} · Pad ${curPad || '0'}`
-                : `Quick style · Pad ${curPad || '0'} · Radius ${curRadius || '0'}`
-          }
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            openMenu === 'style'
-              ? 'bg-primary-container text-on-primary-container'
-              : 'text-ink hover:bg-surface-sc-high'
-          }`}
-        >
-          <Palette className="h-3.5 w-3.5" />
-        </button>
-
-        {hasEyeDropper && onEyedropper && (
-          <button
-            type="button"
-            onClick={(e) => onEyedropper(e.shiftKey ? 'color' : 'auto')}
-            aria-label="Pick color from screen"
-            title="Eyedropper (I · Shift+I for text color)"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
-          >
-            <Pipette className="h-3.5 w-3.5 text-ink-muted" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={() => toggleMenu('position')}
-          aria-expanded={openMenu === 'position'}
-          aria-label="Position and layer state"
-          title="Position, Align, Tidy Up, Lock & Hide"
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            openMenu === 'position'
-              ? 'bg-primary-container text-on-primary-container'
-              : 'text-ink hover:bg-surface-sc-high'
-          }`}
-        >
-          <MoveVertical className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onAskAgent}
-          aria-label="Ask Morph"
-          title={`Ask Morph about <${selectedNode.componentName} /> (/)`}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
-        >
-          <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
-        </button>
-
-        <div className="mx-0.5 h-4 w-px bg-outline-variant/70" />
-
-        <button
-          type="button"
-          onClick={onOpenInspector}
-          aria-label="Open Inspector"
-          aria-pressed={inspectorOpen}
-          title="Open full Inspector drawer"
-          className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            inspectorOpen
-              ? 'bg-ink text-surface-sc-lowest'
-              : 'text-ink hover:bg-surface-sc-high'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleMenu('more')}
-          aria-expanded={openMenu === 'more'}
-          aria-label="More actions"
-          title={
-            hasCopiedStyle
-              ? `More actions · Paste style ready from <${copiedStyleSource || 'element'} />`
-              : 'Copy style, Duplicate, Ungroup, Delete'
-          }
-          className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            openMenu === 'more'
-              ? 'bg-surface-sc-high text-ink'
-              : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-          }`}
-        >
-          <MoreHorizontal className="h-3.5 w-3.5" />
-          {hasCopiedStyle && (
-            <span
-              aria-hidden="true"
-              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400"
-            />
-          )}
-        </button>
-      </div>
-
-      {/* Dedicated Auto Layout & Gap Popover (for Flex / Grid containers) */}
-      {openMenu === 'layout' && (
-        <div className="morph-surface morph-enter morph-glass w-[248px] space-y-2.5 rounded-2xl p-2.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
-          <div className="flex items-center justify-between px-0.5">
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
-              <span>Auto Layout</span>
-              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
-                {selectedNode.computedBox.display.includes('grid') ? 'grid' : 'flex'}
-              </span>
-            </span>
+        {hasEyeDropper && (
+          <KeycapTooltip label="Eyedropper" shortcut="I">
             <button
               type="button"
-              onClick={(e) => cycleControl('Gap', 'gap', GAP_CYCLE, curGap, e.shiftKey ? -1 : 1)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                cycleControl('Gap', 'gap', GAP_CYCLE, curGap, -1);
-              }}
-              title="Click to cycle gap · Shift / Right-click to step back"
-              className="rounded-full bg-surface-sc-low px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink ring-1 ring-outline-variant/60 transition-colors hover:bg-surface-sc-high hover:text-primary tabular-nums"
+              onClick={(e) => onEyedropper?.(e.shiftKey ? 'color' : 'auto')}
+              aria-label="Eyedropper [I]"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
             >
-              gap {curGap === '0px' ? '0' : curGap || '0'}
+              <Pipette className="h-3.5 w-3.5 text-ink-muted" />
             </button>
-          </div>
+          </KeycapTooltip>
+        )}
 
-          <div className="space-y-1">
-            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Direction</span>
-            <div className="grid grid-cols-2 gap-1 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
-              {(
-                [
-                  { label: 'Row', value: 'row', tw: 'flex-row' },
-                  { label: 'Column', value: 'column', tw: 'flex-col' },
-                ] as const
-              ).map((dir) => {
-                const isActive =
-                  dir.value === 'column'
-                    ? (selectedNode.computedBox.flexDirection || '').startsWith('column')
-                    : !(selectedNode.computedBox.flexDirection || '').startsWith('column');
-                return (
-                  <button
-                    key={dir.value}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      if (!selectedNode.computedBox.display.includes('flex')) {
-                        onApplyQuickStyle('display', 'flex');
-                      }
-                      onApplyQuickStyle('flexDirection', dir.value);
-                      flashDelta(`Direction: ${dir.tw}`);
-                    }}
-                    className={`rounded-full py-1 text-[11px] font-medium transition-colors ${
-                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-                    }`}
-                  >
-                    {dir.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        <KeycapTooltip label="Open Inspector">
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenu('none');
+              onOpenInspector();
+            }}
+            aria-label="Open Inspector"
+            aria-pressed={false}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+        </KeycapTooltip>
 
-          <div className="space-y-1">
-            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Justify</span>
-            <div className="grid grid-cols-4 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
-              {(
-                [
-                  { label: 'Start', value: 'flex-start', tw: 'justify-start' },
-                  { label: 'Center', value: 'center', tw: 'justify-center' },
-                  { label: 'Split', value: 'space-between', tw: 'justify-between' },
-                  { label: 'End', value: 'flex-end', tw: 'justify-end' },
-                ] as const
-              ).map((j) => {
-                const isActive = selectedNode.computedBox.justifyContent === j.value;
-                return (
-                  <button
-                    key={j.value}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      onApplyQuickStyle('justifyContent', j.value);
-                      flashDelta(j.tw);
-                    }}
-                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
-                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-                    }`}
-                  >
-                    {j.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        <KeycapTooltip
+          label={
+            hasCopiedStyle
+              ? `More · Paste from <${copiedStyleSource || 'element'} />`
+              : 'More actions'
+          }
+        >
+          <button
+            type="button"
+            onClick={() => toggleMenu('more')}
+            aria-expanded={openMenu === 'more'}
+            aria-label="More actions"
+            className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+              openMenu === 'more'
+                ? 'bg-surface-sc-high text-ink'
+                : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+            }`}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+            {hasCopiedStyle && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#10B981]"
+              />
+            )}
+          </button>
+        </KeycapTooltip>
+      </div>
 
-          <div className="space-y-1">
-            <span className="px-0.5 text-[10px] font-medium text-ink-subtle">Align Items</span>
-            <div className="grid grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
-              {(
-                [
-                  { label: 'Start', value: 'flex-start', tw: 'items-start' },
-                  { label: 'Center', value: 'center', tw: 'items-center' },
-                  { label: 'End', value: 'flex-end', tw: 'items-end' },
-                ] as const
-              ).map((a) => {
-                const isActive = selectedNode.computedBox.alignItems === a.value;
-                return (
-                  <button
-                    key={a.value}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      onApplyQuickStyle('alignItems', a.value);
-                      flashDelta(a.tw);
-                    }}
-                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
-                      isActive ? 'morph-pill-active shadow-sm' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
-                    }`}
-                  >
-                    {a.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Compact 1-Row Cycle Pills + Live Site Palette Quick Style Popover */}
+      {/* Unified Quick Style Popover (Padding / Radius / Gap / Font / Shadow / Site Swatches) */}
       {openMenu === 'style' && (
         <div className="morph-surface morph-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85">
           <div className="flex items-center justify-between px-0.5">
@@ -711,7 +577,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 {elementKind}
               </span>
             </span>
-            {onResetQuickStyle && (
+            {editCount > 0 && onResetQuickStyle && (
               <button
                 type="button"
                 onClick={() => {
@@ -726,7 +592,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             )}
           </div>
 
-          {/* 1-Row Click-to-Cycle Pills (Shift / Right-click steps backward) */}
           <div className={`grid gap-1.5 ${cycleDefs.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
             {cycleDefs.map((def) => (
               <button
@@ -752,7 +617,41 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             ))}
           </div>
 
-          {/* Live Site Surface Row: None + Extracted Website Colors */}
+          {elementKind === 'container' && (
+            <div className="grid grid-cols-2 gap-1 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/50">
+              {(
+                [
+                  { label: 'Row', value: 'row', tw: 'flex-row' },
+                  { label: 'Column', value: 'column', tw: 'flex-col' },
+                ] as const
+              ).map((dir) => {
+                const isActive =
+                  dir.value === 'column'
+                    ? (selectedNode.computedBox.flexDirection || '').startsWith('column')
+                    : !(selectedNode.computedBox.flexDirection || '').startsWith('column');
+                return (
+                  <button
+                    key={dir.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => {
+                      if (!selectedNode.computedBox.display.includes('flex')) {
+                        onApplyQuickStyle('display', 'flex');
+                      }
+                      onApplyQuickStyle('flexDirection', dir.value);
+                      flashDelta(`Direction: ${dir.tw}`);
+                    }}
+                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
+                      isActive ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                    }`}
+                  >
+                    {dir.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="space-y-1.5 border-t border-outline-variant/45 pt-2">
             <div className="flex items-center justify-between px-0.5">
               <span className="text-[10px] font-medium text-ink-subtle">Surface</span>
@@ -805,116 +704,29 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         </div>
       )}
 
-      {/* Position & Layer State Popover */}
-      {openMenu === 'position' && (
-        <div className="morph-surface morph-enter morph-glass w-[236px] space-y-2 rounded-2xl p-2.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
-          <div className="grid grid-cols-2 gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                onBringForward?.();
-                setOpenMenu('none');
-              }}
-              className="flex items-center justify-center gap-1 rounded-full bg-surface-sc-high py-1.5 text-[11px] font-medium hover:bg-surface-sc-highest"
-            >
-              <ArrowUp className="h-3 w-3" />
-              <span>Forward</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onSendBackward?.();
-                setOpenMenu('none');
-              }}
-              className="flex items-center justify-center gap-1 rounded-full bg-surface-sc-high py-1.5 text-[11px] font-medium hover:bg-surface-sc-highest"
-            >
-              <ArrowDown className="h-3 w-3" />
-              <span>Backward</span>
-            </button>
-          </div>
-          {onAlign && (
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onClick={() => onAlign('left')}
-                title="Align Left"
-                className="flex items-center justify-center rounded-full bg-surface-sc-high py-1.5 hover:bg-surface-sc-highest"
-              >
-                <AlignLeft className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onAlign('center')}
-                title="Align Center"
-                className="flex items-center justify-center rounded-full bg-surface-sc-high py-1.5 hover:bg-surface-sc-highest"
-              >
-                <AlignCenter className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onAlign('right')}
-                title="Align Right"
-                className="flex items-center justify-center rounded-full bg-surface-sc-high py-1.5 hover:bg-surface-sc-highest"
-              >
-                <AlignRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-          <div className="flex items-center gap-1 border-t border-outline-variant/50 pt-2">
-            {onTidyUp && (
-              <button
-                type="button"
-                onClick={() => {
-                  onTidyUp(12);
-                  setOpenMenu('none');
-                }}
-                className="flex h-7 flex-1 items-center justify-center gap-1 rounded-full bg-surface-sc-high text-[11px] font-medium hover:bg-surface-sc-highest"
-              >
-                <Sparkles className="h-3 w-3 text-emerald-400" />
-                <span>Tidy</span>
-              </button>
-            )}
-            {onToggleLock && (
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleLock();
-                  setOpenMenu('none');
-                }}
-                title={selectedNode.isLocked ? 'Unlock Layer' : 'Lock Layer (Shift+Cmd+L)'}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high hover:bg-surface-sc-highest"
-              >
-                {selectedNode.isLocked ? (
-                  <Unlock className="h-3.5 w-3.5 text-amber-400" />
-                ) : (
-                  <Lock className="h-3.5 w-3.5" />
-                )}
-              </button>
-            )}
-            {onToggleHide && (
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleHide();
-                  setOpenMenu('none');
-                }}
-                title={selectedNode.isHidden ? 'Show Layer' : 'Hide Layer (Shift+Cmd+H)'}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high hover:bg-surface-sc-highest"
-              >
-                {selectedNode.isHidden ? (
-                  <Eye className="h-3.5 w-3.5 text-sky-400" />
-                ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Overflow (...) Popover */}
+      {/* Consolidated More (...) Popover */}
       {openMenu === 'more' && (
-        <div className="morph-surface morph-enter morph-glass w-[216px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
+        <div className="morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
+          {!companionOpen && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu('none');
+                  onAskAgent();
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 font-medium hover:bg-surface-sc-high"
+              >
+                <span className="flex items-center gap-2">
+                  <MessageSquarePlus className="h-3.5 w-3.5 text-[#2563EB]" />
+                  Ask Morph
+                </span>
+                <kbd className="font-mono text-[10.5px] text-ink-subtle">/</kbd>
+              </button>
+              <div className="my-1 border-t border-outline-variant/45" />
+            </>
+          )}
+
           {onCopyStyle && (
             <button
               type="button"
@@ -929,7 +741,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Paintbrush className="h-3.5 w-3.5" />
                 Copy style
               </span>
-              <kbd className="font-mono text-[10.5px] text-ink-subtle">⌥⌘C</kbd>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⌥⌘C</kbd>
             </button>
           )}
           {hasCopiedStyle && onPasteStyle && (
@@ -947,7 +759,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                   <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Paste style</span>
                 </span>
-                <kbd className="font-mono text-[10.5px] opacity-80">⌥⌘V</kbd>
+                <kbd className="font-mono text-[10px] opacity-80">⌥⌘V</kbd>
               </button>
               {onClearCopiedStyle && (
                 <button
@@ -964,9 +776,51 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               )}
             </div>
           )}
-          {(onCopyStyle || (hasCopiedStyle && onPasteStyle)) && (
-            <div className="my-1 border-t border-outline-variant/45" />
+
+          {onAlign && (
+            <div className="flex items-center gap-1 px-1 py-1">
+              <span className="pl-1.5 pr-1 text-[10px] text-ink-subtle">Align</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onAlign('left');
+                  setOpenMenu('none');
+                }}
+                aria-label="Align left"
+                title="Align Left"
+                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
+              >
+                <AlignLeft className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAlign('center');
+                  setOpenMenu('none');
+                }}
+                aria-label="Align center"
+                title="Align Center"
+                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
+              >
+                <AlignCenter className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAlign('right');
+                  setOpenMenu('none');
+                }}
+                aria-label="Align right"
+                title="Align Right"
+                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
+              >
+                <AlignRight className="h-3 w-3" />
+              </button>
+            </div>
           )}
+
+          <div className="my-1 border-t border-outline-variant/45" />
+
           {onDuplicate && (
             <button
               type="button"
@@ -980,7 +834,23 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <CopyPlus className="h-3.5 w-3.5" />
                 Duplicate
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌘D</kbd>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⌘D</kbd>
+            </button>
+          )}
+          {onGroupInFlex && (
+            <button
+              type="button"
+              onClick={() => {
+                onGroupInFlex('row');
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <Group className="h-3.5 w-3.5" />
+                Group in Flex
+              </span>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⇧A</kbd>
             </button>
           )}
           {onUngroup && (
@@ -996,25 +866,67 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Ungroup className="h-3.5 w-3.5" />
                 Ungroup
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘G</kbd>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘G</kbd>
             </button>
           )}
-          {onDetachInstance && instanceCount > 1 && !selectedNode.isDetached && (
+          {onToggleLock && (
             <button
               type="button"
               onClick={() => {
-                onDetachInstance();
+                onToggleLock();
                 setOpenMenu('none');
               }}
               className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
             >
               <span className="flex items-center gap-2">
-                <Unlink className="h-3.5 w-3.5" />
-                Detach
+                {selectedNode.isLocked ? (
+                  <Unlock className="h-3.5 w-3.5 text-amber-400" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5" />
+                )}
+                {selectedNode.isLocked ? 'Unlock' : 'Lock'}
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘B</kbd>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘L</kbd>
             </button>
           )}
+          {onToggleHide && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleHide();
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                {selectedNode.isHidden ? (
+                  <Eye className="h-3.5 w-3.5 text-sky-400" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                {selectedNode.isHidden ? 'Show' : 'Hide'}
+              </span>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘H</kbd>
+            </button>
+          )}
+
+          {editCount > 0 && onResetQuickStyle && (
+            <button
+              type="button"
+              onClick={() => {
+                onResetQuickStyle();
+                flashDelta('Reset element overrides');
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset overrides
+              </span>
+            </button>
+          )}
+
           {onDelete && (
             <button
               type="button"
@@ -1026,9 +938,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             >
               <span className="flex items-center gap-2">
                 <Trash2 className="h-3.5 w-3.5" />
-                Hide / Delete
+                Delete
               </span>
-              <kbd className="font-mono text-[11px] text-figma-red">Del</kbd>
+              <kbd className="font-mono text-[10px] text-figma-red">Del</kbd>
             </button>
           )}
         </div>

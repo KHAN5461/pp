@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import { Bot, Check, Send, Sparkles, X } from 'lucide-react';
 import type { AgentQuestionState, AgentStatusState, AgentVariantOption, AgentVariantProposal } from '../../types/editor';
+import { safeQueryVreElement } from '../../utils/domHelpers';
 
 interface AgentCanvasWidgetsProps {
   agentStatus: AgentStatusState | null;
@@ -15,7 +16,7 @@ interface AgentCanvasWidgetsProps {
 }
 
 function getElementRect(vreId: string): DOMRect | null {
-  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+  const el = safeQueryVreElement(vreId);
   return el ? el.getBoundingClientRect() : null;
 }
 

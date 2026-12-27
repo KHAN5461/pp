@@ -204,3 +204,57 @@ export function stepRedo<T>(stack: UndoRedoStack<T>): UndoRedoStack<T> {
     future: stack.future.slice(1),
   };
 }
+
+/**
+ * Escapes a CSS attribute value/identifier safely even in test environments without `CSS.escape`.
+ */
+export function escapeCssIdent(raw: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(raw);
+  }
+  return raw.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+}
+
+function isMorphOverlayNode(el: Element): boolean {
+  return (
+    el.id === 'visual-react-editor-root' ||
+    Boolean(el.closest?.('#visual-react-editor-root, [data-morph-ignore="true"]'))
+  );
+}
+
+/**
+ * Safely looks up a host-page element by its `data-vre-id` attribute using `CSS.escape()`.
+ * Returns `null` if the document is unavailable, the id is empty, or the selector fails.
+ */
+export function safeQueryVreElement(vreId?: string | null): HTMLElement | null {
+  if (!vreId || typeof document === 'undefined') return null;
+  try {
+    const escaped = escapeCssIdent(vreId);
+    const el = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
+    if (!el || isMorphOverlayNode(el)) return null;
+    return el;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safely queries a single host-page element by an arbitrary CSS selector without throwing
+ * on Tailwind arbitrary-value class strings (e.g. `w-[320px]`, `bg-black/50`, `sm:px-4`)
+ * or malformed selectors. Ignores Morph's own overlay root and ignored nodes.
+ */
+export function safeQuerySelector(selector?: string | null): HTMLElement | null {
+  const trimmed = selector?.trim();
+  if (!trimmed || typeof document === 'undefined') return null;
+  try {
+    const matches = document.querySelectorAll<HTMLElement>(trimmed);
+    for (let i = 0; i < matches.length; i++) {
+      const candidate = matches[i];
+      if (!isMorphOverlayNode(candidate)) return candidate;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+

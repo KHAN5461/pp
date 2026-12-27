@@ -5,6 +5,7 @@ interface UseShortcutsOptions {
   active: boolean;
   minimized: boolean;
   showCommandPalette: boolean;
+  showShortcutSheet?: boolean;
   showExport: boolean;
   showLayers?: boolean;
   companionOpen?: boolean;
@@ -18,6 +19,9 @@ interface UseShortcutsOptions {
   onToggleMinimized: () => void;
   onToggleCommandPalette: () => void;
   onCloseCommandPalette: () => void;
+  onToggleShortcutSheet?: () => void;
+  onCloseShortcutSheet?: () => void;
+  onDiscoveryEvent?: (event: 'alt-redline' | 'peek-space' | 'peek-override' | 'eyedropper' | 'tree-nav') => void;
   onCloseContextMenu: () => void;
   onCloseCommentPopover?: () => void;
   onCloseExport: () => void;
@@ -58,6 +62,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     active,
     minimized,
     showCommandPalette,
+    showShortcutSheet = false,
     showExport,
     showLayers = false,
     companionOpen = false,
@@ -71,6 +76,9 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleMinimized,
     onToggleCommandPalette,
     onCloseCommandPalette,
+    onToggleShortcutSheet,
+    onCloseShortcutSheet,
+    onDiscoveryEvent,
     onCloseContextMenu,
     onCloseCommentPopover,
     onCloseExport,
@@ -115,6 +123,27 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
     };
 
+    const isInteractiveMorphControl = (e: KeyboardEvent) => {
+      const path = e.composedPath();
+      const insideMorph = path.some(
+        (node) => node instanceof HTMLElement && node.id === 'visual-react-editor-root'
+      );
+      if (!insideMorph) return false;
+      for (const node of path) {
+        if (node instanceof ShadowRoot) break;
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.id === 'visual-react-editor-root') break;
+        if (
+          node.matches(
+            'button, a, summary, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [tabindex]:not([tabindex="-1"])'
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -133,25 +162,46 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       if (minimized) return;
 
       // Hold Space for Peek Mode (fades all Morph chrome to opacity 0 while held)
-      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && onPeekChange) {
+      if (
+        e.code === 'Space' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isInteractiveMorphControl(e) &&
+        onPeekChange
+      ) {
         e.preventDefault();
-        if (!e.repeat) onPeekChange(true);
+        if (!e.repeat) {
+          onPeekChange(true);
+          onDiscoveryEvent?.('peek-space');
+        }
         return;
       }
 
       // Hold bare \ for Override-Only Peek (disables live CSS overrides while keeping Studio visible)
-      if (e.key === '\\' && !e.ctrlKey && !e.metaKey && !e.altKey && onOverridePeekChange) {
+      if (
+        e.key === '\\' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isInteractiveMorphControl(e) &&
+        onOverridePeekChange
+      ) {
         e.preventDefault();
-        if (!e.repeat) onOverridePeekChange(true);
+        if (!e.repeat) {
+          onOverridePeekChange(true);
+          onDiscoveryEvent?.('peek-override');
+        }
         return;
       }
 
       // Strict layered Escape dismissal:
-      // Command Palette -> Comment/Context Popover -> Export -> Drawers -> Non-select tool -> Deselect
+      // Command Palette -> Shortcut Sheet -> Comment/Context Popover -> Export -> Drawers -> Non-select tool -> Deselect
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         if (showCommandPalette) onCloseCommandPalette();
+        else if (showShortcutSheet && onCloseShortcutSheet) onCloseShortcutSheet();
         else if (commentPopoverOpen && onCloseCommentPopover) onCloseCommentPopover();
         else if (hasContextMenu) onCloseContextMenu();
         else if (showExport) onCloseExport();
@@ -252,20 +302,28 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         const noModalOpen =
-          !showCommandPalette && !showExport && !hasContextMenu && !commentPopoverOpen;
-        if (selectedNode && noModalOpen && e.key === 'Enter') {
+          !showCommandPalette && !showShortcutSheet && !showExport && !hasContextMenu && !commentPopoverOpen;
+        const focusedMorphControl = isInteractiveMorphControl(e);
+        if (e.key === '?' && !focusedMorphControl && !showCommandPalette && onToggleShortcutSheet) {
+          e.preventDefault();
+          onToggleShortcutSheet();
+          return;
+        }
+        if (selectedNode && noModalOpen && !focusedMorphControl && e.key === 'Enter') {
           if (e.shiftKey && onSelectParent) {
             e.preventDefault();
+            onDiscoveryEvent?.('tree-nav');
             onSelectParent();
             return;
           }
           if (!e.shiftKey && onSelectChild) {
             e.preventDefault();
+            onDiscoveryEvent?.('tree-nav');
             onSelectChild();
             return;
           }
         }
-        if (selectedNode && noModalOpen && e.key === 'Tab' && onSelectSibling) {
+        if (selectedNode && noModalOpen && !focusedMorphControl && e.key === 'Tab' && onSelectSibling) {
           e.preventDefault();
           onSelectSibling(e.shiftKey ? -1 : 1);
           return;
@@ -283,6 +341,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         const lower = e.key.toLowerCase();
         if (lower === 'i' && selectedNode && noModalOpen && onEyedropper) {
           e.preventDefault();
+          onDiscoveryEvent?.('eyedropper');
           onEyedropper(e.shiftKey ? 'color' : 'auto');
           return;
         }
@@ -368,6 +427,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     active,
     minimized,
     showCommandPalette,
+    showShortcutSheet,
     showExport,
     showLayers,
     companionOpen,
@@ -381,6 +441,9 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onToggleMinimized,
     onToggleCommandPalette,
     onCloseCommandPalette,
+    onToggleShortcutSheet,
+    onCloseShortcutSheet,
+    onDiscoveryEvent,
     onCloseContextMenu,
     onCloseCommentPopover,
     onCloseExport,

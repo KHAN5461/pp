@@ -3,14 +3,13 @@ import {
   ChevronDown,
   Code2,
   Diamond,
-  EyeOff,
+  HelpCircle,
   History,
   LayoutPanelLeft,
   MousePointerClick,
   Paintbrush,
   PictureInPicture2,
   RotateCcw,
-  Trash2,
   Type,
   X,
 } from 'lucide-react';
@@ -23,6 +22,7 @@ import type {
   DesignToken,
   EditSession,
   FiberNodeInfo,
+  PseudoStateMode,
   RuntimeErrorEntry,
   StudioMode,
 } from '../../types/editor';
@@ -34,6 +34,8 @@ import {
 } from '../../utils/shellState';
 import { DevPanel } from './panels/DevPanel';
 import { AnnotatePanel } from './panels/AnnotatePanel';
+import { classifyElementKind } from '../../utils/quickStyle';
+import { getDefaultInspectorSections, type AdaptiveTip } from '../../utils/discoveryState';
 import {
   AutoLayoutSection,
   EditsQueueSection,
@@ -46,6 +48,7 @@ import {
   stepCssValue,
   type NumericKeyDownHandler,
 } from './panels/design';
+import { TailwindTokenBar } from './panels/design/TailwindTokenBar';
 
 type InspectorTab = 'design' | 'changes';
 
@@ -59,6 +62,8 @@ interface InspectorDockProps {
   dockSide: 'left' | 'center' | 'right';
   compactMode: boolean;
   snapToScale: boolean;
+  pseudoState?: PseudoStateMode;
+  onChangePseudoState?: (state: PseudoStateMode) => void;
   zIndexMap: boolean;
   overflowAudit: boolean;
   renderFlash: boolean;
@@ -68,11 +73,10 @@ interface InspectorDockProps {
   floatingBounds?: FloatingBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
+  autoPeek?: boolean;
   onToggleWindowMode?: () => void;
   onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
-  partnerOpen?: boolean;
-  onTogglePartner?: () => void;
   onToggleZIndexMap: () => void;
   onToggleOverflowAudit: () => void;
   onToggleRenderFlash: () => void;
@@ -95,6 +99,10 @@ interface InspectorDockProps {
   onRemoveEdit: (id: string) => void;
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
+  onOpenCommandPalette?: () => void;
+  onOpenShortcutSheet?: () => void;
+  adaptiveTip?: AdaptiveTip | null;
+  onDismissTip?: (id: AdaptiveTip['id']) => void;
   onClose?: () => void;
 }
 
@@ -108,6 +116,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   dockSide,
   compactMode,
   snapToScale,
+  pseudoState = 'default',
+  onChangePseudoState,
   zIndexMap,
   overflowAudit,
   renderFlash,
@@ -117,11 +127,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   floatingBounds,
   ideProtocol = 'cursor',
   repoPath = '',
+  autoPeek = true,
   onToggleWindowMode,
   onRequestFloat,
   onSaveFloatingBounds,
-  partnerOpen = false,
-  onTogglePartner,
   onToggleZIndexMap,
   onToggleOverflowAudit,
   onToggleRenderFlash,
@@ -138,31 +147,33 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onRemoveComment,
   onCopyTailwind,
   onResetSelected,
-  onDeleteSelected,
   onNoteChange,
   onToggleEditEnabled,
   onRemoveEdit,
   onClearAllEdits,
   onSelectEdit,
+  onOpenCommandPalette,
+  onOpenShortcutSheet,
+  adaptiveTip = null,
+  onDismissTip,
   onClose,
 }) => {
   const [tab, setTab] = useState<InspectorTab>(() =>
     studioMode === 'annotate' ? 'changes' : 'design'
   );
   const [codeOpen, setCodeOpen] = useState(() => studioMode === 'dev');
-  const [collapsed, setCollapsed] = useState(false);
   const [effectsUserOpen, setEffectsUserOpen] = useState<boolean | null>(null);
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    layout: false,
-    typography: true,
-  });
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() =>
+    selectedNode
+      ? { ...getDefaultInspectorSections(classifyElementKind(selectedNode)) }
+      : { frame: true, fill: true, effects: false, typography: false, layout: false }
+  );
   const toggleSection = (key: string) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const panelWidth = compactMode ? 280 : 380;
-  const [autoPeek, setAutoPeek] = useState(true);
   const [isScrolling, setIsScrolling] = useState(false);
 
   // Respect external studioMode changes (e.g. shortcuts / mini toolbar)
@@ -198,15 +209,21 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   useEffect(() => {
     setEffectsUserOpen(null);
     if (selectedNode) {
-      setOpenSections((prev) => ({
-        ...prev,
-        layout: isFlexOrGridContainer(selectedNode),
-      }));
+      const defaults = getDefaultInspectorSections(classifyElementKind(selectedNode));
+      setOpenSections({ ...defaults });
+      if (defaults.effects) setEffectsUserOpen(true);
     }
   }, [selectedNode?.vreId]);
 
-  const getVal = (prop: string, fallback = ''): string =>
-    getNodeStyleVal(selectedNode, activeEdit, prop, fallback);
+  const getVal = (prop: string, fallback = ''): string => {
+    if (pseudoState !== 'default' && activeEdit) {
+      const match = activeEdit.styleDeltas.find(
+        (d) => d.property === prop && d.pseudoState === pseudoState
+      );
+      if (match) return match.after;
+    }
+    return getNodeStyleVal(selectedNode, activeEdit, prop, fallback);
+  };
 
   const handleBoxSideChange = (
     group: 'padding' | 'margin',
@@ -305,7 +322,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
     ? { left: 8, right: 8, bottom: 72 }
     : {
         top: 64,
-        bottom: collapsed ? undefined : 68,
+        bottom: 68,
         width: Math.min(panelWidth, window.innerWidth - 24),
         ...(isDockedLeft ? { left: 16 } : { right: 16 }),
       };
@@ -321,12 +338,20 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const ideName = formatIdeLabel(ideProtocol);
   const modifiedProps = new Set<string>(
     activeEdit
-      ? [
-          ...Object.keys(activeEdit.overrides || {}).filter((k) => activeEdit.overrides[k] !== ''),
-          ...(activeEdit.styleDeltas || []).map((d) => d.property),
-        ]
+      ? pseudoState === 'default'
+        ? [
+            ...Object.keys(activeEdit.overrides || {}).filter((k) => activeEdit.overrides[k] !== ''),
+            ...(activeEdit.styleDeltas || [])
+              .filter((d) => !d.pseudoState || d.pseudoState === 'default')
+              .map((d) => d.property),
+          ]
+        : (activeEdit.styleDeltas || [])
+            .filter((d) => d.pseudoState === pseudoState)
+            .map((d) => d.property)
       : []
   );
+  const hasHoverEdits = Boolean(activeEdit?.styleDeltas.some((d) => d.pseudoState === 'hover'));
+  const hasFocusEdits = Boolean(activeEdit?.styleDeltas.some((d) => d.pseudoState === 'focus'));
 
   const selectTab = (next: InspectorTab) => {
     setTab(next);
@@ -337,7 +362,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
     <MorphWindowFrame
       mode={effectiveWindowMode}
       activeTool={activeTool}
-      collapsed={collapsed}
+      collapsed={false}
       ariaLabel="Morph Inspector Drawer"
       floatingBounds={floatingBounds}
       onRequestFloat={!isMobileViewport ? onRequestFloat : undefined}
@@ -373,22 +398,31 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {onTogglePartner && (
-                <button
-                  type="button"
-                  onClick={onTogglePartner}
-                  aria-label="Toggle Morph design partner"
-                  aria-pressed={partnerOpen}
-                  title="Ask Morph (/)"
-                  className={`morph-press inline-flex h-7 w-8 shrink-0 items-center justify-center gap-1 rounded-full ${
-                    partnerOpen
-                      ? 'morph-pill-active'
-                      : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
-                  }`}
-                >
-                  <span className="h-1 w-1 rounded-full bg-current" />
-                  <span className="h-1 w-1 rounded-full bg-current" />
-                </button>
+              {(onOpenCommandPalette || onOpenShortcutSheet) && (
+                <div className="flex items-center gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/60">
+                  {onOpenCommandPalette && (
+                    <button
+                      type="button"
+                      onClick={onOpenCommandPalette}
+                      aria-label="Open Command Palette [Cmd+K]"
+                      title="Command Palette [⌘K]"
+                      className="morph-press inline-flex h-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-semibold text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+                    >
+                      ⌘K
+                    </button>
+                  )}
+                  {onOpenShortcutSheet && (
+                    <button
+                      type="button"
+                      onClick={onOpenShortcutSheet}
+                      aria-label="Keyboard shortcuts [?]"
+                      title="Shortcuts [?]"
+                      className="morph-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
               )}
               {onToggleWindowMode && !isMobileViewport && (
                 <button
@@ -407,37 +441,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setAutoPeek((p) => !p)}
-                aria-label="Auto-Peek on scroll"
-                title={autoPeek ? 'Auto-Peek ON (dims drawer while scrolling)' : 'Auto-Peek OFF'}
-                className={`morph-press hidden h-7 w-7 items-center justify-center rounded-full hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
-                  autoPeek ? 'text-primary' : 'text-ink-muted'
-                }`}
-              >
-                <EyeOff className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-              <button
-                type="button"
-                onClick={() => setCollapsed((c) => !c)}
-                aria-label={collapsed ? 'Expand drawer' : 'Collapse drawer'}
-                title={collapsed ? 'Expand drawer' : 'Collapse drawer'}
-                className="morph-press flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-              >
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform duration-200 morph-ease ${
-                    collapsed ? '' : 'rotate-180'
-                  }`}
-                  strokeWidth={1.75}
-                />
-              </button>
               {onClose && (
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close Inspector"
-                  title="Close Inspector (Esc)"
+                  title="Close Inspector [Esc]"
                   className="morph-press flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
                 >
                   <X className="h-4 w-4" strokeWidth={1.75} />
@@ -446,8 +455,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             </div>
           </div>
 
-          {!collapsed && (
-            <>
+          <>
               {/* 2-Tab Header Row: Design | Changes (N) */}
               <div className="px-3 pb-2.5">
                 <div
@@ -509,7 +517,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 </div>
               ) : (
                 <>
-                  {/* Slim Single-Row Subheader: file:line · Reset · Hide */}
+                  {/* Progressive Node Header: <ComponentName /> · file:line · Reset (only when modified) */}
                   {selectedNode && (
                     <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-full bg-surface-sc-low px-3 py-1.5">
                       {ideUrl && sourceFile ? (
@@ -528,29 +536,66 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                           {sourceShort}
                         </p>
                       )}
-                      <div className="flex shrink-0 items-center gap-1">
-                        {activeEdit && (
+                      {activeEdit &&
+                        (activeEdit.styleDeltas.length > 0 ||
+                          Boolean(activeEdit.textDelta) ||
+                          Boolean(activeEdit.layoutReorder) ||
+                          Object.keys(activeEdit.overrides || {}).length > 0) && (
                           <button
                             type="button"
                             onClick={onResetSelected}
                             aria-label="Reset element overrides"
                             title="Reset overrides"
-                            className="morph-press inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+                            className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
                           >
-                            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                             <span>Reset</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={onDeleteSelected}
-                          aria-label="Hide element"
-                          title="Hide element (Del)"
-                          className="morph-press inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-figma-red hover:bg-surface-sc-high"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          <span>Hide</span>
-                        </button>
+                    </div>
+                  )}
+
+                  {/* Interactive State Pinning: Default | :hover | :focus */}
+                  {selectedNode && onChangePseudoState && (
+                    <div className="mx-3 mb-2">
+                      <div
+                        role="radiogroup"
+                        aria-label="Interactive pseudo-state"
+                        className="grid grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5"
+                      >
+                        {(
+                          [
+                            ['default', 'Default', false],
+                            ['hover', ':hover', hasHoverEdits],
+                            ['focus', ':focus', hasFocusEdits],
+                          ] as const
+                        ).map(([id, label, hasDot]) => {
+                          const activeState = pseudoState === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              role="radio"
+                              aria-checked={activeState}
+                              onClick={() => onChangePseudoState(id)}
+                              className={`morph-press inline-flex h-6 items-center justify-center gap-1 rounded-full font-mono text-[11px] font-medium whitespace-nowrap ${
+                                activeState
+                                  ? 'bg-[#2563EB] text-white'
+                                  : 'text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <span>{label}</span>
+                              {hasDot && (
+                                <span
+                                  aria-hidden="true"
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    activeState ? 'bg-white' : 'bg-[#2563EB]'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -595,6 +640,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         )}
 
                         <FrameSection
+                          open={Boolean(openSections.frame)}
+                          onToggle={() => toggleSection('frame')}
                           selectedNode={selectedNode}
                           modifiedProps={modifiedProps}
                           getVal={getVal}
@@ -604,6 +651,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         />
 
                         <FillStrokeSection
+                          open={Boolean(openSections.fill)}
+                          onToggle={() => toggleSection('fill')}
                           designTokens={designTokens}
                           contrast={contrast}
                           hasEyeDropper={hasEyeDropper}
@@ -691,6 +740,17 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       </button>
                       {codeOpen && (
                         <div className="pt-0.5">
+                          {selectedNode && (
+                            <TailwindTokenBar
+                              selectedNode={selectedNode}
+                              activeEdit={activeEdit}
+                              pseudoState={pseudoState}
+                              snapToScale={snapToScale}
+                              designTokens={designTokens}
+                              onStyleChange={onStyleChange}
+                              onResetProperty={onResetProperty}
+                            />
+                          )}
                           <DevPanel
                             selectedNode={selectedNode}
                             snapToScale={snapToScale}
@@ -709,8 +769,22 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   </div>
                 </>
               )}
-            </>
-          )}
+              {adaptiveTip && (
+                <div className="flex items-center justify-between gap-2 border-t border-outline-variant/50 bg-surface-sc-low px-3.5 py-2 text-[10.5px] leading-snug text-ink-muted">
+                  <span className="min-w-0 truncate">{adaptiveTip.text}</span>
+                  {onDismissTip && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissTip(adaptiveTip.id)}
+                      aria-label="Dismiss tip"
+                      className="morph-press flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
+                    >
+                      <X className="h-3 w-3" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
+              )}
+          </>
         </>
       )}
     </MorphWindowFrame>

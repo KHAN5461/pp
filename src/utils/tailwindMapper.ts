@@ -1,4 +1,4 @@
-import type { ComputedBox, StyleDelta } from '../types/editor';
+import type { ComputedBox, PseudoStateMode, StyleDelta } from '../types/editor';
 
 const SPACING_SCALE: Array<{ px: number; token: string }> = [
   { px: 0, token: '0' },
@@ -496,4 +496,320 @@ export function extractComputedTailwind(box: ComputedBox, snapToScale: boolean):
     classes.push(mapCssToTailwind('fontWeight', box.fontWeight, snapToScale));
   }
   return classes.join(' ');
+}
+
+/**
+ * Prefixes Tailwind class token(s) for interactive pseudo-states.
+ * `hover` -> `hover:...`, `focus` -> `focus-visible:...`.
+ */
+export function prefixTailwindForPseudoState(
+  cls: string,
+  pseudoState?: PseudoStateMode
+): string {
+  if (!cls || !pseudoState || pseudoState === 'default') return cls;
+  const prefix = pseudoState === 'hover' ? 'hover:' : 'focus-visible:';
+  return cls
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) =>
+      token.startsWith('hover:') ||
+      token.startsWith('focus:') ||
+      token.startsWith('focus-visible:')
+        ? token
+        : `${prefix}${token}`
+    )
+    .join(' ');
+}
+
+const SPACING_TOKEN_PX = new Map<string, number>(SPACING_SCALE.map((e) => [e.token, e.px]));
+const RADIUS_TOKEN_PX = new Map<string, string>(RADIUS_SCALE.map((e) => [e.cls, `${e.px}px`]));
+const FONT_SIZE_TOKEN_PX = new Map<string, string>(FONT_SIZE_SCALE.map((e) => [e.cls, `${e.px}px`]));
+const FONT_WEIGHT_REVERSE = new Map<string, string>(
+  Object.entries(FONT_WEIGHT_MAP).map(([weight, cls]) => [cls, weight])
+);
+const SHADOW_REVERSE = new Map<string, string>(SHADOW_PRESETS.map((p) => [p.tailwind, p.css]));
+const COLOR_NAME_HEX = new Map<string, string>(
+  TAILWIND_COLOR_PALETTE.map((c) => [
+    c.name,
+    `#${c.rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`,
+  ])
+);
+
+const DISPLAY_REVERSE: Record<string, string> = {
+  block: 'block',
+  'inline-block': 'inline-block',
+  flex: 'flex',
+  'inline-flex': 'inline-flex',
+  grid: 'grid',
+  hidden: 'none',
+};
+
+const FLEX_DIR_REVERSE: Record<string, string> = {
+  'flex-row': 'row',
+  'flex-row-reverse': 'row-reverse',
+  'flex-col': 'column',
+  'flex-col-reverse': 'column-reverse',
+};
+
+const ITEMS_REVERSE: Record<string, string> = {
+  'items-start': 'flex-start',
+  'items-center': 'center',
+  'items-end': 'flex-end',
+  'items-stretch': 'stretch',
+  'items-baseline': 'baseline',
+};
+
+const JUSTIFY_REVERSE: Record<string, string> = {
+  'justify-start': 'flex-start',
+  'justify-center': 'center',
+  'justify-end': 'flex-end',
+  'justify-between': 'space-between',
+  'justify-around': 'space-around',
+  'justify-evenly': 'space-evenly',
+};
+
+const TEXT_ALIGN_REVERSE: Record<string, string> = {
+  'text-left': 'left',
+  'text-center': 'center',
+  'text-right': 'right',
+  'text-justify': 'justify',
+};
+
+function resolveSpacingValue(raw: string): string | null {
+  if (raw === 'auto') return 'auto';
+  if (raw === 'full') return '100%';
+  if (raw === 'screen') return '100vh';
+  const arb = raw.match(/^\[(.+)\]$/);
+  if (arb) return arb[1].replace(/_/g, ' ');
+  const px = SPACING_TOKEN_PX.get(raw);
+  return px !== undefined ? `${px}px` : null;
+}
+
+function resolveColorValue(raw: string): string | null {
+  if (raw === 'transparent') return 'transparent';
+  if (raw === 'current') return 'currentColor';
+  const arb = raw.match(/^\[(.+)\]$/);
+  if (arb) {
+    const inner = arb[1].replace(/_/g, ' ');
+    if (/^(#|rgb|hsl|oklch|var\()/i.test(inner)) return inner;
+    return null;
+  }
+  return COLOR_NAME_HEX.get(raw) ?? null;
+}
+
+/**
+ * Reverse-maps a single Tailwind utility token into inline CSS properties.
+ * Returns `null` for unrecognized tokens.
+ */
+export function parseTailwindClassToCss(rawToken: string): Record<string, string> | null {
+  const token = rawToken.trim();
+  if (!token) return null;
+
+  // Strip pseudo-state prefix if the user pasted e.g. hover:bg-blue-600
+  const base = token.replace(/^(hover|focus|focus-visible|active):/, '');
+  if (!base) return null;
+
+  if (base in DISPLAY_REVERSE) return { display: DISPLAY_REVERSE[base] };
+  if (base in FLEX_DIR_REVERSE) return { flexDirection: FLEX_DIR_REVERSE[base] };
+  if (base in ITEMS_REVERSE) return { alignItems: ITEMS_REVERSE[base] };
+  if (base in JUSTIFY_REVERSE) return { justifyContent: JUSTIFY_REVERSE[base] };
+  if (base in TEXT_ALIGN_REVERSE) return { textAlign: TEXT_ALIGN_REVERSE[base] };
+
+  // Border radius
+  if (base === 'rounded' || RADIUS_TOKEN_PX.has(base)) {
+    return { borderRadius: RADIUS_TOKEN_PX.get(base) ?? '4px' };
+  }
+  const roundedArb = base.match(/^rounded-\[(.+)\]$/);
+  if (roundedArb) {
+    return { borderRadius: roundedArb[1].replace(/_/g, ' ') };
+  }
+
+  // Box shadow
+  if (base === 'shadow') {
+    return { boxShadow: SHADOW_REVERSE.get('shadow-sm') ?? '0 1px 2px 0 rgba(0, 0, 0, 0.05)' };
+  }
+  if (SHADOW_REVERSE.has(base)) {
+    return { boxShadow: SHADOW_REVERSE.get(base)! };
+  }
+  const shadowArb = base.match(/^shadow-\[(.+)\]$/);
+  if (shadowArb) {
+    return { boxShadow: shadowArb[1].replace(/_/g, ' ') };
+  }
+
+  // Opacity
+  const opacityMatch = base.match(/^opacity-(.+)$/);
+  if (opacityMatch) {
+    const raw = opacityMatch[1];
+    const arb = raw.match(/^\[(.+)\]$/);
+    if (arb) {
+      const n = parseFloat(arb[1]);
+      if (!Number.isNaN(n) && n >= 0 && n <= 1) return { opacity: String(n) };
+      return null;
+    }
+    const pct = Number(raw);
+    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+      return { opacity: String(Number((pct / 100).toFixed(2))) };
+    }
+    return null;
+  }
+
+  // Font weight
+  if (FONT_WEIGHT_REVERSE.has(base)) {
+    return { fontWeight: FONT_WEIGHT_REVERSE.get(base)! };
+  }
+  const fontArb = base.match(/^font-\[(.+)\]$/);
+  if (fontArb) {
+    return { fontWeight: fontArb[1].replace(/_/g, ' ') };
+  }
+
+  // Font size / text color
+  if (FONT_SIZE_TOKEN_PX.has(base)) {
+    return { fontSize: FONT_SIZE_TOKEN_PX.get(base)! };
+  }
+  const textMatch = base.match(/^text-(.+)$/);
+  if (textMatch) {
+    const raw = textMatch[1];
+    const arb = raw.match(/^\[(.+)\]$/);
+    if (arb) {
+      const inner = arb[1].replace(/_/g, ' ');
+      if (/^(#|rgb|hsl|oklch|var\()/i.test(inner)) return { color: inner };
+      if (/^\d+(\.\d+)?(px|rem|em|%)$/i.test(inner)) return { fontSize: inner };
+      return null;
+    }
+    const color = resolveColorValue(raw);
+    if (color) return { color };
+    return null;
+  }
+
+  // Background color
+  const bgMatch = base.match(/^bg-(.+)$/);
+  if (bgMatch) {
+    const color = resolveColorValue(bgMatch[1]);
+    return color ? { backgroundColor: color } : null;
+  }
+
+  // Border width / color
+  if (base === 'border') return { borderWidth: '1px' };
+  const borderMatch = base.match(/^border-(.+)$/);
+  if (borderMatch) {
+    const raw = borderMatch[1];
+    if (/^(0|2|4|8)$/.test(raw)) return { borderWidth: `${raw}px` };
+    const arb = raw.match(/^\[(.+)\]$/);
+    if (arb) {
+      const inner = arb[1].replace(/_/g, ' ');
+      if (/^\d+(\.\d+)?(px|rem|em)$/i.test(inner)) return { borderWidth: inner };
+      if (/^(#|rgb|hsl|oklch|var\()/i.test(inner)) return { borderColor: inner };
+      return null;
+    }
+    const color = resolveColorValue(raw);
+    if (color) return { borderColor: color };
+    return null;
+  }
+
+  // Padding / Margin / Gap / Width / Height (supports negative margins like -mt-2)
+  const boxMatch = base.match(/^(-?)(px|py|pt|pr|pb|pl|p|mx|my|mt|mr|mb|ml|m|gap|w|h)-(.+)$/);
+  if (boxMatch) {
+    const [, sign, prefix, raw] = boxMatch;
+    if (sign && !prefix.startsWith('m')) return null;
+    const baseVal = resolveSpacingValue(raw);
+    if (!baseVal) return null;
+    const val =
+      sign && baseVal !== 'auto' && !baseVal.startsWith('-') ? `-${baseVal}` : baseVal;
+    switch (prefix) {
+      case 'p':
+        return { paddingTop: val, paddingRight: val, paddingBottom: val, paddingLeft: val };
+      case 'px':
+        return { paddingLeft: val, paddingRight: val };
+      case 'py':
+        return { paddingTop: val, paddingBottom: val };
+      case 'pt':
+        return { paddingTop: val };
+      case 'pr':
+        return { paddingRight: val };
+      case 'pb':
+        return { paddingBottom: val };
+      case 'pl':
+        return { paddingLeft: val };
+      case 'm':
+        return { marginTop: val, marginRight: val, marginBottom: val, marginLeft: val };
+      case 'mx':
+        return { marginLeft: val, marginRight: val };
+      case 'my':
+        return { marginTop: val, marginBottom: val };
+      case 'mt':
+        return { marginTop: val };
+      case 'mr':
+        return { marginRight: val };
+      case 'mb':
+        return { marginBottom: val };
+      case 'ml':
+        return { marginLeft: val };
+      case 'gap':
+        return { gap: val };
+      case 'w':
+        return { width: raw === 'screen' ? '100vw' : val };
+      case 'h':
+        return { height: raw === 'screen' ? '100vh' : val };
+    }
+  }
+
+  return null;
+}
+
+const BASE_TAILWIND_SUGGESTIONS: string[] = [
+  // Spacing
+  'p-0', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6', 'p-8',
+  'px-2', 'px-3', 'px-4', 'px-5', 'px-6', 'px-8',
+  'py-1', 'py-2', 'py-3', 'py-4', 'py-6',
+  'm-0', 'm-2', 'm-4', 'mx-auto', 'my-4', 'mt-2', 'mt-4', 'mb-2', 'mb-4',
+  'gap-1', 'gap-2', 'gap-3', 'gap-4', 'gap-6', 'gap-8',
+  // Layout
+  'flex', 'inline-flex', 'grid', 'block', 'inline-block', 'hidden',
+  'flex-row', 'flex-col', 'items-start', 'items-center', 'items-end',
+  'justify-start', 'justify-center', 'justify-end', 'justify-between',
+  // Sizing
+  'w-full', 'w-auto', 'h-full', 'h-auto', 'h-8', 'h-10', 'h-12',
+  // Radius & Borders
+  'rounded-none', 'rounded-sm', 'rounded-md', 'rounded-lg', 'rounded-xl', 'rounded-2xl', 'rounded-3xl', 'rounded-full',
+  'border', 'border-0', 'border-2', 'border-slate-700', 'border-slate-300',
+  // Typography
+  'text-xs', 'text-sm', 'text-base', 'text-lg', 'text-xl', 'text-2xl', 'text-3xl',
+  'text-left', 'text-center', 'text-right',
+  'font-normal', 'font-medium', 'font-semibold', 'font-bold',
+  // Colors
+  'bg-transparent', 'bg-white', 'bg-black', 'bg-slate-900', 'bg-slate-800', 'bg-slate-100',
+  'bg-blue-600', 'bg-blue-500', 'bg-emerald-500', 'bg-indigo-600', 'bg-rose-500', 'bg-amber-500',
+  'text-white', 'text-black', 'text-slate-900', 'text-slate-500', 'text-slate-300', 'text-slate-100',
+  'text-blue-600', 'text-emerald-500', 'text-rose-500',
+  // Effects
+  'shadow-none', 'shadow-sm', 'shadow-md', 'shadow-lg', 'shadow-xl', 'shadow-2xl',
+  'opacity-0', 'opacity-50', 'opacity-75', 'opacity-90', 'opacity-100',
+];
+
+/**
+ * Returns up to 8 relevant Tailwind autocomplete suggestions for a partial token query,
+ * optionally including arbitrary hex suggestions from the page's palette.
+ */
+export function suggestTailwindTokens(
+  query: string,
+  sitePaletteHexes: string[] = []
+): string[] {
+  const q = query.trim().toLowerCase();
+  const dynamicPalette: string[] = [];
+  for (const hex of sitePaletteHexes) {
+    const clean = hex.trim();
+    if (!/^#[0-9a-f]{3,6}$/i.test(clean)) continue;
+    dynamicPalette.push(`bg-[${clean}]`, `text-[${clean}]`, `border-[${clean}]`);
+  }
+  const pool = Array.from(new Set([...BASE_TAILWIND_SUGGESTIONS, ...dynamicPalette]));
+  if (!q) return pool.slice(0, 8);
+
+  const prefixMatches: string[] = [];
+  const subMatches: string[] = [];
+  for (const token of pool) {
+    const lower = token.toLowerCase();
+    if (lower.startsWith(q)) prefixMatches.push(token);
+    else if (lower.includes(q)) subMatches.push(token);
+  }
+  return [...prefixMatches, ...subMatches].slice(0, 8);
 }
