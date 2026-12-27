@@ -2995,6 +2995,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
+            onHighlightSection={(vreId?: string) => {
+              if (typeof document === 'undefined') return;
+              const reduced =
+                typeof window !== 'undefined' &&
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+              if (reduced) return;
+              const target = vreId
+                ? safeQueryVreElement(vreId)
+                : document.querySelector<HTMLElement>('main, section, header');
+              if (!target) return;
+              const prevShadow = target.style.boxShadow;
+              const prevTransition = target.style.transition;
+              target.style.transition = prevTransition
+                ? `${prevTransition}, box-shadow 220ms ease`
+                : 'box-shadow 220ms ease';
+              target.style.boxShadow =
+                '0 0 0 2px rgba(37, 99, 235, 0.65), 0 0 0 6px rgba(37, 99, 235, 0.14)';
+              window.setTimeout(() => {
+                target.style.boxShadow = prevShadow;
+                window.setTimeout(() => {
+                  target.style.transition = prevTransition;
+                }, 220);
+              }, 450);
+            }}
             savedSnapshots={savedSnapshots}
             activeSnapshotId={activeSnapshotId}
             onSaveSnapshot={handleSaveSnapshot}
@@ -3713,8 +3738,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 } else if (action === 'review') {
                   if (submission.forceWholePageReview || !selectedNode) {
                     const snapshot =
-                      latestSnapshot ??
                       onRequestFreshSnapshot?.() ??
+                      latestSnapshot ??
                       runUniversalVisualScan({
                         getOrAssignVreId: ensureElementVreId,
                       });

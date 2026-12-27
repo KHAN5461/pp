@@ -559,8 +559,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   flatRef.current = flat;
   const cursorRef = useRef(cursor);
   cursorRef.current = cursor;
+  const executedRef = useRef(false);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
+
+  const executeHighlighted = () => {
+    if (executedRef.current) return;
+    const list = flatRef.current;
+    if (list.length === 0) return;
+    const safeIdx = Math.max(0, Math.min(cursorRef.current, list.length - 1));
+    const target = list[safeIdx];
+    if (!target) return;
+    executedRef.current = true;
+    target.run();
+    onCloseRef.current();
+  };
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -584,13 +597,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         );
         return;
       }
-      if (e.key === 'Enter' && !e.isComposing) {
-        const target = flatRef.current[cursorRef.current];
-        if (!target) return;
+      if (e.key === 'Enter' && !e.isComposing && !e.repeat) {
+        const list = flatRef.current;
+        if (list.length === 0) return;
         e.preventDefault();
         e.stopPropagation();
-        target.run();
-        onCloseRef.current();
+        executeHighlighted();
       }
     };
     window.addEventListener('keydown', onGlobalKey, true);
@@ -614,10 +626,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
       setCursor((c) => (flat.length > 0 ? (c - 1 + flat.length) % flat.length : 0));
       return;
     }
-    if (e.key === 'Enter' && flat[cursor]) {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat && flat.length > 0) {
       e.preventDefault();
-      flat[cursor].run();
-      props.onClose();
+      e.stopPropagation();
+      executeHighlighted();
     }
   };
 

@@ -10,6 +10,7 @@ import {
   normalizeSiteReviewResponse,
   normalizeVariantResponse,
   requestRemoteVariants,
+  testAiConnection,
 } from '../aiClient';
 import type { WholeSiteBrief } from '../siteIntelligence';
 import { DEFAULT_AI_MODELS } from '../settingsStore';
@@ -409,5 +410,78 @@ describe('aiClient', () => {
     expect(calls[1].screenshotDataUrl).toBe(fakeShot);
     expect(calls[2].screenshotDataUrl).toBe(fakeShot);
     expect(calls[3].screenshotDataUrl).toBeUndefined();
+  });
+
+  it('routes Gemini calls to server-side /api/gemini/* endpoints with no browser API key', async () => {
+    const fetchMock = vi.fn(async (): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        text: JSON.stringify({
+          variants: [
+            {
+              id: 'g1',
+              label: 'Crisp',
+              summary: 'Balanced',
+              cssOverrides: { padding: '16px' },
+            },
+          ],
+        }),
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await requestRemoteVariants({
+      prompt: 'refine card',
+      nodeSummary: { componentName: 'Card' },
+      settings: {
+        aiProvider: 'gemini',
+        aiApiKey: '',
+        aiModel: 'gemini-2.5-flash',
+      },
+    });
+    expect(res.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/gemini/generate');
+    expect(url).not.toContain('generativelanguage.googleapis.com');
+    expect(url).not.toContain('?key=');
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, model: 'gemini-2.5-pro' }),
+    });
+    const connOk = await testAiConnection({
+      aiProvider: 'gemini',
+      aiApiKey: '',
+      aiModel: 'gemini-2.5-pro',
+    });
+    expect(connOk).toEqual({ ok: true, model: 'gemini-2.5-pro' });
+    const [testUrl, testInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(testUrl).toBe('/api/gemini/test');
+    expect(testUrl).not.toContain('generativelanguage.googleapis.com');
+    expect(testUrl).not.toContain('?key=');
+    expect((testInit.headers as Record<string, string>)['x-goog-api-key']).toBeUndefined();
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        ok: false,
+        error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+      }),
+    });
+    const connErr = await testAiConnection({
+      aiProvider: 'gemini',
+      aiApiKey: '',
+      aiModel: 'gemini-2.5-flash',
+    });
+    expect(connErr).toEqual({
+      ok: false,
+      error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+    });
   });
 });

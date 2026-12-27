@@ -1760,7 +1760,7 @@ const EditorApp: React.FC = () => {
             wholeSiteReviewTrigger={wholeSiteReviewTrigger}
             latestSnapshot={snapshot}
             latestScanScore={scanScore}
-            onRequestFreshSnapshot={ensureSnapshotForSystem}
+            onRequestFreshSnapshot={() => ensureSnapshotForSystem(true)}
             inspectElementFallback={inspectElementFallback}
             postToBridge={postToBridge}
             onSyncOverrideRules={handleSyncStudioOverrides}

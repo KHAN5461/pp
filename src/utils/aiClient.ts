@@ -416,13 +416,20 @@ function parseDataUrlParts(dataUrl?: string): { mimeType: string; base64: string
   return { mimeType: m[1], base64: m[2] };
 }
 
+function resolveServerGeminiUrl(path: '/api/gemini/generate' | '/api/gemini/test'): string {
+  if (typeof window !== 'undefined' && window.location?.protocol === 'chrome-extension:') {
+    return `http://localhost:3000${path}`;
+  }
+  return path;
+}
+
 async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResult> {
   const { aiProvider, aiApiKey, aiModel, aiBaseUrl } = req.settings;
   if (aiProvider === 'none') {
     return { ok: false, error: 'BYOK disabled' };
   }
   const key = (aiApiKey || '').trim();
-  if (aiProvider !== 'custom' && !key) {
+  if (aiProvider !== 'custom' && aiProvider !== 'gemini' && !key) {
     return { ok: false, error: `${aiProvider} API key is empty` };
   }
 
@@ -469,24 +476,27 @@ async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResul
 
   try {
     if (aiProvider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-      const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
-      if (img) parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
-      const res = await fetch(url, {
+      const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.55 },
+          model,
+          systemPrompt,
+          userPrompt,
+          responseMimeType: 'application/json',
+          ...(req.screenshotDataUrl ? { screenshotDataUrl: req.screenshotDataUrl } : {}),
         }),
       });
-      if (!res.ok) return { ok: false, error: formatAiHttpError('Gemini', res.status) };
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      return { ok: true, text: data.candidates?.[0]?.content?.parts?.[0]?.text ?? '' };
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        text?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || data?.ok === false) {
+        return { ok: false, error: data?.error || formatAiHttpError('Gemini', res.status) };
+      }
+      return { ok: true, text: data?.text ?? '' };
     }
 
     if (aiProvider === 'openai' || aiProvider === 'custom') {
@@ -631,6 +641,94 @@ function formatAiHttpError(provider: string, status: number): string {
             ? ' (provider temporarily unavailable)'
             : '';
   return `${provider} HTTP ${status}${hint}`;
+}
+
+/**
+ * Lightweight connectivity check for AI provider settings (`10000ms` timeout).
+ * Gemini runs server-side via `/api/gemini/test` using `process.env.GEMINI_API_KEY`.
+ */
+export async function testAiConnection(
+  settings: AiClientSettings
+): Promise<{ ok: true; model: string } | { ok: false; error: string }> {
+  const { aiProvider, aiApiKey, aiModel, aiBaseUrl } = settings;
+  if (aiProvider === 'none') {
+    return { ok: false, error: 'Local engine is active — no API key needed.' };
+  }
+  const key = (aiApiKey || '').trim();
+  if (aiProvider !== 'custom' && aiProvider !== 'gemini' && !key) {
+    return { ok: false, error: 'API key is empty.' };
+  }
+  const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    if (aiProvider === 'gemini') {
+      const res = await fetch(resolveServerGeminiUrl('/api/gemini/test'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ model }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        model?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || data?.ok === false) {
+        return { ok: false, error: data?.error || formatAiHttpError('Gemini', res.status) };
+      }
+      return { ok: true, model: data?.model || model };
+    }
+
+    if (aiProvider === 'openai' || aiProvider === 'custom') {
+      const isCustom = aiProvider === 'custom';
+      const url = isCustom
+        ? buildOpenAiCompatibleChatUrl(aiBaseUrl)
+        : 'https://api.openai.com/v1/chat/completions';
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: buildOpenAiCompatibleHeaders(key),
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          max_tokens: 8,
+          temperature: 0,
+          messages: [{ role: 'user', content: 'Reply with OK' }],
+        }),
+      });
+      if (!res.ok) {
+        return { ok: false, error: formatAiHttpError(isCustom ? 'Custom AI' : 'OpenAI', res.status) };
+      }
+      return { ok: true, model };
+    }
+
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        max_tokens: 8,
+        messages: [{ role: 'user', content: 'Reply with OK' }],
+      }),
+    });
+    if (!res.ok) return { ok: false, error: formatAiHttpError('Anthropic', res.status) };
+    return { ok: true, model };
+  } catch (err) {
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    return {
+      ok: false,
+      error: isAbort ? 'Request timed out (10s)' : err instanceof Error ? err.message : 'Network error',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

@@ -85,6 +85,18 @@ export interface CompanionTurnPayload {
 interface CompanionTurn extends CompanionTurnPayload {
   id: string;
   prompt: string;
+  analysisMs?: number;
+}
+
+const ANALYZER_STEPS = [
+  'Reading DOM & DESIGN.md',
+  'Matching UX & polish rules',
+  'Verifying safe CSS patches',
+] as const;
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export interface SavedLiveSnapshot {
@@ -213,6 +225,7 @@ interface StitchCompanionProps {
   activeSnapshotId?: 'A' | 'B' | null;
   onSaveSnapshot?: (slot: 'A' | 'B') => void;
   onSelectSnapshot?: (slot: 'A' | 'B') => void;
+  onHighlightSection?: (vreId?: string) => void;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
@@ -254,6 +267,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   activeSnapshotId = null,
   onSaveSnapshot,
   onSelectSnapshot,
+  onHighlightSection,
 }) => {
   const [draft, setDraft] = useState('');
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
@@ -271,8 +285,13 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [thinkingKind, setThinkingKind] = useState<'review' | 'style'>('style');
   const [thinkingStep, setThinkingStep] = useState(0);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [streamingTurnId, setStreamingTurnId] = useState<string | null>(null);
+  const [streamWordCount, setStreamWordCount] = useState(0);
   const [liveStatusText, setLiveStatusText] = useState('');
   const submitStartedAtRef = useRef(0);
+  const pendingBubbleRef = useRef<HTMLDivElement | null>(null);
+  const latestUserBubbleRef = useRef<HTMLDivElement | null>(null);
   const [expandedFixTurnIds, setExpandedFixTurnIds] = useState<Set<string>>(() => new Set());
   const [expandedTraceTurnIds, setExpandedTraceTurnIds] = useState<Set<string>>(() => new Set());
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; fileName?: string } | null>(null);
@@ -479,41 +498,84 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   }, [selectedNode]);
 
   const isThinking = isSubmitting || generating;
-  const thinkingMessages =
-    thinkingKind === 'review'
-      ? [
-          'Reading live DOM & DESIGN.md…',
-          'Matching design laws & archetype…',
-          'Preparing safe fixes & plans…',
-        ]
-      : ['Crafting live variants…'];
-  const activeThinkingText = thinkingMessages[thinkingStep % thinkingMessages.length];
+  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
 
   useEffect(() => {
     if (!isThinking) {
       setThinkingStep(0);
       return;
     }
-    setLiveStatusText(thinkingMessages[0]);
-    if (thinkingMessages.length <= 1) return;
+    if (reducedMotion) {
+      setThinkingStep(ANALYZER_STEPS.length - 1);
+      setLiveStatusText(ANALYZER_STEPS[ANALYZER_STEPS.length - 1]);
+      return;
+    }
+    setThinkingStep(0);
+    setLiveStatusText(ANALYZER_STEPS[0]);
+    if (thinkingKind === 'review') onHighlightSection?.();
     const id = window.setInterval(() => {
       setThinkingStep((prev) => {
-        const next = (prev + 1) % thinkingMessages.length;
-        setLiveStatusText(thinkingMessages[next]);
+        if (prev >= ANALYZER_STEPS.length - 1) return prev;
+        const next = prev + 1;
+        setLiveStatusText(ANALYZER_STEPS[next]);
+        if (thinkingKind === 'review' && next === 1) onHighlightSection?.();
         return next;
       });
-    }, 900);
+    }, 310);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isThinking, thinkingKind]);
+  }, [isThinking, thinkingKind, reducedMotion]);
 
+  // Layered word-by-word lead sentence reveal (~30ms per chunk) with click/Escape skip
+  useEffect(() => {
+    if (!streamingTurnId) return;
+    const turn = turns.find((t) => t.id === streamingTurnId);
+    if (!turn) {
+      setStreamingTurnId(null);
+      return;
+    }
+    const words = turn.reply.split(/\s+/).filter(Boolean);
+    if (reducedMotion || words.length <= 1) {
+      setStreamingTurnId(null);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setStreamWordCount((count) => {
+        if (count + 1 >= words.length) {
+          window.clearInterval(timer);
+          setStreamingTurnId(null);
+          return words.length;
+        }
+        return count + 1;
+      });
+    }, 30);
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStreamingTurnId(null);
+      }
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', onEscape);
+    };
+  }, [streamingTurnId, turns, reducedMotion]);
+
+  // Prompt-pinned smooth scroll: anchor user's prompt near top while stepper/reply unfold
   useEffect(() => {
     if (turns.length === 0 && !isThinking) return;
+    const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
     const raf = window.requestAnimationFrame(() => {
-      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      if (isThinking && pendingBubbleRef.current) {
+        pendingBubbleRef.current.scrollIntoView({ behavior, block: 'start' });
+      } else if (latestUserBubbleRef.current) {
+        latestUserBubbleRef.current.scrollIntoView({ behavior, block: 'start' });
+      } else {
+        threadEndRef.current?.scrollIntoView({ behavior, block: 'end' });
+      }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [turns.length, isThinking]);
+  }, [turns.length, isThinking, reducedMotion]);
 
   const allFixItems = useMemo(
     () => turns.flatMap((t) => t.fixItems ?? []),
@@ -622,23 +684,39 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     if (isWholeSiteReview) {
       setAppliedDirectorPatchIds(new Set());
     }
-    setThinkingKind(routed.action === 'review' ? 'review' : 'style');
+    const isReasoningTurn =
+      routed.action === 'review' ||
+      routed.action === 'diff' ||
+      (aiProvider !== 'none' && (routed.action === 'style' || routed.action === 'copy'));
+    const minHoldMs = prefersReducedMotion() ? 0 : isReasoningTurn ? 950 : 180;
+
+    setThinkingKind(isReasoningTurn ? 'review' : 'style');
     setThinkingStep(0);
+    setPendingPrompt(submission.rawPrompt);
     setIsSubmitting(true);
     submitStartedAtRef.current = Date.now();
 
     try {
       const result = await onSubmitPartnerTurn(submission);
       const elapsed = Date.now() - submitStartedAtRef.current;
-      if (elapsed < 240) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 240 - elapsed));
+      if (elapsed < minHoldMs) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, minHoldMs - elapsed));
       }
+      const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
+      const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const turn: CompanionTurn = {
-        id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: turnId,
         prompt: submission.rawPrompt,
+        analysisMs,
         ...result,
       };
       setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), turn]);
+      if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
+        setStreamWordCount(1);
+        setStreamingTurnId(turnId);
+      } else {
+        setStreamingTurnId(null);
+      }
       setLiveStatusText(result.reply || 'Response ready');
       setDraft('');
       setPendingImage(null);
@@ -649,6 +727,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         setPinnedCommand(null);
       }
     } finally {
+      setPendingPrompt(null);
       setIsSubmitting(false);
     }
   };
@@ -672,8 +751,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       setAppliedDirectorPatchIds(new Set());
       const scope = wholeSiteReviewTrigger.sectionScope ?? null;
       const promptLabel = scope ? `@review ${scope.label}` : '@review whole page';
+      const minHoldMs = prefersReducedMotion() ? 0 : 950;
       setThinkingKind('review');
       setThinkingStep(0);
+      setPendingPrompt(promptLabel);
       setIsSubmitting(true);
       submitStartedAtRef.current = Date.now();
       void (async () => {
@@ -687,17 +768,27 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             sectionScope: scope,
           });
           const elapsed = Date.now() - submitStartedAtRef.current;
-          if (elapsed < 240) {
-            await new Promise<void>((resolve) => window.setTimeout(resolve, 240 - elapsed));
+          if (elapsed < minHoldMs) {
+            await new Promise<void>((resolve) => window.setTimeout(resolve, minHoldMs - elapsed));
           }
+          const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
+          const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const turn: CompanionTurn = {
-            id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            id: turnId,
             prompt: promptLabel,
+            analysisMs,
             ...result,
           };
           setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), turn]);
+          if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
+            setStreamWordCount(1);
+            setStreamingTurnId(turnId);
+          } else {
+            setStreamingTurnId(null);
+          }
           setLiveStatusText(result.reply || 'Design review ready');
         } finally {
+          setPendingPrompt(null);
           setIsSubmitting(false);
         }
       })();
@@ -1088,7 +1179,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
       {/* Multi-turn Conversation Thread or Calm Empty State */}
       {turns.length > 0 || isThinking ? (
-        <div className="min-h-0 flex-1 max-h-[min(54vh,490px)] space-y-3 overflow-y-auto pr-0.5">
+        <div className="morph-thread-mask min-h-0 flex-1 max-h-[min(54vh,490px)] space-y-3 overflow-y-auto pr-0.5">
           {turns.map((turn, idx) => {
             const isLatest = idx === turns.length - 1;
             const copied = copiedTurnId === turn.id;
@@ -1102,13 +1193,47 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             const traceItems = turn.agentTrace ?? [];
             const isTraceOpen = expandedTraceTurnIds.has(turn.id);
             const followUpChips = turn.followUpChips ?? [];
+            const isStreamingThisTurn = streamingTurnId === turn.id;
+            const replyWords = turn.reply.split(/\s+/).filter(Boolean);
+            const visibleReply = isStreamingThisTurn
+              ? replyWords.slice(0, streamWordCount).join(' ')
+              : turn.reply;
+            const receiptSeconds =
+              typeof turn.analysisMs === 'number' && turn.analysisMs >= 300
+                ? (turn.analysisMs / 1000).toFixed(1)
+                : null;
+            const providerLabel =
+              turn.directorPlan?.source === 'byok'
+                ? aiProvider === 'gemini'
+                  ? 'Gemini'
+                  : aiProvider === 'openai'
+                    ? 'OpenAI'
+                    : aiProvider === 'anthropic'
+                      ? 'Claude'
+                      : 'BYOK'
+                : 'Local';
+            const rulesMatched = turn.directorPlan?.matchedRulesCount ?? 6;
+            const hasCloudVision =
+              turn.directorPlan?.source === 'byok' &&
+              (aiProvider === 'gemini' || aiProvider === 'openai' || aiProvider === 'anthropic');
 
             return (
               <div key={turn.id} className="space-y-2.5">
-                <div className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-md bg-surface-sc-high px-3 py-1.5 text-[12px] leading-snug text-ink">
+                <div
+                  ref={isLatest && !isThinking ? latestUserBubbleRef : undefined}
+                  className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-md bg-surface-sc-high px-3 py-1.5 text-[12px] leading-snug text-ink"
+                >
                   {turn.prompt}
                 </div>
-                <div className="morph-card-tonal morph-card-rise mr-auto max-w-[98%] space-y-2.5 rounded-tl-[8px] p-3 text-[12px] leading-relaxed text-ink">
+                <div
+                  onClick={() => {
+                    if (isStreamingThisTurn) setStreamingTurnId(null);
+                  }}
+                  title={isStreamingThisTurn ? 'Click to reveal immediately' : undefined}
+                  className={`morph-card-tonal morph-card-rise mr-auto max-w-[98%] space-y-2.5 rounded-tl-[8px] p-3 text-[12px] leading-relaxed text-ink ${
+                    isStreamingThisTurn ? 'cursor-pointer' : ''
+                  }`}
+                >
                   <div className="flex flex-wrap items-center gap-1.5">
                     {turn.appliedSummary && (
                       <span
@@ -1131,17 +1256,22 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                       <button
                         type="button"
                         aria-expanded={isTraceOpen}
-                        onClick={() =>
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setExpandedTraceTurnIds((prev) => {
                             const next = new Set(prev);
                             if (next.has(turn.id)) next.delete(turn.id);
                             else next.add(turn.id);
                             return next;
-                          })
-                        }
+                          });
+                        }}
                         className="morph-press inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 text-[10.5px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
                       >
-                        <span>Agent log ({traceItems.length})</span>
+                        <span>
+                          {receiptSeconds
+                            ? `Analyzed in ${receiptSeconds}s · ${traceItems.length} step${traceItems.length === 1 ? '' : 's'}`
+                            : `Agent log (${traceItems.length})`}
+                        </span>
                         <ChevronDown
                           data-open={isTraceOpen ? 'true' : 'false'}
                           className="morph-chevron h-3 w-3"
@@ -1152,7 +1282,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                   </div>
 
                   {traceItems.length > 0 && (
-                    <div className="morph-collapse" data-open={isTraceOpen ? 'true' : 'false'}>
+                    <div
+                      className="morph-collapse"
+                      data-open={isTraceOpen ? 'true' : 'false'}
+                      aria-hidden={!isTraceOpen}
+                    >
                       <div className="morph-collapse-inner">
                         <ol className="space-y-1 rounded-[12px] bg-surface-sc-high px-2.5 py-2 text-[10.5px] leading-snug text-ink-muted">
                           {traceItems.map((line, tIdx) => (
@@ -1168,11 +1302,35 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     </div>
                   )}
 
+                  {turn.directorPlan && (
+                    <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-ink-subtle">
+                      <span
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          turn.directorPlan.source === 'byok' ? 'bg-[#2563EB]' : 'bg-[#10B981]'
+                        }`}
+                      />
+                      <span>
+                        {providerLabel} ·{' '}
+                        {hasCloudVision
+                          ? `Vision + ${rulesMatched} rules`
+                          : `${rulesMatched} rule${rulesMatched === 1 ? '' : 's'} matched`}
+                      </span>
+                    </div>
+                  )}
+
                   {turn.appliedSummary && (
                     <p className="text-[11px] leading-snug text-ink-muted">{turn.appliedSummary}</p>
                   )}
 
-                  <p className="text-[12px] leading-snug text-ink">{turn.reply}</p>
+                  <p className="text-[12px] leading-snug text-ink">
+                    {visibleReply}
+                    {isStreamingThisTurn && (
+                      <span
+                        aria-hidden="true"
+                        className="morph-caret-blink ml-0.5 inline-block h-[13px] w-[2px] align-middle bg-[#2563EB]"
+                      />
+                    )}
+                  </p>
 
                   {turn.tailwindClasses && turn.tailwindClasses.length > 0 && (
                     <code className="block break-words rounded-[12px] bg-surface-sc-high px-2.5 py-1.5 font-mono text-[11px] leading-snug text-primary">
@@ -1461,8 +1619,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                         type="button"
                         onClick={() => {
                           setAppliedDirectorPatchIds(new Set());
+                          const minHoldMs = prefersReducedMotion() ? 0 : 950;
                           setThinkingKind('review');
                           setThinkingStep(0);
+                          setPendingPrompt('@review whole page');
                           setIsSubmitting(true);
                           submitStartedAtRef.current = Date.now();
                           void (async () => {
@@ -1476,19 +1636,32 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                                 sectionScope: null,
                               });
                               const elapsed = Date.now() - submitStartedAtRef.current;
-                              if (elapsed < 240) {
+                              if (elapsed < minHoldMs) {
                                 await new Promise<void>((resolve) =>
-                                  window.setTimeout(resolve, 240 - elapsed)
+                                  window.setTimeout(resolve, minHoldMs - elapsed)
                                 );
                               }
+                              const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
+                              const nextId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
                               const nextTurn: CompanionTurn = {
-                                id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                id: nextId,
                                 prompt: '@review whole page',
+                                analysisMs,
                                 ...result,
                               };
                               setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), nextTurn]);
+                              if (
+                                !prefersReducedMotion() &&
+                                (result.reply || '').split(/\s+/).filter(Boolean).length > 1
+                              ) {
+                                setStreamWordCount(1);
+                                setStreamingTurnId(nextId);
+                              } else {
+                                setStreamingTurnId(null);
+                              }
                               setLiveStatusText(result.reply || 'Whole-site review ready');
                             } finally {
+                              setPendingPrompt(null);
                               setIsSubmitting(false);
                             }
                           })();
@@ -1572,14 +1745,18 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                   )}
                 </div>
 
-                {/* Contextual 1-Click Next-Step Chips */}
-                {isLatest && !isThinking && followUpChips.length > 0 && (
+                {/* Contextual 1-Click Next-Step Chips (+120ms cascade delay) */}
+                {isLatest && !isThinking && streamingTurnId !== turn.id && followUpChips.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
                     {followUpChips.map((chip, cIdx) => (
                       <button
                         key={`${turn.id}-next-${chip.label}`}
                         type="button"
-                        style={{ '--morph-stagger': Math.min(cIdx, 3) } as React.CSSProperties}
+                        style={
+                          {
+                            animationDelay: `${120 + Math.min(cIdx, 3) * 55}ms`,
+                          } as React.CSSProperties
+                        }
                         onClick={() =>
                           void dispatchPrompt(chip.prompt, chip.command ?? null, {
                             forceWholePageReview: chip.forceWholePageReview,
@@ -1596,21 +1773,53 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             );
           })}
 
-          {/* Calm Animated Thinking Card */}
+          {/* Pending User Prompt + Live 3-Step Analyzer Stepper */}
           {isThinking && (
-            <div className="morph-card-tonal morph-card-rise mr-auto w-[92%] space-y-2.5 rounded-tl-[8px] p-3">
-              <div className="flex items-center gap-2">
-                <span className="inline-flex h-4 w-7 shrink-0 items-center justify-center gap-1 rounded-full bg-[#2563EB]/15">
-                  <span className="morph-eye-generating h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
-                  <span className="morph-eye-generating-delay h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
-                </span>
-                <span className="text-[11.5px] font-medium text-ink-muted">
-                  {activeThinkingText}
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                <div className="morph-shimmer-bar h-2.5 w-[88%] rounded-full" />
-                <div className="morph-shimmer-bar h-2.5 w-[64%] rounded-full" />
+            <div className="space-y-2.5">
+              {pendingPrompt && (
+                <div
+                  ref={pendingBubbleRef}
+                  className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-md bg-surface-sc-high px-3 py-1.5 text-[12px] leading-snug text-ink"
+                >
+                  {pendingPrompt}
+                </div>
+              )}
+              <div className="morph-card-rise mr-auto w-[92%] space-y-2 rounded-[16px] rounded-tl-[8px] bg-surface-sc-high p-3">
+                <div className="space-y-1.5">
+                  {ANALYZER_STEPS.map((label, sIdx) => {
+                    const done = sIdx < thinkingStep;
+                    const active = sIdx === thinkingStep;
+                    return (
+                      <div key={label} className="flex items-center gap-2 text-[11.5px] leading-snug">
+                        {done ? (
+                          <span className="morph-step-check inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981]/20 text-[#10B981]">
+                            <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
+                          </span>
+                        ) : active ? (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                            <span className="morph-preview-dot h-2 w-2 rounded-full bg-[#2563EB]" />
+                          </span>
+                        ) : (
+                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                            <span className="h-1.5 w-1.5 rounded-full bg-ink-subtle/40" />
+                          </span>
+                        )}
+                        <span
+                          className={
+                            done
+                              ? 'font-medium text-[#10B981]'
+                              : active
+                                ? 'font-medium text-ink'
+                                : 'text-ink-subtle'
+                          }
+                        >
+                          {label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="morph-shimmer-bar h-1.5 w-[72%] rounded-full" />
               </div>
             </div>
           )}

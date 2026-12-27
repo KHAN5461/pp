@@ -366,6 +366,59 @@
   animation: morphMicPulse 1.3s var(--morph-ease-expressive) infinite;
 }
 
+@keyframes morphStepCheck {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.2;
+  }
+  65% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.morph-step-check {
+  animation: morphStepCheck 200ms var(--morph-ease-spring) both;
+}
+
+@keyframes morphCaretBlink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.morph-caret-blink {
+  animation: morphCaretBlink 680ms steps(1, end) infinite;
+}
+
+.morph-thread-mask {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18px, #000 100%);
+}
+
+@keyframes morphCanvasSpotlight {
+  0% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.72), 0 0 0 2px rgba(37, 99, 235, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.12), 0 0 0 2px rgba(37, 99, 235, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(37, 99, 235, 0), 0 0 0 0 rgba(37, 99, 235, 0);
+  }
+}
+
+.morph-canvas-spotlight {
+  animation: morphCanvasSpotlight 450ms var(--morph-ease-expressive) forwards;
+}
+
 .morph-composer-pill {
   transition:
     box-shadow 180ms var(--morph-ease-expressive),
@@ -486,6 +539,9 @@
   .morph-check-pop,
   .morph-preview-dot,
   .morph-mic-pulse,
+  .morph-step-check,
+  .morph-caret-blink,
+  .morph-canvas-spotlight,
   .morph-region-reveal,
   .morph-post-scan-highlight,
   .morph-lens-wave,

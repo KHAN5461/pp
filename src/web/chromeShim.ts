@@ -1,4 +1,5 @@
 import type { EditSession, ExtensionMessage } from '../types/editor';
+import { requestRemoteVariants } from '../utils/aiClient';
 
 type MessageListener = (
   message: ExtensionMessage,
@@ -297,6 +298,26 @@ export function installChromeWebShim(): void {
         fetch(endpoint, { method: 'GET' })
           .then((res) => respond({ ok: res.ok }))
           .catch(() => respond({ ok: false }));
+        break;
+      }
+      case 'GENERATE_AI_VARIANTS': {
+        requestRemoteVariants({
+          task: message.task,
+          prompt: message.prompt,
+          knowledgeBlock: message.knowledgeBlock,
+          siteBriefSummary: message.siteBriefSummary,
+          nodeSummary: message.nodeSummary,
+          screenshotDataUrl: message.screenshotDataUrl,
+          referenceRestyle: message.referenceRestyle,
+          tasteInstruction: message.tasteInstruction,
+          designContext: message.designContext,
+          childSlots: message.childSlots as import('../utils/aiDesignContext').ChildSlotSummary[] | undefined,
+          settings: message.settings,
+        })
+          .then((res) => respond(res))
+          .catch((err) =>
+            respond({ ok: false, error: err instanceof Error ? err.message : 'AI request failed' })
+          );
         break;
       }
       default:

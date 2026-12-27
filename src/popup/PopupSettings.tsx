@@ -18,6 +18,7 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
+import { testAiConnection } from '../utils/aiClient';
 import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
@@ -54,7 +55,6 @@ const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
 ];
 
 const AI_PROVIDER_ORIGINS: Partial<Record<Exclude<MorphAiProvider, 'none'>, string>> = {
-  gemini: 'https://generativelanguage.googleapis.com/*',
   openai: 'https://api.openai.com/*',
   anthropic: 'https://api.anthropic.com/*',
 };
@@ -65,6 +65,11 @@ const AI_PROVIDER_DISPLAY_NAMES: Record<Exclude<MorphAiProvider, 'none'>, string
   anthropic: 'Anthropic',
   custom: 'Custom / Local',
 };
+
+const GEMINI_MODEL_PRESETS: Array<{ id: string; label: string; hint: string }> = [
+  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash', hint: 'Fast' },
+  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro', hint: 'Deep' },
+];
 
 function resolveCustomHostOrigin(baseUrl: string): { origin: string | null; isLocalhost: boolean } {
   const safeUrl = normalizeAiBaseUrl(baseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
@@ -100,10 +105,20 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   const [baseUrlDraft, setBaseUrlDraft] = useState(settings.aiBaseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
   const [apiPermStatus, setApiPermStatus] = useState<'checking' | 'granted' | 'needed' | 'unsupported'>('checking');
   const [keySavedFlash, setKeySavedFlash] = useState(false);
+  const [aiTestStatus, setAiTestStatus] = useState<
+    | { state: 'idle' }
+    | { state: 'testing' }
+    | { state: 'ok'; model: string }
+    | { state: 'error'; error: string }
+  >({ state: 'idle' });
 
   useEffect(() => {
     setApiKeyDraft(settings.aiApiKey);
   }, [settings.aiApiKey]);
+
+  useEffect(() => {
+    setAiTestStatus({ state: 'idle' });
+  }, [settings.aiProvider, settings.aiModel]);
 
   useEffect(() => {
     setBaseUrlDraft(settings.aiBaseUrl || DEFAULT_CUSTOM_AI_BASE_URL);
@@ -179,6 +194,27 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
     await requestProviderPermission(settings.aiProvider);
     setKeySavedFlash(true);
     window.setTimeout(() => setKeySavedFlash(false), 1600);
+  };
+
+  const handleTestAiKey = async () => {
+    if (settings.aiProvider === 'none') return;
+    const key = apiKeyDraft.trim();
+    if (!key && settings.aiProvider !== 'custom' && settings.aiProvider !== 'gemini') return;
+    setAiTestStatus({ state: 'testing' });
+    if (settings.aiProvider !== 'gemini') {
+      await requestProviderPermission(settings.aiProvider);
+    }
+    const res = await testAiConnection({
+      aiProvider: settings.aiProvider,
+      aiApiKey: settings.aiProvider === 'gemini' ? '' : key,
+      aiModel: settings.aiModel,
+      aiBaseUrl: settings.aiProvider === 'custom' ? normalizeAiBaseUrl(baseUrlDraft) : undefined,
+    });
+    if (res.ok) {
+      setAiTestStatus({ state: 'ok', model: res.model });
+    } else {
+      setAiTestStatus({ state: 'error', error: res.error });
+    }
   };
 
   const effectiveTheme = resolveEffectiveTheme(settings.theme);
@@ -402,52 +438,116 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                   </div>
                 )}
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
-                    {settings.aiProvider === 'gemini'
-                      ? 'Gemini API Key'
-                      : settings.aiProvider === 'openai'
+                {settings.aiProvider === 'gemini' ? (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] leading-snug ${mutedText}`}>
+                        Server-managed Gemini connection
+                      </span>
+                      <button
+                        type="button"
+                        disabled={aiTestStatus.state === 'testing'}
+                        onClick={() => void handleTestAiKey()}
+                        className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
+                          isDark
+                            ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                            : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                        }`}
+                      >
+                        {aiTestStatus.state === 'testing' && (
+                          <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
+                        )}
+                        <span>{aiTestStatus.state === 'testing' ? 'Testing…' : 'Test Connection'}</span>
+                      </button>
+                    </div>
+                    {aiTestStatus.state === 'ok' && (
+                      <div
+                        className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                          isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
+                        }`}
+                      >
+                        <Check className="h-3 w-3" strokeWidth={2.25} />
+                        <span>Connected</span>
+                      </div>
+                    )}
+                    {aiTestStatus.state === 'error' && (
+                      <p
+                        className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
+                          isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {aiTestStatus.error}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
+                      {settings.aiProvider === 'openai'
                         ? 'OpenAI API Key'
                         : settings.aiProvider === 'custom'
                           ? 'API Key (optional for local Ollama/LM Studio)'
                           : 'Anthropic API Key'}
-                  </label>
-                  <div className="relative flex items-center">
-                    <input
-                      id="morph-ai-key"
-                      type={showAiKey ? 'text' : 'password'}
-                      value={apiKeyDraft}
-                      onChange={(e) => {
-                        setApiKeyDraft(e.target.value);
-                        onUpdateSettings({ aiApiKey: e.target.value });
-                      }}
-                      placeholder={
-                        settings.aiProvider === 'gemini'
-                          ? 'AIza…'
-                          : settings.aiProvider === 'openai'
-                            ? 'sk-…'
-                            : settings.aiProvider === 'custom'
-                              ? 'Optional for localhost'
-                              : 'sk-ant-…'
-                      }
-                      autoComplete="off"
-                      className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
-                    />
-                    <button
-                      type="button"
-                      aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
-                      onClick={() => setShowAiKey((v) => !v)}
-                      className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
-                    >
-                      {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
-                    </button>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <div className="relative flex flex-1 items-center">
+                        <input
+                          id="morph-ai-key"
+                          type={showAiKey ? 'text' : 'password'}
+                          value={apiKeyDraft}
+                          onChange={(e) => {
+                            setApiKeyDraft(e.target.value);
+                            setAiTestStatus({ state: 'idle' });
+                            onUpdateSettings({ aiApiKey: e.target.value });
+                          }}
+                          placeholder={
+                            settings.aiProvider === 'openai'
+                              ? 'sk-…'
+                              : settings.aiProvider === 'custom'
+                                ? 'Optional for localhost'
+                                : 'sk-ant-…'
+                          }
+                          autoComplete="off"
+                          className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                        />
+                        <button
+                          type="button"
+                          aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                          onClick={() => setShowAiKey((v) => !v)}
+                          className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                        >
+                          {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="morph-ai-model" className={`text-[11px] ${mutedText}`}>
                     Model
                   </label>
+                  {settings.aiProvider === 'gemini' && (
+                    <div className={`grid grid-cols-2 gap-1 rounded-full p-0.5 text-[10.5px] ${segTrack}`}>
+                      {GEMINI_MODEL_PRESETS.map((preset) => {
+                        const activePreset = settings.aiModel === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            aria-pressed={activePreset}
+                            onClick={() => onUpdateSettings({ aiModel: preset.id })}
+                            className={`flex items-center justify-center gap-1 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                              activePreset ? segActive : `${mutedText} hover:text-current`
+                            }`}
+                          >
+                            <span className="font-mono text-[10px]">{preset.id.replace('gemini-', '')}</span>
+                            <span className="opacity-75">· {preset.hint}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <input
                     id="morph-ai-model"
                     type="text"
@@ -462,67 +562,71 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                   />
                 </div>
 
-                {apiPermStatus === 'granted' ? (
-                  <div
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                      isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                    <span>API access granted</span>
-                  </div>
-                ) : apiPermStatus === 'needed' ? (
-                  <div
-                    className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-[11px] ${
-                      isDark ? 'bg-amber-500/15 text-amber-200' : 'bg-amber-100 text-amber-900'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                      <span className="truncate">
-                        Permission needed to call {AI_PROVIDER_DISPLAY_NAMES[settings.aiProvider]}
-                      </span>
-                    </span>
+                {settings.aiProvider !== 'gemini' && (
+                  <>
+                    {apiPermStatus === 'granted' ? (
+                      <div
+                        className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                          isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                        <span>API access granted</span>
+                      </div>
+                    ) : apiPermStatus === 'needed' ? (
+                      <div
+                        className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-[11px] ${
+                          isDark ? 'bg-amber-500/15 text-amber-200' : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                          <span className="truncate">
+                            Permission needed to call {AI_PROVIDER_DISPLAY_NAMES[settings.aiProvider]}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void requestProviderPermission(settings.aiProvider as Exclude<MorphAiProvider, 'none'>)}
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors active:scale-[0.97] ${focusRing} ${
+                            isDark
+                              ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
+                              : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+                          }`}
+                        >
+                          Grant Access
+                        </button>
+                      </div>
+                    ) : null}
+
                     <button
                       type="button"
-                      onClick={() => void requestProviderPermission(settings.aiProvider as Exclude<MorphAiProvider, 'none'>)}
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors active:scale-[0.97] ${focusRing} ${
-                        isDark
-                          ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
-                          : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+                      onClick={() => void handleSaveApiKey()}
+                      className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                        keySavedFlash
+                          ? isDark
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-emerald-100 text-emerald-800'
+                          : isDark
+                            ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                            : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
                       }`}
                     >
-                      Grant Access
+                      {keySavedFlash ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
+                      ) : (
+                        <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                      <span>
+                        {keySavedFlash
+                          ? 'Key saved'
+                          : apiPermStatus === 'granted'
+                            ? 'Save Key'
+                            : 'Grant & Save Key'}
+                      </span>
                     </button>
-                  </div>
-                ) : null}
-
-                <button
-                  type="button"
-                  onClick={() => void handleSaveApiKey()}
-                  className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                    keySavedFlash
-                      ? isDark
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : 'bg-emerald-100 text-emerald-800'
-                      : isDark
-                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
-                  }`}
-                >
-                  {keySavedFlash ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
-                  ) : (
-                    <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  )}
-                  <span>
-                    {keySavedFlash
-                      ? 'Key saved'
-                      : apiPermStatus === 'granted'
-                        ? 'Save Key'
-                        : 'Grant & Save Key'}
-                  </span>
-                </button>
+                  </>
+                )}
               </>
             )}
           </div>

@@ -157,7 +157,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   canUndo,
   showTabOrder,
   compareOriginal,
-  theme: _theme = 'dark',
+  theme = 'dark',
   onToggleTheme: _onToggleTheme,
   onUndo,
   onToggleTabOrder,
@@ -384,6 +384,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
       aria-label="Morph System Drawer"
       style={{
         zIndex: Z_LAYERS.DOCKED_CHROME,
+        backgroundColor: theme === 'light' ? '#F0F1F4' : '#18191F',
         ...(isMobileViewport
           ? { left: 8, right: 8, bottom: 72 }
           : docked && !isDetached
