@@ -5,6 +5,7 @@ import {
   FileCode2,
   Layers,
   Sparkles,
+  Undo2,
   Wand2,
 } from 'lucide-react';
 import type {
@@ -28,6 +29,8 @@ interface DirectorPlanCardsProps {
     options: RedesignPromptOptions
   ) => void;
   onOpenSourceFile?: (filePath: string) => void;
+  onUndoLast?: () => void;
+  onUndoPatch?: (patchId: string) => void;
 }
 
 const ARCHETYPE_LABELS: Record<SiteDesignDirectorPlan['archetype'], string> = {
@@ -46,6 +49,7 @@ function shortFileName(filePath: string): string {
 
 interface RedesignBlueprintCardItemProps {
   card: StructuralRedesignCard;
+  staggerIndex: number;
   liveEditCount: number;
   onCopyRedesignPrompt?: (
     card: StructuralRedesignCard,
@@ -56,6 +60,7 @@ interface RedesignBlueprintCardItemProps {
 
 const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
   card,
+  staggerIndex,
   liveEditCount,
   onCopyRedesignPrompt,
   onOpenSourceFile,
@@ -87,7 +92,10 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
   };
 
   return (
-    <div className="space-y-2 rounded-[14px] bg-surface-sc-high p-2.5">
+    <div
+      style={{ '--morph-stagger': staggerIndex } as React.CSSProperties}
+      className="morph-card-rise space-y-2 rounded-[16px] bg-surface-sc-high p-3"
+    >
       <div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[12px] font-semibold leading-tight text-ink">
@@ -103,14 +111,18 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
       </div>
 
       {/* Before → Proposed Structure Comparison */}
-      <div className="space-y-1 rounded-[10px] bg-surface-sc-lowest p-2 text-[10.5px] leading-snug">
-        <div className="flex gap-1.5">
-          <span className="shrink-0 font-semibold text-ink-subtle">Before:</span>
+      <div className="space-y-1 rounded-[12px] bg-surface-sc-lowest px-2.5 py-2 text-[10.5px] leading-snug">
+        <div className="flex items-baseline gap-2">
+          <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#2563EB]">
+            Before
+          </span>
           <span className="text-ink-muted">{card.beforeStructure}</span>
         </div>
-        <div className="flex gap-1.5">
-          <span className="shrink-0 font-semibold text-[#10B981]">Proposed:</span>
-          <span className="text-ink">{card.afterStructure}</span>
+        <div className="flex items-baseline gap-2">
+          <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#10B981]">
+            Proposed
+          </span>
+          <span className="font-medium text-ink">{card.afterStructure}</span>
         </div>
       </div>
 
@@ -200,7 +212,7 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
       >
         {copied ? (
           <>
-            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+            <Check className="morph-check-pop h-3.5 w-3.5" strokeWidth={2.25} />
             <span>Prompt Copied</span>
           </>
         ) : (
@@ -225,10 +237,15 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   onApplyAllPatches,
   onCopyRedesignPrompt,
   onOpenSourceFile,
+  onUndoLast,
+  onUndoPatch,
 }) => {
-  const unappliedPatches = plan.livePatches.filter(
-    (p) => !appliedPatchIds.has(p.id) && !p.needsTarget
-  );
+  const [hoveredPatchId, setHoveredPatchId] = useState<string | null>(null);
+  const eligiblePatches = plan.livePatches.filter((p) => !p.needsTarget);
+  const unappliedPatches = eligiblePatches.filter((p) => !appliedPatchIds.has(p.id));
+  const appliedCount = eligiblePatches.filter((p) => appliedPatchIds.has(p.id)).length;
+  const totalEligible = eligiblePatches.length;
+  const allFixed = totalEligible > 0 && appliedCount >= totalEligible;
   const archetypeLabel = ARCHETYPE_LABELS[plan.archetype] || plan.archetype;
   const headerPill =
     typeof auditScore === 'number'
@@ -238,7 +255,10 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   return (
     <div className="space-y-2.5 pt-1">
       {/* Compact Header Pill + Summary */}
-      <div className="rounded-[14px] bg-surface-sc-high p-2.5">
+      <div
+        style={{ '--morph-stagger': 0 } as React.CSSProperties}
+        className="morph-card-rise rounded-[16px] bg-surface-sc-high p-2.5"
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-full bg-surface-sc-highest px-2.5 py-0.5 text-[10.5px] font-semibold text-ink">
             <Sparkles className="h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={1.75} />
@@ -260,13 +280,26 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
 
       {/* Safe Live Fixes (CSS-only, instant preview & undoable) */}
       {plan.livePatches.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="min-w-0">
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
+              <div className="flex items-center gap-1.5">
                 <Wand2 className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
-                <span>Safe Live Fixes</span>
-              </span>
+                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
+                  Safe Live Fixes
+                </span>
+                {totalEligible > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      allFixed
+                        ? 'bg-[#10B981]/15 text-[#10B981]'
+                        : 'bg-surface-sc-high text-ink-subtle'
+                    }`}
+                  >
+                    {allFixed ? 'All fixed' : `${appliedCount}/${totalEligible} applied`}
+                  </span>
+                )}
+              </div>
               <p className="text-[10px] leading-tight text-ink-subtle">
                 Instant preview · Undoable
               </p>
@@ -275,31 +308,44 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setHoveredPatchId(null);
                   onPreviewPatch?.(null);
                   onApplyAllPatches(unappliedPatches);
                 }}
                 className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-surface-sc-highest px-2.5 text-[10.5px] font-semibold text-ink hover:bg-[#2563EB] hover:text-white"
               >
                 <Check className="h-3 w-3" strokeWidth={2} />
-                <span>Apply All Safe Fixes</span>
+                <span>Apply All</span>
               </button>
             )}
           </div>
 
-          <div className="space-y-1.5">
-            {plan.livePatches.map((patch) => {
+          <div className="space-y-2">
+            {plan.livePatches.map((patch, idx) => {
               const applied = appliedPatchIds.has(patch.id);
               const needsTarget = Boolean(patch.needsTarget);
+              const isPreviewing = hoveredPatchId === patch.id && !applied && !needsTarget;
+              const vNote = verificationNotes?.[patch.id] ?? patch.verificationNote;
+
               return (
                 <div
                   key={patch.id}
+                  style={{ '--morph-stagger': Math.min(idx + 1, 5) } as React.CSSProperties}
                   onMouseEnter={() => {
-                    if (!applied && !needsTarget) onPreviewPatch?.(patch);
+                    if (!applied && !needsTarget) {
+                      setHoveredPatchId(patch.id);
+                      onPreviewPatch?.(patch);
+                    }
                   }}
                   onMouseLeave={() => {
-                    if (!applied && !needsTarget) onPreviewPatch?.(null);
+                    if (!applied && !needsTarget) {
+                      setHoveredPatchId((cur) => (cur === patch.id ? null : cur));
+                      onPreviewPatch?.(null);
+                    }
                   }}
-                  className="rounded-[14px] bg-surface-sc-high p-2.5"
+                  className={`morph-card-rise rounded-[16px] bg-surface-sc-high p-2.5 transition-shadow ${
+                    isPreviewing ? 'ring-1 ring-[#2563EB]/60' : ''
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -312,15 +358,18 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                         <span className="inline-flex items-center rounded-md bg-surface-sc-highest px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB]">
                           {patch.lawBadge}
                         </span>
-                        {(() => {
-                          const vNote = verificationNotes?.[patch.id] ?? patch.verificationNote;
-                          if (!vNote) return null;
-                          return (
-                            <span className="inline-flex items-center rounded-full bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#10B981]">
-                              {vNote}
-                            </span>
-                          );
-                        })()}
+                        {vNote && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#10B981]">
+                            <Check className="morph-check-pop h-2.5 w-2.5" strokeWidth={2.5} />
+                            <span>{vNote}</span>
+                          </span>
+                        )}
+                        {isPreviewing && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#2563EB]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB]">
+                            <span className="morph-preview-dot h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
+                            <span>Previewing live</span>
+                          </span>
+                        )}
                         {needsTarget && (
                           <span className="inline-flex items-center rounded-md bg-[#F59E0B]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] dark:text-[#FBBF24]">
                             Pick element
@@ -331,26 +380,46 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                         </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={applied || needsTarget}
-                      title={needsTarget ? 'Pick an element first to apply safely' : undefined}
-                      onClick={() => {
-                        if (needsTarget) return;
-                        onPreviewPatch?.(null);
-                        onApplyPatch?.(patch);
-                      }}
-                      className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-semibold ${
-                        applied
-                          ? 'bg-[#10B981]/15 text-[#10B981] disabled:opacity-90'
-                          : needsTarget
-                            ? 'bg-surface-sc-highest text-ink-subtle disabled:opacity-60'
-                            : 'bg-[#2563EB] text-white hover:opacity-90'
-                      }`}
-                    >
-                      <Check className="h-3 w-3" strokeWidth={2} />
-                      <span>{applied ? 'Applied' : 'Apply'}</span>
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {applied && onUndoLast && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUndoPatch?.(patch.id);
+                            onUndoLast();
+                          }}
+                          title="Undo last change"
+                          className="morph-press inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-highest px-2 text-[10.5px] font-medium text-ink-muted hover:text-ink"
+                        >
+                          <Undo2 className="h-3 w-3" strokeWidth={1.75} />
+                          <span>Undo</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={applied || needsTarget}
+                        title={needsTarget ? 'Pick an element first to apply safely' : undefined}
+                        onClick={() => {
+                          if (needsTarget) return;
+                          setHoveredPatchId(null);
+                          onPreviewPatch?.(null);
+                          onApplyPatch?.(patch);
+                        }}
+                        className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-semibold ${
+                          applied
+                            ? 'bg-[#10B981]/15 text-[#10B981] disabled:opacity-95'
+                            : needsTarget
+                              ? 'bg-surface-sc-highest text-ink-subtle disabled:opacity-60'
+                              : 'bg-[#2563EB] text-white hover:opacity-90'
+                        }`}
+                      >
+                        <Check
+                          className={`h-3 w-3 ${applied ? 'morph-check-pop' : ''}`}
+                          strokeWidth={2.25}
+                        />
+                        <span>{applied ? 'Applied' : 'Apply'}</span>
+                      </button>
+                    </div>
                   </div>
                   <p className="mt-1 text-[10.5px] leading-snug text-ink-muted">
                     {patch.rationale}
@@ -364,7 +433,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
 
       {/* Code Redesign Plans (Copy prompt for your IDE) */}
       {plan.redesignBlueprints.length > 0 && (
-        <div className="space-y-1.5 pt-0.5">
+        <div className="space-y-2 pt-0.5">
           <div className="px-0.5">
             <div className="flex items-center gap-1.5">
               <Layers className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
@@ -378,10 +447,11 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
           </div>
 
           <div className="space-y-2">
-            {plan.redesignBlueprints.map((card) => (
+            {plan.redesignBlueprints.map((card, idx) => (
               <RedesignBlueprintCardItem
                 key={card.id}
                 card={card}
+                staggerIndex={Math.min(idx + 1 + plan.livePatches.length, 6)}
                 liveEditCount={liveEditCount}
                 onCopyRedesignPrompt={onCopyRedesignPrompt}
                 onOpenSourceFile={onOpenSourceFile}

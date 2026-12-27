@@ -70,7 +70,12 @@ import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import { AgentCanvasWidgets } from './AgentCanvasWidgets';
-import { StitchCompanion, type CompanionSubmission, type CompanionTurnPayload } from './StitchCompanion';
+import {
+  StitchCompanion,
+  type CompanionSubmission,
+  type CompanionTurnPayload,
+  type SavedLiveSnapshot,
+} from './StitchCompanion';
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
@@ -104,6 +109,10 @@ import {
   type CopyRewriteCandidate,
   type StyleVariantCandidate,
 } from '../../utils/aiIntentParser';
+import {
+  buildCompanionFollowUpChips,
+  buildWholeSiteAgentTrace,
+} from '../../utils/companionMentions';
 import {
   generateByokCritiqueFixes,
   generateCopyRewrites,
@@ -165,6 +174,7 @@ interface StudioWorkspaceProps {
   theme: 'dark' | 'light';
   bridgeConnected: boolean;
   designTokens: DesignToken[];
+  importedDesignMd?: string | null;
   initialNode: FiberNodeInfo | null;
   initialOverrideRules: LiveOverrideRule[];
   externalOverrideRev?: number;
@@ -223,6 +233,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   theme,
   bridgeConnected,
   designTokens,
+  importedDesignMd = null,
   initialNode,
   initialOverrideRules,
   externalOverrideRev = 0,
@@ -710,6 +721,59 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [directorVerificationNotes, setDirectorVerificationNotes] = useState<Record<string, string>>({});
+  const abStorageKey =
+    typeof window !== 'undefined' ? `morph_ab_snapshots_${window.location.origin}` : 'morph_ab_snapshots';
+  const [savedSnapshots, setSavedSnapshots] = useState<SavedLiveSnapshot[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(abStorageKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (s): s is SavedLiveSnapshot =>
+          Boolean(s) &&
+          typeof s === 'object' &&
+          (s.id === 'A' || s.id === 'B') &&
+          Array.isArray(s.edits) &&
+          typeof s.timestamp === 'number'
+      );
+    } catch {
+      return [];
+    }
+  });
+  const [activeSnapshotId, setActiveSnapshotId] = useState<'A' | 'B' | null>(null);
+  const persistSnapshots = useCallback(
+    (next: SavedLiveSnapshot[]) => {
+      try {
+        window.sessionStorage.setItem(abStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [abStorageKey]
+  );
+  const handleSaveSnapshot = useCallback(
+    (slot: 'A' | 'B') => {
+      const clonedEdits: EditSession[] = JSON.parse(JSON.stringify(edits));
+      const entry: SavedLiveSnapshot = {
+        id: slot,
+        label: `Direction ${slot}`,
+        edits: clonedEdits,
+        timestamp: Date.now(),
+      };
+      setSavedSnapshots((prev) => {
+        const next = [...prev.filter((s) => s.id !== slot), entry].sort((a, b) =>
+          a.id.localeCompare(b.id)
+        );
+        persistSnapshots(next);
+        return next;
+      });
+      setActiveSnapshotId(slot);
+      const count = clonedEdits.filter((e) => e.enabled).length;
+      onToast(`Saved Direction ${slot} (${count} edit${count === 1 ? '' : 's'})`);
+    },
+    [edits, onToast, persistSnapshots]
+  );
   const clearStructuralHistory = useCallback(() => {
     structuralUndoRef.current = [];
     structuralRedoRef.current = [];
@@ -2931,6 +2995,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
+            savedSnapshots={savedSnapshots}
+            activeSnapshotId={activeSnapshotId}
+            onSaveSnapshot={handleSaveSnapshot}
+            onSelectSnapshot={(slot) => {
+              const snap = savedSnapshots.find((s) => s.id === slot);
+              if (!snap) return;
+              const nextEdits: EditSession[] = JSON.parse(JSON.stringify(snap.edits));
+              restoreChangedTextDeltas(edits, nextEdits);
+              setEdits(nextEdits);
+              onSyncOverrideRules(buildOverrideRulesFromSessions(nextEdits));
+              setActiveSnapshotId(slot);
+              onToast(`Switched to Direction ${slot}`);
+            }}
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
             onPreviewDirectorPatch={(patch: LiveDesignPatch | null) => {
@@ -3513,6 +3590,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               let directorPlan: SiteDesignDirectorPlan | undefined;
               let directorAuditScore: number | null | undefined;
               let directorBrief: WholeSiteBrief | undefined;
+              let agentTrace: string[] = [];
+              let isWholeSiteReviewTurn = false;
 
               const needsNetwork =
                 aiProvider !== 'none' && (action === 'style' || action === 'copy' || action === 'review');
@@ -3620,6 +3699,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           : `Applied live on <${selectedNode.componentName} />. Hover a variant to compare.`
                         : `3 style options for <${selectedNode.componentName} />.`
                     : 'Select an element to preview style options live.';
+                  if (selectedNode) {
+                    agentTrace = [
+                      `Read <${selectedNode.componentName} /> styles & tokens`,
+                      referenceRestyle
+                        ? 'Extracted style signals from reference screenshot'
+                        : tailwindClasses.length > 0
+                          ? `Parsed intent into ${tailwindClasses.length} utility class${tailwindClasses.length === 1 ? '' : 'es'}`
+                          : 'Synthesized intent-first style options',
+                      `Built ${styleVariants.length} live variant${styleVariants.length === 1 ? '' : 's'} & verified CSS safety`,
+                    ];
+                  }
                 } else if (action === 'review') {
                   if (submission.forceWholePageReview || !selectedNode) {
                     const snapshot =
@@ -3634,6 +3724,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         : '';
                     const brief = buildWholeSiteBrief({
                       snapshot,
+                      designMd: importedDesignMd || undefined,
                       auditScore: latestScanScore ?? null,
                       pageTextSample,
                     });
@@ -3663,6 +3754,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     directorPlan = plan;
                     directorAuditScore = brief.auditScore;
                     directorBrief = brief;
+                    isWholeSiteReviewTurn = true;
+                    agentTrace = buildWholeSiteAgentTrace({
+                      paletteCount: brief.paletteHexes.length,
+                      fontCount: brief.fontFamilies.length,
+                      rulesCount: plan.matchedRulesCount ?? 6,
+                      archetype: plan.archetype,
+                      blueprintsCount: plan.redesignBlueprints.length,
+                      liveCount: plan.livePatches.length,
+                    });
                     reply = submission.sectionScope
                       ? `Design Director review ready for "${submission.sectionScope.label}".`
                       : `Whole-site Design Director review ready (${plan.livePatches.length} live fix${plan.livePatches.length === 1 ? '' : 'es'}, ${plan.redesignBlueprints.length} blueprint${plan.redesignBlueprints.length === 1 ? '' : 's'}).`;
@@ -3696,6 +3796,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       settings: activeSettings,
                     });
                     fixItems = [...localFixes, ...byokFixes].slice(0, 6);
+                    agentTrace = [
+                      `Audited <${selectedNode.componentName} /> DOM, contrast & tokens`,
+                      `Prioritized ${fixItems.length} improvement${fixItems.length === 1 ? '' : 's'}`,
+                    ];
                     reply =
                       fixItems.length > 0
                         ? `Found ${fixItems.length} improvement${fixItems.length === 1 ? '' : 's'} — showing the top ${Math.min(3, fixItems.length)}.`
@@ -3709,6 +3813,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     settings: activeSettings,
                   });
                   copyRewrites = copyRes.rewrites;
+                  if (selectedNode) {
+                    agentTrace = [
+                      `Analyzed <${selectedNode.componentName} /> copy & voice`,
+                      `Generated ${copyRewrites.length} rewrite option${copyRewrites.length === 1 ? '' : 's'}`,
+                    ];
+                  }
                   reply = selectedNode
                     ? `Hover any rewrite to preview live on <${selectedNode.componentName} />.`
                     : 'Select an element to preview copy rewrites live.';
@@ -3746,6 +3856,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     titleOverride: cleanedPrompt || undefined,
                   });
                   reply = 'Markdown ticket ready to paste into Linear or GitHub.';
+                  agentTrace = [
+                    `Compiled ${edits.length} edit${edits.length === 1 ? '' : 's'} into Markdown issue`,
+                  ];
                 }
               } finally {
                 if (needsNetwork) setGeneratingVariants(false);
@@ -3773,6 +3886,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 directorPlan,
                 directorAuditScore,
                 directorBrief,
+                agentTrace: agentTrace.length > 0 ? agentTrace : undefined,
+                followUpChips: buildCompanionFollowUpChips({
+                  action,
+                  isWholeSiteReview: isWholeSiteReviewTurn,
+                }),
               };
             }}
             onOpenExport={() => {

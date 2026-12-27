@@ -943,6 +943,7 @@ export function toSiteDesignDirectorPlan(
     estimatedScoreLift,
     livePatches,
     redesignBlueprints,
+    matchedRulesCount: offline.citedRules.length,
     source: 'local',
   };
 }
@@ -1273,7 +1274,12 @@ export async function generateWholeSiteReview(params: {
           sectionScope,
           allowedLawNames
         );
-        if (normalized) return normalized;
+        if (normalized) {
+          return {
+            ...normalized,
+            matchedRulesCount: selection.rules.length,
+          };
+        }
       }
     } catch {
       // Seamless fallback to deterministic offline director plan

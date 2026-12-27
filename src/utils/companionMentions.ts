@@ -158,3 +158,125 @@ export function routeCompanionPrompt(params: {
     autoRouted: true,
   };
 }
+
+export interface CompanionFollowUpChip {
+  label: string;
+  prompt: string;
+  command?: CompanionCommandId;
+  forceWholePageReview?: boolean;
+}
+
+export interface VibeQuickChip {
+  id: 'editorial' | 'minimal' | 'bold' | 'warm';
+  label: string;
+  prompt: string;
+}
+
+/**
+ * Quiet intent-first style mood presets aligned with Morph's VisualSignature moods.
+ */
+export const VIBE_QUICK_CHIPS: readonly VibeQuickChip[] = [
+  {
+    id: 'editorial',
+    label: 'Editorial',
+    prompt: 'Restyle with editorial serif poise, hairline borders, and calm contrast',
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal',
+    prompt: 'Restyle with airy minimal spacing, monochrome restraint, and soft radii',
+  },
+  {
+    id: 'bold',
+    label: 'Bold',
+    prompt: 'Restyle with bold display hierarchy, crisp contrast, and confident accents',
+  },
+  {
+    id: 'warm',
+    label: 'Warm',
+    prompt: 'Restyle with warm matte surfaces, inviting rounded corners, and gentle depth',
+  },
+];
+
+/**
+ * Builds concise numbered trace lines shown inside the collapsible Agent log after whole-site @review.
+ */
+export function buildWholeSiteAgentTrace(params: {
+  paletteCount: number;
+  fontCount: number;
+  rulesCount: number;
+  archetype: string;
+  blueprintsCount: number;
+  liveCount: number;
+}): string[] {
+  const { paletteCount, fontCount, rulesCount, archetype, blueprintsCount, liveCount } = params;
+  return [
+    `Extracted DESIGN.md (${paletteCount} color${paletteCount === 1 ? '' : 's'} · ${fontCount} font${fontCount === 1 ? '' : 's'})`,
+    `Matched ${rulesCount} ${archetype} rule${rulesCount === 1 ? '' : 's'} + ${blueprintsCount} blueprint${blueprintsCount === 1 ? '' : 's'}`,
+    `Prepared ${liveCount} Safe Live Fix${liveCount === 1 ? '' : 'es'} & verified CSS safety`,
+  ];
+}
+
+/**
+ * Returns contextual 1-click next-step chips for the active Companion response.
+ */
+export function buildCompanionFollowUpChips(params: {
+  action: CompanionRouteAction;
+  isWholeSiteReview?: boolean;
+}): CompanionFollowUpChip[] {
+  if (params.action === 'review' && params.isWholeSiteReview) {
+    return [
+      {
+        label: 'Tighten spacing',
+        prompt: 'Tighten spacing and vertical rhythm across sections',
+        command: 'review',
+        forceWholePageReview: true,
+      },
+      {
+        label: 'Check contrast',
+        prompt: 'Check WCAG contrast issues and surface readability',
+        command: 'review',
+        forceWholePageReview: true,
+      },
+      {
+        label: 'Review mobile',
+        prompt: 'Review mobile layout, tap targets, and overflow risks',
+        command: 'review',
+        forceWholePageReview: true,
+      },
+    ];
+  }
+  if (params.action === 'style') {
+    return [
+      {
+        label: 'Match sibling cards',
+        prompt: 'Match all sibling instances with consistent spacing and radius',
+      },
+      {
+        label: 'Try calmer contrast',
+        prompt: 'Try calmer contrast with softer borders and balanced surfaces',
+      },
+      {
+        label: 'Check mobile',
+        prompt: 'Check mobile sizing and tap targets',
+        command: 'review',
+      },
+    ];
+  }
+  if (params.action === 'diff') {
+    return [
+      {
+        label: 'Copy visual brief',
+        prompt: 'Generate a visual diff ticket for this page',
+        command: 'issue',
+      },
+      {
+        label: 'Review selected',
+        prompt: 'Review the selected element against the reference screenshot',
+        command: 'review',
+      },
+    ];
+  }
+  return [];
+}
+

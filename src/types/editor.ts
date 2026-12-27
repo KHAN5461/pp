@@ -239,6 +239,7 @@ export interface SiteDesignDirectorPlan {
   estimatedScoreLift?: string;
   livePatches: LiveDesignPatch[];
   redesignBlueprints: StructuralRedesignCard[];
+  matchedRulesCount?: number;
   source: 'byok' | 'local';
 }
 

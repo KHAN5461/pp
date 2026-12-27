@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import { Z_LAYERS } from './zLayers';
@@ -28,6 +28,10 @@ import {
 } from '../utils/visualAnalyzer';
 import { parseDesignIntentToCss } from '../utils/aiIntentParser';
 import { findMarqueeLcaIndex, type MarqueeRect } from '../utils/geometry';
+import {
+  mergeImportedDesignTokens,
+  type ParsedDesignMdTokens,
+} from '../utils/designMdParser';
 import type { SiteSectionItem } from '../utils/siteIntelligence';
 import {
   buildDeterministicSelector,
@@ -197,6 +201,18 @@ const EditorApp: React.FC = () => {
   snapshotRef.current = snapshot;
 
   const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
+  const [importedDesignMd, setImportedDesignMd] = useState<{
+    fileName: string;
+    rawMarkdown: string;
+    parsed: ParsedDesignMdTokens;
+  } | null>(null);
+  const effectiveDesignTokens = useMemo(
+    () =>
+      importedDesignMd
+        ? mergeImportedDesignTokens(importedDesignMd.parsed, designTokens)
+        : designTokens,
+    [importedDesignMd, designTokens]
+  );
   const [scanning, setScanning] = useState(false);
   const [postScanHighlights, setPostScanHighlights] = useState(false);
   const [scanStageIndex, setScanStageIndex] = useState(0);
@@ -1728,7 +1744,8 @@ const EditorApp: React.FC = () => {
             active={active}
             theme={theme}
             bridgeConnected={bridgeConnected}
-            designTokens={designTokens}
+            designTokens={effectiveDesignTokens}
+            importedDesignMd={importedDesignMd?.rawMarkdown ?? null}
             initialNode={grabbedNode}
             initialOverrideRules={previewOverrides}
             externalOverrideRev={externalOverrideRev}
@@ -2028,7 +2045,24 @@ const EditorApp: React.FC = () => {
               scanning={scanning}
               scanStageIndex={scanStageIndex}
               scanProgress={scanProgress}
-              designTokens={designTokens}
+              designTokens={effectiveDesignTokens}
+              importedDesignMd={
+                importedDesignMd
+                  ? { fileName: importedDesignMd.fileName, parsed: importedDesignMd.parsed }
+                  : null
+              }
+              onImportDesignMd={(payload) => {
+                setImportedDesignMd(payload);
+                const c = payload.parsed.colors.length;
+                const f = payload.parsed.fonts.length;
+                showToast(
+                  `Imported ${payload.fileName} (${c} color${c === 1 ? '' : 's'} · ${f} font${f === 1 ? '' : 's'})`
+                );
+              }}
+              onClearImportedDesignMd={() => {
+                setImportedDesignMd(null);
+                showToast('Cleared imported DESIGN.md');
+              }}
               grabbedNode={grabbedNode}
               liveCssDiff={liveCssDiff}
               appliedFixIds={appliedFixIds}

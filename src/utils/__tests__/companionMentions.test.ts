@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   COMPANION_COMMANDS,
+  VIBE_QUICK_CHIPS,
+  buildCompanionFollowUpChips,
+  buildWholeSiteAgentTrace,
   detectMentionTrigger,
   filterMentionCommands,
   parsePromptMention,
@@ -89,5 +92,45 @@ describe('companionMentions', () => {
         prompt: 'more padding and glass card',
       })
     ).toMatchObject({ action: 'style', command: null, autoRouted: true });
+  });
+
+  it('formats concise whole-site agent log trace lines', () => {
+    expect(
+      buildWholeSiteAgentTrace({
+        paletteCount: 5,
+        fontCount: 2,
+        rulesCount: 7,
+        archetype: 'saas',
+        blueprintsCount: 1,
+        liveCount: 3,
+      })
+    ).toEqual([
+      'Extracted DESIGN.md (5 colors · 2 fonts)',
+      'Matched 7 saas rules + 1 blueprint',
+      'Prepared 3 Safe Live Fixes & verified CSS safety',
+    ]);
+  });
+
+  it('returns contextual follow-up chips and 4 vibe presets', () => {
+    expect(VIBE_QUICK_CHIPS.map((v) => v.label)).toEqual([
+      'Editorial',
+      'Minimal',
+      'Bold',
+      'Warm',
+    ]);
+
+    expect(
+      buildCompanionFollowUpChips({ action: 'review', isWholeSiteReview: true }).map(
+        (c) => c.label
+      )
+    ).toEqual(['Tighten spacing', 'Check contrast', 'Review mobile']);
+
+    expect(
+      buildCompanionFollowUpChips({ action: 'style' }).map((c) => c.label)
+    ).toEqual(['Match sibling cards', 'Try calmer contrast', 'Check mobile']);
+
+    expect(
+      buildCompanionFollowUpChips({ action: 'diff' }).map((c) => c.label)
+    ).toEqual(['Copy visual brief', 'Review selected']);
   });
 });

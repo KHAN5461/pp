@@ -33,6 +33,7 @@ import {
 } from '../../utils/visualAnalyzer';
 import { createZipBlob } from '../../utils/zipPackager';
 import type { DeepScanReport } from '../../utils/deepScan';
+import type { ParsedDesignMdTokens } from '../../utils/designMdParser';
 import {
   buildAiUxJsonPrompt,
   scanComponentInventory,
@@ -102,6 +103,13 @@ interface VisualIntelligenceModalProps {
     patches: Array<{ vreId: string; styles: Record<string, string> }>
   ) => void;
   onCopyText: (text: string, label: string) => void;
+  importedDesignMd?: { fileName: string; parsed: ParsedDesignMdTokens } | null;
+  onImportDesignMd?: (payload: {
+    fileName: string;
+    rawMarkdown: string;
+    parsed: ParsedDesignMdTokens;
+  }) => void;
+  onClearImportedDesignMd?: () => void;
   onClose: () => void;
   docked?: boolean;
 }
@@ -174,6 +182,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   activeRemixId = null,
   onApplyThemeRemix,
   onCopyText,
+  importedDesignMd = null,
+  onImportDesignMd,
+  onClearImportedDesignMd,
   onClose,
   docked = true,
 }) => {
@@ -661,6 +672,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         designMdText={designMdText}
                         cssVarsText={cssVarsText}
                         isWide={Boolean(!isMobileViewport && (prefs.wide || (docked && !isDetached ? false : panelWidth >= 520)))}
+                        importedDesignMd={importedDesignMd}
+                        onImportDesignMd={onImportDesignMd}
+                        onClearImportedDesignMd={onClearImportedDesignMd}
                         onOpenAssets={() => onSelectTab('assets')}
                         onTweakElementStyle={onTweakElementStyle}
                         onRunAiDesignReview={onRunAiDesignReview}

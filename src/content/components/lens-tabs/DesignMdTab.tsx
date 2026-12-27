@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Code2, Copy, Download, GitCompare, Sparkles, Type } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Code2, Copy, Download, GitCompare, Sparkles, Type, Upload, X } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { FONT_PAIRINGS } from '../../../utils/antiSlop';
+import {
+  parseDesignMdTokens,
+  type ParsedDesignMdTokens,
+} from '../../../utils/designMdParser';
 import { downloadFile } from '../../../utils/download';
 import {
   DEFAULT_BRAND_BASELINE,
@@ -14,11 +18,20 @@ import {
 } from '../../../utils/tokenMemory';
 import { hexToHslString } from '../../../utils/visualAnalyzer';
 
+interface ImportedDesignMdPayload {
+  fileName: string;
+  rawMarkdown: string;
+  parsed: ParsedDesignMdTokens;
+}
+
 interface DesignMdTabProps {
   snapshot: VisualScanSnapshot;
   designMdText: string;
   cssVarsText: string;
   isWide?: boolean;
+  importedDesignMd?: { fileName: string; parsed: ParsedDesignMdTokens } | null;
+  onImportDesignMd?: (payload: ImportedDesignMdPayload) => void;
+  onClearImportedDesignMd?: () => void;
   onOpenAssets: () => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onRunAiDesignReview?: () => void;
@@ -30,6 +43,9 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   designMdText,
   cssVarsText,
   isWide = false,
+  importedDesignMd = null,
+  onImportDesignMd,
+  onClearImportedDesignMd,
   onOpenAssets,
   onTweakElementStyle,
   onRunAiDesignReview,
@@ -38,10 +54,40 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   const hostname = typeof window !== 'undefined' ? window.location.hostname || 'default' : 'default';
   const [colorFormat, setColorFormat] = useState<'hex' | 'rgb' | 'hsl'>('hex');
   const [showDriftPanel, setShowDriftPanel] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [brandBaselineText, setBrandBaselineText] = useState(() =>
     loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE)
   );
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const handleImportFile = (file: File | null | undefined) => {
+    if (!file) return;
+    setImportError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawMarkdown = typeof reader.result === 'string' ? reader.result : '';
+      const parsed = parseDesignMdTokens(rawMarkdown);
+      const total =
+        parsed.colors.length +
+        parsed.fonts.length +
+        parsed.spacingScale.length +
+        parsed.radiiScale.length;
+      if (total === 0) {
+        setImportError('No hex colors, fonts, or spacing/radius tokens found in that file.');
+        return;
+      }
+      onImportDesignMd?.({
+        fileName: file.name || 'DESIGN.md',
+        rawMarkdown,
+        parsed,
+      });
+    };
+    reader.onerror = () => {
+      setImportError('Could not read the selected file.');
+    };
+    reader.readAsText(file);
+  };
 
   useEffect(() => {
     setBrandBaselineText(loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE));
@@ -240,6 +286,24 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <Download className="h-3.5 w-3.5" />
               <span>.md</span>
             </button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".md,.txt"
+              className="hidden"
+              onChange={(e) => {
+                handleImportFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => importInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Import .md</span>
+            </button>
             {onRunAiDesignReview && (
               <button
                 type="button"
@@ -252,6 +316,66 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             )}
           </div>
         </div>
+        {importError && (
+          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+            {importError}
+          </p>
+        )}
+        {importedDesignMd && (
+          <div className="space-y-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/10 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#10B981] px-2 py-0.5 text-[10px] font-semibold text-white">
+                  Imported System
+                </span>
+                <span className="truncate font-mono text-[10.5px] text-ink">
+                  {importedDesignMd.fileName}
+                </span>
+              </div>
+              {onClearImportedDesignMd && (
+                <button
+                  type="button"
+                  onClick={onClearImportedDesignMd}
+                  aria-label="Clear imported DESIGN.md"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-input hover:text-ink"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+            {importedDesignMd.parsed.colors.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {importedDesignMd.parsed.colors.slice(0, 8).map((c) => (
+                  <button
+                    key={`${c.name}-${c.hex}`}
+                    type="button"
+                    onClick={() => onCopyText(c.hex, `Copied ${c.hex}`)}
+                    title={`${c.name}: ${c.hex}`}
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/20"
+                      style={{ backgroundColor: c.hex }}
+                    />
+                    <span>{c.hex}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {importedDesignMd.parsed.fonts.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {importedDesignMd.parsed.fonts.map((font) => (
+                  <span
+                    key={font}
+                    className="rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[10px] text-ink-muted"
+                  >
+                    {font}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <pre className="max-h-52 min-w-0 overflow-auto rounded-xl border border-surface-border bg-surface-sc-low p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
           {designMdText}
         </pre>
