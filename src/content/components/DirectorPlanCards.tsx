@@ -136,7 +136,7 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
         <button
           type="button"
           onClick={() => setLockDesignTokens((v) => !v)}
-          className={`morph-press rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+          className={`morph-press rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ${
             lockDesignTokens
               ? 'bg-[#2563EB] text-white'
               : 'bg-surface-sc-highest text-ink-muted hover:text-ink'
@@ -147,7 +147,7 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
         <button
           type="button"
           onClick={() => setKeepExistingCopy((v) => !v)}
-          className={`morph-press rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+          className={`morph-press rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap ${
             keepExistingCopy
               ? 'bg-[#2563EB] text-white'
               : 'bg-surface-sc-highest text-ink-muted hover:text-ink'
@@ -167,7 +167,7 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
               ? 'No live Studio edits yet'
               : `Merge ${liveEditCount} live edit${liveEditCount === 1 ? '' : 's'} into prompt`
           }
-          className={`morph-press rounded-full px-2.5 py-0.5 text-[10px] font-semibold disabled:opacity-40 ${
+          className={`morph-press rounded-full px-2 py-0.5 text-[9.5px] font-semibold whitespace-nowrap disabled:opacity-40 ${
             includeLiveEdits && liveEditCount > 0
               ? 'bg-[#2563EB] text-white'
               : 'bg-surface-sc-highest text-ink-muted hover:text-ink'

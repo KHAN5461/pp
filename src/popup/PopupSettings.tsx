@@ -46,7 +46,7 @@ interface PopupSettingsProps {
 type AccordionKey = 'ai' | 'mcp';
 
 const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
-  { id: 'none', label: 'Off' },
+  { id: 'none', label: 'Local' },
   { id: 'gemini', label: 'Gemini' },
   { id: 'openai', label: 'OpenAI' },
   { id: 'anthropic', label: 'Claude' },
@@ -351,7 +351,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         )}
         {openSection === 'ai' && (
           <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-0.5 text-[10.5px] ${segTrack}`}>
+            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 pr-1.5 text-[10.5px] ${segTrack}`}>
               {AI_PROVIDER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -364,7 +364,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                         opt.id === 'none' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
                     })
                   }
-                  className={`rounded-full py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                  className={`rounded-full px-1 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
                     settings.aiProvider === opt.id ? segActive : `${mutedText} hover:text-current`
                   }`}
                 >

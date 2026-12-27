@@ -246,7 +246,13 @@ const EditorApp: React.FC = () => {
   const canUndo = overrideStack.past.length > 0;
   const canRedo = overrideStack.future.length > 0;
   const [externalOverrideRev, setExternalOverrideRev] = useState(0);
+  const externalOverrideRevRef = useRef(0);
+  externalOverrideRevRef.current = externalOverrideRev;
+  const snapshotOverrideRevRef = useRef(-1);
+  const snapshotDirtyRef = useRef(false);
+  const preRemixRulesRef = useRef<LiveOverrideRule[] | null>(null);
   const bumpExternalRev = useCallback(() => {
+    externalOverrideRevRef.current += 1;
     setExternalOverrideRev((r) => r + 1);
   }, []);
   const [appliedFixIds, setAppliedFixIds] = useState<string[]>([]);
@@ -371,8 +377,15 @@ const EditorApp: React.FC = () => {
     return { deep, score };
   }, []);
 
-  const ensureSnapshotForSystem = useCallback((): VisualScanSnapshot => {
-    if (snapshotRef.current) return snapshotRef.current;
+  const ensureSnapshotForSystem = useCallback((force = false): VisualScanSnapshot => {
+    if (
+      !force &&
+      !snapshotDirtyRef.current &&
+      snapshotRef.current &&
+      snapshotOverrideRevRef.current === externalOverrideRevRef.current
+    ) {
+      return snapshotRef.current;
+    }
     const snap = runUniversalVisualScan({
       getOrAssignVreId: assignFallbackVreId,
       getFiberComponent: (el) => ({
@@ -380,6 +393,8 @@ const EditorApp: React.FC = () => {
         isComponentRoot: false,
       }),
     });
+    snapshotOverrideRevRef.current = externalOverrideRevRef.current;
+    snapshotDirtyRef.current = false;
     const { deep, score } = persistScanSummary(snap);
     setSnapshot(snap);
     setDeepScanReport(deep);
@@ -1402,6 +1417,7 @@ const EditorApp: React.FC = () => {
     setViewportMode('full');
     setAppliedFixIds([]);
     setActiveRemixId(null);
+    preRemixRulesRef.current = null;
     setShowTabOrder(false);
     setCompareOriginal(false);
     postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: '' });
@@ -1602,22 +1618,34 @@ const EditorApp: React.FC = () => {
       globalCss: string,
       patches: Array<{ vreId: string; styles: Record<string, string> }>
     ) => {
-      setActiveRemixId(id === 'remix-original' ? null : id);
       postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: globalCss });
       if (!bridgeConnectedRef.current) {
         applyGlobalCssDirect(globalCss);
       }
       if (id === 'remix-original') {
-        setActivePreviewTitle(null);
-        setPreviewOverrides([]);
+        const restored = preRemixRulesRef.current ?? [];
+        preRemixRulesRef.current = null;
+        setActiveRemixId(null);
+        setActivePreviewTitle(restored.length > 0 ? 'Studio Edits' : null);
+        const cleanStack = createUndoStack(restored);
+        overrideStackRef.current = cleanStack;
+        previewOverridesRef.current = cleanStack.present;
+        setOverrideStack(cleanStack);
+        bumpExternalRev();
         showToast('Restored original site palette');
       } else {
+        if (preRemixRulesRef.current === null) {
+          preRemixRulesRef.current = previewOverridesRef.current;
+        }
+        setActiveRemixId(id);
         setActivePreviewTitle(name);
-        setPreviewOverrides(patches);
+        const base = preRemixRulesRef.current;
+        const merged = [...base.filter((r) => !patches.some((p) => p.vreId === r.vreId)), ...patches];
+        setPreviewOverrides(merged);
         showToast(`Previewing "${name}"`);
       }
     },
-    [setPreviewOverrides, showToast]
+    [bumpExternalRev, setPreviewOverrides, showToast]
   );
 
   const handleToggleWindowMode = useCallback(() => {
@@ -1669,6 +1697,7 @@ const EditorApp: React.FC = () => {
       const next = meta?.transient ? { ...prev, present: rules } : pushUndoState(prev, rules);
       overrideStackRef.current = next;
       previewOverridesRef.current = next.present;
+      snapshotDirtyRef.current = true;
       setOverrideStack(next);
     },
     []
@@ -1909,7 +1938,7 @@ const EditorApp: React.FC = () => {
             <div
               data-morph-ignore="true"
               style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-              className="pointer-events-auto morph-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-full bg-surface-sc/96 px-3.5 py-1.5 text-[11px] text-ink ring-1 ring-outline-variant/75 backdrop-blur-xl"
+              className="pointer-events-auto morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center justify-center gap-2 rounded-full bg-surface-sc px-3.5 py-1.5 text-[11px] text-ink shadow-2xl ring-1 ring-outline-variant"
             >
               <MorphLogo size={16} variant="dual" title="Morph Studio" />
               <span className="truncate font-medium">

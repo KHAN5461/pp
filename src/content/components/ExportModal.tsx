@@ -407,7 +407,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="morph-surface morph-enter morph-glass flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85">
+      <div className="morph-surface morph-enter morph-glass flex h-[min(580px,86vh)] max-h-[86vh] min-h-[460px] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85">
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
           <div className="min-w-0">
             <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Export Visual Intent</h2>
@@ -681,7 +681,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   setRepoPath(val);
                   void saveMorphSettings({ repoPath: val });
                 }}
-                placeholder="c:/Users/you/Documents/morph"
+                placeholder="/path/to/your-project"
                 className="min-w-[220px] flex-1 rounded-full bg-surface-input px-3 py-1 font-mono text-[11px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
               />
             </div>
@@ -807,8 +807,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         {ed.applyScope === 'all_instances' ? 'all .map() instances' : ed.target.source_file || ed.target.fallback_selector}
                       </span>
                     </div>
-                    {ed.styleDeltas.length > 0 ? (
+                    {(ed.styleDeltas.length > 0 || ed.textDelta) ? (
                       <div className="space-y-1 font-mono text-[11px]">
+                        {ed.textDelta && (
+                          <div className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1">
+                            <span className="text-ink-muted">text:</span>
+                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-figma-red">
+                              - &quot;{ed.textDelta.before || ''}&quot;
+                            </span>
+                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-figma-green">
+                              + &quot;{ed.textDelta.after || ''}&quot;
+                            </span>
+                          </div>
+                        )}
                         {ed.styleDeltas.map((d) => (
                           <div
                             key={`${ed.id}_${d.property}`}
@@ -909,7 +920,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 title="Render and copy a 2x retina Visual PR Card PNG"
               >
                 <Camera className="h-3.5 w-3.5 text-primary" />
-                {renderingCard ? 'Rendering…' : 'Copy Visual PR Card PNG'}
+                {renderingCard ? 'Rendering…' : 'PR Card'}
               </button>
             )}
           </div>

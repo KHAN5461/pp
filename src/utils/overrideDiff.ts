@@ -25,3 +25,20 @@ export function areOverrideRulesEqual(a: OverrideRuleLike[], b: OverrideRuleLike
   }
   return true;
 }
+
+export interface TextDeltaLike {
+  before: string;
+  after: string;
+}
+
+/**
+ * Formats a human-readable before → after text delta summary.
+ */
+export function formatTextDeltaDiff(delta: TextDeltaLike | null | undefined): string | null {
+  if (!delta) return null;
+  const before = delta.before ?? '';
+  const after = delta.after ?? '';
+  if (before === after) return null;
+  return `"${before}" → "${after}"`;
+}
+

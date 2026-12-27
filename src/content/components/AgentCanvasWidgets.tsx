@@ -96,7 +96,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
             top: Math.min(window.innerHeight - 190, Math.max(12, questionRect.bottom + 10)),
             left: Math.min(window.innerWidth - 296, Math.max(12, questionRect.left)),
           }}
-          className="morph-surface morph-enter pointer-events-auto fixed w-72 rounded-xl border border-figma-violet bg-surface/95 p-3 text-ink shadow-2xl backdrop-blur-md"
+          className="morph-enter pointer-events-auto fixed w-72 rounded-xl border border-figma-violet bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[10px] font-semibold text-figma-violet">
@@ -162,7 +162,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
             top: Math.max(12, variantRect.top - 40),
             left: Math.min(window.innerWidth - 320, Math.max(12, variantRect.left)),
           }}
-          className="morph-surface morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-xl border border-figma-blue bg-surface/95 p-1 text-ink shadow-2xl backdrop-blur-md"
+          className="morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-xl border border-figma-blue bg-surface-sc p-1 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
           <span className="flex items-center gap-1 px-1.5 text-[10px] font-semibold text-figma-blue">
             <Sparkles className="h-3 w-3" />

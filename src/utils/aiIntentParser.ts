@@ -358,6 +358,32 @@ export function parseDesignIntentToCss(
     explicitMatches += 1;
   }
 
+  // --- 4b. FOREGROUND TEXT COLOR ---
+  const TEXT_COLOR_MAP: Array<{ pattern: RegExp; css: string; tw: string; label: string }> = [
+    { pattern: /\b(?:emerald|green)\b/, css: '#10B981', tw: 'text-emerald-500', label: 'green' },
+    { pattern: /\b(?:rose|crimson|red)\b/, css: '#EF4444', tw: 'text-red-500', label: 'red' },
+    { pattern: /\b(?:cobalt|indigo|sky|blue)\b/, css: '#2563EB', tw: 'text-blue-600', label: 'blue' },
+    { pattern: /\b(?:amber|orange|yellow|gold)\b/, css: '#F59E0B', tw: 'text-amber-500', label: 'amber' },
+    { pattern: /\b(?:violet|purple)\b/, css: '#8B5CF6', tw: 'text-purple-500', label: 'purple' },
+    { pattern: /\bwhite\b/, css: '#FFFFFF', tw: 'text-white', label: 'white' },
+    { pattern: /\bblack\b/, css: '#09090B', tw: 'text-zinc-950', label: 'black' },
+    { pattern: /\b(?:slate|gray|grey)\b/, css: '#64748B', tw: 'text-slate-500', label: 'slate' },
+  ];
+  // Avoid overriding explicit surface presets like "white card", "dark surface", or "clean white"
+  const colorQuery = q
+    .replace(/\b(?:clean|dark|light|white|black)\s+(?:card|surface|background|bg)\b/g, ' ')
+    .replace(/\b(?:background|bg)\s+(?:color\s+)?(?:to\s+|is\s+)?[a-z]+\b/g, ' ')
+    .replace(/\bborder\s+(?:color\s+)?(?:to\s+|is\s+)?[a-z]+\b/g, ' ');
+  for (const entry of TEXT_COLOR_MAP) {
+    if (entry.pattern.test(colorQuery)) {
+      css.color = entry.css;
+      pushUnique(tw, entry.tw);
+      actions.push(`color → ${entry.label}`);
+      explicitMatches += 1;
+      break;
+    }
+  }
+
   // --- 5. LAYOUT ---
   const gridMatch = q.match(/\b([2-4])[\s-]*(?:col(?:umn)?s?)\s*(?:grid)?\b/);
   if (gridMatch) {

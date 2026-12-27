@@ -213,6 +213,25 @@ describe('parseDesignIntentToCss — compound intent parsing', () => {
     expect(mixed.cssOverrides.opacity).toBe('0.7');
     expect(mixed.cssOverrides.fontWeight).toBe('600');
   });
+
+  it('parses foreground text color combined with size/spacing phrases', () => {
+    const node = makeNode({ fontSize: '16px' });
+    const res = parseDesignIntentToCss('make text color green and larger', node);
+    expect(res.confidence).toBe('high');
+    expect(res.cssOverrides.color).toBe('#10B981');
+    expect(res.cssOverrides.fontSize).toBe('18px');
+    expect(res.tailwindClasses).toContain('text-emerald-500');
+    expect(res.tailwindClasses).toContain('text-lg');
+
+    const red = parseDesignIntentToCss('red text and bolder', node);
+    expect(red.cssOverrides.color).toBe('#EF4444');
+    expect(red.tailwindClasses).toContain('text-red-500');
+    expect(red.cssOverrides.fontWeight).toBe('600');
+
+    const blue = parseDesignIntentToCss('blue text with more padding', node);
+    expect(blue.cssOverrides.color).toBe('#2563EB');
+    expect(blue.cssOverrides.padding).toBe('16px');
+  });
 });
 
 describe('parseDesignIntentToCss — relative scaling', () => {

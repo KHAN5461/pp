@@ -18,6 +18,7 @@ interface DesignMdTabProps {
   snapshot: VisualScanSnapshot;
   designMdText: string;
   cssVarsText: string;
+  isWide?: boolean;
   onOpenAssets: () => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onRunAiDesignReview?: () => void;
@@ -28,6 +29,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   snapshot,
   designMdText,
   cssVarsText,
+  isWide = false,
   onOpenAssets,
   onTweakElementStyle,
   onRunAiDesignReview,
@@ -61,8 +63,8 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      <section className="space-y-2 rounded-xl border border-surface-border bg-surface-elevated/60 p-3">
+    <div className="min-w-0 space-y-4 overflow-x-hidden">
+      <section className="min-w-0 space-y-2 rounded-xl border border-surface-border bg-surface-sc-low p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-[12px] font-semibold">
             <Type className="h-3.5 w-3.5 text-indigo-400" />
@@ -108,8 +110,8 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </div>
       </section>
 
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <h3 className="text-[12px] font-semibold">Color Palette</h3>
           <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 font-mono text-[10px]">
             {(['hex', 'rgb', 'hsl'] as const).map((fmt) => (
@@ -126,7 +128,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             ))}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className={`grid min-w-0 gap-2 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {snapshot.palette.map((sw) => {
             const formatted = formatSwatchColor(sw.hex, sw.rgb);
             return (
@@ -134,7 +136,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 key={sw.hex}
                 type="button"
                 onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
-                className="flex items-center gap-2 rounded-xl border border-surface-border bg-surface-elevated p-2 text-left transition-colors hover:border-indigo-500/50"
+                className="flex min-w-0 items-center gap-2 rounded-xl border border-surface-border bg-surface-sc-low p-2 text-left transition-colors hover:border-indigo-500/50"
               >
                 <span
                   className="h-7 w-7 shrink-0 rounded-lg border border-white/15"
@@ -150,13 +152,13 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <section className="rounded-xl border border-surface-border bg-surface-elevated p-3">
+      <div className={`grid min-w-0 gap-3 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <section className="min-w-0 rounded-xl border border-surface-border bg-surface-sc-low p-3">
           <h3 className="mb-2 text-[12px] font-semibold">Typography Scale</h3>
           <div className="space-y-1.5">
             {snapshot.typography.map((t) => (
-              <div key={t.role} className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-medium text-ink">{t.role}</span>
+              <div key={t.role} className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
+                <span className="shrink-0 font-medium text-ink">{t.role}</span>
                 <span className="truncate font-mono text-[10px] text-ink-muted tabular-nums">
                   {t.fontFamily} · {t.fontSize} · w{t.fontWeight}
                 </span>
@@ -165,7 +167,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
           </div>
         </section>
 
-        <section className="rounded-xl border border-surface-border bg-surface-elevated p-3">
+        <section className="min-w-0 rounded-xl border border-surface-border bg-surface-sc-low p-3">
           <h3 className="mb-2 text-[12px] font-semibold">Spacing, Radii & Media</h3>
           <div className="space-y-2 text-[11px]">
             <div>
@@ -193,7 +195,16 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                   onClick={onOpenAssets}
                   className="font-mono text-[10px] text-indigo-400 hover:underline tabular-nums"
                 >
-                  {snapshot.assets.svgCount} SVG · {snapshot.assets.imgCount} Img →
+                  {(() => {
+                    const uniqueSvgs = snapshot.extractedAssets
+                      ? snapshot.extractedAssets.filter((a) => a.kind === 'svg').length
+                      : snapshot.assets.svgCount;
+                    const svgLabel =
+                      uniqueSvgs < snapshot.assets.svgCount
+                        ? `${uniqueSvgs} unique (${snapshot.assets.svgCount} total)`
+                        : String(snapshot.assets.svgCount);
+                    return `${svgLabel} SVG · ${snapshot.assets.imgCount} Img →`;
+                  })()}
                 </button>
               )}
             </div>
@@ -201,8 +212,8 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </section>
       </div>
 
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <h3 className="text-[12px] font-semibold">DESIGN.md</h3>
           <div className="flex flex-wrap items-center gap-1.5">
             <button
@@ -241,12 +252,12 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             )}
           </div>
         </div>
-        <pre className="max-h-52 overflow-auto rounded-xl border border-surface-border bg-surface-elevated p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
+        <pre className="max-h-52 min-w-0 overflow-auto rounded-xl border border-surface-border bg-surface-sc-low p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
           {designMdText}
         </pre>
       </section>
 
-      <section className="space-y-2.5 rounded-xl border border-surface-border bg-surface-elevated p-3">
+      <section className="min-w-0 space-y-2.5 rounded-xl border border-surface-border bg-surface-sc-low p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[12px] font-semibold text-ink">Token Drift Auditor</h3>

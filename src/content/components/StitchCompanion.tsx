@@ -406,10 +406,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   }, [selectedNode]);
 
   useEffect(() => {
-    if (turns.length > 0) {
+    if (turns.length === 0) return;
+    const raf = window.requestAnimationFrame(() => {
       threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }
-  }, [turns.length]);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [turns]);
 
   const allFixItems = useMemo(
     () => turns.flatMap((t) => t.fixItems ?? []),
@@ -760,7 +762,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         zIndex: companionZIndex,
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
-      className={`pointer-events-auto morph-enter morph-surface morph-glass fixed flex w-[340px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] p-4 text-ink ${
+      className={`pointer-events-auto morph-enter fixed flex max-h-[min(78vh,640px)] w-[340px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] bg-surface-sc p-4 text-ink shadow-2xl ring-1 ring-outline-variant ${
         panelPos ? '' : 'bottom-[68px] left-3 sm:bottom-16 sm:left-4'
       } ${dragOver ? 'ring-2 ring-primary' : ''} ${
         activeTool === 'move' ? 'cursor-grab active:cursor-grabbing select-none' : ''
@@ -836,7 +838,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
       {/* Multi-turn Conversation Thread or Calm Empty State */}
       {turns.length > 0 ? (
-        <div className="max-h-[min(60vh,520px)] space-y-3 overflow-y-auto pr-0.5">
+        <div className="min-h-0 flex-1 max-h-[min(52vh,460px)] space-y-3 overflow-y-auto pr-0.5">
           {turns.map((turn, idx) => {
             const isLatest = idx === turns.length - 1;
             const copied = copiedTurnId === turn.id;

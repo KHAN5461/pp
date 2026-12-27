@@ -716,7 +716,7 @@ import {
 } from '../scanTiming';
 
 import { buildPlaywrightSpec } from '../playwrightExporter';
-import { areOverrideRulesEqual } from '../overrideDiff';
+import { areOverrideRulesEqual, formatTextDeltaDiff } from '../overrideDiff';
 import { buildAgentPrompt, frameworkLabel } from '../promptBuilder';
 import { computeScanScore, type DeepScanReport } from '../deepScan';
 
@@ -758,6 +758,37 @@ describe('deepScan scoring', () => {
     );
     expect(degraded).toBeLessThan(70);
     expect(degraded).toBeGreaterThanOrEqual(0);
+
+    const withOpenContrastAndTap = computeScanScore(
+      {
+        contrastPassCount: 10,
+        contrastTotalCount: 10,
+        overflowCount: 0,
+        auditIssues: [
+          {
+            id: 'c1',
+            severity: 'high',
+            category: 'contrast',
+            title: 'Low contrast',
+            detail: 'Below AA',
+            vreId: 'v1',
+            componentName: 'Text',
+          },
+          {
+            id: 't1',
+            severity: 'info',
+            category: 'tap-target',
+            title: 'Compact hit target',
+            detail: 'Under 44px',
+            vreId: 'v2',
+            componentName: 'Button',
+          },
+        ],
+      },
+      cleanDeep
+    );
+    expect(withOpenContrastAndTap).toBeLessThan(100);
+    expect(withOpenContrastAndTap).toBe(94);
   });
 });
 
@@ -769,6 +800,8 @@ describe('overrideDiff & promptBuilder', () => {
     expect(areOverrideRulesEqual(a, b)).toBe(true);
     expect(areOverrideRulesEqual(a, c)).toBe(false);
     expect(areOverrideRulesEqual(a, [])).toBe(false);
+    expect(formatTextDeltaDiff({ before: 'Old CTA', after: 'New CTA' })).toBe('"Old CTA" → "New CTA"');
+    expect(formatTextDeltaDiff({ before: 'Same', after: 'Same' })).toBeNull();
   });
 
   it('builds a direct-paste markdown prompt with framework context and fenced JSON when requested', () => {
@@ -1181,14 +1214,14 @@ describe('uxTaxonomy', () => {
         label: 'Pill CTA',
         tag: 'button',
         width: 130,
-        height: 42,
+        height: 44,
         borderRadius: '999px',
         hasAccessibleName: true,
       },
     ]);
 
     expect(result.consistencyNote).toContain('compact target');
-    expect(result.items[2].quickFix).toEqual({ minHeight: '36px' });
+    expect(result.items[2].quickFix).toEqual({ minHeight: '44px' });
     expect(result.items[3].quickFix).toEqual({ borderRadius: '8px' });
   });
 

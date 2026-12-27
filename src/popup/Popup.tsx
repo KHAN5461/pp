@@ -548,7 +548,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
                     isSitePaused ? 'bg-amber-400' : statusUi.dotClass
                   }`}
                 />
-                <span className="truncate">{pageMeta.hostLabel}</span>
+                <span className="truncate" title={pageMeta.hostLabel}>{pageMeta.hostLabel}</span>
               </button>
             ) : (
               <span
@@ -559,7 +559,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
                 }`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusUi.dotClass}`} />
-                <span className="truncate">{pageMeta.hostLabel}</span>
+                <span className="truncate" title={pageMeta.hostLabel}>{pageMeta.hostLabel}</span>
               </span>
             )
           )}

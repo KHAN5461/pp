@@ -405,7 +405,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             }
           : { left: pos.x, top: pos.y, width: panelWidth }),
       }}
-      className={`morph-surface morph-enter morph-glass fixed flex flex-col overflow-hidden rounded-[22px] text-ink ring-1 ring-outline-variant/85 transition-opacity duration-150 ${
+      className={`morph-enter fixed flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-auto opacity-30' : 'pointer-events-auto opacity-100'
       } ${
         isMobileViewport
@@ -612,8 +612,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           )}
 
           {/* 3 CLEAN INTENT PILLARS */}
-          <div className="space-y-2 border-b border-outline-variant/60 bg-surface-sc-low/65 px-3 py-2.5">
-            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-sc-high/80 p-0.5">
+          <div className="space-y-2 border-b border-outline-variant/60 bg-surface-sc-low px-3 py-2.5">
+            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-sc-high p-0.5">
               {LENS_PILLARS.map((pillar) => {
                 const Icon = PILLAR_ICONS[pillar.id];
                 const isSelected = activePillar === pillar.id;
@@ -652,7 +652,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             </div>
 
             {activePillar === 'system' && (
-              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high/60 p-0.5 text-[10.5px]">
+              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high p-0.5 text-[10.5px]">
                 {(
                   [
                     ['design-md', 'Tokens'],
@@ -680,12 +680,12 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           </div>
 
           {/* SCROLLABLE INSPECTOR BODY */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3.5">
             <WaveReveal
               type="vertical"
               duration={0.6}
               revealed={Boolean(snapshot && !scanning)}
-              className="min-h-full rounded-2xl"
+              className="min-h-full min-w-0 rounded-2xl"
               revealedContent={
                 snapshot ? (
                   <>
@@ -694,6 +694,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         snapshot={snapshot}
                         designMdText={designMdText}
                         cssVarsText={cssVarsText}
+                        isWide={Boolean(!isMobileViewport && (prefs.wide || (docked && !isDetached ? false : panelWidth >= 520)))}
                         onOpenAssets={() => onSelectTab('assets')}
                         onTweakElementStyle={onTweakElementStyle}
                         onRunAiDesignReview={onRunAiDesignReview}
@@ -825,7 +826,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           </div>
 
           {/* CALM STATUS & ACTION FOOTER */}
-          <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-elevated/60 px-3 py-1.5 text-[10px] text-ink-subtle">
+          <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-sc-low px-3 py-1.5 text-[10px] text-ink-subtle">
             <span className="truncate font-mono tabular-nums">
               {snapshot?.componentsCount ?? 0} sections · {snapshot?.palette.length ?? 0} colors ·{' '}
               {snapshot?.contrastPassCount ?? 0}/{snapshot?.contrastTotalCount ?? 0} AA

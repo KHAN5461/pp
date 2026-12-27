@@ -137,6 +137,16 @@ export function buildAgentPrompt(
         lines.push(`   - Current: \`${ed.target.current_tailwind.trim()}\``);
       }
 
+      if (ed.text_delta) {
+        const beforeText = ed.text_delta.before || '';
+        const afterText = ed.text_delta.after || '';
+        if (mode === 'compact') {
+          lines.push(`   - Text: "${beforeText}" → "${afterText}"`);
+        } else {
+          lines.push(`   - Text change: \`${beforeText}\` → \`${afterText}\``);
+        }
+      }
+
       if (ed.motion_spec) {
         lines.push(
           `   - Motion: \`${ed.motion_spec.trigger}\` (${ed.motion_spec.duration_ms}ms, \`${ed.motion_spec.easing}\`)`

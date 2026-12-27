@@ -1,3 +1,5 @@
+import { MIN_TAP_TARGET_PX } from './auditStandards';
+
 export type ResponsiveOverflowKind = 'overflow-x' | 'tap-target';
 
 export interface ResponsiveOverflowFinding {
@@ -23,7 +25,7 @@ export function computeSafeResponsivePatch(info: {
   height?: number;
 }): Record<string, string> {
   if (info.kind === 'tap-target') {
-    return { minHeight: '36px' };
+    return { minHeight: `${MIN_TAP_TARGET_PX}px` };
   }
 
   const patch: Record<string, string> = {
@@ -118,7 +120,7 @@ export function scanResponsiveOverflows(
 
     const tag = el.tagName.toLowerCase();
     const isInteractive = tag === 'button' || el.getAttribute('role') === 'button';
-    if (isInteractive && rect.height > 0 && rect.height < 36) {
+    if (isInteractive && rect.height > 0 && rect.height < MIN_TAP_TARGET_PX) {
       seen.add(el);
       findings.push({
         vreId: el.getAttribute('data-vre-id') || undefined,

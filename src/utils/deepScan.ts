@@ -224,10 +224,17 @@ export function computeScanScore(
 ): number {
   let score = 100;
 
-  if (snapshot.contrastTotalCount > 0) {
-    const failRate = 1 - snapshot.contrastPassCount / snapshot.contrastTotalCount;
-    score -= Math.round(failRate * 35);
-  }
+  const contrastIssues = snapshot.auditIssues.filter((i) => i.category === 'contrast').length;
+  const tapTargetIssues = snapshot.auditIssues.filter((i) => i.category === 'tap-target').length;
+  const contrastPenalty =
+    snapshot.contrastTotalCount > 0
+      ? Math.round((1 - snapshot.contrastPassCount / snapshot.contrastTotalCount) * 35)
+      : 0;
+  score -=
+    contrastIssues > 0
+      ? Math.max(contrastPenalty, Math.min(24, contrastIssues * 4))
+      : contrastPenalty;
+  score -= Math.min(12, tapTargetIssues * 2);
   score -= Math.min(20, snapshot.overflowCount * 6);
   score -= Math.min(12, deep.images.broken * 6);
   score -= Math.min(10, deep.images.missingAlt * 2);

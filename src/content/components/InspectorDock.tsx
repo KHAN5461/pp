@@ -369,10 +369,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
       defaultWidth={Math.min(panelWidth, typeof window !== 'undefined' ? window.innerWidth - 24 : 380)}
       sideStyle={sideStyle}
-      sideClassName={`morph-surface morph-glass morph-enter fixed flex flex-col overflow-hidden rounded-[24px] text-ink transition-opacity duration-150 ${
+      sideClassName={`morph-enter fixed flex flex-col overflow-hidden rounded-[24px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
       } ${isMobileViewport ? 'max-h-[48vh]' : ''}`}
-      floatingClassName={`morph-surface morph-glass morph-enter flex flex-col overflow-hidden rounded-[22px] text-ink transition-opacity duration-150 ${
+      floatingClassName={`morph-enter flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
         isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
       }`}
     >

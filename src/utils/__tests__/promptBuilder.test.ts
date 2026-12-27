@@ -112,6 +112,17 @@ describe('buildAgentPrompt', () => {
     expect(prompt).not.toContain('p-4 rounded-lg border border-zinc-800 bg-zinc-950');
     expect(prompt).toContain('Tailwind: `p-6 rounded-2xl`');
   });
+
+  it('includes text_delta before and after copy changes in both compact and json modes', () => {
+    const manifest = createSampleManifest();
+    manifest.edits[0].text_delta = { before: 'Submit', after: 'Start free trial' };
+
+    const compact = buildAgentPrompt(manifest, 'vite-react', { mode: 'compact' });
+    const full = buildAgentPrompt(manifest, 'vite-react', { mode: 'json' });
+
+    expect(compact).toContain('Text: "Submit" → "Start free trial"');
+    expect(full).toContain('Text change: `Submit` → `Start free trial`');
+  });
 });
 
 describe('buildIssueMarkdown', () => {

@@ -24,6 +24,7 @@ interface StitchToolRailProps {
   viewportMode: 'full' | 'tablet' | 'mobile';
   systemActive?: boolean;
   activeCount?: number;
+  activeCountTitle?: string;
   mcpConnected?: boolean;
   onSelectTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onUndo: () => void;
@@ -46,6 +47,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   viewportMode,
   systemActive = false,
   activeCount = 0,
+  activeCountTitle,
   mcpConnected = false,
   onSelectTool,
   onUndo,
@@ -231,7 +233,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
         {/* 7. Export — single solid primary CTA on Tool Rail */}
-        <KeycapTooltip label="Export Prompt, Diff & PR Card" shortcut="⌘E">
+        <KeycapTooltip label={activeCountTitle || 'Export Prompt, Diff & PR Card'} shortcut="⌘E">
           <button
             type="button"
             onClick={onOpenExport}

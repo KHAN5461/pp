@@ -1,3 +1,4 @@
+import { MIN_TAP_TARGET_PX, WCAG_AA_BODY_RATIO, WCAG_AA_LARGE_RATIO } from './auditStandards';
 import { getContrastRatio } from './contrast';
 
 export interface AutoHealResult {
@@ -74,7 +75,7 @@ export function autoHealCssOverrides(
   const bg = next.backgroundColor || cs?.backgroundColor || '';
   if (fg && bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
     const res = getContrastRatio(fg, bg);
-    const minRatio = isLargeText(next, cs) ? 3.0 : 4.5;
+    const minRatio = isLargeText(next, cs) ? WCAG_AA_LARGE_RATIO : WCAG_AA_BODY_RATIO;
     if (res && res.ratio < minRatio) {
       const darkFg = '#0F172A';
       const lightFg = '#F8FAFC';
@@ -96,8 +97,8 @@ export function autoHealCssOverrides(
     if (isInteractive) {
       const minH = parseFloat(next.minHeight || '0') || 0;
       const h = parseFloat(next.height || '0') || targetEl.getBoundingClientRect?.().height || 0;
-      if (h > 0 && h < 36 && minH < 36) {
-        next.minHeight = '36px';
+      if (h > 0 && h < MIN_TAP_TARGET_PX && minH < MIN_TAP_TARGET_PX) {
+        next.minHeight = `${MIN_TAP_TARGET_PX}px`;
         healed.add('tap-target');
       }
     }

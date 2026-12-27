@@ -1,6 +1,5 @@
 import React from 'react';
 import { Check, Palette, RotateCcw } from 'lucide-react';
-import { WaveReveal } from '../../../components/motion/wave-reveal';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { THEME_REMIX_OPTIONS } from '../../../utils/visualAnalyzer';
 
@@ -45,12 +44,14 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
       <div className="space-y-2">
         {THEME_REMIX_OPTIONS.map((opt) => {
           const isActive = effectiveActive === opt.id;
-          const renderCard = (active: boolean) => (
+          return (
             <div
+              key={opt.id}
+              data-active={isActive ? 'true' : 'false'}
               className={`rounded-2xl border p-3 transition-colors ${
-                active
-                  ? 'border-primary/70 bg-primary/[0.08]'
-                  : 'border-surface-border bg-surface-elevated/60 hover:border-outline-variant'
+                isActive
+                  ? 'border-primary bg-surface-sc-high ring-1 ring-primary/50'
+                  : 'border-surface-border bg-surface-sc-low hover:border-outline-variant'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -59,7 +60,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     <span className="truncate text-[11.5px] font-semibold text-ink">
                       {opt.name}
                     </span>
-                    {active && (
+                    {isActive && (
                       <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
                     )}
                   </div>
@@ -69,7 +70,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                 </div>
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between gap-2">
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5" aria-label={`${opt.name} swatches`}>
                   {opt.swatches.map((hex) => (
                     <span
@@ -86,7 +87,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onCopyText(opt.globalCss.trim(), `Copied ${opt.name} CSS`)}
-                      className="rounded-full bg-surface-sc-high px-2 py-1 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                      className="rounded-full bg-surface-sc-high px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink"
                     >
                       Copy CSS
                     </button>
@@ -96,31 +97,17 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     onClick={() =>
                       onApplyRemix(opt.id, opt.name, opt.globalCss, opt.buildPatches(snapshot))
                     }
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${
-                      active
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                      isActive
                         ? 'bg-primary text-white'
                         : 'bg-ink text-surface-elevated hover:opacity-90'
                     }`}
                   >
-                    {active ? 'Active' : opt.id === 'remix-original' ? 'Restore' : 'Preview'}
+                    {isActive ? 'Active' : opt.id === 'remix-original' ? 'Restore' : 'Preview'}
                   </button>
                 </div>
               </div>
             </div>
-          );
-
-          return (
-            <WaveReveal
-              key={opt.id}
-              type="horizontal"
-              duration={0.55}
-              revealed={isActive}
-              colors={opt.swatches.slice(0, 3)}
-              className="rounded-2xl"
-              revealedContent={renderCard(true)}
-            >
-              {renderCard(false)}
-            </WaveReveal>
           );
         })}
       </div>

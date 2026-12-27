@@ -176,10 +176,18 @@ export function synthesizeDesignMd(
 
   const componentNames = Array.from(new Set(snapshot.regions.map((r) => `<${r.componentName} />`)));
 
+  const uniqueSvgCount = snapshot.extractedAssets
+    ? snapshot.extractedAssets.filter((a) => a.kind === 'svg').length
+    : snapshot.assets?.svgCount ?? 0;
+  const svgSummary =
+    snapshot.assets && uniqueSvgCount < snapshot.assets.svgCount
+      ? `${uniqueSvgCount} unique (${snapshot.assets.svgCount} total)`
+      : String(snapshot.assets?.svgCount ?? 0);
+
   const assetLine = snapshot.assets
     ? `\n## Fonts & Media Inventory\n- **Stack Detected**: \`${snapshot.frameworkHint || 'HTML / CSS'}\`\n- **Loaded Fonts**: ${
         snapshot.assets.fonts.length > 0 ? snapshot.assets.fonts.map((f) => `\`${f}\``).join(', ') : '`system-ui`'
-      }\n- **Inline SVGs**: \`${snapshot.assets.svgCount}\` · **Images**: \`${snapshot.assets.imgCount}\`\n`
+      }\n- **Inline SVGs**: \`${svgSummary}\` · **Images**: \`${snapshot.assets.imgCount}\`\n`
     : '';
 
   const tokenSection =

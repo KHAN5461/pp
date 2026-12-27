@@ -1,3 +1,5 @@
+import { MIN_TAP_TARGET_PX } from './auditStandards';
+
 export type UxComponentCategory =
   | 'navigation'
   | 'buttons'
@@ -307,11 +309,11 @@ export function summarizeInventoryConsistency(
     const radii = next.map((i) => i.borderRadius).filter(Boolean);
     const uniqueRadii = Array.from(new Set(radii));
     const targetRadius = modeValue(radii) || '8px';
-    const smallTargets = next.filter((i) => i.height > 0 && i.height < 32);
+    const smallTargets = next.filter((i) => i.height > 0 && i.height < MIN_TAP_TARGET_PX);
     for (const item of next) {
-      if (!item.issue && item.height > 0 && item.height < 32) {
-        item.issue = `Compact tap target (${item.height}px < 32px)`;
-        item.quickFix = { minHeight: '36px' };
+      if (!item.issue && item.height > 0 && item.height < MIN_TAP_TARGET_PX) {
+        item.issue = `Compact tap target (${item.height}px < ${MIN_TAP_TARGET_PX}px)`;
+        item.quickFix = { minHeight: `${MIN_TAP_TARGET_PX}px` };
       } else if (!item.issue && uniqueRadii.length >= 3 && item.borderRadius !== targetRadius) {
         item.issue = `Radius drift (${item.borderRadius} vs ${targetRadius})`;
         item.quickFix = { borderRadius: targetRadius };
@@ -319,7 +321,7 @@ export function summarizeInventoryConsistency(
     }
     if (smallTargets.length > 0) {
       return {
-        consistencyNote: `${smallTargets.length} compact target${smallTargets.length === 1 ? '' : 's'} (< 32px)`,
+        consistencyNote: `${smallTargets.length} compact target${smallTargets.length === 1 ? '' : 's'} (< ${MIN_TAP_TARGET_PX}px)`,
         items: next,
       };
     }
@@ -705,14 +707,17 @@ export function scanUxStructure(doc: Document): UxStructureReport {
     doc.querySelectorAll<HTMLElement>('header, nav, main, aside, footer')
   ).filter((el) => !isMorphElement(el));
 
-  let navLinkCount = 0;
+  const uniqueLandmarkLinks = new Set<HTMLAnchorElement>();
   let primaryNavVreId: string | undefined;
 
   const iaNodes: UxIaNode[] = landmarkEls.slice(0, 12).map((el, idx) => {
     const landmark = el.tagName.toLowerCase();
     const vreId = ensureVreId(el, 'ia', idx);
-    const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href]'))
-      .filter((a) => !isMorphElement(a))
+    const allLandmarkLinks = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href]')).filter(
+      (a) => !isMorphElement(a)
+    );
+    for (const a of allLandmarkLinks) uniqueLandmarkLinks.add(a);
+    const links = allLandmarkLinks
       .slice(0, 8)
       .map((a) => ({
         label: (a.textContent || a.getAttribute('aria-label') || a.getAttribute('href') || '').trim().slice(0, 28),
@@ -720,19 +725,19 @@ export function scanUxStructure(doc: Document): UxStructureReport {
       }))
       .filter((l) => Boolean(l.label));
 
-    if (landmark === 'nav') {
-      navLinkCount += links.length;
-      if (!primaryNavVreId) primaryNavVreId = vreId;
+    if (landmark === 'nav' && !primaryNavVreId) {
+      primaryNavVreId = vreId;
     }
 
     return {
       vreId,
       landmark,
       label: getAccessibleLabel(el) || landmark,
-      linksCount: el.querySelectorAll('a[href]').length,
+      linksCount: allLandmarkLinks.length,
       children: links,
     };
   });
+  const navLinkCount = uniqueLandmarkLinks.size;
 
   const rawHeadings = Array.from(doc.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'))
     .filter((el) => !isMorphElement(el))
@@ -885,7 +890,7 @@ function buildIaTree(
         const nearestOwner = h.parentElement?.closest('header, nav, main, section, article, aside, footer');
         return nearestOwner === el;
       })
-      .slice(0, 10);
+      .slice(0, 28);
 
     let hasWarning = false;
     ownedHeadings.forEach((h, hIdx) => {

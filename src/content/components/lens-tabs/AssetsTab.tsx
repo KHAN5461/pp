@@ -207,7 +207,15 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
         <h3 className="text-[12px] font-semibold">Extracted SVG & Image Assets</h3>
         <div className="flex items-center gap-2">
           <span className="font-mono text-[10px] text-ink-muted tabular-nums">
-            {extractedAssets.length} harvested from live DOM
+            {(() => {
+              const uniqueSvgs = extractedAssets.filter((a) => a.kind === 'svg').length;
+              const totalSvgs = snapshot.assets?.svgCount ?? uniqueSvgs;
+              const imgCount = extractedAssets.filter((a) => a.kind === 'img').length;
+              if (totalSvgs > uniqueSvgs) {
+                return `${uniqueSvgs} unique (${totalSvgs} total) SVG · ${imgCount} img`;
+              }
+              return `${extractedAssets.length} harvested from live DOM`;
+            })()}
           </span>
           <button
             type="button"

@@ -37,14 +37,14 @@ describe('responsiveAudit', () => {
     });
   });
 
-  it('enforces a minimum 36px tap target height for cramped mobile buttons', () => {
+  it('enforces a minimum 44px tap target height for cramped mobile buttons', () => {
     const patch = computeSafeResponsivePatch({
       kind: 'tap-target',
       height: 28,
     });
 
     expect(patch).toEqual({
-      minHeight: '36px',
+      minHeight: '44px',
     });
   });
 });

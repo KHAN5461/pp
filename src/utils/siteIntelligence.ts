@@ -13,6 +13,11 @@ import type {
 } from '../types/editor';
 import { autoHealCssOverrides } from './aiAutoHeal';
 import {
+  MIN_TAP_TARGET_PX,
+  WCAG_AA_BODY_RATIO,
+  WCAG_AA_LARGE_RATIO,
+} from './auditStandards';
+import {
   SECTION_BLUEPRINTS,
   selectRelevantDesignRules,
   type DesignRule,
@@ -634,7 +639,7 @@ function buildTrackAPatches(
       title: `Strengthen low-contrast copy (${brief.auditIssueCounts.contrast} found)`,
       law: 'WCAG AA Contrast',
       rationale:
-        'Raises foreground luminance contrast to meet >=4.5:1 body / >=3:1 large text legibility thresholds.',
+        `Raises foreground luminance contrast to meet >=${WCAG_AA_BODY_RATIO}:1 body / >=${WCAG_AA_LARGE_RATIO}:1 large text legibility thresholds.`,
       cssOverrides: healed.cssOverrides,
       healedReasons: healed.healedReasons,
     });
@@ -646,7 +651,7 @@ function buildTrackAPatches(
       (i) => /tap|touch|target|small button/i.test(i.title) && (!i.vreId || !editedVreIds.has(i.vreId))
     );
     const raw: Record<string, string> = {
-      minHeight: '44px',
+      minHeight: `${MIN_TAP_TARGET_PX}px`,
       paddingTop: '10px',
       paddingBottom: '10px',
       paddingLeft: '20px',
@@ -657,10 +662,10 @@ function buildTrackAPatches(
       id: 'patch-tap-target',
       vreId: targetIssue?.vreId,
       category: 'tap-target',
-      title: `Expand compact hit targets to ≥44px (${brief.auditIssueCounts.tapTarget} found)`,
+      title: `Expand compact hit targets to ≥${MIN_TAP_TARGET_PX}px (${brief.auditIssueCounts.tapTarget} found)`,
       law: "Fitts's Law",
       rationale:
-        'Brings interactive buttons and links up to comfortable 44px touch height with balanced optical padding.',
+        `Brings interactive buttons and links up to comfortable ${MIN_TAP_TARGET_PX}px touch height with balanced optical padding.`,
       cssOverrides: healed.cssOverrides,
       healedReasons: healed.healedReasons,
     });

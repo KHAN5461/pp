@@ -21,6 +21,7 @@ import {
 
 interface CanvasOverlayProps {
   studioMode?: StudioMode;
+  viewportMode?: 'full' | 'tablet' | 'mobile';
   hoveredNode: FiberNodeInfo | null;
   selectedNode: FiberNodeInfo | null;
   isManipulating?: boolean;
@@ -77,6 +78,7 @@ const HANDLE_POSITIONS: Record<ResizeDir, React.CSSProperties> = {
 
 export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   studioMode = 'design',
+  viewportMode = 'full',
   hoveredNode,
   selectedNode,
   isManipulating = false,
@@ -440,7 +442,25 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     (selectedNode.computedBox.parentDisplay.includes('flex') ||
       selectedNode.computedBox.parentDisplay.includes('grid'));
 
-  const rect = selectedNode?.computedBox.rect;
+  const frameWidth = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
+  const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const frameLeft = frameWidth ? Math.max(0, Math.round((winW - frameWidth) / 2)) : 0;
+  const frameRight = frameWidth ? Math.min(winW, frameLeft + frameWidth) : winW;
+  const rawRect = selectedNode?.computedBox.rect;
+  const rect = rawRect
+    ? frameWidth
+      ? (() => {
+          const clampedLeft = Math.max(frameLeft, Math.min(frameRight - 4, rawRect.left));
+          const clampedRight = Math.min(frameRight, rawRect.left + rawRect.width);
+          return {
+            top: rawRect.top,
+            left: clampedLeft,
+            width: Math.max(4, clampedRight - clampedLeft),
+            height: rawRect.height,
+          };
+        })()
+      : rawRect
+    : undefined;
   const isSmallForPath = rect ? rect.width < 110 || rect.height < 28 : false;
   const placePathBelow = rect ? rect.top < 36 : false;
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
@@ -495,18 +515,21 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         );
       })}
 
-      {/* Numbered Annotate Mode Pins */}
+      {/* Numbered Annotate Mode Pins (single circular badge per node, clamped to viewport frame) */}
       {studioMode === 'annotate' &&
-        allPins.map((pin) => (
-          <div
-            key={`pin-${pin.vreId}-${pin.pinNumber}`}
-            title={pin.text}
-            style={{ top: Math.max(4, pin.top - 10), left: Math.max(4, pin.left - 10) }}
-            className="fixed flex h-5 w-5 items-center justify-center rounded-full border border-white bg-amber-500 text-[9px] font-bold text-white shadow-lg"
-          >
-            {pin.pinNumber}
-          </div>
-        ))}
+        allPins.map((pin) => {
+          const clampedLeft = Math.max(frameLeft + 4, Math.min(frameRight - 22, pin.left - 9));
+          return (
+            <div
+              key={`pin-${pin.vreId}-${pin.pinNumber}`}
+              title={pin.text}
+              style={{ top: Math.max(4, pin.top - 9), left: clampedLeft }}
+              className="fixed flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-amber-500 px-1 text-[9.5px] font-bold leading-none text-white shadow-lg"
+            >
+              {pin.pinNumber}
+            </div>
+          );
+        })}
 
       {/* Dev Mode Any-to-Any Redlines (suppressed while Alt-hover measures live) */}
       {studioMode === 'dev' &&
@@ -716,7 +739,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {/* Hierarchy Breadcrumb Bar: hidden when SelectionMiniToolbar renders the unified pill */}
             {!isSmallForPath && !hideActionBar && (
               <div
-                className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface/95 px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl backdrop-blur ${
+                className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface-sc px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl ${
                   placePathBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
                 }`}
               >
@@ -752,7 +775,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {/* Quick Action Bar (suppressed when SelectionMiniToolbar handles quick actions or in Dev mode) */}
             {studioMode !== 'dev' && !hideActionBar && (
             <div
-              className={`pointer-events-auto absolute flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-surface-border bg-surface/95 p-1 shadow-xl backdrop-blur ${
+              className={`pointer-events-auto absolute flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-lg border border-surface-border bg-surface-sc p-1 shadow-xl ${
                 placePathBelow && !isSmallForPath
                   ? 'left-0 top-full mt-9'
                   : 'left-0 top-full mt-1.5'
@@ -840,8 +863,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             </div>
             )}
 
-            {/* Canvas Comment Pin + Inline Popover */}
-            {comments.length > 0 && !commentOpen && (
+            {/* Canvas Comment Pin + Inline Popover (deduplicated against Annotate mode pin) */}
+            {comments.length > 0 &&
+              !commentOpen &&
+              !(studioMode === 'annotate' && allPins.some((p) => p.vreId === selectedNode?.vreId)) && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -849,7 +874,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   setCommentOpen(true);
                 }}
                 title={`${comments.length} comment(s)`}
-                className="pointer-events-auto absolute -right-3 -top-3 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-figma-blue px-1 text-[9px] font-bold text-white shadow-md"
+                className="pointer-events-auto absolute -right-2.5 -top-2.5 flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-figma-blue px-1 text-[9.5px] font-bold leading-none text-white shadow-md"
               >
                 {comments.length}
               </button>
@@ -858,7 +883,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {commentOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="pointer-events-auto morph-surface morph-enter morph-glass absolute left-0 top-full z-20 mt-8 w-[272px] rounded-2xl p-3 text-ink ring-1 ring-outline-variant/85"
+                className="pointer-events-auto morph-enter absolute left-0 top-full z-20 mt-8 w-[272px] rounded-2xl bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant"
               >
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
@@ -882,14 +907,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     {comments.map((c) => (
                       <div
                         key={c.id}
-                        className="rounded-xl bg-surface-sc-high/85 px-2.5 py-1.5 text-[11px] leading-snug text-ink"
+                        className="rounded-xl bg-surface-sc-high px-2.5 py-1.5 text-[11px] leading-snug text-ink"
                       >
                         {c.text}
                       </div>
                     ))}
                   </div>
                 )}
-                <div className="flex items-center gap-1.5 rounded-full bg-surface-sc-high/90 p-1 ring-1 ring-outline-variant/70 focus-within:ring-primary/60">
+                <div className="flex items-center gap-1.5 rounded-full bg-surface-sc-high p-1 ring-1 ring-outline-variant focus-within:ring-primary/60">
                   <input
                     type="text"
                     autoFocus
@@ -1026,7 +1051,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     window.addEventListener('mouseup', onUp);
                     window.addEventListener('pointerup', onUp);
                   }}
-                  className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-300 shadow-sm backdrop-blur"
+                  className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-surface-sc px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-400 shadow-sm"
                 >
                   gap {Math.round(parseFloat(selectedNode.computedBox.gap) || 0)}
                 </div>

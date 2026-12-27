@@ -9,6 +9,11 @@ import type {
   VisualScanSnapshot,
   VisualTypeSpecimen,
 } from '../types/editor';
+import {
+  MIN_TAP_TARGET_PX,
+  WCAG_AA_BODY_RATIO,
+  WCAG_AA_LARGE_RATIO,
+} from './auditStandards';
 
 export const HOST_ELEMENT_ID = 'visual-react-editor-root';
 
@@ -496,7 +501,7 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
         const ratio = wcagContrastRatio(compositeFg, bg);
         const fontSizePx = parseFloat(cs.fontSize) || 14;
         const isLarge = fontSizePx >= 18 || (fontSizePx >= 14 && Number(cs.fontWeight) >= 700);
-        const minRatio = isLarge ? 3.0 : 4.5;
+        const minRatio = isLarge ? WCAG_AA_LARGE_RATIO : WCAG_AA_BODY_RATIO;
         if (ratio >= minRatio) {
           contrastPassCount += 1;
         } else if (otherAuditIssues.length < 20) {
@@ -588,13 +593,13 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
           },
         });
       }
-      if ((rect.height < 36 || rect.width < 36) && rect.width > 12) {
+      if ((rect.height < MIN_TAP_TARGET_PX || rect.width < MIN_TAP_TARGET_PX) && rect.width > 12) {
         otherAuditIssues.push({
           id: `audit-tap-${vreId}`,
           severity: 'info',
           category: 'tap-target',
           title: `Compact hit target (${Math.round(rect.width)}×${Math.round(rect.height)}px)`,
-          detail: `Consider >= 36px touch height on <${componentName} /> for easier mobile tapping.`,
+          detail: `Consider >= ${MIN_TAP_TARGET_PX}px touch height on <${componentName} /> for easier mobile tapping.`,
           vreId,
           componentName,
           rect: {
@@ -605,7 +610,7 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
             right: Math.round(rect.right),
             bottom: Math.round(rect.bottom),
           },
-          quickFix: { minHeight: '38px', paddingTop: '8px', paddingBottom: '8px' },
+          quickFix: { minHeight: `${MIN_TAP_TARGET_PX}px`, paddingTop: '8px', paddingBottom: '8px' },
         });
       }
     }

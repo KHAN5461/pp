@@ -696,10 +696,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }>
   >([]);
   const structuralRedoRef = useRef<typeof structuralUndoRef.current>([]);
+  const textOnlyUndoRef = useRef<number[]>([]);
+  const textOnlyRedoRef = useRef<number[]>([]);
+  const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const clearStructuralHistory = useCallback(() => {
     structuralUndoRef.current = [];
     structuralRedoRef.current = [];
+    textOnlyUndoRef.current = [];
+    textOnlyRedoRef.current = [];
     setStructuralCounts({ undo: 0, redo: 0 });
+    setTextHistoryCounts({ undo: 0, redo: 0 });
   }, []);
   const pushStructuralHistory = useCallback(
     (entry: Omit<(typeof structuralUndoRef.current)[number], 'overridePastLen'>) => {
@@ -709,8 +716,48 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     },
     []
   );
-  const canUndo = Boolean((sharedCanUndo ?? localCanUndo) || structuralCounts.undo > 0);
-  const canRedo = Boolean((sharedCanRedo ?? localCanRedo) || structuralCounts.redo > 0);
+  const pushTextOnlyHistory = useCallback(() => {
+    textOnlyUndoRef.current.push(sharedPastLenRef.current);
+    textOnlyRedoRef.current = [];
+    setTextHistoryCounts({ undo: textOnlyUndoRef.current.length, redo: 0 });
+  }, []);
+  const restoreChangedTextDeltas = useCallback(
+    (prevEdits: EditSession[], nextEdits: EditSession[]) => {
+      const prevMap = new Map(prevEdits.map((e) => [e.vreId, e]));
+      const nextMap = new Map(nextEdits.map((e) => [e.vreId, e]));
+      const allIds = new Set([...prevMap.keys(), ...nextMap.keys()]);
+      for (const vreId of allIds) {
+        const prevEd = prevMap.get(vreId);
+        const nextEd = nextMap.get(vreId);
+        const prevText = prevEd?.textDelta?.after ?? null;
+        const nextText = nextEd?.textDelta?.after ?? null;
+        if (prevText === nextText) continue;
+        const targetText = nextText ?? prevEd?.textDelta?.before;
+        if (typeof targetText !== 'string') continue;
+        if (bridgeConnected) {
+          postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: targetText });
+        } else {
+          const el = safeQueryVreElement(vreId);
+          if (el) el.textContent = targetText;
+        }
+        setSelectedNode((curr) => (curr && curr.vreId === vreId ? { ...curr, textContent: targetText } : curr));
+      }
+    },
+    [bridgeConnected, postToBridge]
+  );
+  const canUndo = Boolean(
+    sharedCanUndo || localCanUndo || structuralCounts.undo > 0 || textHistoryCounts.undo > 0
+  );
+  const canRedo = Boolean(
+    sharedCanRedo || localCanRedo || structuralCounts.redo > 0 || textHistoryCounts.redo > 0
+  );
+  const handleRequestCloseStudio = useCallback(() => {
+    if (editsRef.current.some((e) => e.enabled)) {
+      setShowCloseConfirm(true);
+      return;
+    }
+    onCloseWorkspace();
+  }, [onCloseWorkspace]);
 
   runtimeErrorsRef.current = runtimeErrors;
 
@@ -1160,6 +1207,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (node && node.vreId === msg.vreId) {
           const prevText = node.textContent ?? '';
           setSelectedNode({ ...node, textContent: msg.text });
+          pushTextOnlyHistory();
           commitEdits((prev) => {
             const idx = prev.findIndex((e) => e.vreId === msg.vreId);
             if (idx >= 0) {
@@ -1209,7 +1257,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, commitEdits, viewportMode]);
+  }, [active, commitEdits, pushTextOnlyHistory, viewportMode]);
 
   // Strict-CSP isolated-world fallback interaction listeners inside Studio
   useEffect(() => {
@@ -1381,6 +1429,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (el) el.textContent = nextText;
       }
       setSelectedNode({ ...node, textContent: nextText });
+      pushTextOnlyHistory();
       commitEdits((prev) => {
         const idx = prev.findIndex((e) => e.vreId === node.vreId);
         if (idx >= 0) {
@@ -1419,7 +1468,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         ];
       });
     },
-    [bridgeConnected, commitEdits, postToBridge, viewportMode]
+    [bridgeConnected, commitEdits, postToBridge, pushTextOnlyHistory, viewportMode]
   );
 
   const handleAddCategorizedComment = useCallback(
@@ -1646,12 +1695,30 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       onToast(`Undid ${structTop.action}`);
       return;
     }
+    const textTop = textOnlyUndoRef.current[textOnlyUndoRef.current.length - 1];
+    if (textTop !== undefined && textTop === sharedPastLenRef.current) {
+      textOnlyUndoRef.current.pop();
+      textOnlyRedoRef.current.push(textTop);
+      setTextHistoryCounts({
+        undo: textOnlyUndoRef.current.length,
+        redo: textOnlyRedoRef.current.length,
+      });
+      const restored = popUndo();
+      if (restored) {
+        restoreChangedTextDeltas(restored.current, restored.prev);
+        onToast('Undid text edit');
+        return;
+      }
+    }
     if (onUndoOverrideRef.current?.()) {
       return;
     }
     const res = popUndo();
-    if (res) onToast('Undid Studio change');
-  }, [bridgeConnected, inspectElementFallback, onToast, popUndo, postToBridge]);
+    if (res) {
+      restoreChangedTextDeltas(res.current, res.prev);
+      onToast('Undid Studio change');
+    }
+  }, [bridgeConnected, inspectElementFallback, onToast, popUndo, postToBridge, restoreChangedTextDeltas]);
 
   const handleRedo = useCallback(() => {
     const structTop = structuralRedoRef.current[structuralRedoRef.current.length - 1];
@@ -1698,12 +1765,30 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       onToast(`Redid ${structTop.action}`);
       return;
     }
+    const textRedoTop = textOnlyRedoRef.current[textOnlyRedoRef.current.length - 1];
+    if (textRedoTop !== undefined && textRedoTop === sharedPastLenRef.current) {
+      textOnlyRedoRef.current.pop();
+      textOnlyUndoRef.current.push(textRedoTop);
+      setTextHistoryCounts({
+        undo: textOnlyUndoRef.current.length,
+        redo: textOnlyRedoRef.current.length,
+      });
+      const restored = popRedo();
+      if (restored) {
+        restoreChangedTextDeltas(restored.current, restored.next);
+        onToast('Redid text edit');
+        return;
+      }
+    }
     if (onRedoOverrideRef.current?.()) {
       return;
     }
     const res = popRedo();
-    if (res) onToast('Redid Studio change');
-  }, [bridgeConnected, inspectElementFallback, onToast, popRedo, postToBridge]);
+    if (res) {
+      restoreChangedTextDeltas(res.current, res.next);
+      onToast('Redid Studio change');
+    }
+  }, [bridgeConnected, inspectElementFallback, onToast, popRedo, postToBridge, restoreChangedTextDeltas]);
 
   const recordStructuralIntent = useCallback(
     (
@@ -2506,6 +2591,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {!minimized && (
         <CanvasOverlay
           studioMode={studioMode}
+          viewportMode={viewportMode}
           hoveredNode={hoveredNode}
           selectedNode={selectedNode}
           isManipulating={isManipulating}
@@ -3537,6 +3623,54 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {/* Interactive 3-step live first-run checklist */}
           <FirstLaunchHint checklist={checklist} onDismiss={dismissChecklist} />
 
+          {/* Non-blocking Safe Close confirmation when active edits exist */}
+          {showCloseConfirm && (
+            <div
+              role="dialog"
+              aria-label="Close Morph Studio"
+              style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+              className="morph-surface morph-enter pointer-events-auto fixed bottom-20 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-outline-variant bg-surface px-3.5 py-2 text-[11.5px] text-ink shadow-xl"
+            >
+              <span className="whitespace-nowrap font-medium">
+                Keep {edits.filter((e) => e.enabled).length} live edit
+                {edits.filter((e) => e.enabled).length === 1 ? '' : 's'} on page?
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCloseConfirm(false);
+                  onCloseWorkspace();
+                }}
+                className="whitespace-nowrap rounded-full bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+              >
+                Keep on page
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCloseConfirm(false);
+                  clearStructuralHistory();
+                  clearRecoverySession();
+                  commitEdits(() => []);
+                  onSyncOverrideRules([]);
+                  postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
+                  onToast('Reverted all live edits');
+                  onCloseWorkspace();
+                }}
+                className="whitespace-nowrap rounded-full border border-figma-red/35 bg-figma-red/10 px-2.5 py-1 text-[11px] font-semibold text-figma-red hover:bg-figma-red/20"
+              >
+                Revert all
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCloseConfirm(false)}
+                className="whitespace-nowrap rounded-full px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
+              >
+                Cancel
+              </button>
+            </div>
+          )}
+
           {/* Zone 3: Slim Bottom Dock (Select, Text, Comment, System, Viewport, Undo/Redo, Export) */}
           <StitchToolRail
             theme={theme}
@@ -3545,7 +3679,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             canRedo={canRedo}
             viewportMode={viewportMode}
             systemActive={rightDrawer === 'system'}
-            activeCount={edits.filter((e) => e.enabled).length}
+            activeCount={
+              edits.filter((e) => e.enabled).length +
+              edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0)
+            }
+            activeCountTitle={(() => {
+              const editCnt = edits.filter((e) => e.enabled).length;
+              const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
+              if (editCnt === 0 && commentCnt === 0) return 'Export Prompt, Diff & PR Card';
+              return `Export · ${editCnt} edit${editCnt === 1 ? '' : 's'}, ${commentCnt} comment${commentCnt === 1 ? '' : 's'}`;
+            })()}
             mcpConnected={mcpConnected}
             onSelectTool={(tool) => {
               switchTool(tool);
@@ -3561,7 +3704,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               setShowExport(true);
               markChecklistStep('exportedPrompt');
             }}
-            onCloseStudio={onCloseWorkspace}
+            onCloseStudio={handleRequestCloseStudio}
           />
         </>
       )}
@@ -3755,7 +3898,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onUndo={handleUndo}
           onRedo={handleRedo}
           onMinimize={() => setMinimized(true)}
-          onCloseEditor={onCloseWorkspace}
+          onCloseEditor={handleRequestCloseStudio}
           onClose={() => setShowCommandPalette(false)}
         />
       )}
