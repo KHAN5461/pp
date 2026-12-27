@@ -120,7 +120,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    const focusInput = () => {
+      inputRef.current?.focus({ preventScroll: true });
+    };
+    const raf = window.requestAnimationFrame(focusInput);
+    const timer = window.setTimeout(focusInput, 16);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
   }, []);
 
   const items: CommandItem[] = useMemo(() => {
@@ -547,17 +555,47 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
     setCursor(0);
   }, [query]);
 
+  const flatRef = useRef(flat);
+  flatRef.current = flat;
+  const cursorRef = useRef(cursor);
+  cursorRef.current = cursor;
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
+
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        props.onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((c) => (flatRef.current.length > 0 ? (c + 1) % flatRef.current.length : 0));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setCursor((c) =>
+          flatRef.current.length > 0 ? (c - 1 + flatRef.current.length) % flatRef.current.length : 0
+        );
+        return;
+      }
+      if (e.key === 'Enter' && !e.isComposing) {
+        const target = flatRef.current[cursorRef.current];
+        if (!target) return;
+        e.preventDefault();
+        e.stopPropagation();
+        target.run();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onGlobalKey, true);
     return () => window.removeEventListener('keydown', onGlobalKey, true);
-  }, [props.onClose]);
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {

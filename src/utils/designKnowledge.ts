@@ -12,7 +12,13 @@ export type WebsiteArchetype =
   | 'docs'
   | 'agency';
 
-export type DesignRuleCategory = 'ux_law' | 'design_system' | 'archetype';
+export type DesignRuleCategory =
+  | 'ux_law'
+  | 'design_system'
+  | 'archetype'
+  | 'polish'
+  | 'saas_pattern'
+  | 'motion';
 
 export interface DesignRule {
   id: string;
@@ -44,6 +50,8 @@ export interface DesignRuleQuery {
   userPrompt?: string;
   maxRules?: number;
   maxBlueprints?: number;
+  auditScore?: number | null;
+  mode?: 'default' | 'polish';
 }
 
 export interface DesignKnowledgeSelection {
@@ -52,7 +60,7 @@ export interface DesignKnowledgeSelection {
 }
 
 // ---------------------------------------------------------------------------
-// 1. 12 Core UX Laws
+// 1. 20 Core UX Laws
 // ---------------------------------------------------------------------------
 
 export const UX_LAW_RULES: readonly DesignRule[] = [
@@ -187,6 +195,94 @@ export const UX_LAW_RULES: readonly DesignRule[] = [
       'People remember the first and last items in a sequence best, while middle items receive less attention.',
     actionableFix:
       'Anchor your strongest value proposition at the hero top, place the primary conversion action at the start/end of nav and page flow, and finish with a focused CTA band.',
+  },
+  {
+    id: 'ux-law-of-similarity',
+    law: 'Law of Similarity',
+    category: 'ux_law',
+    elementKinds: ['button', 'card', 'link', 'badge', 'nav'],
+    auditTags: ['spacing', 'contrast'],
+    principle:
+      'Elements that share the same job should share the same visual style—shape, color, weight, and spacing—so users instantly predict behavior.',
+    actionableFix:
+      'Standardize radius, padding, and color tokens across sibling cards, links, and buttons; never style static labels identically to interactive controls.',
+  },
+  {
+    id: 'ux-recognition-over-recall',
+    law: 'Recognition over Recall',
+    category: 'ux_law',
+    elementKinds: ['nav', 'button', 'input', 'form', 'toolbar'],
+    auditTags: ['typography', 'tap-target'],
+    principle:
+      'Users scan and recognize visible labels and cues faster than they remember hidden icons, shortcuts, or prior screen state.',
+    actionableFix:
+      'Pair ambiguous icons with concise labels or tooltips, show active filter values visibly, and display current format hints directly beside inputs.',
+  },
+  {
+    id: 'ux-peak-end-rule',
+    law: 'Peak-End Rule',
+    category: 'ux_law',
+    elementKinds: ['button', 'modal', 'footer', 'card'],
+    auditTags: ['contrast', 'spacing'],
+    principle:
+      'People judge an experience primarily by its most intense moment and how it finishes rather than the average of every step.',
+    actionableFix:
+      'Polish the key action moment and completion or export state with clear confirmation copy, crisp visual hierarchy, and one logical next action.',
+  },
+  {
+    id: 'ux-goal-gradient',
+    law: 'Goal-Gradient Effect',
+    category: 'ux_law',
+    elementKinds: ['form', 'modal', 'section', 'card'],
+    auditTags: ['spacing', 'typography'],
+    principle:
+      'Motivation accelerates as users perceive measurable progress getting closer to finishing a multi-step flow.',
+    actionableFix:
+      'Add a clear step counter or progress bar to onboarding, checkout, and multi-step forms; show how few steps remain.',
+  },
+  {
+    id: 'ux-teslers-law',
+    law: "Tesler's Law",
+    category: 'ux_law',
+    elementKinds: ['form', 'input', 'toolbar', 'container'],
+    auditTags: ['spacing'],
+    principle:
+      'Every system has irreducible complexity; good interfaces absorb that complexity instead of pushing it onto the user.',
+    actionableFix:
+      'Pre-fill smart defaults, auto-format dates and currencies, infer obvious settings automatically, and hide rare overrides behind secondary controls.',
+  },
+  {
+    id: 'ux-postels-law',
+    law: "Postel's Law",
+    category: 'ux_law',
+    elementKinds: ['input', 'form', 'button'],
+    auditTags: ['typography', 'contrast'],
+    principle:
+      'Be liberal in what input you accept from humans and strict in the canonical, predictable output you produce.',
+    actionableFix:
+      'Trim extra whitespace, accept common phone/date/URL formats without rejecting valid entries, and normalize saved output consistently.',
+  },
+  {
+    id: 'ux-occams-razor',
+    law: "Occam's Razor",
+    category: 'ux_law',
+    elementKinds: ['card', 'container', 'nav', 'toolbar'],
+    auditTags: ['spacing', 'overflow'],
+    principle:
+      'Among competing layouts that convey the same meaning, the one with fewer visual elements and less chrome wins.',
+    actionableFix:
+      'Cut redundant nested borders, duplicate action labels, and decorative dividers; let alignment and spacing carry structure.',
+  },
+  {
+    id: 'ux-feedback-loops',
+    law: 'Feedback Loops',
+    category: 'ux_law',
+    elementKinds: ['button', 'input', 'form', 'link'],
+    auditTags: ['contrast', 'tap-target'],
+    principle:
+      'Every tap, hover, toggle, or submission should return immediate, unambiguous visual confirmation within 100ms.',
+    actionableFix:
+      'Provide distinct hover, active press, focus ring, pending spinner, and crisp saved/copied confirmation states on every interactive control.',
   },
 ];
 
@@ -812,10 +908,306 @@ export const ARCHETYPE_RULES: readonly DesignRule[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// 3b. 10 Pre-Publish Polish Craft Rules
+// ---------------------------------------------------------------------------
+
+export const POLISH_RULES: readonly DesignRule[] = [
+  {
+    id: 'polish-buttons-one-line',
+    law: 'Buttons on One Line',
+    category: 'polish',
+    elementKinds: ['button', 'link', 'nav'],
+    auditTags: ['overflow', 'tap-target'],
+    principle:
+      'Wrapped button labels break optical balance, inflate header heights, and look unfinished across narrow viewports.',
+    actionableFix:
+      'Set white-space: nowrap on buttons and nav CTAs, and shorten copy to 1-3 clear words if a label risks wrapping on 375px screens.',
+  },
+  {
+    id: 'polish-full-screens-svh',
+    law: 'Full Screens in svh',
+    category: 'polish',
+    elementKinds: ['section', 'container', 'hero'],
+    auditTags: ['overflow'],
+    principle:
+      'Classic 100vh ignores mobile browser URL bars and clips hero CTAs or footers behind floating chrome.',
+    actionableFix:
+      'Replace min-height: 100vh / h-screen on hero and shell containers with min-height: 100svh (or min-h-svh) so full-screen frames fit mobile bars cleanly.',
+  },
+  {
+    id: 'polish-no-thin-small-text',
+    law: 'No Thin Small Text',
+    category: 'polish',
+    elementKinds: ['text', 'button', 'badge', 'footer'],
+    auditTags: ['typography', 'contrast'],
+    principle:
+      'Font weights below 400 at sizes under 16px lose stroke density, feather on non-Retina displays, and degrade legibility.',
+    actionableFix:
+      'Raise font-weight to at least 400 (or 500 on dark surfaces) for all text smaller than 16px; reserve light weights for large display headings.',
+  },
+  {
+    id: 'polish-slashed-zeros-code',
+    law: 'Slashed Zeros in Code',
+    category: 'polish',
+    elementKinds: ['text', 'code', 'table', 'card'],
+    auditTags: ['typography'],
+    principle:
+      'In monospace tokens, IDs, prices, and API keys, plain zeros are easily confused with capital O and shift column width.',
+    actionableFix:
+      'Apply font-variant-numeric: tabular-nums slashed-zero to code blocks, counters, metrics, and numeric columns so figures align and stay distinct.',
+  },
+  {
+    id: 'polish-tint-shadows-color',
+    law: 'Tint Shadows on Color',
+    category: 'polish',
+    elementKinds: ['card', 'button', 'modal'],
+    auditTags: ['contrast'],
+    principle:
+      'Flat pure-black shadows look muddy and grey on tinted, brand-colored, or warm paper surfaces.',
+    actionableFix:
+      'Tint box-shadow rgba values toward the underlying surface or brand hue at 8-18% opacity instead of flat black for crisp, natural depth.',
+  },
+  {
+    id: 'polish-hang-quote-marks',
+    law: 'Hang Quote Marks',
+    category: 'polish',
+    elementKinds: ['text', 'card', 'section'],
+    auditTags: ['typography'],
+    principle:
+      'Opening quotation marks inside blockquotes push the first visible letter off the left text axis and disturb vertical alignment.',
+    actionableFix:
+      'Add hanging-punctuation: first (or subtle negative text-indent) on pull quotes and testimonials so letterforms align flush with headings.',
+  },
+  {
+    id: 'polish-eased-gradients',
+    law: 'Eased Gradients',
+    category: 'polish',
+    elementKinds: ['hero', 'section', 'card', 'container'],
+    auditTags: ['contrast'],
+    principle:
+      'Linear 2-stop gradients create harsh mid-tone seams and noticeable color banding on large hero backdrops and overlays.',
+    actionableFix:
+      'Use 4-6 eased intermediate color stops following a smooth curve (especially when fading to transparent over photos) to eliminate visible edges.',
+  },
+  {
+    id: 'polish-same-hue-shades',
+    law: 'All Shades Same Hue',
+    category: 'polish',
+    elementKinds: ['container', 'card', 'section', 'text'],
+    auditTags: ['contrast'],
+    principle:
+      'Mixing cool slate greys, neutral greys, and warm stone backgrounds within one interface makes surfaces feel subtly mismatched.',
+    actionableFix:
+      'Derive all surface, border, and muted text neutrals from one shared hue family tinted gently toward the primary brand color.',
+  },
+  {
+    id: 'polish-fade-overlaps-group',
+    law: 'Fade Overlaps as a Group',
+    category: 'polish',
+    elementKinds: ['card', 'modal', 'container'],
+    auditTags: ['contrast'],
+    principle:
+      'Reducing opacity on a parent with overlapping children causes inner layers to bleed through each other awkwardly.',
+    actionableFix:
+      'Apply isolation: isolate (or group fading on a dedicated compositing layer) on stacked badges, avatars, and animated cards before changing opacity.',
+  },
+  {
+    id: 'polish-meta-tags-og',
+    law: 'Meta Tags + OG Preview',
+    category: 'polish',
+    elementKinds: ['hero', 'section'],
+    auditTags: ['typography'],
+    principle:
+      'Unconfigured description and OpenGraph tags leave shared links blank or truncated in social feeds, chats, and search results.',
+    actionableFix:
+      'Add concise <meta name="description">, og:title, og:description, and a 1200x630 og:image in the document <head> (Track B source fix).',
+  },
+];
+
+// ---------------------------------------------------------------------------
+// 3c. 8 UI-Visible SaaS Pattern Rules
+// ---------------------------------------------------------------------------
+
+export const SAAS_PATTERN_RULES: readonly DesignRule[] = [
+  {
+    id: 'saas-optimistic-ui',
+    law: 'Optimistic UI Updates',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard'],
+    elementKinds: ['button', 'list', 'form', 'card'],
+    auditTags: ['tap-target'],
+    principle:
+      'Waiting on network round-trips for low-risk toggles, likes, or renames makes web apps feel sluggish and disconnected.',
+    actionableFix:
+      'Update the visible state immediately on click, confirm quietly in the background, and roll back cleanly with an inline retry toast if the request fails.',
+  },
+  {
+    id: 'saas-skeleton-loaders',
+    law: 'Skeleton Loaders',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard', 'ecommerce'],
+    elementKinds: ['card', 'table', 'list', 'section'],
+    auditTags: ['spacing'],
+    principle:
+      'Generic centered spinners hide incoming layout shape and trigger jarring content shifts once data arrives.',
+    actionableFix:
+      'Render low-contrast skeleton placeholders matching the exact row height, avatar size, and card geometry of the loaded view.',
+  },
+  {
+    id: 'saas-loading-empty-states',
+    law: 'Loading and Empty States',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard', 'docs'],
+    elementKinds: ['list', 'table', 'card', 'section'],
+    auditTags: ['typography', 'spacing'],
+    principle:
+      'Blank tables or silent loading frames leave users unsure whether data is missing, broken, or still fetching.',
+    actionableFix:
+      'Design an explicit empty state with a short explanation, muted illustration or icon, and one clear primary CTA to create or import the first item.',
+  },
+  {
+    id: 'saas-destructive-protection',
+    law: 'Destructive Action Protection',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard'],
+    elementKinds: ['button', 'modal', 'form'],
+    auditTags: ['contrast', 'tap-target'],
+    principle:
+      'Accidental deletes erode trust faster than any missing feature; destructive controls need unmistakable friction.',
+    actionableFix:
+      'Separate delete actions from primary CTAs, offer reversible Undo toasts for routine removals, and require explicit confirmation for irreversible deletes.',
+  },
+  {
+    id: 'saas-autosave-indicator',
+    law: 'Autosave Indicator',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard'],
+    elementKinds: ['form', 'toolbar', 'text'],
+    auditTags: ['typography'],
+    principle:
+      'Users lose confidence editing documents or settings when they cannot tell if changes are saved or still pending.',
+    actionableFix:
+      'Surface a subtle, steady status label (Saving… / Saved 2s ago / Offline — retrying) in the toolbar or header without shifting surrounding layout.',
+  },
+  {
+    id: 'saas-bulk-actions-bar',
+    law: 'Bulk Actions Bar',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard'],
+    elementKinds: ['table', 'list', 'toolbar', 'button'],
+    auditTags: ['spacing', 'tap-target'],
+    principle:
+      'Repeating delete, tag, or export actions row by row creates unnecessary fatigue in data-heavy workspaces.',
+    actionableFix:
+      'Reveal a sticky contextual bulk-actions bar showing the selected count, Clear button, and top batch verbs whenever 2+ rows are checked.',
+  },
+  {
+    id: 'saas-filtering-command-palette',
+    law: 'Advanced Data Filtering & Command Palette',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard', 'docs'],
+    elementKinds: ['toolbar', 'input', 'nav', 'modal'],
+    auditTags: ['spacing', 'typography'],
+    principle:
+      'Power users expect instant keyboard jumps and composable filters without wading through nested settings pages.',
+    actionableFix:
+      'Pair scannable filter chips + reset control with a Cmd+K command palette that searches views, records, and quick actions in one surface.',
+  },
+  {
+    id: 'saas-error-recovery-404',
+    law: 'Graceful Error Recovery & Custom 404',
+    category: 'saas_pattern',
+    archetypes: ['saas', 'dashboard', 'docs', 'ecommerce'],
+    elementKinds: ['section', 'card', 'button', 'modal'],
+    auditTags: ['typography', 'contrast'],
+    principle:
+      'Raw stack traces or dead-end error pages trap users and make otherwise polished products feel brittle.',
+    actionableFix:
+      'Replace dead-ends with human-readable cause copy, a direct Retry or Go Home button, and a custom 404 view linking back to key workflows.',
+  },
+];
+
+// ---------------------------------------------------------------------------
+// 3d. 6 UI-Mapped Motion Principles
+// ---------------------------------------------------------------------------
+
+export const MOTION_PRINCIPLES: readonly DesignRule[] = [
+  {
+    id: 'motion-snappy-timing',
+    law: 'Snappy Timing',
+    category: 'motion',
+    elementKinds: ['button', 'modal', 'tooltip', 'nav'],
+    auditTags: ['tap-target'],
+    principle:
+      'UI animations should clarify state change without slowing down users; sluggish transitions feel laggy on repeat visits.',
+    actionableFix:
+      'Keep micro-interactions (hover, press, toggle) at 120-220ms and drawers/modals at 240-360ms; exit slightly faster than enter.',
+  },
+  {
+    id: 'motion-slow-in-slow-out',
+    law: 'Slow In & Slow Out',
+    category: 'motion',
+    elementKinds: ['modal', 'card', 'button', 'nav'],
+    auditTags: ['spacing'],
+    principle:
+      'Real-world objects accelerate and decelerate naturally; linear easing feels robotic and abrupt for layout motion.',
+    actionableFix:
+      'Use cubic-bezier(0.22, 1, 0.36, 1) (ease-out) for entrances and cubic-bezier(0.4, 0, 1, 1) (ease-in) for exits; reserve linear for opacity fades or loaders.',
+  },
+  {
+    id: 'motion-staging-focus',
+    law: 'Staging the Focus',
+    category: 'motion',
+    elementKinds: ['modal', 'card', 'hero', 'nav'],
+    auditTags: ['contrast'],
+    principle:
+      'Only one primary region should command motion attention at a time so the eye lands immediately on what changed.',
+    actionableFix:
+      'Subtly dim or settle background context while elevating the active modal, selected card, or expanded panel; avoid competing simultaneous animations.',
+  },
+  {
+    id: 'motion-follow-through-stagger',
+    law: 'Follow-Through & Secondary Action',
+    category: 'motion',
+    elementKinds: ['list', 'card', 'section'],
+    auditTags: ['spacing'],
+    principle:
+      'Gentle sequential motion guides scanning down lists and grids while preventing a stiff wall-of-content pop.',
+    actionableFix:
+      'Stagger sibling entrances by 40-60ms capped under 300ms total delay, and keep elements interactive immediately without blocking input.',
+  },
+  {
+    id: 'motion-anticipation-feedback',
+    law: 'Anticipation & Exaggerated Feedback',
+    category: 'motion',
+    elementKinds: ['button', 'card', 'input'],
+    auditTags: ['tap-target'],
+    principle:
+      'Subtle tactile compression before confirmation makes primary buttons and toggles feel responsive and physical.',
+    actionableFix:
+      'Apply active:scale-[0.97] press response on primary controls paired with a crisp check or subtle pop state on completion.',
+  },
+  {
+    id: 'motion-gpu-only-properties',
+    law: '24–60fps GPU-Only Properties',
+    category: 'motion',
+    elementKinds: ['button', 'card', 'modal', 'nav', 'container'],
+    auditTags: ['overflow'],
+    principle:
+      'Animating transition: all or layout properties (width, height, top, left) forces browser reflows and causes visible frame drops.',
+    actionableFix:
+      'Replace transition: all and layout-property transitions with GPU-composited transform and opacity (plus color/border-color only when needed).',
+  },
+];
+
 export const ALL_DESIGN_RULES: readonly DesignRule[] = [
   ...UX_LAW_RULES,
   ...DESIGN_SYSTEM_RULES,
   ...ARCHETYPE_RULES,
+  ...POLISH_RULES,
+  ...SAAS_PATTERN_RULES,
+  ...MOTION_PRINCIPLES,
 ];
 
 // ---------------------------------------------------------------------------
@@ -1073,7 +1465,8 @@ function scoreRule(
   archetype: WebsiteArchetype,
   auditTags: Set<string>,
   elementKind: string,
-  promptTokens: Set<string>
+  promptTokens: Set<string>,
+  polishPivot: boolean
 ): number {
   let score = 0;
 
@@ -1083,6 +1476,24 @@ function scoreRule(
     else return -1; // Never surface another archetype's private playbook rules
   } else if (rule.archetypes?.includes(archetype)) {
     score += 3;
+  }
+
+  // Boost SaaS patterns on SaaS / dashboard sites without crowding out core audit fixes or polish pivots
+  if (
+    rule.category === 'saas_pattern' &&
+    (archetype === 'saas' || archetype === 'dashboard')
+  ) {
+    if (!polishPivot && auditTags.size === 0) {
+      score += 4.5;
+    } else if (auditTags.size > 0) {
+      score += 1;
+    }
+  }
+
+  // High-score / polish mode auto-pivot: prioritize micro-craft polish + motion rules
+  if (polishPivot) {
+    if (rule.category === 'polish') score += 9;
+    else if (rule.category === 'motion') score += 7.5;
   }
 
   // Audit tag match (highest practical leverage for real site fixes)
@@ -1159,7 +1570,7 @@ function scoreBlueprint(
 
 /**
  * Selects the most relevant UX laws, design system rules, archetype playbook rules,
- * and structural section blueprints for the current website context.
+ * polish/motion craft rules, SaaS patterns, and structural section blueprints.
  */
 export function selectRelevantDesignRules(input: DesignRuleQuery): DesignKnowledgeSelection {
   const maxRules = Math.max(1, Math.min(20, input.maxRules ?? 7));
@@ -1167,11 +1578,17 @@ export function selectRelevantDesignRules(input: DesignRuleQuery): DesignKnowled
   const auditTags = new Set((input.auditTags ?? []).map(normalizeAuditTag).filter(Boolean));
   const elementKind = (input.elementKind ?? '').toLowerCase().trim();
   const promptTokens = new Set(normalizeTokens(input.userPrompt ?? ''));
+  const polishPivot =
+    input.mode === 'polish' ||
+    (input.auditScore !== null &&
+      input.auditScore !== undefined &&
+      input.auditScore >= 85 &&
+      auditTags.size === 0);
 
   const scoredRules = ALL_DESIGN_RULES.map((rule, idx) => ({
     rule,
     idx,
-    score: scoreRule(rule, input.archetype, auditTags, elementKind, promptTokens),
+    score: scoreRule(rule, input.archetype, auditTags, elementKind, promptTokens, polishPivot),
   }))
     .filter((entry) => entry.score >= 0)
     .sort((a, b) => b.score - a.score || a.idx - b.idx);
@@ -1187,6 +1604,16 @@ export function selectRelevantDesignRules(input: DesignRuleQuery): DesignKnowled
     if (match) {
       chosenIds.add(match.rule.id);
       rules.push(match.rule);
+    }
+  }
+  // During polish pivot, ensure at least 1 motion rule appears alongside polish craft rules
+  if (polishPivot && maxRules >= 2 && !rules.some((r) => r.category === 'motion')) {
+    const topMotion = scoredRules.find(
+      (entry) => !chosenIds.has(entry.rule.id) && entry.rule.category === 'motion'
+    );
+    if (topMotion) {
+      chosenIds.add(topMotion.rule.id);
+      rules.push(topMotion.rule);
     }
   }
   for (const entry of scoredRules) {
@@ -1207,6 +1634,7 @@ export function selectRelevantDesignRules(input: DesignRuleQuery): DesignKnowled
           idx,
           score: scoreBlueprint(bp, input.archetype, auditTags, elementKind, promptTokens),
         }))
+          .filter((e) => e.bp.archetypes.includes(input.archetype))
           .sort((a, b) => b.score - a.score || a.idx - b.idx)
           .slice(0, maxBlueprints)
           .map((e) => e.bp);

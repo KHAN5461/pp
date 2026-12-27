@@ -181,7 +181,12 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
         >
           {tree.map((section) => {
             const pct = Math.max(8, Math.round((Math.max(1, section.weight) / Math.max(1, totalWeight)) * 100));
-            const headingsCount = section.children.filter((c) => c.kind === 'heading').length;
+            const countHeadingsInNode = (n: UxIaTreeNode): number =>
+              n.children.reduce(
+                (acc, child) => acc + (child.kind === 'heading' ? 1 : countHeadingsInNode(child)),
+                0
+              );
+            const headingsCount = countHeadingsInNode(section);
             const nestedSections = section.children.filter((c) => c.kind !== 'heading');
             return (
               <button

@@ -11,7 +11,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { VisualAuditIssue, VisualScanSnapshot } from '../../../types/editor';
-import type { DeepScanReport } from '../../../utils/deepScan';
+import { computeScanScore, type DeepScanReport } from '../../../utils/deepScan';
 import {
   buildAiUxJsonPrompt,
   scanComponentInventory,
@@ -66,18 +66,41 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   onCopyText,
 }) => {
   const [auditView, setAuditView] = useState<'issues' | 'structure'>('issues');
+  const remainingIssues = snapshot.auditIssues.filter((i) => !appliedFixIds.includes(i.id));
+  const fixedIssues = snapshot.auditIssues.filter((i) => appliedFixIds.includes(i.id));
+  const fixedContrastCount = fixedIssues.filter((i) => i.category === 'contrast').length;
+  const fixedOverflowCount = fixedIssues.filter((i) => i.category === 'overflow').length;
+  const liveScore =
+    scanScore !== null && fixedIssues.length > 0 && deepScan
+      ? computeScanScore(
+          {
+            ...snapshot,
+            auditIssues: remainingIssues,
+            contrastPassCount: Math.min(
+              snapshot.contrastTotalCount,
+              snapshot.contrastPassCount + fixedContrastCount
+            ),
+            overflowCount: Math.max(0, snapshot.overflowCount - fixedOverflowCount),
+          },
+          deepScan
+        )
+      : scanScore;
+  const displayDelta =
+    liveScore !== null && scanScore !== null && liveScore !== scanScore
+      ? liveScore - scanScore
+      : scanScoreDelta;
 
   return (
-  <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2">
+  <div className="min-w-0 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-1.5">
       <div
         role="tablist"
         aria-label="Audit view mode"
-        className="inline-flex gap-1 rounded-full bg-surface-sc-high/80 p-0.5 text-[10.5px]"
+        className="inline-flex shrink-0 gap-1 rounded-full bg-surface-sc-high p-0.5 text-[10.5px]"
       >
         {(
           [
-            ['issues', `Issues (${snapshot.auditIssues.length})`],
+            ['issues', `Issues (${remainingIssues.length})`],
             ['structure', 'IA & Flow'],
           ] as const
         ).map(([id, label]) => {
@@ -99,10 +122,10 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           );
         })}
       </div>
-      <span className="hidden text-[10.5px] text-ink-subtle sm:inline">
+      <span className="truncate text-[10px] text-ink-subtle">
         {auditView === 'structure'
-          ? 'Landmarks, heading hierarchy & user flow'
-          : 'Contrast, overflow, layout & a11y checks'}
+          ? 'Landmarks, headings & flow'
+          : 'Contrast, layout & a11y'}
       </span>
     </div>
 
@@ -110,7 +133,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
       <UxStructurePanel
         snapshot={snapshot}
         deepScan={deepScan}
-        scanScore={scanScore}
+        scanScore={liveScore}
         onLocateElement={(vreId) => {
           if (onLocateElement) onLocateElement(vreId);
         }}
@@ -120,41 +143,46 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
     ) : (
     <>
     <div className="space-y-2.5 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65">
-      <div className="flex flex-wrap items-center gap-2 text-[10.5px] tabular-nums">
-        {scanScore !== null && (
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] tabular-nums">
+        <div className="flex flex-wrap items-center gap-1.5">
+        {liveScore !== null && (
           <span className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 font-mono text-[10.5px] font-bold">
+            {scanScore !== null && liveScore !== scanScore && (
+              <span className="text-[9.5px] font-normal text-ink-subtle line-through">{scanScore}</span>
+            )}
             <span
               className={
-                scanScore >= 85
+                liveScore >= 85
                   ? 'text-emerald-400'
-                  : scanScore >= 65
+                  : liveScore >= 65
                   ? 'text-amber-400'
                   : 'text-rose-400'
               }
             >
-              {scanScore}/100
+              {liveScore}/100
             </span>
-            {typeof scanScoreDelta === 'number' && scanScoreDelta !== 0 && (
-              <span className={scanScoreDelta > 0 ? 'text-[9.5px] text-emerald-300' : 'text-[9.5px] text-rose-300'}>
-                {scanScoreDelta > 0 ? `+${scanScoreDelta}` : scanScoreDelta}
+            {typeof displayDelta === 'number' && displayDelta !== 0 && (
+              <span className={displayDelta > 0 ? 'text-[9.5px] text-emerald-300' : 'text-[9.5px] text-rose-300'}>
+                {displayDelta > 0 ? `+${displayDelta}` : displayDelta}
               </span>
             )}
           </span>
         )}
-        <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
+        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
           <strong className="font-mono text-emerald-400">
-            {snapshot.contrastPassCount}/{snapshot.contrastTotalCount}
+            {Math.min(snapshot.contrastTotalCount, snapshot.contrastPassCount + fixedContrastCount)}/{snapshot.contrastTotalCount}
           </strong>{' '}
           AA
         </span>
-        <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
+        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
           <strong className="font-mono text-sky-400">{snapshot.h1BodyRatio}×</strong> H1/Body
         </span>
-        <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
-          <strong className="font-mono text-amber-400">{snapshot.overflowCount}</strong> Overflow
+        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
+          <strong className="font-mono text-amber-400">{Math.max(0, snapshot.overflowCount - fixedOverflowCount)}</strong> Overflow
         </span>
-        {scanScore !== null && (
-          <span className="ml-auto rounded-full bg-surface-sc-high/60 px-2 py-0.5 font-mono text-[9.5px] text-ink-subtle">
+        </div>
+        {liveScore !== null && (
+          <span className="shrink-0 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[9.5px] text-ink-subtle">
             {scanSynced ? 'MCP' : 'Local'}
           </span>
         )}

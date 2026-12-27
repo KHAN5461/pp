@@ -17,6 +17,7 @@ import {
 } from './aiIntentParser';
 import type { CompanionFixItem } from './companionCritique';
 import {
+  ALL_DESIGN_RULES,
   SECTION_BLUEPRINTS,
   formatKnowledgePromptBlock,
   selectRelevantDesignRules,
@@ -24,8 +25,10 @@ import {
 } from './designKnowledge';
 import {
   buildOfflineDesignDirectorPlan,
+  inferVisualSignature,
   type OfflineDesignDirectorPlan,
   type SiteSectionItem,
+  type VisualSignature,
   type WholeSiteBrief,
 } from './siteIntelligence';
 import {
@@ -327,8 +330,12 @@ function buildSystemPrompt(
   designContext?: string,
   hasChildSlots = false,
   referenceRestyle = false,
-  knowledgeBlock?: string
+  knowledgeBlock?: string,
+  visualSignature?: VisualSignature
 ): string {
+  const antiSlopLine = visualSignature
+    ? `- Preserve the site's visual signature (aesthetic: ${visualSignature.aesthetic}, density: ${visualSignature.density}) instead of defaulting to generic SaaS rounded cards.`
+    : "- Preserve the site's brief visualSignature (aesthetic and density) instead of defaulting to generic SaaS rounded cards.";
   const base =
     task === 'site-review'
       ? [
@@ -339,6 +346,7 @@ function buildSystemPrompt(
           '- Track A (`livePatches`): CSS-only safe fixes (contrast, tap target >=44px, type scale, overflow, 4px/8px spacing). NEVER propose DOM restructuring in livePatches.',
           '- Track B (`redesignBlueprints`): Structural layout/JSX redesigns (never fake CSS hacks). Cite exact source file paths when provided in the brief.',
           '- Every item MUST include an exact `lawBadge` name from the Design Knowledge Grounding below.',
+          antiSlopLine,
           '- Max 4 livePatches and max 2 redesignBlueprints. Never include url(), @import, javascript:, or expression() in CSS values.',
         ]
       : task === 'copy'
@@ -419,13 +427,29 @@ async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResul
   }
 
   const task = req.task ?? 'style';
+  let parsedVisualSignature: VisualSignature | undefined;
+  if (task === 'site-review' && req.siteBriefSummary) {
+    try {
+      const briefObj = JSON.parse(req.siteBriefSummary) as { visualSignature?: VisualSignature };
+      if (
+        briefObj?.visualSignature &&
+        typeof briefObj.visualSignature.aesthetic === 'string' &&
+        typeof briefObj.visualSignature.density === 'string'
+      ) {
+        parsedVisualSignature = briefObj.visualSignature;
+      }
+    } catch {
+      // Ignore malformed brief summary; prompt still enforces generic anti-slop line
+    }
+  }
   const systemPrompt = buildSystemPrompt(
     task,
     req.tasteInstruction,
     req.designContext,
     Boolean(req.childSlots && req.childSlots.length > 0),
     Boolean(req.referenceRestyle),
-    req.knowledgeBlock
+    req.knowledgeBlock,
+    parsedVisualSignature
   );
   const userPrompt =
     task === 'site-review' && req.siteBriefSummary
@@ -923,6 +947,63 @@ export function toSiteDesignDirectorPlan(
   };
 }
 
+const BLOCKED_TRACK_A_CSS_PROPS = new Set([
+  'display',
+  'position',
+  'gridtemplatecolumns',
+  'gridtemplaterows',
+  'flexdirection',
+  'float',
+  'top',
+  'left',
+  'right',
+  'bottom',
+  'zindex',
+  'transform',
+]);
+
+function stripBlockedTrackACssProps(overrides: Record<string, string>): Record<string, string> {
+  const safe: Record<string, string> = {};
+  for (const [key, val] of Object.entries(overrides)) {
+    const normalizedKey = key.replace(/-/g, '').toLowerCase();
+    if (BLOCKED_TRACK_A_CSS_PROPS.has(normalizedKey)) continue;
+    safe[key] = val;
+  }
+  return safe;
+}
+
+const DEFAULT_KNOWN_LAW_NAMES: readonly string[] = Array.from(
+  new Set([
+    ...ALL_DESIGN_RULES.map((r) => r.law),
+    ...SECTION_BLUEPRINTS.flatMap((bp) => bp.citedLaws),
+  ])
+);
+
+function buildAllowedLawMatcher(allowedLawNames?: ReadonlySet<string> | readonly string[]) {
+  const sourceList = allowedLawNames
+    ? Array.from(allowedLawNames).filter((name) => typeof name === 'string' && name.trim().length > 0)
+    : DEFAULT_KNOWN_LAW_NAMES;
+  const lookup = new Map<string, string>();
+  for (const name of sourceList) {
+    const trimmed = name.trim();
+    if (trimmed) lookup.set(trimmed.toLowerCase(), trimmed);
+  }
+  const fallback = sourceList[0]?.trim() || '4px/8px Spacing Rhythm';
+  return {
+    validate(rawBadge: unknown, preferredFallback?: string): string {
+      if (typeof rawBadge === 'string') {
+        const canonical = lookup.get(rawBadge.trim().toLowerCase());
+        if (canonical) return canonical;
+      }
+      if (preferredFallback) {
+        const canonicalPref = lookup.get(preferredFallback.trim().toLowerCase());
+        if (canonicalPref) return canonicalPref;
+      }
+      return fallback;
+    },
+  };
+}
+
 /**
  * Safely parses, validates, and auto-heals a BYOK JSON response into a
  * `SiteDesignDirectorPlan` (`source: 'byok'`). Returns `null` if invalid.
@@ -930,11 +1011,21 @@ export function toSiteDesignDirectorPlan(
 export function normalizeSiteReviewResponse(
   rawText: string,
   brief: WholeSiteBrief,
-  sectionScope?: SiteSectionItem | null
+  sectionScope?: SiteSectionItem | null,
+  allowedLawNames?: ReadonlySet<string> | readonly string[]
 ): SiteDesignDirectorPlan | null {
   const parsed = extractJsonObject(rawText);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const obj = parsed as Record<string, unknown>;
+
+  const allowedVreIds = new Set(
+    [
+      ...brief.sections.map((s) => s.vreId),
+      ...brief.topAuditIssues.map((i) => i.vreId),
+      sectionScope?.vreId,
+    ].filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+  );
+  const lawMatcher = buildAllowedLawMatcher(allowedLawNames);
 
   const liveRaw = Array.isArray(obj.livePatches) ? obj.livePatches : [];
   const bpRaw = Array.isArray(obj.redesignBlueprints) ? obj.redesignBlueprints : [];
@@ -944,30 +1035,32 @@ export function normalizeSiteReviewResponse(
     const entry = liveRaw[i];
     if (!entry || typeof entry !== 'object') continue;
     const item = entry as Record<string, unknown>;
-    const sanitized = sanitizeCssOverrides(item.cssOverrides);
+    const sanitized = stripBlockedTrackACssProps(sanitizeCssOverrides(item.cssOverrides));
     if (Object.keys(sanitized).length === 0) continue;
     const healed = autoHealCssOverrides(sanitized);
     const title = typeof item.title === 'string' ? item.title.trim().slice(0, 80) : '';
     const rationale = typeof item.rationale === 'string' ? item.rationale.trim().slice(0, 180) : '';
     if (!title) continue;
+
     const rawTargetId =
       typeof item.targetVreId === 'string' && item.targetVreId.trim()
         ? item.targetVreId.trim()
         : sectionScope?.vreId;
+    const isUnknownTarget = Boolean(rawTargetId && !allowedVreIds.has(rawTargetId));
+    const safeTargetVreId = isUnknownTarget ? undefined : rawTargetId || undefined;
+
     livePatches.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `byok-patch-${i + 1}`,
       title,
       rationale: rationale || 'Safe CSS-only polish aligned with WCAG & spacing rhythm.',
-      lawBadge:
-        typeof item.lawBadge === 'string' && item.lawBadge.trim()
-          ? item.lawBadge.trim().slice(0, 48)
-          : '4px/8px Spacing Rhythm',
-      targetVreId: rawTargetId || undefined,
+      lawBadge: lawMatcher.validate(item.lawBadge),
+      targetVreId: safeTargetVreId,
       targetLabel:
         typeof item.targetLabel === 'string' && item.targetLabel.trim()
           ? item.targetLabel.trim().slice(0, 48)
           : sectionScope?.componentName || sectionScope?.label || 'Page',
       cssOverrides: healed.cssOverrides,
+      ...(isUnknownTarget ? { needsTarget: true } : {}),
     });
   }
 
@@ -998,10 +1091,7 @@ export function normalizeSiteReviewResponse(
         typeof item.sectionLabel === 'string' && item.sectionLabel.trim()
           ? item.sectionLabel.trim().slice(0, 48)
           : sectionScope?.label || catalogBp?.targetSection || 'Section',
-      lawBadge:
-        typeof item.lawBadge === 'string' && item.lawBadge.trim()
-          ? item.lawBadge.trim().slice(0, 48)
-          : catalogBp?.citedLaws[0] || 'Visual Hierarchy (F/Z-Pattern)',
+      lawBadge: lawMatcher.validate(item.lawBadge, catalogBp?.citedLaws[0]),
       rationale:
         typeof item.rationale === 'string' && item.rationale.trim()
           ? item.rationale.trim().slice(0, 220)
@@ -1039,10 +1129,12 @@ function serializeCompactBriefForPrompt(
   brief: WholeSiteBrief,
   sectionScope?: SiteSectionItem | null
 ): string {
+  const visualSignature = brief.visualSignature ?? inferVisualSignature(brief);
   const payload = {
     url: brief.url,
     title: brief.title,
     archetype: brief.archetype,
+    visualSignature,
     auditScore: brief.auditScore,
     auditIssueCounts: brief.auditIssueCounts,
     topAuditIssues: brief.topAuditIssues.slice(0, 6),
@@ -1122,11 +1214,16 @@ export async function generateWholeSiteReview(params: {
   const selection = selectRelevantDesignRules({
     archetype: brief.archetype,
     auditTags,
+    auditScore: brief.auditScore,
     elementKind: sectionScope?.role,
     userPrompt: userNote,
     maxRules: 7,
     maxBlueprints: 2,
   });
+  const allowedLawNames = new Set<string>([
+    ...selection.rules.map((r) => r.law),
+    ...selection.blueprints.flatMap((bp) => bp.citedLaws),
+  ]);
   const knowledgeBlock = formatKnowledgePromptBlock(selection);
   const siteBriefSummary = serializeCompactBriefForPrompt(brief, sectionScope);
 
@@ -1153,7 +1250,12 @@ export async function generateWholeSiteReview(params: {
         | { ok: false; error?: string }
         | undefined;
       if (res?.ok && res.rawText) {
-        const normalized = normalizeSiteReviewResponse(res.rawText, brief, sectionScope);
+        const normalized = normalizeSiteReviewResponse(
+          res.rawText,
+          brief,
+          sectionScope,
+          allowedLawNames
+        );
         if (normalized) return normalized;
       }
     } catch {

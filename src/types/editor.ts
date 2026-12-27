@@ -216,6 +216,8 @@ export interface LiveDesignPatch {
   targetVreId?: string;
   targetLabel: string;
   cssOverrides: Record<string, string>;
+  needsTarget?: boolean;
+  verificationNote?: string;
 }
 
 export interface StructuralRedesignCard {

@@ -351,7 +351,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         )}
         {openSection === 'ai' && (
           <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 pr-1.5 text-[10.5px] ${segTrack}`}>
+            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 text-[10.5px] ${segTrack}`}>
               {AI_PROVIDER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}

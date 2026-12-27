@@ -3,6 +3,9 @@ import {
   ALL_DESIGN_RULES,
   ARCHETYPE_RULES,
   DESIGN_SYSTEM_RULES,
+  MOTION_PRINCIPLES,
+  POLISH_RULES,
+  SAAS_PATTERN_RULES,
   SECTION_BLUEPRINTS,
   UX_LAW_RULES,
   formatKnowledgePromptBlock,
@@ -11,12 +14,20 @@ import {
 } from '../designKnowledge';
 
 describe('designKnowledge mini-RAG', () => {
-  it('contains exact curated counts across all 4 collections', () => {
-    expect(UX_LAW_RULES).toHaveLength(12);
+  it('contains exact curated counts across all collections with zero duplicates', () => {
+    expect(UX_LAW_RULES).toHaveLength(20);
     expect(DESIGN_SYSTEM_RULES).toHaveLength(15);
     expect(ARCHETYPE_RULES).toHaveLength(36);
-    expect(ALL_DESIGN_RULES).toHaveLength(63);
+    expect(POLISH_RULES).toHaveLength(10);
+    expect(SAAS_PATTERN_RULES).toHaveLength(8);
+    expect(MOTION_PRINCIPLES).toHaveLength(6);
+    expect(ALL_DESIGN_RULES).toHaveLength(95);
     expect(SECTION_BLUEPRINTS).toHaveLength(12);
+
+    const uniqueIds = new Set(ALL_DESIGN_RULES.map((r) => r.id));
+    const uniqueLaws = new Set(ALL_DESIGN_RULES.map((r) => r.law));
+    expect(uniqueIds.size).toBe(95);
+    expect(uniqueLaws.size).toBe(95);
 
     const archetypes: WebsiteArchetype[] = [
       'portfolio',
@@ -77,6 +88,49 @@ describe('designKnowledge mini-RAG', () => {
     expect(res.rules.some((r) => r.id === 'arch-saas-anchored-pricing')).toBe(true);
   });
 
+  it('auto-pivots to polish and motion rules when auditScore >= 85 and no audit tags', () => {
+    const res = selectRelevantDesignRules({
+      archetype: 'portfolio',
+      auditScore: 92,
+      auditTags: [],
+      maxRules: 7,
+      maxBlueprints: 2,
+    });
+
+    const polishCount = res.rules.filter((r) => r.category === 'polish').length;
+    const motionCount = res.rules.filter((r) => r.category === 'motion').length;
+    expect(polishCount).toBeGreaterThanOrEqual(4);
+    expect(motionCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('activates polish and motion rules explicitly when mode is polish', () => {
+    const res = selectRelevantDesignRules({
+      archetype: 'agency',
+      mode: 'polish',
+      maxRules: 6,
+      maxBlueprints: 1,
+    });
+
+    expect(res.rules.some((r) => r.category === 'polish')).toBe(true);
+    expect(res.rules.some((r) => r.category === 'motion')).toBe(true);
+  });
+
+  it('boosts SAAS_PATTERN_RULES on saas and dashboard archetypes', () => {
+    const saasRes = selectRelevantDesignRules({
+      archetype: 'saas',
+      maxRules: 10,
+      maxBlueprints: 2,
+    });
+    const dashboardRes = selectRelevantDesignRules({
+      archetype: 'dashboard',
+      maxRules: 10,
+      maxBlueprints: 2,
+    });
+
+    expect(saasRes.rules.some((r) => r.category === 'saas_pattern')).toBe(true);
+    expect(dashboardRes.rules.some((r) => r.category === 'saas_pattern')).toBe(true);
+  });
+
   it('formats a compact prompt block citing every retrieved law name', () => {
     const selection = selectRelevantDesignRules({
       archetype: 'ecommerce',
@@ -86,7 +140,7 @@ describe('designKnowledge mini-RAG', () => {
     });
 
     const block = formatKnowledgePromptBlock(selection);
-    // Rough token budget check: ~4 chars per token; expect compact block well under 1000 tokens
+    // Rough token budget check: ~4 chars per token; expect compact block well under 800 tokens
     const approxTokens = Math.ceil(block.length / 4);
     expect(approxTokens).toBeGreaterThan(120);
     expect(approxTokens).toBeLessThan(800);

@@ -290,4 +290,46 @@ describe('siteIntelligence', () => {
     expect(md).toContain('## Cited UX Laws & Principles');
     expect(md).toContain('## Step-by-Step JSX & Tailwind Restructure');
   });
+
+  it('pivots high-scoring clean pages to polish/motion rules and emits live polish patches', () => {
+    const snapshot = makeSnapshot({
+      title: 'Clean SaaS Landing',
+      auditIssues: [],
+    });
+    const brief = buildWholeSiteBrief({
+      snapshot,
+      auditScore: 92,
+      pageTextSample: 'Automate your workflow with simple plans and free trial.',
+    });
+
+    const plan = buildOfflineDesignDirectorPlan(brief, [], [
+      {
+        id: 'polish-wrapped-button-0',
+        title: 'Keep button label on one line ("Start free trial")',
+        lawBadge: 'Buttons on One Line',
+        track: 'live',
+        vreId: 'vre-cta',
+        cssOverrides: { whiteSpace: 'nowrap' },
+        category: 'polish',
+      },
+      {
+        id: 'polish-missing-meta-og',
+        title: 'Add missing SEO / OpenGraph tags (2)',
+        lawBadge: 'Meta Tags + OG Preview',
+        track: 'blueprint',
+        detail: 'Missing meta[name="description"], meta[property="og:image"].',
+        category: 'polish',
+      },
+    ]);
+
+    expect(plan.livePatches).toHaveLength(1);
+    expect(plan.livePatches[0]).toMatchObject({
+      vreId: 'vre-cta',
+      law: 'Buttons on One Line',
+      category: 'polish',
+      cssOverrides: { whiteSpace: 'nowrap' },
+    });
+    expect(plan.citedRules.some((r) => r.category === 'polish')).toBe(true);
+    expect(plan.citedRules.some((r) => r.category === 'motion')).toBe(true);
+  });
 });

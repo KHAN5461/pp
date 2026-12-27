@@ -1484,6 +1484,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         pinNumber: nextPin,
         createdAt: Date.now(),
       };
+      pushTextOnlyHistory();
       commitEdits((prev) => {
         const idx = prev.findIndex((e) => e.vreId === node.vreId);
         if (idx >= 0) {
@@ -1523,7 +1524,36 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       });
       onToast(`Pinned #${nextPin} comment`);
     },
-    [commitEdits, onToast, viewportMode]
+    [commitEdits, onToast, pushTextOnlyHistory, viewportMode]
+  );
+
+  const handleDeleteComment = useCallback(
+    (commentId: string) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      pushTextOnlyHistory();
+      commitEdits((prev) =>
+        prev
+          .map((ed) => {
+            if (ed.vreId !== node.vreId) return ed;
+            const remaining = (ed.comments ?? []).filter((c) => c.id !== commentId);
+            return { ...ed, comments: remaining, updatedAt: Date.now() };
+          })
+          .filter((ed) => {
+            const hasAnything =
+              ed.styleDeltas.length > 0 ||
+              Object.keys(ed.overrides || {}).length > 0 ||
+              Boolean(ed.textDelta) ||
+              Boolean(ed.layoutReorder) ||
+              Boolean(ed.motionSpec) ||
+              Boolean(ed.deleted) ||
+              (ed.comments?.length ?? 0) > 0;
+            return hasAnything;
+          })
+      );
+      onToast('Resolved comment pin');
+    },
+    [commitEdits, onToast, pushTextOnlyHistory]
   );
 
   const handleSelectVreId = useCallback(
@@ -2634,6 +2664,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           }
           onStartInlineEdit={startInlineEditOnSelected}
           onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
+          onDeleteComment={handleDeleteComment}
           onCopyTailwind={() => {
             const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
             if (cls) onCopyText(cls, 'Copied Tailwind deltas');
@@ -2924,6 +2955,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               );
             }}
             onApplyDirectorPatch={(patch: LiveDesignPatch) => {
+              if (patch.needsTarget) {
+                onToast({ message: `Pick an element first for "${patch.title}"`, tone: 'warning' });
+                return;
+              }
               const isCtaPatch =
                 patch.id === 'patch-optical-rhythm' ||
                 patch.id === 'patch-tap-target' ||
@@ -2962,6 +2997,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onApplyAllDirectorPatches={(patches: LiveDesignPatch[]) => {
               const resolved: Array<{ node: FiberNodeInfo; cssOverrides: Record<string, string> }> = [];
               for (const patch of patches) {
+                if (patch.needsTarget) continue;
                 const isCtaPatch =
                   patch.id === 'patch-optical-rhythm' ||
                   patch.id === 'patch-tap-target' ||
@@ -4006,7 +4042,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {hmrPrompt && (
         <div
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="pointer-events-auto morph-surface fixed left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-xl backdrop-blur-md"
+          className="pointer-events-auto fixed left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface-sc px-3 py-1.5 text-[11px] text-ink shadow-xl ring-1 ring-outline-variant"
         >
           <span className="h-2 w-2 rounded-full bg-emerald-400" />
           <span>Agent edits cleared — clear temporary overrides?</span>

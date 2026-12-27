@@ -24,6 +24,7 @@ import {
   type SectionBlueprint,
   type WebsiteArchetype,
 } from './designKnowledge';
+import { runPolishAudit, type PolishFinding } from './polishAudit';
 
 export type SiteSectionRole =
   | 'navbar'
@@ -52,6 +53,12 @@ export interface ArchetypeClassification {
   reasons: string[];
 }
 
+export interface VisualSignature {
+  density: 'compact' | 'balanced' | 'airy';
+  aesthetic: 'editorial' | 'technical' | 'playful' | 'minimal';
+  summary: string;
+}
+
 export interface WholeSiteBrief {
   url: string;
   title: string;
@@ -62,6 +69,7 @@ export interface WholeSiteBrief {
   designMdSummary: string;
   paletteHexes: string[];
   fontFamilies: string[];
+  visualSignature?: VisualSignature;
   auditScore: number | null;
   auditIssueCounts: {
     contrast: number;
@@ -81,7 +89,7 @@ export interface WholeSiteBrief {
 export interface DirectorLivePatch {
   id: string;
   vreId?: string;
-  category: 'contrast' | 'tap-target' | 'typography' | 'overflow' | 'spacing';
+  category: 'contrast' | 'tap-target' | 'typography' | 'overflow' | 'spacing' | 'polish' | 'motion';
   title: string;
   law: string;
   rationale: string;
@@ -526,9 +534,107 @@ function severityRank(severity: VisualAuditIssue['severity']): number {
   return 2;
 }
 
+function hexToHslSaturation(hex: string): { hue: number; sat: number; light: number } | null {
+  const clean = hex.trim().replace(/^#/, '');
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+  const r = parseInt(full.slice(0, 2), 16) / 255;
+  const g = parseInt(full.slice(2, 4), 16) / 255;
+  const b = parseInt(full.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const light = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return { hue: 0, sat: 0, light };
+  const sat = light > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let hue = 0;
+  if (max === r) hue = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+  else if (max === g) hue = ((b - r) / d + 2) * 60;
+  else hue = ((r - g) / d + 4) * 60;
+  return { hue, sat, light };
+}
+
+/**
+ * Deterministically infers the site's visual mood and spacing density from
+ * extracted fonts, palette hexes, and archetype (zero DOM cost, zero AI calls).
+ */
+export function inferVisualSignature(
+  brief: Pick<WholeSiteBrief, 'fontFamilies' | 'paletteHexes' | 'archetype'>
+): VisualSignature {
+  const fontsLower = brief.fontFamilies.map((f) => f.toLowerCase()).join(' ');
+  const hslColors = brief.paletteHexes
+    .map(hexToHslSaturation)
+    .filter((c): c is { hue: number; sat: number; light: number } => c !== null);
+
+  const vibrantColors = hslColors.filter(
+    (c) => c.sat >= 0.6 && c.light >= 0.2 && c.light <= 0.85
+  );
+  const distinctVibrantHues = new Set(vibrantColors.map((c) => Math.round(c.hue / 30)));
+  const hasWarmPaper = hslColors.some(
+    (c) => c.light >= 0.88 && c.sat >= 0.08 && c.sat <= 0.45 && c.hue >= 20 && c.hue <= 60
+  );
+  const isDarkPalette =
+    hslColors.length > 0 && hslColors[0].light < 0.22;
+
+  // 1. Spacing density from archetype
+  const density: VisualSignature['density'] =
+    brief.archetype === 'dashboard' || brief.archetype === 'docs'
+      ? 'compact'
+      : brief.archetype === 'portfolio' || brief.archetype === 'agency'
+        ? 'airy'
+        : 'balanced';
+
+  // 2. Aesthetic mood from typography, palette chroma, and archetype
+  const hasSerifFont =
+    /\b(serif|georgia|garamond|playfair|merriweather|lora|fraunces|newsreader|cormorant|times|baskerville|instrument serif|libre baskerville|source serif|eb garamond)\b/.test(
+      fontsLower
+    );
+  const hasTechFont =
+    /\b(mono|jetbrains|fira code|ibm plex|source code|menlo|consolas|space grotesk|geist|roboto mono|inconsolata|berkeley)\b/.test(
+      fontsLower
+    );
+  const hasPlayfulFont =
+    /\b(poppins|quicksand|nunito|fredoka|bricolage|plus jakarta|syne|outfit|rubik|comfortaa|baloo|sora)\b/.test(
+      fontsLower
+    );
+
+  let aesthetic: VisualSignature['aesthetic'] = 'minimal';
+  if (hasSerifFont || (hasWarmPaper && (brief.archetype === 'portfolio' || brief.archetype === 'agency'))) {
+    aesthetic = 'editorial';
+  } else if (hasTechFont || brief.archetype === 'dashboard' || brief.archetype === 'docs') {
+    aesthetic = 'technical';
+  } else if (
+    hasPlayfulFont ||
+    (distinctVibrantHues.size >= 2 && (brief.archetype === 'ecommerce' || brief.archetype === 'agency'))
+  ) {
+    aesthetic = 'playful';
+  } else {
+    aesthetic = 'minimal';
+  }
+
+  const fontHint = brief.fontFamilies[0] ? `${brief.fontFamilies[0]} typography` : 'system typography';
+  const toneHint = isDarkPalette
+    ? 'dark high-contrast surfaces'
+    : hasWarmPaper
+      ? 'warm paper neutrals'
+      : distinctVibrantHues.size >= 2
+        ? 'expressive multi-accent palette'
+        : 'restrained neutral palette';
+
+  const summary = `${aesthetic[0].toUpperCase()}${aesthetic.slice(1)} aesthetic with ${density} spacing, driven by ${fontHint} and ${toneHint}.`;
+
+  return { density, aesthetic, summary };
+}
+
 /**
  * Combines snapshot telemetry, section map, archetype classification, DESIGN.md summary,
- * and audit counts into a compact `WholeSiteBrief`.
+ * visual signature, and audit counts into a compact `WholeSiteBrief`.
  */
 export function buildWholeSiteBrief(params: BuildWholeSiteBriefParams): WholeSiteBrief {
   const { snapshot, designMd, auditScore = null, regions, pageTextSample, topIssuesLimit = 6 } = params;
@@ -573,6 +679,12 @@ export function buildWholeSiteBrief(params: BuildWholeSiteBriefParams): WholeSit
       vreId: issue.vreId,
     }));
 
+  const visualSignature = inferVisualSignature({
+    archetype: classification.archetype,
+    paletteHexes,
+    fontFamilies,
+  });
+
   return {
     url: snapshot.url,
     title: snapshot.title,
@@ -583,6 +695,7 @@ export function buildWholeSiteBrief(params: BuildWholeSiteBriefParams): WholeSit
     designMdSummary: buildCompactDesignSummary(snapshot, designMd),
     paletteHexes,
     fontFamilies,
+    visualSignature,
     auditScore,
     auditIssueCounts: counts,
     topAuditIssues,
@@ -617,7 +730,8 @@ function findPrimaryHexContrastFix(paletteHexes: string[]): string {
 
 function buildTrackAPatches(
   brief: WholeSiteBrief,
-  editedVreIds: Set<string>
+  editedVreIds: Set<string>,
+  polishFindings: PolishFinding[] = []
 ): DirectorLivePatch[] {
   const patches: DirectorLivePatch[] = [];
   const heroSection = brief.sections.find((s) => s.role === 'hero');
@@ -722,7 +836,28 @@ function buildTrackAPatches(
     });
   }
 
-  // Quiet craft fallback if site passed all automated checks
+  // 5. Micro-craft polish findings (live Track A only, e.g., when auditScore >= 85)
+  const livePolishFindings = polishFindings.filter(
+    (f) => f.track === 'live' && f.cssOverrides && Object.keys(f.cssOverrides).length > 0
+  );
+  for (const finding of livePolishFindings.slice(0, 4)) {
+    if (finding.vreId && editedVreIds.has(finding.vreId)) continue;
+    const healed = autoHealCssOverrides(finding.cssOverrides!);
+    patches.push({
+      id: finding.id,
+      vreId: finding.vreId,
+      category: finding.category === 'motion' ? 'motion' : 'polish',
+      title: finding.title,
+      law: finding.lawBadge,
+      rationale:
+        finding.detail ||
+        `Pre-publish craft polish guided by ${finding.lawBadge}.`,
+      cssOverrides: healed.cssOverrides,
+      healedReasons: healed.healedReasons,
+    });
+  }
+
+  // Quiet craft fallback if site passed all automated checks and no live polish fixes triggered
   if (patches.length === 0) {
     const healed = autoHealCssOverrides({
       paddingTop: '12px',
@@ -804,7 +939,8 @@ function selectTrackBBlueprints(brief: WholeSiteBrief): DirectorBlueprintRecomme
  */
 export function buildOfflineDesignDirectorPlan(
   brief: WholeSiteBrief,
-  liveEdits: EditSession[] = []
+  liveEdits: EditSession[] = [],
+  polishFindings?: PolishFinding[]
 ): OfflineDesignDirectorPlan {
   const auditTags: string[] = [];
   if (brief.auditIssueCounts.contrast > 0) auditTags.push('contrast');
@@ -816,11 +952,18 @@ export function buildOfflineDesignDirectorPlan(
   const knowledge = selectRelevantDesignRules({
     archetype: brief.archetype,
     auditTags,
+    auditScore: brief.auditScore,
     maxRules: 6,
     maxBlueprints: 2,
   });
 
-  const livePatches = buildTrackAPatches(brief, editedVreIds);
+  const resolvedPolishFindings =
+    polishFindings ??
+    (brief.auditScore !== null && brief.auditScore >= 85 && typeof document !== 'undefined'
+      ? runPolishAudit(document)
+      : []);
+
+  const livePatches = buildTrackAPatches(brief, editedVreIds, resolvedPolishFindings);
   const redesignBlueprints = selectTrackBBlueprints(brief);
 
   const issueNote =
@@ -874,11 +1017,13 @@ export function buildRedesignPromptMarkdown(params: BuildRedesignPromptParams): 
   const resolvedTarget =
     targetSection ?? brief.sections.find((s) => s.role === blueprint.targetSection);
 
+  const vs = brief.visualSignature ?? inferVisualSignature(brief);
   const lines: string[] = [
     `# Redesign Brief: ${blueprint.name}`,
     '',
     `- **Site**: ${brief.title || brief.url} (\`${brief.url}\`)`,
     `- **Archetype**: \`${brief.archetype}\` (${brief.archetypeConfidence} confidence)`,
+    `- **Visual Signature**: \`${vs.aesthetic}\` aesthetic · \`${vs.density}\` density — ${vs.summary}`,
     `- **Target Section**: ${resolvedTarget ? `${resolvedTarget.label} (\`${resolvedTarget.role}\`)` : `New \`${blueprint.targetSection}\` section`}`,
   ];
 

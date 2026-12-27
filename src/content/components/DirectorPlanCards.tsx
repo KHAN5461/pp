@@ -224,7 +224,9 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   onCopyRedesignPrompt,
   onOpenSourceFile,
 }) => {
-  const unappliedPatches = plan.livePatches.filter((p) => !appliedPatchIds.has(p.id));
+  const unappliedPatches = plan.livePatches.filter(
+    (p) => !appliedPatchIds.has(p.id) && !p.needsTarget
+  );
   const archetypeLabel = ARCHETYPE_LABELS[plan.archetype] || plan.archetype;
   const headerPill =
     typeof auditScore === 'number'
@@ -254,14 +256,19 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         </p>
       </div>
 
-      {/* Track A — Safe Live Fixes (Live Polish) */}
+      {/* Safe Live Fixes (CSS-only, instant preview & undoable) */}
       {plan.livePatches.length > 0 && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 px-0.5">
-            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
-              <Wand2 className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
-              <span>Live Polish · Track A</span>
-            </span>
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
+                <Wand2 className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
+                <span>Safe Live Fixes</span>
+              </span>
+              <p className="text-[10px] leading-tight text-ink-subtle">
+                Instant preview · Undoable
+              </p>
+            </div>
             {unappliedPatches.length > 1 && onApplyAllPatches && (
               <button
                 type="button"
@@ -269,7 +276,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                   onPreviewPatch?.(null);
                   onApplyAllPatches(unappliedPatches);
                 }}
-                className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-highest px-2.5 text-[10.5px] font-semibold text-ink hover:bg-[#2563EB] hover:text-white"
+                className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-surface-sc-highest px-2.5 text-[10.5px] font-semibold text-ink hover:bg-[#2563EB] hover:text-white"
               >
                 <Check className="h-3 w-3" strokeWidth={2} />
                 <span>Apply All Safe Fixes</span>
@@ -280,14 +287,15 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
           <div className="space-y-1.5">
             {plan.livePatches.map((patch) => {
               const applied = appliedPatchIds.has(patch.id);
+              const needsTarget = Boolean(patch.needsTarget);
               return (
                 <div
                   key={patch.id}
                   onMouseEnter={() => {
-                    if (!applied) onPreviewPatch?.(patch);
+                    if (!applied && !needsTarget) onPreviewPatch?.(patch);
                   }}
                   onMouseLeave={() => {
-                    if (!applied) onPreviewPatch?.(null);
+                    if (!applied && !needsTarget) onPreviewPatch?.(null);
                   }}
                   className="rounded-[14px] bg-surface-sc-high p-2.5"
                 >
@@ -302,6 +310,16 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                         <span className="inline-flex items-center rounded-md bg-surface-sc-highest px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB]">
                           {patch.lawBadge}
                         </span>
+                        {patch.verificationNote && (
+                          <span className="inline-flex items-center rounded-full bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#10B981]">
+                            {patch.verificationNote}
+                          </span>
+                        )}
+                        {needsTarget && (
+                          <span className="inline-flex items-center rounded-md bg-[#F59E0B]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309] dark:text-[#FBBF24]">
+                            Pick element
+                          </span>
+                        )}
                         <span className="truncate font-mono text-[10px] text-ink-subtle">
                           {patch.targetLabel}
                         </span>
@@ -309,15 +327,19 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                     </div>
                     <button
                       type="button"
-                      disabled={applied}
+                      disabled={applied || needsTarget}
+                      title={needsTarget ? 'Pick an element first to apply safely' : undefined}
                       onClick={() => {
+                        if (needsTarget) return;
                         onPreviewPatch?.(null);
                         onApplyPatch?.(patch);
                       }}
-                      className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-semibold disabled:opacity-90 ${
+                      className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-semibold ${
                         applied
-                          ? 'bg-[#10B981]/15 text-[#10B981]'
-                          : 'bg-[#2563EB] text-white hover:opacity-90'
+                          ? 'bg-[#10B981]/15 text-[#10B981] disabled:opacity-90'
+                          : needsTarget
+                            ? 'bg-surface-sc-highest text-ink-subtle disabled:opacity-60'
+                            : 'bg-[#2563EB] text-white hover:opacity-90'
                       }`}
                     >
                       <Check className="h-3 w-3" strokeWidth={2} />
@@ -334,14 +356,19 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         </div>
       )}
 
-      {/* Track B — Structural Redesigns (Redesign Blueprints) */}
+      {/* Code Redesign Plans (Copy prompt for your IDE) */}
       {plan.redesignBlueprints.length > 0 && (
         <div className="space-y-1.5 pt-0.5">
-          <div className="flex items-center gap-1.5 px-0.5">
-            <Layers className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
-            <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
-              Redesign Blueprints · Track B
-            </span>
+          <div className="px-0.5">
+            <div className="flex items-center gap-1.5">
+              <Layers className="h-3 w-3 text-[#2563EB]" strokeWidth={1.75} />
+              <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-muted">
+                Code Redesign Plans
+              </span>
+            </div>
+            <p className="text-[10px] leading-tight text-ink-subtle">
+              Copy prompt for your IDE
+            </p>
           </div>
 
           <div className="space-y-2">

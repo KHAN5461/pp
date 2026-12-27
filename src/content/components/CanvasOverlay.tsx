@@ -46,6 +46,7 @@ interface CanvasOverlayProps {
   multiSelectedRects?: Array<{ vreId: string; rect: { top: number; left: number; width: number; height: number } }>;
   onStartInlineEdit: () => void;
   onAddComment: (text: string) => void;
+  onDeleteComment?: (commentId: string) => void;
   onCopyTailwind: () => void;
   onDeleteSelected: () => void;
   onGestureStart: () => void;
@@ -103,6 +104,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   multiSelectedRects = [],
   onStartInlineEdit,
   onAddComment,
+  onDeleteComment,
   onCopyTailwind,
   onDeleteSelected,
   onGestureStart,
@@ -907,9 +909,20 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     {comments.map((c) => (
                       <div
                         key={c.id}
-                        className="rounded-xl bg-surface-sc-high px-2.5 py-1.5 text-[11px] leading-snug text-ink"
+                        className="group flex items-start justify-between gap-2 rounded-xl bg-surface-sc-high px-2.5 py-1.5 text-[11px] leading-snug text-ink"
                       >
-                        {c.text}
+                        <span className="min-w-0 flex-1 break-words">{c.text}</span>
+                        {onDeleteComment && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteComment(c.id)}
+                            aria-label="Resolve and remove comment"
+                            title="Resolve & remove"
+                            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-figma-red"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

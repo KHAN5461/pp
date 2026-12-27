@@ -263,6 +263,7 @@ const EditorApp: React.FC = () => {
   const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
   const workspaceModeRef = useRef<'lens' | 'studio'>('studio');
   workspaceModeRef.current = workspaceMode;
+  const pickFromDrawerRef = useRef(false);
   const [hoverTarget, setHoverTarget] = useState<HoverHighlightTarget | null>(null);
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
@@ -840,9 +841,9 @@ const EditorApp: React.FC = () => {
     };
   }, [viewportMode]);
 
-  // Isolated-world Target Lens fallback listener for strict-CSP sites where MAIN bridge couldn't inject
+  // Isolated-world Target Lens listener (strict-CSP fallback OR drawer-initiated Pick Element)
   useEffect(() => {
-    if (!active || workspaceMode !== 'lens' || !pickMode || bridgeConnectedRef.current) return;
+    if (!active || !pickMode || (bridgeConnectedRef.current && !pickFromDrawerRef.current)) return;
 
     const isIgnored = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return true;
@@ -879,14 +880,18 @@ const EditorApp: React.FC = () => {
       if (!el || el === document.body || el === document.documentElement) return;
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       const node = inspectElementFallback(el);
-      if (activeSurfaceRef.current === 'lens') {
+      const fromDrawer = pickFromDrawerRef.current;
+      pickFromDrawerRef.current = false;
+      if (!fromDrawer && activeSurfaceRef.current === 'lens' && rightDrawerRef.current === 'none') {
         void openLensActionCardForNode(node);
       } else {
         setGrabbedNode(node);
         setPickMode(false);
+        setPostScanHighlights(false);
         setActiveAction('grab-component');
-        setSpotlightOpen(true);
+        setRightDrawer('system');
         showToast(`Grabbed <${node.componentName} />`);
       }
     };
@@ -1142,16 +1147,24 @@ const EditorApp: React.FC = () => {
           setHoveredNode(msg.payload);
           break;
         case 'SELECT_NODE':
-          if (workspaceModeRef.current !== 'lens') break;
+          if (
+            workspaceModeRef.current !== 'lens' &&
+            rightDrawerRef.current !== 'system' &&
+            !pickFromDrawerRef.current
+          ) {
+            break;
+          }
           if (msg.payload) {
-            if (activeSurfaceRef.current === 'lens') {
+            const fromDrawer = pickFromDrawerRef.current;
+            pickFromDrawerRef.current = false;
+            if (!fromDrawer && activeSurfaceRef.current === 'lens' && rightDrawerRef.current === 'none') {
               void openLensActionCardForNode(msg.payload);
             } else {
               setGrabbedNode(msg.payload);
               setPickMode(false);
               setPostScanHighlights(false);
               setActiveAction('grab-component');
-              setSpotlightOpen(true);
+              setRightDrawer('system');
               showToast(`Grabbed <${msg.payload.componentName} />`);
             }
           }
@@ -2032,22 +2045,23 @@ const EditorApp: React.FC = () => {
                 setActiveAction(nextAction);
               }}
               onStartPickMode={() => {
+                pickFromDrawerRef.current = true;
                 setRightDrawer('none');
                 setPickMode(true);
+                showToast('Click any element on the page to grab it');
               }}
               onGrabLandmark={(vreId) => {
+                const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+                if (el) {
+                  const node = inspectElementFallback(el);
+                  setGrabbedNode(node);
+                  setPickMode(false);
+                  setActiveAction('grab-component');
+                  setRightDrawer('system');
+                  showToast(`Grabbed <${node.componentName} />`);
+                }
                 if (bridgeConnectedRef.current) {
                   postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
-                } else {
-                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-                  if (el) {
-                    const node = inspectElementFallback(el);
-                    setGrabbedNode(node);
-                    setPickMode(false);
-                    setActiveAction('grab-component');
-                    setRightDrawer('system');
-                    showToast(`Grabbed <${node.componentName} />`);
-                  }
                 }
               }}
               onLocateElement={handleLocateElement}

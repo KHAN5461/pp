@@ -346,7 +346,7 @@ export function WaveReveal({
           if (node) node.inert = !isTarget;
         }}
         aria-hidden={isTarget ? undefined : true}
-        className={cn('[grid-area:1/1]', !visible && 'invisible')}
+        className={cn('[grid-area:1/1] min-w-0 w-full', !visible && 'invisible')}
       >
         {content}
       </div>
@@ -364,7 +364,7 @@ export function WaveReveal({
       }}
       {...props}
     >
-      <div ref={stageRef} className="grid h-full w-full">
+      <div ref={stageRef} className="grid h-full w-full min-w-0 grid-cols-[minmax(0,1fr)]">
         {renderLayer(0, children)}
         {renderLayer(1, revealedContent)}
       </div>

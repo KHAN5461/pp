@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
-  EyeOff,
   FileJson2,
   GitCompare,
   GripVertical,
@@ -180,8 +179,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 }) => {
   const [prefs, setPrefs] = useState(() => loadInspectorPrefs());
   const [collapsed, setCollapsed] = useState(false);
-  const [autoPeek, setAutoPeek] = useState(true);
-  const [isScrolling, setIsScrolling] = useState(false);
   const [isDetached, setIsDetached] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 640 : false
@@ -281,24 +278,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
   };
-
-  useEffect(() => {
-    if (!autoPeek) {
-      setIsScrolling(false);
-      return;
-    }
-    let timer: number | null = null;
-    const onScroll = () => {
-      setIsScrolling(true);
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIsScrolling(false), 200);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [autoPeek]);
 
   useEffect(() => {
     const onResize = () => {
@@ -405,9 +384,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             }
           : { left: pos.x, top: pos.y, width: panelWidth }),
       }}
-      className={`morph-enter fixed flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
-        isScrolling ? 'pointer-events-auto opacity-30' : 'pointer-events-auto opacity-100'
-      } ${
+      className={`morph-enter fixed flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100 ${
         isMobileViewport
           ? 'max-h-[54vh]'
           : collapsed
@@ -465,17 +442,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         <div className="flex shrink-0 items-center gap-0.5">
           {!isMobileViewport && (
             <>
-              <button
-                type="button"
-                onClick={() => setAutoPeek((p) => !p)}
-                aria-label="Auto-Peek on scroll"
-                title={autoPeek ? 'Auto-Peek ON (dims inspector while scrolling)' : 'Auto-Peek OFF'}
-                className={`rounded-md p-1 transition hover:bg-surface-hover hover:text-ink ${
-                  autoPeek ? 'text-primary' : 'text-ink-subtle'
-                }`}
-              >
-                <EyeOff className="h-3.5 w-3.5" />
-              </button>
               <button
                 type="button"
                 onClick={toggleWide}
@@ -749,6 +715,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         extractedAssets={extractedAssets}
                         headingOutline={headingOutline}
                         loadedFonts={loadedFonts}
+                        isWide={Boolean(!isMobileViewport && (prefs.wide || (docked && !isDetached ? false : panelWidth >= 520)))}
                         onDownloadAssetZip={handleDownloadAssetZip}
                         onDownloadFile={downloadFile}
                         onLocateElement={onLocateElement}

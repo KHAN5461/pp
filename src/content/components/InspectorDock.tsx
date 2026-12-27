@@ -127,7 +127,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   floatingBounds,
   ideProtocol = 'cursor',
   repoPath = '',
-  autoPeek = true,
+  autoPeek: _autoPeek = false,
   onToggleWindowMode,
   onRequestFloat,
   onSaveFloatingBounds,
@@ -174,7 +174,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const [linkMargin, setLinkMargin] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const panelWidth = compactMode ? 280 : 380;
-  const [isScrolling, setIsScrolling] = useState(false);
 
   // Respect external studioMode changes (e.g. shortcuts / mini toolbar)
   useEffect(() => {
@@ -187,24 +186,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       setTab('design');
     }
   }, [studioMode]);
-
-  useEffect(() => {
-    if (!autoPeek) {
-      setIsScrolling(false);
-      return;
-    }
-    let timer: number | null = null;
-    const onScroll = () => {
-      setIsScrolling(true);
-      if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIsScrolling(false), 200);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll, true);
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [autoPeek]);
 
   useEffect(() => {
     setEffectsUserOpen(null);
@@ -369,12 +350,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
       defaultWidth={Math.min(panelWidth, typeof window !== 'undefined' ? window.innerWidth - 24 : 380)}
       sideStyle={sideStyle}
-      sideClassName={`morph-enter fixed flex flex-col overflow-hidden rounded-[24px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
-        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
-      } ${isMobileViewport ? 'max-h-[48vh]' : ''}`}
-      floatingClassName={`morph-enter flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 ${
-        isScrolling ? 'pointer-events-none opacity-25' : 'pointer-events-auto opacity-100'
+      sideClassName={`morph-enter fixed flex flex-col overflow-hidden rounded-[24px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100 ${
+        isMobileViewport ? 'max-h-[48vh]' : ''
       }`}
+      floatingClassName="morph-enter flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100"
     >
       {({ dragHandleProps }) => (
         <>

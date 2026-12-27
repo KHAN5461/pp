@@ -87,7 +87,11 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onCopyText(opt.globalCss.trim(), `Copied ${opt.name} CSS`)}
-                      className="rounded-full bg-surface-sc-high px-2 py-1 text-[10px] font-medium text-ink-muted whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink"
+                      className={`rounded-full px-2 py-1 text-[10px] font-medium whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink ${
+                        isActive
+                          ? 'bg-surface-sc-highest text-ink ring-1 ring-outline-variant/60'
+                          : 'bg-surface-sc-high text-ink-muted'
+                      }`}
                     >
                       Copy CSS
                     </button>

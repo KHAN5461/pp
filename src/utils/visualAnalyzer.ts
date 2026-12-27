@@ -581,8 +581,11 @@ export const THEME_REMIX_OPTIONS: ThemeRemixOption[] = [
     globalCss: `
       html, body, body > div { background-color: #faf9f6 !important; color: #18181b !important; }
       header, nav, main, section, article { background-color: #ffffff !important; border-color: #dcd9d0 !important; color: #18181b !important; }
-      h1, h2, h3, h4, p, span, li, a, label { color: #18181b !important; }
-      button, [role="button"] { border-color: #d4d1c7 !important; }
+      h1, h2, h3, h4, p, li, label { color: #18181b !important; }
+      a:not([class*="bg-"]), span:not(button span):not([role="button"] span):not(a[class*="bg-"] span) { color: #18181b !important; }
+      code, pre, kbd { background-color: #f0ede4 !important; color: #18181b !important; border-color: #dcd9d0 !important; }
+      button, [role="button"] { background-color: #18181b !important; color: #faf9f6 !important; border-color: #18181b !important; }
+      button *, [role="button"] * { color: #faf9f6 !important; }
     `,
     buildPatches: (snapshot) => {
       const patches: Array<{ vreId: string; styles: Record<string, string> }> = [];
@@ -602,6 +605,7 @@ export const THEME_REMIX_OPTIONS: ThemeRemixOption[] = [
             styles: {
               backgroundColor: '#18181b',
               color: '#faf9f6',
+              borderColor: '#18181b',
             },
           });
         }

@@ -29,6 +29,7 @@ interface AssetsTabProps {
   extractedAssets: NonNullable<VisualScanSnapshot['extractedAssets']>;
   headingOutline: NonNullable<VisualScanSnapshot['headingOutline']>;
   loadedFonts: NonNullable<VisualScanSnapshot['loadedFonts']>;
+  isWide?: boolean;
   onDownloadAssetZip: () => void;
   onDownloadFile: (filename: string, content: string, mime: string) => void;
   onLocateElement: (vreId: string) => void;
@@ -40,6 +41,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
   extractedAssets,
   headingOutline,
   loadedFonts,
+  isWide = false,
   onDownloadAssetZip,
   onDownloadFile,
   onLocateElement,
@@ -380,7 +382,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           Using system font stack ({snapshot.assets?.fonts.join(', ') || 'system-ui'}).
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className={`grid gap-2 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {loadedFonts.map((font, idx) => (
             <div
               key={`${font.family}-${font.weight}-${idx}`}
