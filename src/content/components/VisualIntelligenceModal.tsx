@@ -93,6 +93,7 @@ interface VisualIntelligenceModalProps {
   onRescan: () => void;
   onOpenStudio: () => void;
   onOpenCommandPalette?: () => void;
+  onRunAiDesignReview?: () => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   activeRemixId?: string | null;
   onApplyThemeRemix?: (
@@ -169,6 +170,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onRescan,
   onOpenStudio: _onOpenStudio,
   onOpenCommandPalette: _onOpenCommandPalette,
+  onRunAiDesignReview,
   onEditInStudio,
   activeRemixId = null,
   onApplyThemeRemix,
@@ -694,6 +696,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         cssVarsText={cssVarsText}
                         onOpenAssets={() => onSelectTab('assets')}
                         onTweakElementStyle={onTweakElementStyle}
+                        onRunAiDesignReview={onRunAiDesignReview}
                         onCopyText={onCopyText}
                       />
                     )}
@@ -734,6 +737,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         onApplyAuditFix={onApplyAuditFix}
                         onFixAllAuditIssues={onFixAllAuditIssues}
                         onEditInStudio={onEditInStudio}
+                        onRunAiDesignReview={onRunAiDesignReview}
                         onCopyText={onCopyText}
                       />
                     )}

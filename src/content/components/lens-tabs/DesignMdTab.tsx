@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Code2, Copy, Download, GitCompare, Type } from 'lucide-react';
+import { Code2, Copy, Download, GitCompare, Sparkles, Type } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { FONT_PAIRINGS } from '../../../utils/antiSlop';
 import { downloadFile } from '../../../utils/download';
@@ -20,6 +20,7 @@ interface DesignMdTabProps {
   cssVarsText: string;
   onOpenAssets: () => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
+  onRunAiDesignReview?: () => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -29,6 +30,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   cssVarsText,
   onOpenAssets,
   onTweakElementStyle,
+  onRunAiDesignReview,
   onCopyText,
 }) => {
   const hostname = typeof window !== 'undefined' ? window.location.hostname || 'default' : 'default';
@@ -227,6 +229,16 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <Download className="h-3.5 w-3.5" />
               <span>.md</span>
             </button>
+            {onRunAiDesignReview && (
+              <button
+                type="button"
+                onClick={onRunAiDesignReview}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Run AI Design Review</span>
+              </button>
+            )}
           </div>
         </div>
         <pre className="max-h-52 overflow-auto rounded-xl border border-surface-border bg-surface-elevated p-3 font-mono text-[11px] leading-relaxed text-ink-muted">

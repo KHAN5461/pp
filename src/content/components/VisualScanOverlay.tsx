@@ -8,6 +8,7 @@ import {
   Send,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Target,
   X,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ interface VisualScanOverlayProps {
   onLensCopyReact?: (data: LensActionCardData) => void;
   onLensExtractTokens?: (data: LensActionCardData) => void;
   onLensAuditSection?: (data: LensActionCardData) => void;
+  onLensReviewSection?: (data: LensActionCardData) => void;
   onLensTweakInStudio?: (data: LensActionCardData) => void;
   onLensAskPrompt?: (prompt: string, data: LensActionCardData) => void;
   hoveredNode: FiberNodeInfo | null;
@@ -104,6 +106,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   onLensCopyReact,
   onLensExtractTokens,
   onLensAuditSection,
+  onLensReviewSection,
   onLensTweakInStudio,
   onLensAskPrompt,
   hoveredNode,
@@ -703,6 +706,16 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 <SlidersHorizontal className="h-3 w-3" />
                 <span className="truncate">Tweak in Studio</span>
               </button>
+              {onLensReviewSection && (
+                <button
+                  type="button"
+                  onClick={() => onLensReviewSection(lensActionCard)}
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span className="truncate">Review Section</span>
+                </button>
+              )}
             </div>
           </div>
         </>

@@ -842,6 +842,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         const res = await requestRemoteVariants({
           task: message.task,
           prompt: message.prompt,
+          knowledgeBlock: message.knowledgeBlock,
+          siteBriefSummary: message.siteBriefSummary,
           nodeSummary: message.nodeSummary,
           screenshotDataUrl: message.screenshotDataUrl,
           referenceRestyle: message.referenceRestyle,

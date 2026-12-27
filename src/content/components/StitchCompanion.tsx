@@ -18,10 +18,21 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import type { FiberNodeInfo } from '../../types/editor';
+import type {
+  FiberNodeInfo,
+  LiveDesignPatch,
+  SiteDesignDirectorPlan,
+  StructuralRedesignCard,
+} from '../../types/editor';
 import type { MorphAiProvider } from '../../utils/settingsStore';
 import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../utils/aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
+import type {
+  RedesignPromptOptions,
+  SiteSectionItem,
+  WholeSiteBrief,
+} from '../../utils/siteIntelligence';
+import { DirectorPlanCards } from './DirectorPlanCards';
 import {
   COMMAND_BY_ID,
   detectMentionTrigger,
@@ -42,6 +53,8 @@ export interface CompanionSubmission {
   command: CompanionCommandId | null;
   pastedImage?: { dataUrl: string; fileName?: string };
   referenceRestyle?: boolean;
+  forceWholePageReview?: boolean;
+  sectionScope?: SiteSectionItem | null;
 }
 
 export interface CompanionTurnPayload {
@@ -56,6 +69,9 @@ export interface CompanionTurnPayload {
   fixItems?: CompanionFixItem[];
   issueMarkdown?: string;
   showDiffControls?: boolean;
+  directorPlan?: SiteDesignDirectorPlan;
+  directorAuditScore?: number | null;
+  directorBrief?: WholeSiteBrief;
 }
 
 interface CompanionTurn extends CompanionTurnPayload {
@@ -133,6 +149,16 @@ interface StitchCompanionProps {
   onOpenExport: () => void;
   onClearSelection?: () => void;
   openReviewTrigger?: number;
+  wholeSiteReviewTrigger?: { id: number; sectionScope?: SiteSectionItem | null } | null;
+  onPreviewDirectorPatch?: (patch: LiveDesignPatch | null) => void;
+  onApplyDirectorPatch?: (patch: LiveDesignPatch) => void;
+  onApplyAllDirectorPatches?: (patches: LiveDesignPatch[]) => void;
+  onCopyRedesignPrompt?: (
+    card: StructuralRedesignCard,
+    brief: WholeSiteBrief,
+    options: RedesignPromptOptions
+  ) => void;
+  onOpenSourceFile?: (filePath: string) => void;
   responsiveOverflowCount?: number;
   onFixMobileOverflows?: () => void;
 }
@@ -142,7 +168,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpen,
   onClose,
   selectedNode,
-  activeEditCount: _activeEditCount = 0,
+  activeEditCount = 0,
   activeTool = 'select',
   theme,
   aiProvider = 'none',
@@ -163,6 +189,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenExport: _onOpenExport,
   onClearSelection,
   openReviewTrigger = 0,
+  wholeSiteReviewTrigger = null,
+  onPreviewDirectorPatch,
+  onApplyDirectorPatch,
+  onApplyAllDirectorPatches,
+  onCopyRedesignPrompt,
+  onOpenSourceFile,
   responsiveOverflowCount = 0,
   onFixMobileOverflows,
 }) => {
@@ -178,6 +210,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [appliedCopyId, setAppliedCopyId] = useState<string | null>(null);
   const [dismissedFixIds, setDismissedFixIds] = useState<Set<string>>(() => new Set());
   const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
+  const [appliedDirectorPatchIds, setAppliedDirectorPatchIds] = useState<Set<string>>(() => new Set());
   const [expandedFixTurnIds, setExpandedFixTurnIds] = useState<Set<string>>(() => new Set());
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; fileName?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -209,6 +242,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const seenVerifiedIdsRef = useRef<Set<string>>(new Set());
   const lastReviewTriggerRef = useRef(0);
+  const lastWholeSiteTriggerRef = useRef(0);
 
   // Keep dragged pill / panel inside viewport on resize and drop focus when clicking outside
   useEffect(() => {
@@ -499,6 +533,35 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openReviewTrigger]);
+
+  useEffect(() => {
+    if (
+      wholeSiteReviewTrigger &&
+      wholeSiteReviewTrigger.id > lastWholeSiteTriggerRef.current
+    ) {
+      lastWholeSiteTriggerRef.current = wholeSiteReviewTrigger.id;
+      setPinnedCommand('review');
+      const scope = wholeSiteReviewTrigger.sectionScope ?? null;
+      const promptLabel = scope ? `@review ${scope.label}` : '@review whole page';
+      void (async () => {
+        const result = await onSubmitPartnerTurn({
+          rawPrompt: promptLabel,
+          cleanedPrompt: scope ? `Review section: ${scope.label}` : '',
+          action: 'review',
+          command: 'review',
+          forceWholePageReview: true,
+          sectionScope: scope,
+        });
+        const turn: CompanionTurn = {
+          id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          prompt: promptLabel,
+          ...result,
+        };
+        setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), turn]);
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wholeSiteReviewTrigger]);
 
   const handleCopyText = (turnId: string, text: string) => {
     onCopyPrompt?.(text);
@@ -1027,6 +1090,66 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           Show all ({allVisibleFixes.length})
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {/* Whole-Site / Section Design Director Plan (Track A + Track B) */}
+                  {turn.directorPlan && (
+                    <DirectorPlanCards
+                      plan={turn.directorPlan}
+                      auditScore={turn.directorAuditScore ?? null}
+                      liveEditCount={activeEditCount}
+                      appliedPatchIds={appliedDirectorPatchIds}
+                      onPreviewPatch={onPreviewDirectorPatch}
+                      onApplyPatch={(patch) => {
+                        setAppliedDirectorPatchIds((prev) => new Set(prev).add(patch.id));
+                        onApplyDirectorPatch?.(patch);
+                      }}
+                      onApplyAllPatches={(patches) => {
+                        setAppliedDirectorPatchIds((prev) => {
+                          const next = new Set(prev);
+                          for (const p of patches) next.add(p.id);
+                          return next;
+                        });
+                        onApplyAllDirectorPatches?.(patches);
+                      }}
+                      onCopyRedesignPrompt={(card, options) => {
+                        if (turn.directorBrief) {
+                          onCopyRedesignPrompt?.(card, turn.directorBrief, options);
+                        }
+                      }}
+                      onOpenSourceFile={onOpenSourceFile}
+                    />
+                  )}
+
+                  {/* Subtle 1-click switch to Whole-Page Design Director review when viewing an element-scoped @review */}
+                  {turn.action === 'review' && !turn.directorPlan && selectedNode && (
+                    <div className="pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void (async () => {
+                            const result = await onSubmitPartnerTurn({
+                              rawPrompt: '@review whole page',
+                              cleanedPrompt: '',
+                              action: 'review',
+                              command: 'review',
+                              forceWholePageReview: true,
+                              sectionScope: null,
+                            });
+                            const nextTurn: CompanionTurn = {
+                              id: `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                              prompt: '@review whole page',
+                              ...result,
+                            };
+                            setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), nextTurn]);
+                          })();
+                        }}
+                        className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[10.5px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-[#2563EB]"
+                      >
+                        <ScanSearch className="h-3 w-3" strokeWidth={1.75} />
+                        <span>Review whole page</span>
+                      </button>
                     </div>
                   )}
 

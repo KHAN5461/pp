@@ -28,6 +28,7 @@ import {
 } from '../utils/visualAnalyzer';
 import { parseDesignIntentToCss } from '../utils/aiIntentParser';
 import { findMarqueeLcaIndex, type MarqueeRect } from '../utils/geometry';
+import type { SiteSectionItem } from '../utils/siteIntelligence';
 import {
   buildDeterministicSelector,
   createUndoStack,
@@ -260,6 +261,10 @@ const EditorApp: React.FC = () => {
   const [studioInitialMode, setStudioInitialMode] = useState<StudioMode>('design');
   const [studioExportTrigger, setStudioExportTrigger] = useState(0);
   const [studioReviewTrigger, setStudioReviewTrigger] = useState(0);
+  const [wholeSiteReviewTrigger, setWholeSiteReviewTrigger] = useState<{
+    id: number;
+    sectionScope?: SiteSectionItem | null;
+  } | null>(null);
   const [toast, setToast] = useState<ToastActionPayload | null>(null);
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
@@ -1518,6 +1523,34 @@ const EditorApp: React.FC = () => {
     showToast('Opened Morph Editor Studio');
   }, [clearScanTimers, showToast]);
 
+  const handleLaunchDesignDirectorReview = useCallback(
+    (sectionScope: SiteSectionItem | null = null) => {
+      clearScanTimers();
+      setScanning(false);
+      setPickMode(false);
+      setSpotlightOpen(false);
+      setPostScanHighlights(false);
+      setLensActionCard(null);
+      setHoverTarget(null);
+      setShowLensPalette(false);
+      ensureSnapshotForSystem();
+      setRightDrawer('none');
+      setLeftDrawer('companion');
+      setWorkspaceMode('studio');
+      setActiveSurface('studio');
+      setWholeSiteReviewTrigger((prev) => ({
+        id: (prev?.id ?? 0) + 1,
+        sectionScope,
+      }));
+      showToast(
+        sectionScope
+          ? `Reviewing "${sectionScope.label}" with Design Director`
+          : 'Running Whole-Site AI Design Review'
+      );
+    },
+    [clearScanTimers, ensureSnapshotForSystem, showToast]
+  );
+
   const handleEditInStudio = useCallback(
     (vreId: string, quickFix?: Record<string, string>, label?: string) => {
       clearScanTimers();
@@ -1665,6 +1698,10 @@ const EditorApp: React.FC = () => {
             initialMode={studioInitialMode}
             openExportTrigger={studioExportTrigger}
             openReviewTrigger={studioReviewTrigger}
+            wholeSiteReviewTrigger={wholeSiteReviewTrigger}
+            latestSnapshot={snapshot}
+            latestScanScore={scanScore}
+            onRequestFreshSnapshot={ensureSnapshotForSystem}
             inspectElementFallback={inspectElementFallback}
             postToBridge={postToBridge}
             onSyncOverrideRules={handleSyncStudioOverrides}
@@ -1772,6 +1809,35 @@ const EditorApp: React.FC = () => {
             setActiveAction('page-audit');
             setRightDrawer('system');
             if (data.vreId) handleLocateElement(data.vreId);
+          }}
+          onLensReviewSection={(data) => {
+            const labelLower = data.label.toLowerCase();
+            const role: SiteSectionItem['role'] = /nav|header/.test(labelLower)
+              ? 'navbar'
+              : /hero/.test(labelLower)
+                ? 'hero'
+                : /pric/.test(labelLower)
+                  ? 'pricing'
+                  : /project|work|portfolio/.test(labelLower)
+                    ? 'projects'
+                    : /feature|benefit/.test(labelLower)
+                      ? 'features'
+                      : /testimonial|review/.test(labelLower)
+                        ? 'testimonials'
+                        : /faq/.test(labelLower)
+                          ? 'faq'
+                          : /footer/.test(labelLower)
+                            ? 'footer'
+                            : 'content';
+            const cleanSource = data.sourceLabel ? data.sourceLabel.split(':')[0] : null;
+            handleLaunchDesignDirectorReview({
+              vreId: data.vreId,
+              role,
+              label: data.label,
+              componentName: data.label,
+              sourceFile: cleanSource,
+              rect: { width: data.rect.width, height: data.rect.height },
+            });
           }}
           onLensTweakInStudio={(data) => {
             setLensActionCard(null);
@@ -1978,6 +2044,7 @@ const EditorApp: React.FC = () => {
               onRescan={() => startVisualScan(activeAction)}
               onOpenStudio={handleOpenEditorStudio}
               onOpenCommandPalette={() => setShowLensPalette(true)}
+              onRunAiDesignReview={() => handleLaunchDesignDirectorReview(null)}
               onEditInStudio={handleEditInStudio}
               activeRemixId={activeRemixId}
               onApplyThemeRemix={handleApplyThemeRemix}

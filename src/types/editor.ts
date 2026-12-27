@@ -208,6 +208,38 @@ export interface LayoutProposal {
   codeIntent: string;
 }
 
+export interface LiveDesignPatch {
+  id: string;
+  title: string;
+  rationale: string;
+  lawBadge: string;
+  targetVreId?: string;
+  targetLabel: string;
+  cssOverrides: Record<string, string>;
+}
+
+export interface StructuralRedesignCard {
+  id: string;
+  title: string;
+  sectionLabel: string;
+  lawBadge: string;
+  rationale: string;
+  beforeStructure: string;
+  afterStructure: string;
+  targetFiles: string[];
+  blueprintId?: string;
+  tailwindHints?: string[];
+}
+
+export interface SiteDesignDirectorPlan {
+  archetype: import('../utils/designKnowledge').WebsiteArchetype;
+  archetypeSummary: string;
+  estimatedScoreLift?: string;
+  livePatches: LiveDesignPatch[];
+  redesignBlueprints: StructuralRedesignCard[];
+  source: 'byok' | 'local';
+}
+
 export interface EditTarget {
   component_name: string;
   source_file: string | null;
@@ -615,8 +647,10 @@ export type ExtensionMessage =
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string }
   | {
       type: 'GENERATE_AI_VARIANTS';
-      task?: 'style' | 'critic' | 'copy';
+      task?: 'style' | 'critic' | 'copy' | 'site-review';
       prompt: string;
+      knowledgeBlock?: string;
+      siteBriefSummary?: string;
       nodeSummary: {
         componentName: string;
         currentClasses?: string;

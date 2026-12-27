@@ -100,7 +100,26 @@ import {
   generateByokCritiqueFixes,
   generateCopyRewrites,
   generateLiveStyleVariants,
+  generateWholeSiteReview,
 } from '../../utils/aiClient';
+import {
+  SECTION_BLUEPRINTS,
+  type SectionBlueprint,
+} from '../../utils/designKnowledge';
+import {
+  buildRedesignPromptMarkdown,
+  buildWholeSiteBrief,
+  type RedesignPromptOptions,
+  type SiteSectionItem,
+  type WholeSiteBrief,
+} from '../../utils/siteIntelligence';
+import { runUniversalVisualScan } from '../../utils/domScanner';
+import type {
+  LiveDesignPatch,
+  SiteDesignDirectorPlan,
+  StructuralRedesignCard,
+  VisualScanSnapshot,
+} from '../../types/editor';
 import {
   buildCompactDesignContext,
   detectBatchScopeIntent,
@@ -144,6 +163,10 @@ interface StudioWorkspaceProps {
   initialMode?: StudioMode;
   openExportTrigger?: number;
   openReviewTrigger?: number;
+  wholeSiteReviewTrigger?: { id: number; sectionScope?: SiteSectionItem | null } | null;
+  latestSnapshot?: VisualScanSnapshot | null;
+  latestScanScore?: number | null;
+  onRequestFreshSnapshot?: () => VisualScanSnapshot;
   inspectElementFallback: (el: HTMLElement) => FiberNodeInfo;
   postToBridge: (msg: ContentToPageMessage) => void;
   onSyncOverrideRules: (rules: LiveOverrideRule[], meta?: { transient?: boolean }) => void;
@@ -198,6 +221,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialMode = 'design',
   openExportTrigger = 0,
   openReviewTrigger = 0,
+  wholeSiteReviewTrigger = null,
+  latestSnapshot = null,
+  latestScanScore = null,
+  onRequestFreshSnapshot,
   inspectElementFallback,
   postToBridge,
   onSyncOverrideRules,
@@ -2769,11 +2796,136 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             generating={generatingVariants}
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
+            wholeSiteReviewTrigger={wholeSiteReviewTrigger}
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
+            onPreviewDirectorPatch={(patch: LiveDesignPatch | null) => {
+              if (!patch) {
+                onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
+                return;
+              }
+              const targetVreId =
+                patch.targetVreId ||
+                selectedNode?.vreId ||
+                document.querySelector<HTMLElement>('main h1, h1, main button, button')?.getAttribute('data-vre-id') ||
+                undefined;
+              if (!targetVreId) return;
+              onSyncOverrideRules(
+                [
+                  ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== targetVreId),
+                  { vreId: targetVreId, styles: patch.cssOverrides },
+                ],
+                { transient: true }
+              );
+            }}
+            onApplyDirectorPatch={(patch: LiveDesignPatch) => {
+              const targetVreId = patch.targetVreId || selectedNode?.vreId;
+              const fallbackEl = !targetVreId
+                ? document.querySelector<HTMLElement>('main h1, h1, main section, main')
+                : null;
+              const targetEl = targetVreId
+                ? safeQueryVreElement(targetVreId)
+                : fallbackEl;
+              const node =
+                selectedNode && targetVreId && selectedNode.vreId === targetVreId
+                  ? selectedNode
+                  : targetEl
+                    ? inspectElementFallback(targetEl)
+                    : selectedNode;
+              if (!node) {
+                onToast({ message: `No live DOM target found for "${patch.title}"`, tone: 'warning' });
+                return;
+              }
+              const healed = targetEl
+                ? autoHealCssOverrides(patch.cssOverrides, targetEl)
+                : { cssOverrides: patch.cssOverrides };
+              commitEdits((prev) => {
+                let next = prev;
+                for (const [k, v] of Object.entries(healed.cssOverrides)) {
+                  next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+                }
+                return next;
+              });
+              onToast({ message: `Applied "${patch.title}" (${patch.lawBadge})`, tone: 'success' });
+            }}
+            onApplyAllDirectorPatches={(patches: LiveDesignPatch[]) => {
+              let appliedCount = 0;
+              commitEdits((prev) => {
+                let next = prev;
+                for (const patch of patches) {
+                  const targetVreId = patch.targetVreId || selectedNode?.vreId;
+                  const fallbackEl = !targetVreId
+                    ? document.querySelector<HTMLElement>('main h1, h1, main section, main')
+                    : null;
+                  const targetEl = targetVreId
+                    ? safeQueryVreElement(targetVreId)
+                    : fallbackEl;
+                  const node =
+                    selectedNode && targetVreId && selectedNode.vreId === targetVreId
+                      ? selectedNode
+                      : targetEl
+                        ? inspectElementFallback(targetEl)
+                        : selectedNode;
+                  if (!node) continue;
+                  const healed = targetEl
+                    ? autoHealCssOverrides(patch.cssOverrides, targetEl)
+                    : { cssOverrides: patch.cssOverrides };
+                  for (const [k, v] of Object.entries(healed.cssOverrides)) {
+                    next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+                  }
+                  appliedCount++;
+                }
+                return next;
+              });
+              if (appliedCount > 0) {
+                onToast({
+                  message: `Applied ${appliedCount} safe fix${appliedCount === 1 ? '' : 'es'} (Cmd+Z to undo)`,
+                  tone: 'success',
+                });
+              }
+            }}
+            onCopyRedesignPrompt={(
+              card: StructuralRedesignCard,
+              brief: WholeSiteBrief,
+              options: RedesignPromptOptions
+            ) => {
+              const matched = card.blueprintId
+                ? SECTION_BLUEPRINTS.find((b) => b.id === card.blueprintId)
+                : undefined;
+              const blueprint: SectionBlueprint = matched ?? {
+                id: card.id,
+                name: card.title,
+                archetypes: [brief.archetype],
+                targetSection: card.sectionLabel.toLowerCase(),
+                beforePattern: card.beforeStructure,
+                afterStructure: card.afterStructure,
+                layoutSpec: card.afterStructure,
+                tailwindHints: card.tailwindHints ?? [],
+                citedLaws: [card.lawBadge],
+              };
+              const targetSection = brief.sections.find(
+                (s) =>
+                  (card.targetFiles.length > 0 &&
+                    s.sourceFile &&
+                    card.targetFiles.includes(s.sourceFile)) ||
+                  s.label.toLowerCase() === card.sectionLabel.toLowerCase() ||
+                  s.role === blueprint.targetSection
+              );
+              const md = buildRedesignPromptMarkdown({
+                blueprint,
+                brief,
+                options,
+                liveEdits: edits,
+                targetSection,
+              });
+              onCopyText(md, 'Copied Redesign Prompt');
+            }}
+            onOpenSourceFile={(filePath: string) => {
+              onCopyText(filePath, `Copied ${filePath}`);
+            }}
             onUpdateDesignDiff={(patch) => {
               if (patch === null) {
                 setDesignDiff(null);
@@ -3079,6 +3231,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               let issueMarkdown: string | undefined;
               let showDiffControls = false;
               let canUndo = false;
+              let directorPlan: SiteDesignDirectorPlan | undefined;
+              let directorAuditScore: number | null | undefined;
+              let directorBrief: WholeSiteBrief | undefined;
 
               const needsNetwork =
                 aiProvider !== 'none' && (action === 'style' || action === 'copy' || action === 'review');
@@ -3187,39 +3342,70 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         : `3 style options for <${selectedNode.componentName} />.`
                     : 'Select an element to preview style options live.';
                 } else if (action === 'review') {
-                  const localFixes = runCompanionCritiqueOnDom({
-                    rootEl: targetEl,
-                    scope: selectedNode ? 'selected' : 'page',
-                    mode: 'review',
-                    tokens: designTokens,
-                    componentName: selectedNode?.componentName,
-                    pushBackNote: cleanedPrompt,
-                  });
-                  let reviewShot: string | undefined = pastedImage?.dataUrl;
-                  let reviewCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
-                  if (aiProvider !== 'none' && selectedNode) {
-                    reviewCtx = buildCompactDesignContext(targetEl, designTokens);
-                    if (!reviewShot) {
-                      reviewShot = await Promise.race([
-                        captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
-                        new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 800)),
-                      ]);
+                  if (submission.forceWholePageReview || !selectedNode) {
+                    const snapshot =
+                      latestSnapshot ??
+                      onRequestFreshSnapshot?.() ??
+                      runUniversalVisualScan({
+                        getOrAssignVreId: ensureElementVreId,
+                      });
+                    const pageTextSample =
+                      typeof document !== 'undefined' && document.body
+                        ? (document.body.innerText || '').slice(0, 800)
+                        : '';
+                    const brief = buildWholeSiteBrief({
+                      snapshot,
+                      auditScore: latestScanScore ?? null,
+                      pageTextSample,
+                    });
+                    const plan = await generateWholeSiteReview({
+                      brief,
+                      sectionScope: submission.sectionScope ?? null,
+                      liveEdits: edits,
+                      settings: activeSettings,
+                      userNote: cleanedPrompt || undefined,
+                    });
+                    directorPlan = plan;
+                    directorAuditScore = brief.auditScore;
+                    directorBrief = brief;
+                    reply = submission.sectionScope
+                      ? `Design Director review ready for "${submission.sectionScope.label}".`
+                      : `Whole-site Design Director review ready (${plan.livePatches.length} live fix${plan.livePatches.length === 1 ? '' : 'es'}, ${plan.redesignBlueprints.length} blueprint${plan.redesignBlueprints.length === 1 ? '' : 's'}).`;
+                  } else {
+                    const localFixes = runCompanionCritiqueOnDom({
+                      rootEl: targetEl,
+                      scope: 'selected',
+                      mode: 'review',
+                      tokens: designTokens,
+                      componentName: selectedNode.componentName,
+                      pushBackNote: cleanedPrompt,
+                    });
+                    let reviewShot: string | undefined = pastedImage?.dataUrl;
+                    let reviewCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
+                    if (aiProvider !== 'none') {
+                      reviewCtx = buildCompactDesignContext(targetEl, designTokens);
+                      if (!reviewShot) {
+                        reviewShot = await Promise.race([
+                          captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
+                          new Promise<undefined>((resolve) => window.setTimeout(() => resolve(undefined), 800)),
+                        ]);
+                      }
                     }
+                    const byokFixes = await generateByokCritiqueFixes({
+                      prompt: cleanedPrompt || 'unified UX, copy, a11y, and brand review',
+                      node: selectedNode,
+                      tasteInstruction,
+                      designContext: reviewCtx?.designContext,
+                      childSlots: reviewCtx?.childSlots,
+                      screenshotDataUrl: reviewShot,
+                      settings: activeSettings,
+                    });
+                    fixItems = [...localFixes, ...byokFixes].slice(0, 6);
+                    reply =
+                      fixItems.length > 0
+                        ? `Found ${fixItems.length} improvement${fixItems.length === 1 ? '' : 's'} — showing the top ${Math.min(3, fixItems.length)}.`
+                        : 'Looks clean across usability, copy, a11y, and tokens.';
                   }
-                  const byokFixes = await generateByokCritiqueFixes({
-                    prompt: cleanedPrompt || 'unified UX, copy, a11y, and brand review',
-                    node: selectedNode,
-                    tasteInstruction,
-                    designContext: reviewCtx?.designContext,
-                    childSlots: reviewCtx?.childSlots,
-                    screenshotDataUrl: reviewShot,
-                    settings: activeSettings,
-                  });
-                  fixItems = [...localFixes, ...byokFixes].slice(0, 6);
-                  reply =
-                    fixItems.length > 0
-                      ? `Found ${fixItems.length} improvement${fixItems.length === 1 ? '' : 's'} — showing the top ${Math.min(3, fixItems.length)}.`
-                      : 'Looks clean across usability, copy, a11y, and tokens.';
                 } else if (action === 'copy') {
                   const copyRes = await generateCopyRewrites({
                     prompt: cleanedPrompt,
@@ -3289,6 +3475,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 fixItems: fixItems.length > 0 ? fixItems : undefined,
                 issueMarkdown,
                 showDiffControls,
+                directorPlan,
+                directorAuditScore,
+                directorBrief,
               };
             }}
             onOpenExport={() => {

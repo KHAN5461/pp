@@ -4,11 +4,14 @@ import {
   buildOpenAiCompatibleHeaders,
   detectReferenceRestyleIntent,
   generateLiveStyleVariants,
+  generateWholeSiteReview,
   normalizeCopyResponse,
   normalizeCritiqueResponse,
+  normalizeSiteReviewResponse,
   normalizeVariantResponse,
   requestRemoteVariants,
 } from '../aiClient';
+import type { WholeSiteBrief } from '../siteIntelligence';
 import { DEFAULT_AI_MODELS } from '../settingsStore';
 
 describe('aiClient', () => {
@@ -237,5 +240,124 @@ describe('aiClient', () => {
     const sentBody = JSON.parse(String(callArgs[1].body));
     expect(sentBody.response_format).toBeUndefined();
     expect(sentBody.model).toBe('llama3.2-vision');
+  });
+
+  it('normalizes fenced SiteDesignDirectorPlan JSON, sanitizes CSS, and auto-heals Track A values', () => {
+    const brief: WholeSiteBrief = {
+      url: 'https://acme.test',
+      title: 'Acme SaaS',
+      archetype: 'saas',
+      archetypeConfidence: 'high',
+      archetypeReasons: ['Detected pricing'],
+      sections: [
+        { vreId: 'vre-hero', role: 'hero', label: 'Hero', componentName: 'HeroSection', sourceFile: 'src/Hero.tsx' },
+      ],
+      designMdSummary: 'Palette: #F8FAFC, #0F172A, #2563EB · Fonts: Inter',
+      paletteHexes: ['#F8FAFC', '#0F172A', '#2563EB'],
+      fontFamilies: ['Inter'],
+      auditScore: 72,
+      auditIssueCounts: { contrast: 1, overflow: 0, typography: 1, tapTarget: 1, total: 3 },
+      topAuditIssues: [{ id: 'i1', title: 'Low contrast subtitle', severity: 'high', vreId: 'vre-hero' }],
+    };
+
+    const raw = `\`\`\`json
+{
+  "archetype": "saas",
+  "archetypeSummary": "Strong palette with weak hero conversion hierarchy.",
+  "estimatedScoreLift": "+12 pts",
+  "livePatches": [
+    {
+      "id": "p1",
+      "title": "Snap hero padding and darken copy",
+      "rationale": "Improves WCAG contrast and 4px rhythm.",
+      "lawBadge": "WCAG AA Contrast",
+      "targetVreId": "vre-hero",
+      "targetLabel": "HeroSection",
+      "cssOverrides": {
+        "paddingTop": "13px",
+        "color": "#0F172A",
+        "backgroundImage": "url(https://evil.test/x.png)"
+      }
+    }
+  ],
+  "redesignBlueprints": [
+    {
+      "id": "b1",
+      "title": "Split Hero + Visual Proof",
+      "sectionLabel": "Hero",
+      "lawBadge": "Visual Hierarchy (F/Z-Pattern)",
+      "rationale": "Pairs outcome H1 directly with live product proof.",
+      "beforeStructure": "Centered text-only stack.",
+      "afterStructure": "2-column grid with framed product UI right.",
+      "targetFiles": ["src/Hero.tsx"],
+      "blueprintId": "bp-split-hero-visual-proof",
+      "tailwindHints": ["grid lg:grid-cols-12 gap-10"]
+    }
+  ]
+}
+\`\`\``;
+
+    const plan = normalizeSiteReviewResponse(raw, brief);
+    expect(plan).not.toBeNull();
+    expect(plan?.source).toBe('byok');
+    expect(plan?.archetype).toBe('saas');
+    expect(plan?.estimatedScoreLift).toBe('+12 pts');
+    expect(plan?.livePatches).toHaveLength(1);
+    // 13px snapped to 12px by autoHealCssOverrides and unsafe url() stripped
+    expect(plan?.livePatches[0].cssOverrides).toEqual({
+      paddingTop: '12px',
+      color: '#0F172A',
+    });
+    expect(plan?.livePatches[0].lawBadge).toBe('WCAG AA Contrast');
+    expect(plan?.redesignBlueprints).toHaveLength(1);
+    expect(plan?.redesignBlueprints[0].targetFiles).toEqual(['src/Hero.tsx']);
+  });
+
+  it('falls back gracefully to offline Design Director plan when aiProvider is none or BYOK fails', async () => {
+    const brief: WholeSiteBrief = {
+      url: 'https://portfolio.test',
+      title: 'Maya Portfolio',
+      archetype: 'portfolio',
+      archetypeConfidence: 'high',
+      archetypeReasons: ['Detected portfolio'],
+      sections: [
+        { vreId: 'vre-hero', role: 'hero', label: 'Hero', componentName: 'Hero', sourceFile: 'src/Hero.tsx' },
+      ],
+      designMdSummary: 'Palette: #0F172A, #F8FAFC',
+      paletteHexes: ['#0F172A', '#F8FAFC'],
+      fontFamilies: ['Inter'],
+      auditScore: 66,
+      auditIssueCounts: { contrast: 1, overflow: 0, typography: 0, tapTarget: 1, total: 2 },
+      topAuditIssues: [
+        { id: 'c1', title: 'Low contrast caption', severity: 'high', vreId: 'vre-cap' },
+        { id: 't1', title: 'Small button tap target', severity: 'high', vreId: 'vre-btn' },
+      ],
+    };
+
+    const localPlan = await generateWholeSiteReview({
+      brief,
+      settings: { aiProvider: 'none', aiApiKey: '', aiModel: DEFAULT_AI_MODELS.gemini },
+    });
+    expect(localPlan.source).toBe('local');
+    expect(localPlan.archetype).toBe('portfolio');
+    expect(localPlan.livePatches.map((p) => p.lawBadge)).toEqual([
+      'WCAG AA Contrast',
+      "Fitts's Law",
+    ]);
+    expect(localPlan.redesignBlueprints.length).toBeGreaterThanOrEqual(1);
+
+    // Simulate malformed BYOK reply — should seamlessly fall back to local plan
+    const sendMessage = vi.fn(async () => ({ ok: true, rawText: 'not valid json {{{' }));
+    vi.stubGlobal('chrome', { runtime: { sendMessage } });
+
+    const fallbackPlan = await generateWholeSiteReview({
+      brief,
+      settings: { aiProvider: 'gemini', aiApiKey: 'key-123', aiModel: DEFAULT_AI_MODELS.gemini },
+    });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const sentMsg = (sendMessage.mock.calls[0] as unknown as Array<Record<string, unknown>>)[0];
+    expect(sentMsg.task).toBe('site-review');
+    expect(String(sentMsg.knowledgeBlock || '')).toContain('Design Knowledge Grounding');
+    expect(fallbackPlan.source).toBe('local');
   });
 });

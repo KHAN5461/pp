@@ -1,4 +1,11 @@
-import type { ExtensionMessage, FiberNodeInfo } from '../types/editor';
+import type {
+  EditSession,
+  ExtensionMessage,
+  FiberNodeInfo,
+  LiveDesignPatch,
+  SiteDesignDirectorPlan,
+  StructuralRedesignCard,
+} from '../types/editor';
 import type { ChildSlotSummary } from './aiDesignContext';
 import { autoHealCssOverrides } from './aiAutoHeal';
 import {
@@ -9,6 +16,18 @@ import {
   type StyleVariantChildPatch,
 } from './aiIntentParser';
 import type { CompanionFixItem } from './companionCritique';
+import {
+  SECTION_BLUEPRINTS,
+  formatKnowledgePromptBlock,
+  selectRelevantDesignRules,
+  type WebsiteArchetype,
+} from './designKnowledge';
+import {
+  buildOfflineDesignDirectorPlan,
+  type OfflineDesignDirectorPlan,
+  type SiteSectionItem,
+  type WholeSiteBrief,
+} from './siteIntelligence';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_CUSTOM_AI_BASE_URL,
@@ -99,8 +118,10 @@ export interface NodeSummaryPayload {
 }
 
 export interface RemoteVariantRequest {
-  task?: 'style' | 'critic' | 'copy';
+  task?: 'style' | 'critic' | 'copy' | 'site-review';
   prompt: string;
+  knowledgeBlock?: string;
+  siteBriefSummary?: string;
   nodeSummary: NodeSummaryPayload;
   screenshotDataUrl?: string;
   referenceRestyle?: boolean;
@@ -301,14 +322,26 @@ export function normalizeCritiqueResponse(rawText: string, vreId?: string): Comp
 }
 
 function buildSystemPrompt(
-  task: 'style' | 'critic' | 'copy',
+  task: 'style' | 'critic' | 'copy' | 'site-review' = 'style',
   tasteInstruction?: string,
   designContext?: string,
   hasChildSlots = false,
-  referenceRestyle = false
+  referenceRestyle = false,
+  knowledgeBlock?: string
 ): string {
   const base =
-    task === 'copy'
+    task === 'site-review'
+      ? [
+          'You are Morph Whole-Site AI Design Director — a principal product designer and frontend architect.',
+          'Triage every recommendation strictly into two tracks and respond ONLY with strict JSON:',
+          '{"archetype":"saas","archetypeSummary":"1 concise sentence","estimatedScoreLift":"+8 to +14 pts","livePatches":[{"id":"p1","title":"<=10 words","rationale":"<=20 words","lawBadge":"WCAG AA Contrast","targetVreId":"optional","targetLabel":"Hero CTA","cssOverrides":{"color":"#0F172A"}}],"redesignBlueprints":[{"id":"b1","title":"<=10 words","sectionLabel":"Hero","lawBadge":"Visual Hierarchy (F/Z-Pattern)","rationale":"<=22 words","beforeStructure":"short current pattern","afterStructure":"short proposed layout","targetFiles":["src/Hero.tsx"],"blueprintId":"optional-id","tailwindHints":["grid lg:grid-cols-12 gap-10"]}]}',
+          'Rules:',
+          '- Track A (`livePatches`): CSS-only safe fixes (contrast, tap target >=44px, type scale, overflow, 4px/8px spacing). NEVER propose DOM restructuring in livePatches.',
+          '- Track B (`redesignBlueprints`): Structural layout/JSX redesigns (never fake CSS hacks). Cite exact source file paths when provided in the brief.',
+          '- Every item MUST include an exact `lawBadge` name from the Design Knowledge Grounding below.',
+          '- Max 4 livePatches and max 2 redesignBlueprints. Never include url(), @import, javascript:, or expression() in CSS values.',
+        ]
+      : task === 'copy'
       ? [
           'You are a senior UX writer. Return 3 microcopy/CTA rewrites as strict JSON:',
           '{"rewrites":[{"tone":"Crisp","text":"...","rationale":"short note"},{"tone":"Action","text":"...","rationale":"..."},{"tone":"Calm","text":"...","rationale":"..."}]}',
@@ -339,6 +372,9 @@ function buildSystemPrompt(
               : []),
           ];
 
+  if (knowledgeBlock?.trim()) {
+    base.push(knowledgeBlock.trim().slice(0, 2600));
+  }
   if (designContext?.trim()) {
     base.push(`Strict Host Design System (stay on-brand with these colors, fonts, and radii):\n${designContext.trim().slice(0, 1400)}`);
   }
@@ -388,13 +424,20 @@ async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResul
     req.tasteInstruction,
     req.designContext,
     Boolean(req.childSlots && req.childSlots.length > 0),
-    Boolean(req.referenceRestyle)
+    Boolean(req.referenceRestyle),
+    req.knowledgeBlock
   );
-  const userPrompt = JSON.stringify({
-    request: req.prompt.trim().slice(0, 450),
-    element: req.nodeSummary,
-    ...(req.childSlots && req.childSlots.length > 0 ? { childSlots: req.childSlots } : {}),
-  });
+  const userPrompt =
+    task === 'site-review' && req.siteBriefSummary
+      ? JSON.stringify({
+          request: req.prompt.trim().slice(0, 450),
+          brief: req.siteBriefSummary.slice(0, 3200),
+        })
+      : JSON.stringify({
+          request: req.prompt.trim().slice(0, 450),
+          element: req.nodeSummary,
+          ...(req.childSlots && req.childSlots.length > 0 ? { childSlots: req.childSlots } : {}),
+        });
   const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
   const img = parseDataUrlParts(req.screenshotDataUrl);
   const controller = new AbortController();
@@ -574,12 +617,23 @@ export async function requestRemoteVariants(
   req: RemoteVariantRequest,
   transport: AiTransport = ByokTransport
 ): Promise<
-  | { ok: true; variants?: GeneratedStyleVariant[]; rewrites?: CopyRewriteCandidate[]; fixes?: CompanionFixItem[] }
+  | {
+      ok: true;
+      variants?: GeneratedStyleVariant[];
+      rewrites?: CopyRewriteCandidate[];
+      fixes?: CompanionFixItem[];
+      rawText?: string;
+    }
   | { ok: false; error: string }
 > {
   const res = await transport.execute(req);
   if (!res.ok) return res;
   const task = req.task ?? 'style';
+
+  if (task === 'site-review') {
+    if (!res.text.trim()) return { ok: false, error: 'Provider returned empty site review' };
+    return { ok: true, rawText: res.text };
+  }
 
   if (task === 'copy') {
     const rewrites = normalizeCopyResponse(res.text);
@@ -791,4 +845,321 @@ export async function generateByokCritiqueFixes(params: {
     // Graceful fallback to local critique
   }
   return [];
+}
+
+// ---------------------------------------------------------------------------
+// Whole-Site AI Design Director (Phase 2)
+// ---------------------------------------------------------------------------
+
+const VALID_ARCHETYPES = new Set<WebsiteArchetype>([
+  'portfolio',
+  'saas',
+  'ecommerce',
+  'dashboard',
+  'docs',
+  'agency',
+]);
+
+function normalizeArchetype(raw: unknown, fallback: WebsiteArchetype): WebsiteArchetype {
+  if (typeof raw === 'string' && VALID_ARCHETYPES.has(raw.trim().toLowerCase() as WebsiteArchetype)) {
+    return raw.trim().toLowerCase() as WebsiteArchetype;
+  }
+  return fallback;
+}
+
+/**
+ * Converts a deterministic Phase 1 `OfflineDesignDirectorPlan` into the unified
+ * Phase 2 `SiteDesignDirectorPlan` format (`source: 'local'`).
+ */
+export function toSiteDesignDirectorPlan(
+  offline: OfflineDesignDirectorPlan,
+  brief: WholeSiteBrief
+): SiteDesignDirectorPlan {
+  const livePatches: LiveDesignPatch[] = offline.livePatches.map((patch) => {
+    const healed = autoHealCssOverrides(patch.cssOverrides);
+    const matchedSection = patch.vreId
+      ? brief.sections.find((s) => s.vreId === patch.vreId)
+      : undefined;
+    return {
+      id: patch.id,
+      title: patch.title,
+      rationale: patch.rationale,
+      lawBadge: patch.law,
+      targetVreId: patch.vreId,
+      targetLabel: matchedSection?.componentName || matchedSection?.label || patch.category,
+      cssOverrides: healed.cssOverrides,
+    };
+  });
+
+  const redesignBlueprints: StructuralRedesignCard[] = offline.redesignBlueprints.map((rec) => {
+    const bp = rec.blueprint;
+    const targetFiles = rec.targetSection?.sourceFile ? [rec.targetSection.sourceFile] : [];
+    return {
+      id: `bp-card-${bp.id}`,
+      title: bp.name,
+      sectionLabel: rec.targetSection?.label || bp.targetSection,
+      lawBadge: bp.citedLaws[0] || 'Visual Hierarchy (F/Z-Pattern)',
+      rationale: rec.reason,
+      beforeStructure: bp.beforePattern,
+      afterStructure: bp.afterStructure,
+      targetFiles,
+      blueprintId: bp.id,
+      tailwindHints: [...bp.tailwindHints],
+    };
+  });
+
+  const estimatedScoreLift =
+    brief.auditIssueCounts.total > 0
+      ? `+${Math.min(28, brief.auditIssueCounts.total * 4)} pts`
+      : undefined;
+
+  return {
+    archetype: offline.archetype,
+    archetypeSummary: offline.summary,
+    estimatedScoreLift,
+    livePatches,
+    redesignBlueprints,
+    source: 'local',
+  };
+}
+
+/**
+ * Safely parses, validates, and auto-heals a BYOK JSON response into a
+ * `SiteDesignDirectorPlan` (`source: 'byok'`). Returns `null` if invalid.
+ */
+export function normalizeSiteReviewResponse(
+  rawText: string,
+  brief: WholeSiteBrief,
+  sectionScope?: SiteSectionItem | null
+): SiteDesignDirectorPlan | null {
+  const parsed = extractJsonObject(rawText);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const obj = parsed as Record<string, unknown>;
+
+  const liveRaw = Array.isArray(obj.livePatches) ? obj.livePatches : [];
+  const bpRaw = Array.isArray(obj.redesignBlueprints) ? obj.redesignBlueprints : [];
+
+  const livePatches: LiveDesignPatch[] = [];
+  for (let i = 0; i < liveRaw.length && livePatches.length < 4; i++) {
+    const entry = liveRaw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const sanitized = sanitizeCssOverrides(item.cssOverrides);
+    if (Object.keys(sanitized).length === 0) continue;
+    const healed = autoHealCssOverrides(sanitized);
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 80) : '';
+    const rationale = typeof item.rationale === 'string' ? item.rationale.trim().slice(0, 180) : '';
+    if (!title) continue;
+    const rawTargetId =
+      typeof item.targetVreId === 'string' && item.targetVreId.trim()
+        ? item.targetVreId.trim()
+        : sectionScope?.vreId;
+    livePatches.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `byok-patch-${i + 1}`,
+      title,
+      rationale: rationale || 'Safe CSS-only polish aligned with WCAG & spacing rhythm.',
+      lawBadge:
+        typeof item.lawBadge === 'string' && item.lawBadge.trim()
+          ? item.lawBadge.trim().slice(0, 48)
+          : '4px/8px Spacing Rhythm',
+      targetVreId: rawTargetId || undefined,
+      targetLabel:
+        typeof item.targetLabel === 'string' && item.targetLabel.trim()
+          ? item.targetLabel.trim().slice(0, 48)
+          : sectionScope?.componentName || sectionScope?.label || 'Page',
+      cssOverrides: healed.cssOverrides,
+    });
+  }
+
+  const redesignBlueprints: StructuralRedesignCard[] = [];
+  for (let i = 0; i < bpRaw.length && redesignBlueprints.length < 2; i++) {
+    const entry = bpRaw[i];
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    const title = typeof item.title === 'string' ? item.title.trim().slice(0, 80) : '';
+    const afterStructure =
+      typeof item.afterStructure === 'string' ? item.afterStructure.trim().slice(0, 260) : '';
+    if (!title || !afterStructure) continue;
+    const bpId =
+      typeof item.blueprintId === 'string' && item.blueprintId.trim()
+        ? item.blueprintId.trim()
+        : undefined;
+    const catalogBp = bpId ? SECTION_BLUEPRINTS.find((b) => b.id === bpId) : undefined;
+    const targetFilesRaw = Array.isArray(item.targetFiles)
+      ? item.targetFiles.filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+      : [];
+    const fallbackFiles = sectionScope?.sourceFile ? [sectionScope.sourceFile] : [];
+    const twHints = sanitizeTailwindList(item.tailwindHints);
+
+    redesignBlueprints.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `byok-bp-${i + 1}`,
+      title,
+      sectionLabel:
+        typeof item.sectionLabel === 'string' && item.sectionLabel.trim()
+          ? item.sectionLabel.trim().slice(0, 48)
+          : sectionScope?.label || catalogBp?.targetSection || 'Section',
+      lawBadge:
+        typeof item.lawBadge === 'string' && item.lawBadge.trim()
+          ? item.lawBadge.trim().slice(0, 48)
+          : catalogBp?.citedLaws[0] || 'Visual Hierarchy (F/Z-Pattern)',
+      rationale:
+        typeof item.rationale === 'string' && item.rationale.trim()
+          ? item.rationale.trim().slice(0, 220)
+          : 'Restructures layout flow for clearer scanning and stronger conversion.',
+      beforeStructure:
+        typeof item.beforeStructure === 'string' && item.beforeStructure.trim()
+          ? item.beforeStructure.trim().slice(0, 220)
+          : catalogBp?.beforePattern || 'Current legacy section structure.',
+      afterStructure,
+      targetFiles: (targetFilesRaw.length > 0 ? targetFilesRaw : fallbackFiles).slice(0, 4),
+      blueprintId: bpId,
+      tailwindHints: twHints.length > 0 ? twHints : catalogBp ? [...catalogBp.tailwindHints] : undefined,
+    });
+  }
+
+  if (livePatches.length === 0 && redesignBlueprints.length === 0) return null;
+
+  return {
+    archetype: normalizeArchetype(obj.archetype, brief.archetype),
+    archetypeSummary:
+      typeof obj.archetypeSummary === 'string' && obj.archetypeSummary.trim()
+        ? obj.archetypeSummary.trim().slice(0, 220)
+        : `Reviewed as ${brief.archetype} site with ${livePatches.length} live fixes and ${redesignBlueprints.length} structural blueprint${redesignBlueprints.length === 1 ? '' : 's'}.`,
+    estimatedScoreLift:
+      typeof obj.estimatedScoreLift === 'string' && obj.estimatedScoreLift.trim()
+        ? obj.estimatedScoreLift.trim().slice(0, 32)
+        : undefined,
+    livePatches,
+    redesignBlueprints,
+    source: 'byok',
+  };
+}
+
+function serializeCompactBriefForPrompt(
+  brief: WholeSiteBrief,
+  sectionScope?: SiteSectionItem | null
+): string {
+  const payload = {
+    url: brief.url,
+    title: brief.title,
+    archetype: brief.archetype,
+    auditScore: brief.auditScore,
+    auditIssueCounts: brief.auditIssueCounts,
+    topAuditIssues: brief.topAuditIssues.slice(0, 6),
+    designMdSummary: brief.designMdSummary,
+    paletteHexes: brief.paletteHexes.slice(0, 6),
+    fontFamilies: brief.fontFamilies.slice(0, 3),
+    sections: brief.sections.slice(0, 10).map((s) => ({
+      role: s.role,
+      label: s.label,
+      componentName: s.componentName,
+      sourceFile: s.sourceFile,
+      vreId: s.vreId,
+    })),
+    ...(sectionScope
+      ? {
+          focusedSection: {
+            role: sectionScope.role,
+            label: sectionScope.label,
+            componentName: sectionScope.componentName,
+            sourceFile: sectionScope.sourceFile,
+            vreId: sectionScope.vreId,
+          },
+        }
+      : {}),
+  };
+  return JSON.stringify(payload);
+}
+
+/**
+ * Generates a Whole-Site (or section-scoped) AI Design Director plan.
+ * Grounds BYOK calls in Morph's local Design Knowledge mini-RAG, auto-heals
+ * Track A CSS overrides, and falls back seamlessly to `buildOfflineDesignDirectorPlan`.
+ */
+export async function generateWholeSiteReview(params: {
+  brief: WholeSiteBrief;
+  sectionScope?: SiteSectionItem | null;
+  liveEdits?: EditSession[];
+  settings: AiClientSettings;
+  userNote?: string;
+}): Promise<SiteDesignDirectorPlan> {
+  const { brief, sectionScope = null, liveEdits = [], settings, userNote } = params;
+
+  const localFallback = (): SiteDesignDirectorPlan => {
+    const offline = buildOfflineDesignDirectorPlan(brief, liveEdits);
+    const plan = toSiteDesignDirectorPlan(offline, brief);
+    if (sectionScope) {
+      plan.archetypeSummary = `Scoped review for "${sectionScope.label}" (${brief.archetype}) — ${plan.livePatches.length} safe CSS fix${plan.livePatches.length === 1 ? '' : 'es'} and ${plan.redesignBlueprints.length} blueprint${plan.redesignBlueprints.length === 1 ? '' : 's'}.`;
+      plan.livePatches = plan.livePatches.map((p) => ({
+        ...p,
+        targetVreId: p.targetVreId ?? sectionScope.vreId,
+        targetLabel: sectionScope.componentName || sectionScope.label,
+      }));
+      plan.redesignBlueprints = plan.redesignBlueprints.map((bp) => ({
+        ...bp,
+        sectionLabel: bp.sectionLabel || sectionScope.label,
+        targetFiles:
+          bp.targetFiles.length > 0
+            ? bp.targetFiles
+            : sectionScope.sourceFile
+              ? [sectionScope.sourceFile]
+              : [],
+      }));
+    }
+    return plan;
+  };
+
+  if (settings.aiProvider === 'none') {
+    return localFallback();
+  }
+
+  const auditTags: string[] = [];
+  if (brief.auditIssueCounts.contrast > 0) auditTags.push('contrast');
+  if (brief.auditIssueCounts.overflow > 0) auditTags.push('overflow');
+  if (brief.auditIssueCounts.typography > 0) auditTags.push('typography');
+  if (brief.auditIssueCounts.tapTarget > 0) auditTags.push('tap-target');
+
+  const selection = selectRelevantDesignRules({
+    archetype: brief.archetype,
+    auditTags,
+    elementKind: sectionScope?.role,
+    userPrompt: userNote,
+    maxRules: 7,
+    maxBlueprints: 2,
+  });
+  const knowledgeBlock = formatKnowledgePromptBlock(selection);
+  const siteBriefSummary = serializeCompactBriefForPrompt(brief, sectionScope);
+
+  if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
+    try {
+      const msg: ExtensionMessage = {
+        type: 'GENERATE_AI_VARIANTS',
+        task: 'site-review',
+        prompt:
+          userNote?.trim() ||
+          (sectionScope
+            ? `Review the "${sectionScope.label}" (${sectionScope.role}) section and return Track A livePatches and Track B redesignBlueprints.`
+            : 'Perform a whole-site design director review and return Track A livePatches and Track B redesignBlueprints.'),
+        knowledgeBlock,
+        siteBriefSummary,
+        nodeSummary: {
+          componentName: sectionScope?.componentName || brief.title || 'WholeSite',
+        },
+        designContext: brief.designMdSummary,
+        settings,
+      };
+      const res = (await chrome.runtime.sendMessage(msg)) as
+        | { ok: true; rawText?: string }
+        | { ok: false; error?: string }
+        | undefined;
+      if (res?.ok && res.rawText) {
+        const normalized = normalizeSiteReviewResponse(res.rawText, brief, sectionScope);
+        if (normalized) return normalized;
+      }
+    } catch {
+      // Seamless fallback to deterministic offline director plan
+    }
+  }
+
+  return localFallback();
 }

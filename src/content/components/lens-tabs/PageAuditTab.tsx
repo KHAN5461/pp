@@ -7,6 +7,7 @@ import {
   ListOrdered,
   LocateFixed,
   SlidersHorizontal,
+  Sparkles,
   Wand2,
 } from 'lucide-react';
 import type { VisualAuditIssue, VisualScanSnapshot } from '../../../types/editor';
@@ -39,6 +40,7 @@ interface PageAuditTabProps {
   onApplyAuditFix: (issue: VisualAuditIssue) => void;
   onFixAllAuditIssues: (issues: VisualAuditIssue[]) => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, title?: string) => void;
+  onRunAiDesignReview?: () => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -60,6 +62,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   onApplyAuditFix,
   onFixAllAuditIssues,
   onEditInStudio,
+  onRunAiDesignReview,
   onCopyText,
 }) => {
   const [auditView, setAuditView] = useState<'issues' | 'structure'>('issues');
@@ -179,6 +182,16 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           >
             <Wand2 className="h-3 w-3" />
             <span>Fix All ({unfixedAutoIssues.length})</span>
+          </button>
+        )}
+        {onRunAiDesignReview && (
+          <button
+            type="button"
+            onClick={onRunAiDesignReview}
+            className="inline-flex items-center gap-1 rounded-full bg-[#2563EB] px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Run AI Design Review</span>
           </button>
         )}
         <button
