@@ -46,7 +46,11 @@ import {
   type LiveOverrideRule,
 } from '../../utils/studioBridge';
 import type { SafeViewportBounds } from '../../utils/geometry';
-import type { IdeProtocol } from '../../utils/ideLinks';
+import {
+  buildIdeOpenUrl,
+  formatIdeLabel,
+  type IdeProtocol,
+} from '../../utils/ideLinks';
 import { classifyElementKind } from '../../utils/quickStyle';
 import { safeQuerySelector, safeQueryVreElement } from '../../utils/domHelpers';
 import { useEditHistory } from '../hooks/useEditHistory';
@@ -2803,28 +2807,46 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
             onPreviewDirectorPatch={(patch: LiveDesignPatch | null) => {
+              const baseRules = buildOverrideRulesFromSessions(edits);
               if (!patch) {
-                onSyncOverrideRules(buildOverrideRulesFromSessions(edits), { transient: true });
+                onSyncOverrideRules(baseRules, { transient: true });
                 return;
               }
+              const isCtaPatch =
+                patch.id === 'patch-optical-rhythm' ||
+                patch.id === 'patch-tap-target' ||
+                /cta|button/i.test(patch.title);
+              const fallbackEl = isCtaPatch
+                ? document.querySelector<HTMLElement>('main button, main a[href], button')
+                : document.querySelector<HTMLElement>('main h1, h1, main button, button');
               const targetVreId =
                 patch.targetVreId ||
                 selectedNode?.vreId ||
-                document.querySelector<HTMLElement>('main h1, h1, main button, button')?.getAttribute('data-vre-id') ||
+                fallbackEl?.getAttribute('data-vre-id') ||
                 undefined;
               if (!targetVreId) return;
+              const existingRule = baseRules.find((r) => r.vreId === targetVreId);
               onSyncOverrideRules(
                 [
-                  ...buildOverrideRulesFromSessions(edits).filter((r) => r.vreId !== targetVreId),
-                  { vreId: targetVreId, styles: patch.cssOverrides },
+                  ...baseRules.filter((r) => r.vreId !== targetVreId),
+                  {
+                    vreId: targetVreId,
+                    styles: { ...(existingRule?.styles ?? {}), ...patch.cssOverrides },
+                  },
                 ],
                 { transient: true }
               );
             }}
             onApplyDirectorPatch={(patch: LiveDesignPatch) => {
-              const targetVreId = patch.targetVreId || selectedNode?.vreId;
+              const isCtaPatch =
+                patch.id === 'patch-optical-rhythm' ||
+                patch.id === 'patch-tap-target' ||
+                /cta|button/i.test(patch.title);
+              const targetVreId = patch.targetVreId || (isCtaPatch ? undefined : selectedNode?.vreId);
               const fallbackEl = !targetVreId
-                ? document.querySelector<HTMLElement>('main h1, h1, main section, main')
+                ? isCtaPatch
+                  ? document.querySelector<HTMLElement>('main button, main a[href], button')
+                  : document.querySelector<HTMLElement>('main h1, h1, main section, main')
                 : null;
               const targetEl = targetVreId
                 ? safeQueryVreElement(targetVreId)
@@ -2852,40 +2874,50 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               onToast({ message: `Applied "${patch.title}" (${patch.lawBadge})`, tone: 'success' });
             }}
             onApplyAllDirectorPatches={(patches: LiveDesignPatch[]) => {
-              let appliedCount = 0;
+              const resolved: Array<{ node: FiberNodeInfo; cssOverrides: Record<string, string> }> = [];
+              for (const patch of patches) {
+                const isCtaPatch =
+                  patch.id === 'patch-optical-rhythm' ||
+                  patch.id === 'patch-tap-target' ||
+                  /cta|button/i.test(patch.title);
+                const targetVreId = patch.targetVreId || (isCtaPatch ? undefined : selectedNode?.vreId);
+                const fallbackEl = !targetVreId
+                  ? isCtaPatch
+                    ? document.querySelector<HTMLElement>('main button, main a[href], button')
+                    : document.querySelector<HTMLElement>('main h1, h1, main section, main')
+                  : null;
+                const targetEl = targetVreId
+                  ? safeQueryVreElement(targetVreId)
+                  : fallbackEl;
+                const node =
+                  selectedNode && targetVreId && selectedNode.vreId === targetVreId
+                    ? selectedNode
+                    : targetEl
+                      ? inspectElementFallback(targetEl)
+                      : selectedNode;
+                if (!node) continue;
+                const healed = targetEl
+                  ? autoHealCssOverrides(patch.cssOverrides, targetEl)
+                  : { cssOverrides: patch.cssOverrides };
+                resolved.push({ node, cssOverrides: healed.cssOverrides });
+              }
+              if (resolved.length === 0) {
+                onToast({ message: 'No live DOM targets found for safe fixes', tone: 'warning' });
+                return;
+              }
               commitEdits((prev) => {
                 let next = prev;
-                for (const patch of patches) {
-                  const targetVreId = patch.targetVreId || selectedNode?.vreId;
-                  const fallbackEl = !targetVreId
-                    ? document.querySelector<HTMLElement>('main h1, h1, main section, main')
-                    : null;
-                  const targetEl = targetVreId
-                    ? safeQueryVreElement(targetVreId)
-                    : fallbackEl;
-                  const node =
-                    selectedNode && targetVreId && selectedNode.vreId === targetVreId
-                      ? selectedNode
-                      : targetEl
-                        ? inspectElementFallback(targetEl)
-                        : selectedNode;
-                  if (!node) continue;
-                  const healed = targetEl
-                    ? autoHealCssOverrides(patch.cssOverrides, targetEl)
-                    : { cssOverrides: patch.cssOverrides };
-                  for (const [k, v] of Object.entries(healed.cssOverrides)) {
-                    next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+                for (const entry of resolved) {
+                  for (const [k, v] of Object.entries(entry.cssOverrides)) {
+                    next = upsertSessionStyle(next, entry.node, k, v, viewportMode, snapToScale);
                   }
-                  appliedCount++;
                 }
                 return next;
               });
-              if (appliedCount > 0) {
-                onToast({
-                  message: `Applied ${appliedCount} safe fix${appliedCount === 1 ? '' : 'es'} (Cmd+Z to undo)`,
-                  tone: 'success',
-                });
-              }
+              onToast({
+                message: `Applied ${resolved.length} safe fix${resolved.length === 1 ? '' : 'es'} (Cmd+Z to undo)`,
+                tone: 'success',
+              });
             }}
             onCopyRedesignPrompt={(
               card: StructuralRedesignCard,
@@ -2924,6 +2956,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               onCopyText(md, 'Copied Redesign Prompt');
             }}
             onOpenSourceFile={(filePath: string) => {
+              const uri = buildIdeOpenUrl(filePath, null, ideProtocol, repoPath);
+              if (uri && typeof document !== 'undefined') {
+                const a = document.createElement('a');
+                a.href = uri;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                onToast({
+                  message: `Opening ${filePath} in ${formatIdeLabel(ideProtocol)}`,
+                  tone: 'info',
+                });
+                return;
+              }
               onCopyText(filePath, `Copied ${filePath}`);
             }}
             onUpdateDesignDiff={(patch) => {

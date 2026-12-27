@@ -728,7 +728,7 @@ function buildTrackAPatches(
     });
     patches.push({
       id: 'patch-optical-rhythm',
-      vreId: heroSection?.vreId,
+      vreId: undefined,
       category: 'spacing',
       title: 'Optical 2:1 CTA padding & 4px rhythm polish',
       law: 'Optical Button Padding (2:1)',

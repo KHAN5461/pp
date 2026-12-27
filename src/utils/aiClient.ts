@@ -441,7 +441,7 @@ async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResul
   const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
   const img = parseDataUrlParts(req.screenshotDataUrl);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 16000);
+  const timer = setTimeout(() => controller.abort(), task === 'site-review' ? 25000 : 16000);
 
   try {
     if (aiProvider === 'gemini') {
@@ -524,7 +524,7 @@ async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResul
       signal: controller.signal,
       body: JSON.stringify({
         model,
-        max_tokens: 900,
+        max_tokens: task === 'site-review' ? 1600 : 900,
         system: systemPrompt,
         messages: [{ role: 'user', content: contentBlocks }],
       }),
