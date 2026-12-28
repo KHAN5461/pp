@@ -233,6 +233,20 @@ export interface StructuralRedesignCard {
   tailwindHints?: string[];
 }
 
+export interface AcceptedCodePlan {
+  id: string;
+  title: string;
+  sectionLabel: string;
+  lawBadge: string;
+  beforeStructure: string;
+  afterStructure: string;
+  targetFiles: string[];
+  blastRadiusLabel: string;
+  blueprintId?: string;
+  tailwindHints?: string[];
+  acceptedAt: number;
+}
+
 export interface SiteDesignDirectorPlan {
   archetype: import('../utils/designKnowledge').WebsiteArchetype;
   archetypeSummary: string;

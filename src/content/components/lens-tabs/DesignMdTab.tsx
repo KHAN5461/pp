@@ -60,6 +60,48 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
     loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE)
   );
   const [savedNotice, setSavedNotice] = useState(false);
+  const [cascadePreview, setCascadePreview] = useState<{
+    role: string;
+    originalHex: string;
+    nextHex: string;
+  } | null>(null);
+
+  const applyTokenCascadePreview = (role: string, originalHex: string, nextHex: string) => {
+    setCascadePreview({ role, originalHex, nextHex });
+    const styleId = 'morph-token-cascade-preview';
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+    const roleLower = role.toLowerCase();
+    const rules: string[] = [];
+    if (/primary|accent|brand/.test(roleLower)) {
+      rules.push(
+        `:root { --primary: ${nextHex} !important; --accent: ${nextHex} !important; --color-primary: ${nextHex} !important; }`,
+        `button[class*="bg-blue"], button[class*="bg-indigo"], button[class*="bg-primary"], a[class*="bg-blue"], a[class*="bg-indigo"] { background-color: ${nextHex} !important; }`
+      );
+    } else if (/canvas|background|bg/.test(roleLower)) {
+      rules.push(
+        `:root { --background: ${nextHex} !important; --color-canvas: ${nextHex} !important; }`,
+        `body, main { background-color: ${nextHex} !important; }`
+      );
+    } else if (/surface|card/.test(roleLower)) {
+      rules.push(
+        `:root { --surface: ${nextHex} !important; --card: ${nextHex} !important; --color-surface: ${nextHex} !important; }`,
+        `article, [class*="bg-zinc-9"], [class*="bg-slate-9"] { background-color: ${nextHex} !important; }`
+      );
+    } else {
+      rules.push(`:root { --color-ink: ${nextHex} !important; --foreground: ${nextHex} !important; }`);
+    }
+    styleEl.textContent = rules.join('\n');
+  };
+
+  const resetTokenCascadePreview = () => {
+    document.getElementById('morph-token-cascade-preview')?.remove();
+    setCascadePreview(null);
+  };
 
   const handleImportFile = (file: File | null | undefined) => {
     if (!file) return;
@@ -176,26 +218,65 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </div>
         <div className={`grid min-w-0 gap-2 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {snapshot.palette.map((sw) => {
-            const formatted = formatSwatchColor(sw.hex, sw.rgb);
+            const isPreviewed = cascadePreview?.role === sw.role;
+            const displayHex = isPreviewed ? cascadePreview.nextHex : sw.hex;
+            const formatted = formatSwatchColor(displayHex, sw.rgb);
             return (
-              <button
+              <div
                 key={sw.hex}
-                type="button"
-                onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
-                className="flex min-w-0 items-center gap-2 rounded-xl border border-surface-border bg-surface-sc-low p-2 text-left transition-colors hover:border-indigo-500/50"
+                className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-surface-sc-low p-2 text-left transition-colors ${
+                  isPreviewed ? 'border-[#2563EB]' : 'border-surface-border hover:border-indigo-500/50'
+                }`}
               >
-                <span
-                  className="h-7 w-7 shrink-0 rounded-lg border border-white/15"
-                  style={{ backgroundColor: sw.hex }}
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-[11px] font-semibold">{sw.role}</p>
-                  <p className="truncate font-mono text-[10px] text-ink-muted">{formatted}</p>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                >
+                  <span
+                    className="h-7 w-7 shrink-0 rounded-lg border border-white/15"
+                    style={{ backgroundColor: displayHex }}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-semibold">{sw.role}</p>
+                    <p className="truncate font-mono text-[10px] text-ink-muted">{formatted}</p>
+                  </div>
+                </button>
+                <label
+                  title={`Live-preview cascading ${sw.role} token across page`}
+                  className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-surface-border bg-surface-input text-[9px] text-ink-muted hover:text-ink"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 rounded-sm border border-white/20"
+                    style={{ backgroundColor: displayHex }}
+                  />
+                  <input
+                    type="color"
+                    aria-label={`Preview ${sw.role} color cascade`}
+                    value={/^#[0-9a-fA-F]{6}$/.test(displayHex) ? displayHex : '#2563EB'}
+                    onChange={(e) => applyTokenCascadePreview(sw.role, sw.hex, e.target.value)}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                  />
+                </label>
+              </div>
             );
           })}
         </div>
+        {cascadePreview && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2563EB]/40 bg-[#2563EB]/10 px-2.5 py-1.5 text-[11px] text-ink">
+            <span className="truncate font-mono text-[10.5px]">
+              Live cascade: {cascadePreview.role} {cascadePreview.originalHex} → {cascadePreview.nextHex}
+            </span>
+            <button
+              type="button"
+              onClick={resetTokenCascadePreview}
+              className="shrink-0 rounded-md bg-surface-input px-2 py-0.5 text-[10px] font-semibold text-ink hover:bg-surface-hover"
+            >
+              Reset
+            </button>
+          </div>
+        )}
       </section>
 
       <div className={`grid min-w-0 gap-3 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
@@ -331,6 +412,14 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 <span className="truncate font-mono text-[10.5px] text-ink">
                   {importedDesignMd.fileName}
                 </span>
+                {importedDesignMd.parsed.hasFrontMatter && (
+                  <span className="shrink-0 rounded-full bg-surface-sc-low px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+                    {importedDesignMd.parsed.version || 'alpha'}
+                    {importedDesignMd.parsed.resolvedRefsCount
+                      ? ` · ${importedDesignMd.parsed.resolvedRefsCount} refs`
+                      : ''}
+                  </span>
+                )}
               </div>
               {onClearImportedDesignMd && (
                 <button

@@ -68,6 +68,11 @@ import {
 import type { HoverHighlightTarget } from '../utils/hoverHighlight';
 
 import { areOverrideRulesEqual } from '../utils/overrideDiff';
+import {
+  computeAttentionHeatmap,
+  type AttentionHeatmapResult,
+  type VonRestorffFinding,
+} from '../utils/attentionHeatmap';
 import { collectDeepScanReport, computeScanScore, type DeepScanReport } from '../utils/deepScan';
 import {
   SCAN_REDUCED_DURATION_MS,
@@ -274,6 +279,8 @@ const EditorApp: React.FC = () => {
   const [appliedFixIds, setAppliedFixIds] = useState<string[]>([]);
   const [activeAuditIssueId, setActiveAuditIssueId] = useState<string | null>(null);
   const [showTabOrder, setShowTabOrder] = useState(false);
+  const [showAttentionHeatmap, setShowAttentionHeatmap] = useState(false);
+  const [attentionHeatmap, setAttentionHeatmap] = useState<AttentionHeatmapResult | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(false);
   // Default to Calm Canvas (unified 3-zone workspace)
   const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
@@ -425,7 +432,7 @@ const EditorApp: React.FC = () => {
         setHoverTarget(null);
         return 'none';
       }
-      ensureSnapshotForSystem();
+      ensureSnapshotForSystem(true);
       setPostScanHighlights(false);
       setPickMode(false);
       return 'system';
@@ -434,7 +441,7 @@ const EditorApp: React.FC = () => {
 
   const handleOpenSystemTab = useCallback(
     (action: QuickActionKind) => {
-      ensureSnapshotForSystem();
+      ensureSnapshotForSystem(true);
       setActiveAction(action);
       setPostScanHighlights(false);
       setPickMode(false);
@@ -981,7 +988,7 @@ const EditorApp: React.FC = () => {
           return;
         }
         if (nextSurface === 'lens') {
-          ensureSnapshotForSystem();
+          ensureSnapshotForSystem(true);
           setActiveAction('design-md');
           setRightDrawer('system');
           setActiveSurface('lens');
@@ -1578,7 +1585,7 @@ const EditorApp: React.FC = () => {
       setLensActionCard(null);
       setHoverTarget(null);
       setShowLensPalette(false);
-      ensureSnapshotForSystem();
+      ensureSnapshotForSystem(true);
       setRightDrawer('none');
       setLeftDrawer('companion');
       setWorkspaceMode('studio');
@@ -1732,6 +1739,36 @@ const EditorApp: React.FC = () => {
     []
   );
 
+  useEffect(() => {
+    if (!showAttentionHeatmap) {
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      setAttentionHeatmap(computeAttentionHeatmap(document));
+    });
+    const onResizeOrScroll = () => {
+      setAttentionHeatmap(computeAttentionHeatmap(document));
+    };
+    window.addEventListener('resize', onResizeOrScroll, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResizeOrScroll);
+    };
+  }, [showAttentionHeatmap, snapshot, externalOverrideRev, overrideStack.present]);
+
+  const handleFixAttentionFocus = useCallback(
+    (finding: VonRestorffFinding) => {
+      if (!finding.suggestedFix) return;
+      const { vreId, cssOverrides, label } = finding.suggestedFix;
+      handleTweakElementStyle(vreId, cssOverrides);
+      showToast(`Applied live focus fix: ${label}`);
+      window.requestAnimationFrame(() => {
+        setAttentionHeatmap(computeAttentionHeatmap(document));
+      });
+    },
+    [handleTweakElementStyle, showToast]
+  );
+
   if (activeSurface === 'none') return null;
 
   const liveCssDiff = compileLiveOverridesCss(previewOverrides, '');
@@ -1746,6 +1783,14 @@ const EditorApp: React.FC = () => {
             bridgeConnected={bridgeConnected}
             designTokens={effectiveDesignTokens}
             importedDesignMd={importedDesignMd?.rawMarkdown ?? null}
+            onImportDesignMd={(payload) => {
+              setImportedDesignMd(payload);
+              const c = payload.parsed.colors.length;
+              const f = payload.parsed.fonts.length;
+              showToast(
+                `Saved ${payload.fileName} (${c} color${c === 1 ? '' : 's'} · ${f} font${f === 1 ? '' : 's'})`
+              );
+            }}
             initialNode={grabbedNode}
             initialOverrideRules={previewOverrides}
             externalOverrideRev={externalOverrideRev}
@@ -1786,6 +1831,7 @@ const EditorApp: React.FC = () => {
             aiApiKey={morphSettings.aiApiKey}
             aiModel={morphSettings.aiModel}
             aiBaseUrl={morphSettings.aiBaseUrl}
+            autoStageSafeFixes={Boolean(morphSettings.autoStageSafeFixes)}
             panelWindowMode={morphSettings.panelWindowMode}
             floatingBounds={morphSettings.floatingBounds}
             hasSeenOnboarding={Boolean(morphSettings.hasSeenOnboarding)}
@@ -1956,6 +2002,8 @@ const EditorApp: React.FC = () => {
           }}
           showTabOrder={rightDrawer === 'system' && activeAction === 'page-audit' && showTabOrder && Boolean(snapshot)}
           focusableElements={snapshot?.focusableElements ?? []}
+          showAttentionHeatmap={rightDrawer === 'system' && activeAction === 'page-audit' && showAttentionHeatmap}
+          attentionHeatmap={attentionHeatmap}
           hoverTarget={hoverTarget}
         />
 
@@ -2069,11 +2117,21 @@ const EditorApp: React.FC = () => {
               activeAuditIssueId={activeAuditIssueId}
               canUndo={canUndo}
               showTabOrder={showTabOrder}
+              showAttentionHeatmap={showAttentionHeatmap}
+              attentionHeatmap={attentionHeatmap}
               compareOriginal={compareOriginal}
               theme={theme}
               onToggleTheme={handleToggleTheme}
               onUndo={handleUndo}
               onToggleTabOrder={() => setShowTabOrder((v) => !v)}
+              onToggleAttentionHeatmap={() => {
+                setShowAttentionHeatmap((prev) => {
+                  const next = !prev;
+                  if (next) setAttentionHeatmap(computeAttentionHeatmap(document));
+                  return next;
+                });
+              }}
+              onFixAttentionFocus={handleFixAttentionFocus}
               onToggleCompare={() => setCompareOriginal((v) => !v)}
               onSelectTab={(nextAction) => {
                 setActiveAction(nextAction);

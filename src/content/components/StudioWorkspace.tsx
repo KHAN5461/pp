@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AcceptedCodePlan,
   AgentQuestionState,
   AgentStatusState,
   AgentVariantOption,
@@ -114,13 +115,20 @@ import {
   buildWholeSiteAgentTrace,
 } from '../../utils/companionMentions';
 import {
+  extractDesignMdFromScreenshot,
   generateByokCritiqueFixes,
   generateCopyRewrites,
   generateLiveStyleVariants,
   generateWholeSiteReview,
   regenerateBlueprintCard,
+  resolveGeminiModelForTier,
   streamGeminiText,
+  type GeminiModelTier,
 } from '../../utils/aiClient';
+import {
+  parseDesignMdTokens,
+  type ParsedDesignMdTokens,
+} from '../../utils/designMdParser';
 import {
   SECTION_BLUEPRINTS,
   type SectionBlueprint,
@@ -133,6 +141,7 @@ import {
   type WholeSiteBrief,
 } from '../../utils/siteIntelligence';
 import { runUniversalVisualScan } from '../../utils/domScanner';
+import { runPolishAudit } from '../../utils/polishAudit';
 import type {
   LiveDesignPatch,
   SiteDesignDirectorPlan,
@@ -177,6 +186,11 @@ interface StudioWorkspaceProps {
   bridgeConnected: boolean;
   designTokens: DesignToken[];
   importedDesignMd?: string | null;
+  onImportDesignMd?: (payload: {
+    fileName: string;
+    rawMarkdown: string;
+    parsed: ParsedDesignMdTokens;
+  }) => void;
   initialNode: FiberNodeInfo | null;
   initialOverrideRules: LiveOverrideRule[];
   externalOverrideRev?: number;
@@ -214,6 +228,7 @@ interface StudioWorkspaceProps {
   aiApiKey?: string;
   aiModel?: string;
   aiBaseUrl?: string;
+  autoStageSafeFixes?: boolean;
   panelWindowMode?: MorphPanelWindowMode;
   floatingBounds?: FloatingBounds;
   hasSeenOnboarding?: boolean;
@@ -236,6 +251,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   bridgeConnected,
   designTokens,
   importedDesignMd = null,
+  onImportDesignMd,
   initialNode,
   initialOverrideRules,
   externalOverrideRev = 0,
@@ -273,6 +289,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   aiApiKey = '',
   aiModel = DEFAULT_AI_MODELS.gemini,
   aiBaseUrl = DEFAULT_CUSTOM_AI_BASE_URL,
+  autoStageSafeFixes = false,
   panelWindowMode = 'side',
   floatingBounds,
   hasSeenOnboarding = true,
@@ -725,6 +742,201 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [directorVerificationNotes, setDirectorVerificationNotes] = useState<Record<string, string>>({});
+  const [acceptedCodePlans, setAcceptedCodePlans] = useState<AcceptedCodePlan[]>([]);
+  const [exportPulse, setExportPulse] = useState(false);
+  const exportPulseTimerRef = useRef<number | null>(null);
+  const [sessionScoreBefore, setSessionScoreBefore] = useState<number | null>(null);
+  const [stagedReviewFocus, setStagedReviewFocus] = useState<{
+    itemId: string;
+    kind: 'live' | 'code';
+    title: string;
+    targetVreId?: string;
+    patch?: LiveDesignPatch;
+    card?: StructuralRedesignCard;
+    onAccept: () => void;
+    onDecline: () => void;
+  } | null>(null);
+  const [reviewBlinkActive, setReviewBlinkActive] = useState(false);
+  const [hoveredCodePlan, setHoveredCodePlan] = useState<StructuralRedesignCard | null>(null);
+  const verifyStorageKey =
+    typeof window !== 'undefined'
+      ? `morph_pending_verify_${window.location.origin}`
+      : 'morph_pending_verify';
+
+  const runPostHmrVerification = useCallback(
+    (expectedCount: number) => {
+      try {
+        window.sessionStorage.removeItem(verifyStorageKey);
+      } catch {
+        // ignore storage errors
+      }
+      const scan = runUniversalVisualScan({
+        getOrAssignVreId: (el) => el.getAttribute('data-vre-id') || '',
+      });
+      const polishFindings = runPolishAudit(document);
+      const remainingAudit = scan.auditIssues.length;
+      const livePolishCount = polishFindings.filter((f) => f.track === 'live').length;
+      const passAll = remainingAudit === 0 && livePolishCount === 0;
+      if (passAll) {
+        onToast({
+          message: `Verified ${expectedCount} accepted item${expectedCount === 1 ? '' : 's'} — 0 audit errors & ${polishFindings.length} minor polish note${polishFindings.length === 1 ? '' : 's'}.`,
+          tone: 'success',
+        });
+      } else {
+        onToast({
+          message: `Re-check complete: ${remainingAudit} audit issue${remainingAudit === 1 ? '' : 's'} · ${polishFindings.length} polish note${polishFindings.length === 1 ? '' : 's'} remain.`,
+          tone: 'warning',
+        });
+      }
+    },
+    [onToast, verifyStorageKey]
+  );
+
+  const handleExportComplete = useCallback(
+    (count: number) => {
+      if (count <= 0) return;
+      try {
+        window.sessionStorage.setItem(
+          verifyStorageKey,
+          JSON.stringify({
+            count,
+            exportedAt: Date.now(),
+            url: window.location.pathname,
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [verifyStorageKey]
+  );
+
+  useEffect(() => {
+    const promptIfPending = () => {
+      try {
+        const raw = window.sessionStorage.getItem(verifyStorageKey);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { count?: number; exportedAt?: number };
+        const count = typeof parsed?.count === 'number' ? parsed.count : 0;
+        if (count <= 0) return;
+        onToast({
+          message: `Code updated — re-check ${count} accepted item${count === 1 ? '' : 's'}?`,
+          tone: 'info',
+          actionLabel: 'Re-check',
+          onAction: () => runPostHmrVerification(count),
+        });
+      } catch {
+        // ignore malformed storage
+      }
+    };
+
+    const timer = window.setTimeout(promptIfPending, 450);
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.data && typeof ev.data === 'object' && ev.data.type === 'vite:afterUpdate') {
+        promptIfPending();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('message', onMessage);
+    };
+  }, [onToast, runPostHmrVerification, verifyStorageKey]);
+
+  useEffect(() => {
+    return () => {
+      if (exportPulseTimerRef.current !== null) {
+        window.clearTimeout(exportPulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setReviewBlinkActive(false);
+  }, [stagedReviewFocus?.itemId]);
+
+  useEffect(() => {
+    if (!reviewBlinkActive || !stagedReviewFocus?.targetVreId || !stagedReviewFocus.patch) {
+      return;
+    }
+    const baseRules = buildOverrideRulesFromSessions(edits);
+    const targetVreId = stagedReviewFocus.targetVreId;
+    const patch = stagedReviewFocus.patch;
+    let showingAfter = false;
+    const toggle = () => {
+      showingAfter = !showingAfter;
+      if (!showingAfter) {
+        onSyncOverrideRules(baseRules, { transient: true });
+      } else {
+        const existingRule = baseRules.find((r) => r.vreId === targetVreId);
+        onSyncOverrideRules(
+          [
+            ...baseRules.filter((r) => r.vreId !== targetVreId),
+            {
+              vreId: targetVreId,
+              styles: { ...(existingRule?.styles ?? {}), ...patch.cssOverrides },
+            },
+          ],
+          { transient: true }
+        );
+      }
+    };
+    toggle();
+    const timer = window.setInterval(toggle, 650);
+    return () => {
+      window.clearInterval(timer);
+      onSyncOverrideRules(baseRules, { transient: true });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewBlinkActive, stagedReviewFocus?.itemId]);
+
+  const handleAcceptCodePlan = useCallback(
+    (plan: AcceptedCodePlan) => {
+      let nextTotal = 0;
+      setAcceptedCodePlans((prev) => {
+        if (prev.some((p) => p.id === plan.id)) {
+          nextTotal = prev.length;
+          return prev;
+        }
+        const wasEmpty = prev.length === 0;
+        const next = [...prev, plan];
+        nextTotal = next.length;
+        if (wasEmpty) {
+          setExportPulse(true);
+          if (exportPulseTimerRef.current !== null) {
+            window.clearTimeout(exportPulseTimerRef.current);
+          }
+          exportPulseTimerRef.current = window.setTimeout(() => {
+            exportPulseTimerRef.current = null;
+            setExportPulse(false);
+          }, 600);
+        }
+        return next;
+      });
+      const editCnt = edits.filter((e) => e.enabled).length;
+      const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
+      const totalQueue = editCnt + commentCnt + Math.max(nextTotal, acceptedCodePlans.length + 1);
+      onToast({
+        message: `Added to Export (${totalQueue} item${totalQueue === 1 ? '' : 's'}). Open Export (⌘E) when ready.`,
+        tone: 'success',
+      });
+    },
+    [edits, acceptedCodePlans.length, onToast]
+  );
+
+  const handleRemoveCodePlan = useCallback((id: string) => {
+    setAcceptedCodePlans((prev) => prev.filter((p) => p.id !== id));
+  }, []);
+
+  const acceptedCodePlanIds = React.useMemo(
+    () => new Set(acceptedCodePlans.map((p) => p.id)),
+    [acceptedCodePlans]
+  );
+
+  const exportQueueCount =
+    edits.filter((e) => e.enabled).length +
+    edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0) +
+    acceptedCodePlans.length;
   const abStorageKey =
     typeof window !== 'undefined' ? `morph_ab_snapshots_${window.location.origin}` : 'morph_ab_snapshots';
   const [savedSnapshots, setSavedSnapshots] = useState<SavedLiveSnapshot[]>(() => {
@@ -2788,6 +3000,44 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             if (cls) onCopyText(cls, 'Copied Tailwind deltas');
           }}
           onDeleteSelected={handleDeleteSelected}
+          stagedReviewPill={
+            stagedReviewFocus?.targetVreId
+              ? {
+                  vreId: stagedReviewFocus.targetVreId,
+                  label: stagedReviewFocus.title,
+                  kind: stagedReviewFocus.kind,
+                  blinking: reviewBlinkActive,
+                  onAccept: stagedReviewFocus.onAccept,
+                  onDecline: stagedReviewFocus.onDecline,
+                  onToggleBlink:
+                    stagedReviewFocus.kind === 'live'
+                      ? () => setReviewBlinkActive((b) => !b)
+                      : undefined,
+                }
+              : null
+          }
+          ghostPreviewSlot={
+            hoveredCodePlan
+              ? (() => {
+                  const text = `${hoveredCodePlan.blueprintId ?? ''} ${hoveredCodePlan.sectionLabel} ${hoveredCodePlan.title}`.toLowerCase();
+                  const variant: 'split-hero' | 'bento-grid' | 'social-proof' | 'section' =
+                    /split|hero/.test(text)
+                      ? 'split-hero'
+                      : /bento|grid|feature|metric/.test(text)
+                        ? 'bento-grid'
+                        : /proof|logo|trust|testimonial/.test(text)
+                          ? 'social-proof'
+                          : 'section';
+                  return {
+                    id: hoveredCodePlan.id,
+                    title: hoveredCodePlan.title,
+                    sectionLabel: hoveredCodePlan.sectionLabel,
+                    variant,
+                    targetFiles: hoveredCodePlan.targetFiles,
+                  };
+                })()
+              : null
+          }
           onGestureStart={pushGestureSnapshot}
         />
       )}
@@ -3059,6 +3309,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
+            onSaveScreenshotAsDesignMd={async (image, tier: GeminiModelTier) => {
+              const extracted = await extractDesignMdFromScreenshot({
+                dataUrl: image.dataUrl,
+                fileName: image.fileName,
+                settings: { aiProvider, aiApiKey, aiModel, aiBaseUrl },
+                tier,
+              });
+              const parsed = parseDesignMdTokens(extracted.rawMarkdown);
+              onImportDesignMd?.({
+                fileName: extracted.fileName,
+                rawMarkdown: extracted.rawMarkdown,
+                parsed,
+              });
+              return {
+                fileName: extracted.fileName,
+                colorCount: parsed.colors.length,
+                fontCount: parsed.fonts.length,
+                source: extracted.source,
+              };
+            }}
             onHighlightSection={(vreId?: string) => {
               if (typeof document === 'undefined') return;
               const reduced =
@@ -3131,6 +3401,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               );
             }}
             directorVerificationNotes={directorVerificationNotes}
+            exportQueueCount={exportQueueCount}
+            acceptedCodePlanIds={acceptedCodePlanIds}
+            onAcceptCodePlan={handleAcceptCodePlan}
+            onHoverCodePlan={setHoveredCodePlan}
+            autoStageSafeFixes={autoStageSafeFixes}
+            onStageReviewFocus={setStagedReviewFocus}
             onApplyDirectorPatch={async (patch: LiveDesignPatch): Promise<boolean> => {
               if (patch.needsTarget) {
                 onToast({ message: `Pick an element first for "${patch.title}"`, tone: 'warning' });
@@ -3654,11 +3930,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               setShowExport(true);
             }}
             onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
-              const { action, cleanedPrompt, pastedImage, referenceRestyle } = submission;
+              const { action, cleanedPrompt, pastedImage, referenceRestyle, borrowStyleOnly, geminiModelTier } = submission;
               if (action === 'review' || action === 'diff' || action === 'issue') {
                 retireTip('companion-mentions');
               }
-              const activeSettings = { aiProvider, aiApiKey, aiModel, aiBaseUrl };
+              const isWholeSiteTarget =
+                action === 'review' && (submission.forceWholePageReview || !selectedNode);
+              const resolvedModel =
+                aiProvider === 'gemini'
+                  ? resolveGeminiModelForTier(geminiModelTier ?? (isWholeSiteTarget ? 'deep' : 'fast'))
+                  : aiModel;
+              const activeSettings = { aiProvider, aiApiKey, aiModel: resolvedModel, aiBaseUrl };
               const tasteInstruction = buildTrainedAiInstruction(tasteProfile);
               const targetEl = selectedNode
                 ? safeQueryVreElement(selectedNode.vreId)
@@ -3744,11 +4026,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     }
                   }
                   const variantRes = await generateLiveStyleVariants({
-                    prompt:
-                      cleanedPrompt ||
-                      (referenceRestyle
-                        ? 'match the reference screenshot style'
-                        : 'refine polish and hierarchy'),
+                    prompt: borrowStyleOnly
+                      ? `${cleanedPrompt || 'Borrow palette, border-radius, shadow, and tonal mood only.'} Strictly preserve existing DOM structure and layout.`
+                      : cleanedPrompt ||
+                        (referenceRestyle
+                          ? 'match the reference screenshot style'
+                          : 'refine polish and hierarchy'),
                     node: selectedNode,
                     tasteInstruction: mergedTaste,
                     designContext: compactCtx?.designContext,
@@ -3867,6 +4150,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     directorPlan = plan;
                     directorAuditScore = brief.auditScore;
                     directorBrief = brief;
+                    if (sessionScoreBefore === null && typeof brief.auditScore === 'number') {
+                      setSessionScoreBefore(brief.auditScore);
+                    }
                     isWholeSiteReviewTurn = true;
                     agentTrace = buildWholeSiteAgentTrace({
                       paletteCount: brief.paletteHexes.length,
@@ -3876,9 +4162,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       blueprintsCount: plan.redesignBlueprints.length,
                       liveCount: plan.livePatches.length,
                     });
-                    reply = submission.sectionScope
-                      ? `Design Director review ready for "${submission.sectionScope.label}".`
-                      : `Whole-site Design Director review ready (${plan.livePatches.length} live fix${plan.livePatches.length === 1 ? '' : 'es'}, ${plan.redesignBlueprints.length} blueprint${plan.redesignBlueprints.length === 1 ? '' : 's'}).`;
+                    const liveCount = plan.livePatches.length;
+                    const codeCount = plan.redesignBlueprints.length;
+                    const scopePhrase = submission.sectionScope
+                      ? `"${submission.sectionScope.label}"`
+                      : `this ${plan.archetype} page`;
+                    const parts: string[] = [];
+                    if (liveCount > 0) {
+                      parts.push(`${liveCount} safe live CSS fix${liveCount === 1 ? '' : 'es'}`);
+                    }
+                    if (codeCount > 0) {
+                      parts.push(`${codeCount} structural code plan${codeCount === 1 ? '' : 's'}`);
+                    }
+                    reply = `I reviewed ${scopePhrase} and staged ${parts.join(' and ') || 'targeted polish notes'}. Click any row to inspect the rationale and diff, then accept what you want or decline to steer a new direction. Accepted code plans queue quietly into Export (⌘E) as a single brief.`;
                   } else {
                     const localFixes = runCompanionCritiqueOnDom({
                       rootEl: targetEl,
@@ -4073,15 +4369,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             canRedo={canRedo}
             viewportMode={viewportMode}
             systemActive={rightDrawer === 'system'}
-            activeCount={
-              edits.filter((e) => e.enabled).length +
-              edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0)
-            }
+            activeCount={exportQueueCount}
+            exportPulse={exportPulse}
             activeCountTitle={(() => {
               const editCnt = edits.filter((e) => e.enabled).length;
               const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
-              if (editCnt === 0 && commentCnt === 0) return 'Export Prompt, Diff & PR Card';
-              return `Export · ${editCnt} edit${editCnt === 1 ? '' : 's'}, ${commentCnt} comment${commentCnt === 1 ? '' : 's'}`;
+              const planCnt = acceptedCodePlans.length;
+              if (editCnt === 0 && commentCnt === 0 && planCnt === 0) {
+                return 'Export Prompt, Diff & PR Card';
+              }
+              const parts: string[] = [];
+              if (editCnt > 0) parts.push(`${editCnt} edit${editCnt === 1 ? '' : 's'}`);
+              if (commentCnt > 0) parts.push(`${commentCnt} comment${commentCnt === 1 ? '' : 's'}`);
+              if (planCnt > 0) parts.push(`${planCnt} code plan${planCnt === 1 ? '' : 's'}`);
+              return `Export · ${parts.join(', ')}`;
             })()}
             mcpConnected={mcpConnected}
             onSelectTool={(tool) => {
@@ -4316,6 +4617,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <React.Suspense fallback={null}>
         <ExportModal
           edits={edits}
+          acceptedCodePlans={acceptedCodePlans}
+          onRemoveCodePlan={handleRemoveCodePlan}
+          onExportComplete={handleExportComplete}
+          designMdSummary={importedDesignMd || undefined}
+          scoreBefore={sessionScoreBefore ?? latestScanScore ?? null}
+          scoreAfter={latestScanScore ?? sessionScoreBefore ?? null}
           initialViewMode={exportInitialMode}
           fixItems={issueFixItems}
           responsiveOverflowCount={responsiveOverflows.length}

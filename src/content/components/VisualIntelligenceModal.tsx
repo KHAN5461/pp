@@ -40,6 +40,7 @@ import {
   scanUxStructure,
 } from '../../utils/uxTaxonomy';
 import { clampInspectorWidth, type HoverHighlightTarget } from '../../utils/hoverHighlight';
+import type { AttentionHeatmapResult, VonRestorffFinding } from '../../utils/attentionHeatmap';
 import {
   LENS_PILLARS,
   getDefaultActionForPillar,
@@ -72,11 +73,15 @@ interface VisualIntelligenceModalProps {
   activeAuditIssueId: string | null;
   canUndo: boolean;
   showTabOrder: boolean;
+  showAttentionHeatmap?: boolean;
+  attentionHeatmap?: AttentionHeatmapResult | null;
   compareOriginal: boolean;
   theme?: 'dark' | 'light';
   onToggleTheme?: () => void;
   onUndo: () => void;
   onToggleTabOrder: () => void;
+  onToggleAttentionHeatmap?: () => void;
+  onFixAttentionFocus?: (finding: VonRestorffFinding) => void;
   onToggleCompare: () => void;
   onSelectTab: (action: QuickActionKind) => void;
   onStartPickMode: () => void;
@@ -156,11 +161,15 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   activeAuditIssueId,
   canUndo,
   showTabOrder,
+  showAttentionHeatmap = false,
+  attentionHeatmap = null,
   compareOriginal,
   theme = 'dark',
   onToggleTheme: _onToggleTheme,
   onUndo,
   onToggleTabOrder,
+  onToggleAttentionHeatmap,
+  onFixAttentionFocus,
   onToggleCompare,
   onSelectTab,
   onStartPickMode,
@@ -713,6 +722,10 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         activeAuditIssueId={activeAuditIssueId}
                         showTabOrder={showTabOrder}
                         onToggleTabOrder={onToggleTabOrder}
+                        showAttentionHeatmap={showAttentionHeatmap}
+                        attentionHeatmap={attentionHeatmap}
+                        onToggleAttentionHeatmap={onToggleAttentionHeatmap}
+                        onFixAttentionFocus={onFixAttentionFocus}
                         onLocateIssue={onLocateIssue}
                         onLocateElement={onLocateElement}
                         onHoverElement={onHoverElement}

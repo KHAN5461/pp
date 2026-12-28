@@ -3,11 +3,17 @@ import { Z_LAYERS } from '../zLayers';
 import { Camera, Check, ChevronDown, Copy, Download, FileCode2, FileDiff, RotateCcw, Send, Code2, Terminal, Ticket, Upload, Wifi, X } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import { WaveReveal } from '../../components/motion/wave-reveal';
-import type { EditSession, ExtensionMessage, ScreenshotPair } from '../../types/editor';
+import type {
+  AcceptedCodePlan,
+  EditSession,
+  ExtensionMessage,
+  ScreenshotPair,
+} from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch, type TargetStack } from '../../utils/jsonCompiler';
 import { buildShareableHtmlReport } from '../../utils/htmlReport';
 import { buildPlaywrightSpec } from '../../utils/playwrightExporter';
 import {
+  PROMPT_PREAMBLE_OPTIONS,
   buildAgentPrompt,
   buildIssueMarkdown,
   detectFramework,
@@ -15,6 +21,7 @@ import {
   frameworkLabel,
   type IssueFixSummary,
   type PromptBuildMode,
+  type PromptTargetPreamble,
 } from '../../utils/promptBuilder';
 import { copyToClipboardSafe, downloadFile } from '../../utils/download';
 import { buildPrSummaryMarkdown } from '../../utils/ideLinks';
@@ -37,6 +44,12 @@ export type ExportViewMode = 'prompt' | 'issue' | 'json' | 'summary' | 'diff' | 
 
 interface ExportModalProps {
   edits: EditSession[];
+  acceptedCodePlans?: AcceptedCodePlan[];
+  onRemoveCodePlan?: (id: string) => void;
+  designMdSummary?: string;
+  lockedMood?: string;
+  scoreBefore?: number | null;
+  scoreAfter?: number | null;
   beforeSnapshots?: Record<string, string>;
   extraInstruction?: string;
   tasteProfile?: AiTasteProfile;
@@ -46,12 +59,19 @@ interface ExportModalProps {
   onAutoFixGuardrails?: (affectedContrastVreIds: string[]) => void;
   onToggleEditEnabled?: (id: string) => void;
   onImportSession: (edits: EditSession[]) => void;
+  onExportComplete?: (count: number) => void;
   onRevertAll: () => void;
   onClose: () => void;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   edits,
+  acceptedCodePlans = [],
+  onRemoveCodePlan,
+  designMdSummary,
+  lockedMood,
+  scoreBefore = null,
+  scoreAfter = null,
   beforeSnapshots = {},
   extraInstruction,
   tasteProfile,
@@ -61,6 +81,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onAutoFixGuardrails,
   onToggleEditEnabled,
   onImportSession,
+  onExportComplete,
   onRevertAll,
   onClose,
 }) => {
@@ -73,6 +94,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     initialViewMode === 'summary' ? 'summary' : 'issue'
   );
   const [promptMode, setPromptMode] = useState<PromptBuildMode>('compact');
+  const [preamble, setPreamble] = useState<PromptTargetPreamble>('cursor-claude');
   const [copied, setCopied] = useState(false);
   const [renderingCard, setRenderingCard] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -218,10 +240,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const jsonText = minified ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 2);
   const detectedFw = detectFramework(typeof document !== 'undefined' ? document : null);
-  const promptText = buildAgentPrompt(manifest, detectedFw, { mode: promptMode });
+  const promptBuildOptions = {
+    mode: promptMode,
+    preamble,
+    acceptedCodePlans,
+    designMdSummary,
+    lockedMood,
+    scoreBefore,
+    scoreAfter,
+  };
+  const promptText = buildAgentPrompt(manifest, detectedFw, promptBuildOptions);
   const promptTokens = estimatePromptTokens(promptText);
   const fullJsonPromptTokens = estimatePromptTokens(
-    buildAgentPrompt(manifest, detectedFw, { mode: 'json' })
+    buildAgentPrompt(manifest, detectedFw, { ...promptBuildOptions, mode: 'json' })
   );
   const patchText = generateTailwindCssPatch(edits);
   const mcpSetupConfig = buildMcpConfigJson({ repoPath, mcpToken, mcpPort });
@@ -258,6 +289,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     const ok = await copyToClipboardSafe(payload);
     if (ok) {
       setCopied(true);
+      const count = edits.filter((e) => e.enabled).length + acceptedCodePlans.length;
+      if (count > 0) {
+        onExportComplete?.(count);
+      }
       setTimeout(() => setCopied(false), 1800);
     } else {
       setBridgeStatus({ state: 'error', msg: 'Clipboard unavailable — select and copy manually.' });
@@ -412,7 +447,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="min-w-0">
             <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Export Visual Intent</h2>
             <p className="mt-0.5 text-[11px] text-ink-muted">
-              {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'} compiled to{' '}
+              {manifest.edits.length} active edit{manifest.edits.length === 1 ? '' : 's'}
+              {acceptedCodePlans.length > 0
+                ? ` + ${acceptedCodePlans.length} code plan${acceptedCodePlans.length === 1 ? '' : 's'}`
+                : ''}{' '}
+              compiled to{' '}
               <span className="inline-block whitespace-nowrap rounded-full bg-primary-container/60 px-2 py-0.5 font-mono text-[11px] font-medium text-on-primary-container">
                 react-visual-intent/v1
               </span>
@@ -570,6 +609,81 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     >
                       {label}
                     </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Target Preamble Selector + Queued Code Plans + Session Design Receipt */}
+          {primaryTab === 'prompt' && viewMode === 'prompt' && (
+            <div className="space-y-2 pt-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+                <div
+                  role="group"
+                  aria-label="Target coding tool preamble"
+                  className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60"
+                >
+                  {PROMPT_PREAMBLE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={preamble === opt.id}
+                      onClick={() => setPreamble(opt.id)}
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition-colors ${
+                        preamble === opt.id
+                          ? 'bg-surface-sc-highest font-semibold text-ink'
+                          : 'text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums text-ink-muted">
+                  {typeof scoreBefore === 'number' && typeof scoreAfter === 'number' && (
+                    <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[#10B981]">
+                      {scoreBefore !== scoreAfter
+                        ? `Score ${scoreBefore} → ${scoreAfter}`
+                        : `Score ${scoreAfter}/100`}
+                    </span>
+                  )}
+                  <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
+                    {manifest.edits.length} live · {acceptedCodePlans.length} code
+                  </span>
+                  {lockedMood && (
+                    <span className="rounded-full bg-surface-sc-high px-2 py-0.5 text-ink">
+                      {lockedMood}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {acceptedCodePlans.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-subtle">
+                    Queued plans:
+                  </span>
+                  {acceptedCodePlans.map((plan) => (
+                    <span
+                      key={plan.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 text-[10.5px] font-medium text-on-primary-container"
+                    >
+                      <span className="max-w-[200px] truncate">{plan.title}</span>
+                      <span className="font-mono text-[9.5px] opacity-80">
+                        ({plan.targetFiles[0] || plan.sectionLabel})
+                      </span>
+                      {onRemoveCodePlan && (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${plan.title}`}
+                          onClick={() => onRemoveCodePlan(plan.id)}
+                          className="ml-0.5 rounded-full hover:bg-black/15"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      )}
+                    </span>
                   ))}
                 </div>
               )}

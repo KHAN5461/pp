@@ -1,7 +1,17 @@
-import type { AgentJsonManifest } from '../types/editor';
+import type { AcceptedCodePlan, AgentJsonManifest } from '../types/editor';
 
 export type DetectedFramework = 'nextjs' | 'vite-react' | 'react' | 'html';
 export type PromptBuildMode = 'compact' | 'json';
+export type PromptTargetPreamble = 'cursor-claude' | 'lovable-v0' | 'pr-description';
+
+export const PROMPT_PREAMBLE_OPTIONS: Array<{
+  id: PromptTargetPreamble;
+  label: string;
+}> = [
+  { id: 'cursor-claude', label: 'Cursor / Claude Code' },
+  { id: 'lovable-v0', label: 'Lovable / v0' },
+  { id: 'pr-description', label: 'PR Description' },
+];
 
 export interface PromptBuildOptions {
   /**
@@ -11,6 +21,74 @@ export interface PromptBuildOptions {
   mode?: PromptBuildMode;
   /** Include existing Tailwind classes before the delta when available on target. */
   includeCurrentClasses?: boolean;
+  /** Target coding tool / output format preamble. */
+  preamble?: PromptTargetPreamble;
+  /** Queued structural redesign plans accepted during companion review. */
+  acceptedCodePlans?: AcceptedCodePlan[];
+  /** Extracted DESIGN.md token summary merged into section 1. */
+  designMdSummary?: string;
+  /** Active locked mood label from Theme Remix / Design System. */
+  lockedMood?: string;
+  /** Session audit score before applying accepted fixes. */
+  scoreBefore?: number | null;
+  /** Session audit score after applying accepted fixes. */
+  scoreAfter?: number | null;
+}
+
+function buildPreambleHeader(preamble: PromptTargetPreamble, fw: string): string[] {
+  switch (preamble) {
+    case 'lovable-v0':
+      return [
+        `Update the UI in this **${fw}** app using clean, responsive Tailwind CSS components.`,
+        `Keep existing routes, data flow, and copy intact while applying every accepted token, tweak, and layout redesign below.`,
+        '',
+      ];
+    case 'pr-description':
+      return [
+        `## Summary — UI & UX Polish (${fw})`,
+        `This PR applies the approved live visual tweaks and structural redesign plans reviewed in Morph Studio.`,
+        '',
+      ];
+    case 'cursor-claude':
+    default:
+      return [
+        `Apply the following visual UI updates to this **${fw}** project.`,
+        `Prefer existing Tailwind CSS utility classes, edit the exact referenced files minimally, and preserve responsive behavior.`,
+        '',
+      ];
+  }
+}
+
+function normalizeFilePath(path: string | null | undefined): string {
+  return (path || '').trim().replace(/\\/g, '/').toLowerCase();
+}
+
+function findOverlappingCodePlan(
+  sourceFile: string | null | undefined,
+  componentName: string,
+  plans: AcceptedCodePlan[]
+): AcceptedCodePlan | undefined {
+  if (plans.length === 0) return undefined;
+  const normSource = normalizeFilePath(sourceFile);
+  const normComp = (componentName || '').trim().toLowerCase();
+  return plans.find((plan) => {
+    const fileMatch =
+      normSource.length > 0 &&
+      plan.targetFiles.some((tf) => {
+        const normTf = normalizeFilePath(tf);
+        return (
+          normTf.length > 0 &&
+          (normSource === normTf || normSource.endsWith(normTf) || normTf.endsWith(normSource))
+        );
+      });
+    if (fileMatch) return true;
+    const sectionLower = plan.sectionLabel.toLowerCase();
+    return Boolean(
+      normComp.length >= 4 &&
+        (sectionLower.includes(normComp) ||
+          plan.targetFiles.some((tf) => tf.toLowerCase().includes(normComp)))
+    );
+  });
 }
 
 /**
@@ -57,8 +135,9 @@ export function frameworkLabel(framework: DetectedFramework): string {
 
 /**
  * Builds a concise, direct-paste markdown prompt tuned for Cursor, Claude Code,
- * Windsurf, and Antigravity combining file targets, current → target Tailwind deltas,
- * structural intents, motion, notes, and Taste rules.
+ * Lovable / v0, and PR Descriptions combining locked DESIGN.md tokens, accepted
+ * live tweaks (reconciled against overlapping code plans), accepted structural
+ * redesigns, and a verification checklist.
  */
 export function buildAgentPrompt(
   manifest: AgentJsonManifest,
@@ -67,28 +146,114 @@ export function buildAgentPrompt(
 ): string {
   const mode: PromptBuildMode = options?.mode ?? 'compact';
   const includeCurrentClasses = options?.includeCurrentClasses ?? true;
+  const acceptedCodePlans = options?.acceptedCodePlans ?? [];
+  const hasUnifiedContext =
+    acceptedCodePlans.length > 0 ||
+    Boolean(options?.preamble) ||
+    Boolean(options?.designMdSummary) ||
+    Boolean(options?.lockedMood) ||
+    typeof options?.scoreBefore === 'number' ||
+    typeof options?.scoreAfter === 'number';
   const fw = frameworkLabel(framework);
 
-  const lines: string[] = [
-    `Apply the following visual UI updates to this **${fw}** project.`,
-    `Prefer existing Tailwind CSS utility classes and preserve responsive behavior.`,
-    '',
-  ];
+  const lines: string[] = options?.preamble
+    ? buildPreambleHeader(options.preamble, fw)
+    : [
+        `Apply the following visual UI updates to this **${fw}** project.`,
+        `Prefer existing Tailwind CSS utility classes and preserve responsive behavior.`,
+        '',
+      ];
 
-  if (manifest.global_instruction) {
+  if (manifest.global_instruction && !hasUnifiedContext) {
     lines.push(`**Design Rules:** ${manifest.global_instruction}`, '');
   }
 
-  lines.push(`### Changes (${manifest.edits.length})`, '');
+  // Unified Master Engineering Brief layout
+  if (hasUnifiedContext) {
+    const receiptParts: string[] = [];
+    if (typeof options?.scoreBefore === 'number' && typeof options?.scoreAfter === 'number') {
+      receiptParts.push(
+        options.scoreBefore !== options.scoreAfter
+          ? `Score: ${options.scoreBefore} → ${options.scoreAfter}/100`
+          : `Score: ${options.scoreAfter}/100`
+      );
+    } else if (typeof options?.scoreBefore === 'number') {
+      receiptParts.push(`Score: ${options.scoreBefore}/100`);
+    }
+    receiptParts.push(
+      `Live fixes: ${manifest.edits.length}`,
+      `Code plans: ${acceptedCodePlans.length}`
+    );
+    if (options?.lockedMood) {
+      receiptParts.push(`Locked mood: ${options.lockedMood}`);
+    }
+    lines.push(`> **Session Design Receipt:** ${receiptParts.join(' · ')}`, '');
+
+    // (1) Locked DESIGN.md Tokens
+    lines.push('### 1. Locked DESIGN.md Tokens', '');
+    if (options?.designMdSummary?.trim()) {
+      lines.push(options.designMdSummary.trim());
+    }
+    if (options?.lockedMood) {
+      lines.push(`- **Locked Mood:** ${options.lockedMood}`);
+    }
+    if (manifest.global_instruction) {
+      lines.push(`- **Design Rules:** ${manifest.global_instruction}`);
+    }
+    if (manifest.edits.length > 0) {
+      const mergedTokens = new Set<string>();
+      for (const ed of manifest.edits) {
+        for (const d of ed.style_deltas) {
+          if (d.tailwind_suggestion?.trim()) {
+            mergedTokens.add(d.tailwind_suggestion.trim());
+          }
+        }
+      }
+      if (mergedTokens.size > 0) {
+        lines.push(
+          `- **Merged Live Tokens:** \`${Array.from(mergedTokens).slice(0, 12).join(' ')}\``
+        );
+      }
+    }
+    if (
+      !options?.designMdSummary?.trim() &&
+      !options?.lockedMood &&
+      !manifest.global_instruction &&
+      manifest.edits.length === 0
+    ) {
+      lines.push('_Preserve existing repository DESIGN.md palette, typography, and spacing scale._');
+    }
+    lines.push('');
+
+    // (2) Accepted Live Tweaks (with overlap reconciliation)
+    lines.push(`### 2. Accepted Live Tweaks (${manifest.edits.length})`, '');
+  } else {
+    lines.push(`### Changes (${manifest.edits.length})`, '');
+  }
+
+  let reconciledCount = 0;
 
   if (manifest.edits.length === 0) {
-    lines.push('_No active edits selected._', '');
+    lines.push(
+      hasUnifiedContext ? '_No live CSS/copy tweaks accepted._' : '_No active edits selected._',
+      ''
+    );
   } else {
     manifest.edits.forEach((ed, idx) => {
       const loc = ed.target.source_file
         ? `${ed.target.source_file}${ed.target.source_line ? `:${ed.target.source_line}` : ''}`
         : ed.target.fallback_selector;
       lines.push(`${idx + 1}. **\`<${ed.target.component_name} />\`** — \`${loc}\``);
+
+      const overlappingPlan = hasUnifiedContext
+        ? findOverlappingCodePlan(ed.target.source_file, ed.target.component_name, acceptedCodePlans)
+        : undefined;
+      if (overlappingPlan) {
+        reconciledCount += 1;
+        lines.push(
+          `   - Reconciled: Overlaps queued Code Plan **"${overlappingPlan.title}"** — fold these tweaks into Section 3 instead of applying twice.`
+        );
+      }
 
       if (ed.user_intent_note) {
         lines.push(`   - Intent: ${ed.user_intent_note}`);
@@ -165,6 +330,46 @@ export function buildAgentPrompt(
       }
     });
     lines.push('');
+  }
+
+  if (hasUnifiedContext) {
+    // (3) Accepted Structural Redesigns
+    lines.push(`### 3. Accepted Structural Redesigns (${acceptedCodePlans.length})`, '');
+    if (acceptedCodePlans.length === 0) {
+      lines.push('_No structural code plans queued._', '');
+    } else {
+      acceptedCodePlans.forEach((plan, idx) => {
+        const filesStr =
+          plan.targetFiles.length > 0
+            ? plan.targetFiles.map((f) => `\`${f}\``).join(', ')
+            : `\`${plan.sectionLabel}\``;
+        lines.push(
+          `${idx + 1}. **${plan.title}** (${plan.sectionLabel}) — ${filesStr} · _${plan.lawBadge}_ · ${plan.blastRadiusLabel}`
+        );
+        lines.push(`   - Before: ${plan.beforeStructure}`);
+        lines.push(`   - After: ${plan.afterStructure}`);
+        if (plan.tailwindHints && plan.tailwindHints.length > 0) {
+          lines.push(`   - Tailwind hints: \`${plan.tailwindHints.join(' ')}\``);
+        }
+      });
+      lines.push('');
+    }
+
+    // (4) Verification Checklist
+    lines.push('### 4. Verification Checklist', '');
+    lines.push(
+      `- [ ] All changes preserve WCAG AA contrast (>= 4.5:1 body, >= 3:1 large text).`,
+      `- [ ] No horizontal overflow on desktop (${manifest.page_context.viewport.width}px) or mobile (390px).`
+    );
+    if (reconciledCount > 0) {
+      lines.push(
+        `- [ ] ${reconciledCount} overlapping live tweak(s) were merged into the structural redesign cleanly without duplicate styles.`
+      );
+    }
+    lines.push(
+      `- [ ] Existing interactions, routes, and TypeScript build pass cleanly.`,
+      ''
+    );
   }
 
   if (mode === 'json') {

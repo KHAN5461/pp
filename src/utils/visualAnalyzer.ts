@@ -147,14 +147,130 @@ export function synthesizeCssVariables(
   return lines.join('\n');
 }
 
+export interface SynthesizeDesignMdOptions {
+  name?: string;
+  moodLabel?: string;
+  densityLabel?: string;
+  elevationStyle?: string;
+  voiceTone?: string;
+}
+
+function yamlSlug(raw: string, fallback: string): string {
+  const s = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return s || fallback;
+}
+
 export function synthesizeDesignMd(
   snapshot: VisualScanSnapshot,
-  tokens: DesignToken[] = []
+  tokens: DesignToken[] = [],
+  options?: SynthesizeDesignMdOptions
 ): string {
+  const systemName = (options?.name || snapshot.title || snapshot.url || 'Morph Design System')
+    .replace(/"/g, "'")
+    .trim();
+
+  // Palette normalization for YAML front-matter
+  const colorEntries: Array<{ key: string; role: string; hex: string; rgb: string; usageCount: number }> = [];
+  const usedColorKeys = new Set<string>();
+  for (const sw of snapshot.palette) {
+    let key = yamlSlug(sw.role, `color_${colorEntries.length + 1}`);
+    if (usedColorKeys.has(key)) key = `${key}_${colorEntries.length + 1}`;
+    usedColorKeys.add(key);
+    colorEntries.push({
+      key,
+      role: sw.role,
+      hex: sw.hex,
+      rgb: sw.rgb,
+      usageCount: sw.usageCount,
+    });
+  }
+  const primaryColorKey =
+    colorEntries.find((c) => /primary|accent|brand/i.test(c.key))?.key ??
+    colorEntries[0]?.key ??
+    'primary';
+  const surfaceColorKey =
+    colorEntries.find((c) => /surface|canvas|bg|background/i.test(c.key))?.key ??
+    colorEntries[0]?.key ??
+    'surface';
+  const inkColorKey =
+    colorEntries.find((c) => /ink|text|fg|foreground/i.test(c.key))?.key ??
+    colorEntries[colorEntries.length - 1]?.key ??
+    'ink';
+
+  // Typography
+  const displayType = snapshot.typography.find((t) => /h1|display|heading/i.test(t.role)) ?? snapshot.typography[0];
+  const bodyType =
+    snapshot.typography.find((t) => /\bbody\b|\bp\b|paragraph|text/i.test(t.role)) ??
+    snapshot.typography[1] ??
+    snapshot.typography[0];
+  const monoFont = snapshot.assets?.fonts.find((f) => /mono|code|jetbrains|fira/i.test(f)) ?? 'JetBrains Mono';
+
+  const spacingValues =
+    snapshot.spacingScale.length > 0 ? snapshot.spacingScale : ['4px', '8px', '16px', '24px', '32px'];
+  const radiiValues = snapshot.radiiScale.length > 0 ? snapshot.radiiScale : ['6px', '12px', '16px'];
+
+  const spSm = spacingValues[0] || '4px';
+  const spMd = spacingValues[Math.min(1, spacingValues.length - 1)] || '16px';
+  const spLg = spacingValues[Math.min(2, spacingValues.length - 1)] || '24px';
+  const spXl = spacingValues[spacingValues.length - 1] || '32px';
+
+  const rdSm = radiiValues[0] || '6px';
+  const rdMd = radiiValues[Math.min(1, radiiValues.length - 1)] || '12px';
+  const rdLg = radiiValues[radiiValues.length - 1] || '16px';
+
+  const yamlLines: string[] = [
+    '---',
+    'version: alpha',
+    `name: "${systemName}"`,
+    'colors:',
+    ...(colorEntries.length > 0
+      ? colorEntries.slice(0, 10).map((c) => `  ${c.key}: "${c.hex}"`)
+      : ['  canvas: "#0E0F12"', '  surface: "#18191F"', '  primary: "#2563EB"', '  ink: "#F4F4F5"']),
+    ...(usedColorKeys.has('accent')
+      ? []
+      : [`  accent: "{colors.${primaryColorKey}}"`]),
+    'typography:',
+    `  display: "${(displayType?.fontFamily || 'Inter').replace(/"/g, '')}"`,
+    `  body: "${(bodyType?.fontFamily || 'Inter').replace(/"/g, '')}"`,
+    `  mono: "${monoFont.replace(/"/g, '')}"`,
+    `  heading_ratio: "${snapshot.h1BodyRatio}"`,
+    'rounded:',
+    `  sm: "${rdSm}"`,
+    `  md: "${rdMd}"`,
+    `  lg: "${rdLg}"`,
+    'spacing:',
+    `  sm: "${spSm}"`,
+    `  md: "${spMd}"`,
+    `  lg: "${spLg}"`,
+    `  xl: "${spXl}"`,
+    'motion:',
+    '  duration_fast: "150ms"',
+    '  duration_base: "240ms"',
+    '  easing: "cubic-bezier(0.2, 0, 0, 1)"',
+    '  hover_lift: "-2px"',
+    'components:',
+    '  card:',
+    `    background: "{colors.${surfaceColorKey}}"`,
+    '    radius: "{rounded.md}"',
+    '    padding: "{spacing.md}"',
+    '  button:',
+    `    background: "{colors.${primaryColorKey}}"`,
+    `    color: "{colors.${inkColorKey}}"`,
+    '    radius: "{rounded.md}"',
+    '    padding_x: "{spacing.md}"',
+    '---',
+  ];
+
   const paletteLines =
-    snapshot.palette.length > 0
-      ? snapshot.palette
-          .map((sw) => `- **${sw.role}**: \`${sw.hex}\` (\`${sw.rgb}\`, ${sw.usageCount} occurrences)`)
+    colorEntries.length > 0
+      ? colorEntries
+          .map(
+            (sw) =>
+              `- **${sw.role}** (\`{colors.${sw.key}}\`): \`${sw.hex}\` (\`${sw.rgb}\`, ${sw.usageCount} occurrences)`
+          )
           .join('\n')
       : '- No distinct opaque color fills detected.';
 
@@ -168,12 +284,8 @@ export function synthesizeDesignMd(
           .join('\n')
       : '- Body scale unavailable';
 
-  const spacingLine =
-    snapshot.spacingScale.length > 0 ? snapshot.spacingScale.map((s) => `\`${s}\``).join(' · ') : '`8px · 16px · 24px`';
-
-  const radiiLine =
-    snapshot.radiiScale.length > 0 ? snapshot.radiiScale.map((r) => `\`${r}\``).join(' · ') : '`8px · 12px`';
-
+  const spacingLine = spacingValues.map((s) => `\`${s}\``).join(' · ');
+  const radiiLine = radiiValues.map((r) => `\`${r}\``).join(' · ');
   const componentNames = Array.from(new Set(snapshot.regions.map((r) => `<${r.componentName} />`)));
 
   const uniqueSvgCount = snapshot.extractedAssets
@@ -184,48 +296,89 @@ export function synthesizeDesignMd(
       ? `${uniqueSvgCount} unique (${snapshot.assets.svgCount} total)`
       : String(snapshot.assets?.svgCount ?? 0);
 
-  const assetLine = snapshot.assets
-    ? `\n## Fonts & Media Inventory\n- **Stack Detected**: \`${snapshot.frameworkHint || 'HTML / CSS'}\`\n- **Loaded Fonts**: ${
-        snapshot.assets.fonts.length > 0 ? snapshot.assets.fonts.map((f) => `\`${f}\``).join(', ') : '`system-ui`'
-      }\n- **Inline SVGs**: \`${svgSummary}\` · **Images**: \`${snapshot.assets.imgCount}\`\n`
-    : '';
+  const assetLines = snapshot.assets
+    ? [
+        `- **Stack Detected**: \`${snapshot.frameworkHint || 'HTML / CSS'}\``,
+        `- **Loaded Fonts**: ${
+          snapshot.assets.fonts.length > 0
+            ? snapshot.assets.fonts.map((f) => `\`${f}\``).join(', ')
+            : '`system-ui`'
+        }`,
+        `- **Inline SVGs**: \`${svgSummary}\` · **Images**: \`${snapshot.assets.imgCount}\``,
+      ].join('\n')
+    : `- **Stack Detected**: \`${snapshot.frameworkHint || 'HTML / CSS'}\``;
 
-  const tokenSection =
+  const tokenLines =
     tokens.length > 0
-      ? `\n## Harvested CSS Custom Properties\n${tokens
+      ? tokens
           .slice(0, 16)
           .map((t) => `- \`${t.name}\`: \`${t.value}\` (${t.category})`)
-          .join('\n')}\n`
+          .join('\n')
       : '';
 
-  return [
-    `# DESIGN.md — ${snapshot.title || snapshot.url}`,
+  const auditHighlights = (snapshot.auditIssues || []).slice(0, 4);
+  const dontLines =
+    auditHighlights.length > 0
+      ? auditHighlights.map((issue) => `- **Don't** ignore \`${issue.category}\`: ${issue.title}`)
+      : [
+          '- **Don\'t** mix more than one saturated accent color within the same section.',
+          '- **Don\'t** drop interactive controls below `44px` hit target height or WCAG AA contrast.',
+        ];
+
+  const sections = [
+    `# DESIGN.md — ${systemName}`,
     '',
     `> Extracted live from \`${snapshot.url}\` (${snapshot.frameworkHint || 'Web'}) at \`${snapshot.viewport.width}×${snapshot.viewport.height}\``,
     '',
-    '## Color Palette',
-    paletteLines,
+    '## Overview',
+    `- **System Name**: ${systemName}`,
+    `- **Mood & Aesthetic**: ${options?.moodLabel || 'Crisp matte product UI with restrained accent contrast'}`,
+    `- **Density**: ${options?.densityLabel || 'Balanced — generous section breathing room with compact toolbars'}`,
+    assetLines,
     '',
-    '## Typography System',
+    '## Colors',
+    paletteLines,
+    ...(tokenLines ? ['', '### Harvested CSS Custom Properties', tokenLines] : []),
+    '',
+    '## Typography',
     `- **Heading-to-Body Ratio**: \`${snapshot.h1BodyRatio}×\` (${snapshot.h1BodyRatio >= 2 ? 'Strong editorial contrast' : 'Recommend >= 2.0× scale separation'})`,
     typeLines,
     '',
-    '## Spacing & Radius Cadence',
+    '## Layout',
     `- **Spacing Scale**: ${spacingLine}`,
-    `- **Border Radii**: ${radiiLine}`,
-    assetLine.trimEnd(),
+    `- **Primary Section Rhythm**: \`{spacing.lg}\` internal padding, \`{spacing.xl}\` vertical cadence between sections`,
+    `- **Viewport Baseline**: \`${snapshot.viewport.width}×${snapshot.viewport.height}\` with zero horizontal overflow (${snapshot.overflowCount} culprits)`,
     '',
-    '## Detected UI Landmarks',
-    componentNames.length > 0 ? componentNames.map((n) => `- \`${n}\``).join('\n') : '- Root DOM sections',
-    tokenSection.trimEnd(),
+    '## Elevation & Depth',
+    `- **Strategy**: ${options?.elevationStyle || 'Layered matte tonal surfaces separated by 1px hairline borders rather than heavy drop shadows'}`,
+    `- **Surface Token Reference**: \`{colors.${surfaceColorKey}}\` over base canvas with crisp border delineation`,
     '',
-    '## Visual Guardrails',
-    `- Contrast checks passing WCAG AA: \`${snapshot.contrastPassCount}/${snapshot.contrastTotalCount}\``,
-    `- Horizontal overflow culprits: \`${snapshot.overflowCount}\``,
-    '- Maintain 1px hairline borders, tabular numerals on metrics, and single primary accent per section.',
-  ]
-    .filter((line) => line !== undefined && line !== '')
-    .join('\n');
+    '## Shapes',
+    `- **Border Radii Scale**: ${radiiLine}`,
+    '- **Card / Container Corners**: `{rounded.md}` (nested media/inputs step down one token to `{rounded.sm}`)',
+    '- **Controls & Pills**: Use `{rounded.md}` or full pills (`9999px`) for compact toggles and badges',
+    '',
+    '## Motion & Micro-interaction',
+    '- **Micro-transitions**: `150ms cubic-bezier(0.2, 0, 0, 1)` on color, border, and transform states',
+    '- **Panel & Card Entrances**: `240ms cubic-bezier(0.2, 0, 0, 1)` with GPU-only `opacity` and `transform`',
+    '- **Reduced Motion**: Always honor `@media (prefers-reduced-motion: reduce)`',
+    '',
+    '## Voice & Content Strategy',
+    `- **Tone**: ${options?.voiceTone || 'Direct, calm, concise — lead with outcome verbs and avoid marketing filler'}`,
+    '- **Labels & CTAs**: Sentence case, 1–3 words on buttons, tabular numerals (`tabular-nums`) on metrics and scores',
+    '',
+    '## Components',
+    componentNames.length > 0
+      ? componentNames.map((n) => `- \`${n}\` — uses \`{colors.${surfaceColorKey}}\`, \`{rounded.md}\`, \`{spacing.md}\``).join('\n')
+      : '- Root DOM sections — compose using `{colors.surface}`, `{rounded.md}`, and `{spacing.md}`',
+    '',
+    "## Do's and Don'ts",
+    `- **Do** keep WCAG AA contrast passing across every text surface (\`${snapshot.contrastPassCount}/${snapshot.contrastTotalCount}\` currently passing).`,
+    '- **Do** maintain 1px hairline borders, tabular numerals on metrics, and a single primary accent (`{colors.' + primaryColorKey + '}`) per section.',
+    ...dontLines,
+  ];
+
+  return [...yamlLines, '', ...sections].join('\n');
 }
 
 export function buildGrabbedComponentSpec(

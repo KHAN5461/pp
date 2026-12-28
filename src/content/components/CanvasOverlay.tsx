@@ -53,6 +53,23 @@ interface CanvasOverlayProps {
   onDeleteSelected: () => void;
   onGestureStart: () => void;
   hideActionBar?: boolean;
+  stagedReviewPill?: {
+    vreId: string;
+    label: string;
+    kind: 'live' | 'code';
+    blinking?: boolean;
+    onAccept: () => void;
+    onDecline: () => void;
+    onToggleBlink?: () => void;
+  } | null;
+  ghostPreviewSlot?: {
+    id: string;
+    title: string;
+    sectionLabel: string;
+    variant: 'split-hero' | 'bento-grid' | 'social-proof' | 'section';
+    targetVreId?: string;
+    targetFiles?: string[];
+  } | null;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -113,7 +130,16 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onDeleteSelected,
   onGestureStart,
   hideActionBar = false,
+  stagedReviewPill = null,
+  ghostPreviewSlot = null,
 }) => {
+  const [stagedPillRect, setStagedPillRect] = useState<DOMRect | null>(null);
+  const [ghostSlotRect, setGhostSlotRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [dragMode, setDragMode] = useState<'transform' | 'flex_grid'>('transform');
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
   const [commentOpen, setCommentOpen] = useState(false);
@@ -128,6 +154,109 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     alignmentLines: AlignmentSnapLine[];
   }>({ spacingGuides: [], alignmentLines: [] });
   const dragClearTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const vreId = stagedReviewPill?.vreId;
+    if (!vreId) {
+      setStagedPillRect(null);
+      return;
+    }
+    const updateRect = () => {
+      const el = safeQueryVreElement(vreId);
+      if (!el) {
+        setStagedPillRect(null);
+        return;
+      }
+      setStagedPillRect(el.getBoundingClientRect());
+    };
+    updateRect();
+    window.addEventListener('scroll', updateRect, true);
+    window.addEventListener('resize', updateRect, { passive: true });
+    const interval = window.setInterval(updateRect, 250);
+    return () => {
+      window.removeEventListener('scroll', updateRect, true);
+      window.removeEventListener('resize', updateRect);
+      window.clearInterval(interval);
+    };
+  }, [stagedReviewPill?.vreId]);
+
+  useEffect(() => {
+    if (!ghostPreviewSlot) {
+      setGhostSlotRect(null);
+      return;
+    }
+    const resolveTargetSection = (): HTMLElement | null => {
+      if (ghostPreviewSlot.targetVreId) {
+        const direct = safeQueryVreElement(ghostPreviewSlot.targetVreId);
+        if (direct) return direct;
+      }
+      const hint = `${ghostPreviewSlot.sectionLabel} ${ghostPreviewSlot.title}`.toLowerCase();
+      const candidates = Array.from(
+        document.querySelectorAll<HTMLElement>('main section, section, header, main > div, [role="region"]')
+      ).filter(
+        (el) =>
+          !el.closest('#visual-react-editor-root, [data-morph-ignore="true"]') &&
+          el.getBoundingClientRect().height >= 48 &&
+          el.getBoundingClientRect().width >= 240
+      );
+      if (/hero|headline|above the fold|above-the-fold/.test(hint)) {
+        const h1 = document.querySelector<HTMLElement>('main h1, h1');
+        const heroWrap = h1?.closest('section, header, main > div') as HTMLElement | null;
+        if (heroWrap) return heroWrap;
+      }
+      if (/nav|header|top bar/.test(hint)) {
+        const nav = document.querySelector<HTMLElement>('header, nav');
+        if (nav) return nav;
+      }
+      if (/footer/.test(hint)) {
+        const footer = document.querySelector<HTMLElement>('footer');
+        if (footer) return footer;
+      }
+      if (/pricing|plan|tier/.test(hint)) {
+        const matched = candidates.find((el) => /pricing|plan|tier|month|annual/i.test(el.textContent || ''));
+        if (matched) return matched;
+      }
+      if (/proof|testimonial|logo|trust|customer/.test(hint)) {
+        const matched = candidates.find((el) => /trust|customer|logo|review|testimonial|rated/i.test(el.textContent || ''));
+        if (matched) return matched;
+      }
+      if (/bento|feature|grid|metric|stat|kpi/.test(hint)) {
+        const matched = candidates.find((el) => /feature|metric|stat|capability|grid|overview/i.test(el.textContent || ''));
+        if (matched) return matched;
+      }
+      return candidates[0] ?? document.querySelector<HTMLElement>('main') ?? null;
+    };
+
+    const measure = () => {
+      const target = resolveTargetSection();
+      if (!target) {
+        setGhostSlotRect(null);
+        return;
+      }
+      const r = target.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const height = Math.max(
+        112,
+        Math.min(
+          ghostPreviewSlot.variant === 'social-proof' ? 116 : 240,
+          Math.round(r.height > 80 ? r.height : 180)
+        )
+      );
+      const top = Math.max(56, Math.min(vh - height - 20, Math.round(r.top)));
+      const left = Math.max(16, Math.min(vw - 280, Math.round(r.left)));
+      const width = Math.max(240, Math.min(vw - left - 16, Math.round(r.width)));
+      setGhostSlotRect({ top, left, width, height });
+    };
+
+    measure();
+    window.addEventListener('scroll', measure, { passive: true, capture: true });
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', measure, { capture: true });
+      window.removeEventListener('resize', measure);
+    };
+  }, [ghostPreviewSlot]);
 
   const lastHandledTriggerRef = useRef(0);
   const lastCloseTriggerRef = useRef(0);
@@ -1117,6 +1246,160 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             )}
           </div>
         </>
+      )}
+
+      {/* Staged Review Floating Action Pill beside the actively spotlighted canvas element */}
+      {stagedReviewPill && stagedPillRect && (
+        <div
+          role="group"
+          aria-label={`Review ${stagedReviewPill.label}`}
+          style={{
+            left: Math.max(
+              12,
+              Math.min(
+                (typeof window !== 'undefined' ? window.innerWidth : 1280) - 236,
+                Math.round(stagedPillRect.left)
+              )
+            ),
+            top: Math.max(
+              12,
+              stagedPillRect.top >= 48
+                ? Math.round(stagedPillRect.top - 40)
+                : Math.min(
+                    (typeof window !== 'undefined' ? window.innerHeight : 800) - 48,
+                    Math.round(stagedPillRect.bottom + 8)
+                  )
+            ),
+            zIndex: Z_LAYERS.OVERLAY_MENUS,
+          }}
+          className="morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-full bg-surface-sc-highest p-1 text-[11px] font-medium text-ink shadow-xl ring-1 ring-[#2563EB]/60"
+        >
+          <span
+            className={`ml-1.5 mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+              stagedReviewPill.kind === 'live' ? 'bg-[#10B981]' : 'bg-[#2563EB]'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              stagedReviewPill.onAccept();
+            }}
+            className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-[#10B981] px-2.5 text-[11px] font-semibold text-white hover:bg-[#059669]"
+          >
+            <Check className="h-3 w-3" strokeWidth={2.5} />
+            <span>Accept</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              stagedReviewPill.onDecline();
+            }}
+            className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+          >
+            <X className="h-3 w-3" strokeWidth={2.2} />
+            <span>Decline</span>
+          </button>
+          {stagedReviewPill.kind === 'live' && stagedReviewPill.onToggleBlink && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                stagedReviewPill.onToggleBlink?.();
+              }}
+              aria-pressed={Boolean(stagedReviewPill.blinking)}
+              title="Toggle before/after preview blink"
+              className={`morph-press inline-flex h-6 items-center rounded-full px-2 text-[10.5px] font-medium ${
+                stagedReviewPill.blinking
+                  ? 'bg-[#2563EB] text-white'
+                  : 'bg-surface-sc-high text-ink-muted hover:text-ink'
+              }`}
+            >
+              Blink
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Wireframe Ghost Preview Slot for hovered Code Plan (zero JSX mutation) */}
+      {ghostPreviewSlot && ghostSlotRect && (
+        <div
+          aria-hidden="true"
+          data-morph-ghost-slot={ghostPreviewSlot.variant}
+          style={{
+            top: ghostSlotRect.top,
+            left: ghostSlotRect.left,
+            width: ghostSlotRect.width,
+            height: ghostSlotRect.height,
+            zIndex: Z_LAYERS.OVERLAY_MENUS - 1,
+          }}
+          className="morph-enter pointer-events-none fixed rounded-2xl border-2 border-dashed border-[#2563EB] bg-surface-sc/80 p-3 shadow-xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white shadow-md">
+              <span>Wireframe Ghost · {ghostPreviewSlot.sectionLabel}</span>
+            </span>
+            <span className="truncate rounded-full bg-surface-sc/95 px-2 py-0.5 text-[10px] font-medium text-ink shadow-sm ring-1 ring-[#2563EB]/35">
+              {ghostPreviewSlot.title}
+            </span>
+          </div>
+
+          {ghostPreviewSlot.variant === 'split-hero' && (
+            <div className="grid h-[calc(100%-30px)] grid-cols-12 gap-2.5">
+              <div className="col-span-7 flex flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-3">
+                <div className="h-4 w-4/5 rounded bg-[#2563EB]/25" />
+                <div className="h-2.5 w-3/5 rounded bg-[#2563EB]/18" />
+                <div className="mt-1 flex gap-2">
+                  <div className="h-6 w-24 rounded-full bg-[#2563EB]/35" />
+                  <div className="h-6 w-20 rounded-full border border-dashed border-[#2563EB]/50" />
+                </div>
+              </div>
+              <div className="col-span-5 flex items-center justify-center rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.08]">
+                <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#2563EB]">
+                  Visual Slot
+                </span>
+              </div>
+            </div>
+          )}
+
+          {ghostPreviewSlot.variant === 'bento-grid' && (
+            <div className="grid h-[calc(100%-30px)] grid-cols-3 grid-rows-2 gap-2">
+              <div className="col-span-2 row-span-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.06] p-2.5">
+                <div className="h-2.5 w-2/5 rounded bg-[#2563EB]/28" />
+                <div className="mt-2 h-12 rounded-lg bg-[#2563EB]/12" />
+              </div>
+              <div className="rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-2">
+                <div className="h-2 w-1/2 rounded bg-[#2563EB]/25" />
+              </div>
+              <div className="rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-2">
+                <div className="h-2 w-3/5 rounded bg-[#2563EB]/25" />
+              </div>
+            </div>
+          )}
+
+          {ghostPreviewSlot.variant === 'social-proof' && (
+            <div className="flex h-[calc(100%-30px)] flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] px-4">
+              <div className="flex items-center justify-between gap-3">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <div
+                    key={idx}
+                    className="h-5 flex-1 rounded-md border border-dashed border-[#2563EB]/45 bg-[#2563EB]/15"
+                  />
+                ))}
+              </div>
+              <div className="mx-auto h-2 w-1/2 rounded bg-[#2563EB]/20" />
+            </div>
+          )}
+
+          {ghostPreviewSlot.variant === 'section' && (
+            <div className="flex h-[calc(100%-30px)] flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/55 bg-[#2563EB]/[0.05] p-3">
+              <div className="h-3 w-2/5 rounded bg-[#2563EB]/25" />
+              <div className="h-2 w-4/5 rounded bg-[#2563EB]/16" />
+              <div className="h-2 w-3/5 rounded bg-[#2563EB]/12" />
+            </div>
+          )}
+        </div>
       )}
 
       {/* Live Cursor HUD Pill during Drag, Resize, Radius & Gap */}

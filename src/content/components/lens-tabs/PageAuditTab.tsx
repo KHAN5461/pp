@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Copy,
   FileJson2,
+  Flame,
   ListOrdered,
   LocateFixed,
   SlidersHorizontal,
@@ -21,6 +22,7 @@ import { buildAuditMarkdown } from '../../../utils/visualAnalyzer';
 import { UxStructurePanel } from './UxStructurePanel';
 import { AUDIT_SUBTAB_ICONS } from '../../icons';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
+import type { AttentionHeatmapResult, VonRestorffFinding } from '../../../utils/attentionHeatmap';
 
 interface PageAuditTabProps {
   snapshot: VisualScanSnapshot;
@@ -34,6 +36,10 @@ interface PageAuditTabProps {
   activeAuditIssueId: string | null;
   showTabOrder: boolean;
   onToggleTabOrder: () => void;
+  showAttentionHeatmap?: boolean;
+  attentionHeatmap?: AttentionHeatmapResult | null;
+  onToggleAttentionHeatmap?: () => void;
+  onFixAttentionFocus?: (finding: VonRestorffFinding) => void;
   onLocateIssue: (issue: VisualAuditIssue) => void;
   onLocateElement?: (vreId: string) => void;
   onHoverElement?: (target: HoverHighlightTarget | null) => void;
@@ -56,6 +62,10 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   activeAuditIssueId,
   showTabOrder,
   onToggleTabOrder,
+  showAttentionHeatmap = false,
+  attentionHeatmap = null,
+  onToggleAttentionHeatmap,
+  onFixAttentionFocus,
   onLocateIssue,
   onLocateElement,
   onHoverElement,
@@ -211,6 +221,21 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             <span>Tab ({focusableCount})</span>
           </button>
         )}
+        {onToggleAttentionHeatmap && (
+          <button
+            type="button"
+            aria-pressed={showAttentionHeatmap}
+            onClick={onToggleAttentionHeatmap}
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+              showAttentionHeatmap
+                ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
+                : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+            }`}
+          >
+            <Flame className="h-3 w-3 text-amber-400" />
+            <span>Attention Check</span>
+          </button>
+        )}
         {unfixedAutoIssues.length > 0 && (
           <button
             type="button"
@@ -293,6 +318,47 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         </button>
       </div>
     </div>
+
+    {showAttentionHeatmap && attentionHeatmap && (
+      <div
+        className={`rounded-2xl p-3 text-[11px] ring-1 ${
+          attentionHeatmap.finding.detected
+            ? 'bg-amber-500/10 ring-amber-500/35'
+            : 'bg-emerald-500/10 ring-emerald-500/35'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-semibold text-ink">
+              <Flame
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  attentionHeatmap.finding.detected ? 'text-amber-400' : 'text-[#10B981]'
+                }`}
+              />
+              <span>{attentionHeatmap.finding.title}</span>
+              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted tabular-nums">
+                {attentionHeatmap.elapsedMs}ms
+              </span>
+            </div>
+            <p className="mt-1 text-[10.5px] leading-relaxed text-ink-muted">
+              {attentionHeatmap.finding.detail}
+            </p>
+          </div>
+          {attentionHeatmap.finding.detected &&
+            attentionHeatmap.finding.suggestedFix &&
+            onFixAttentionFocus && (
+              <button
+                type="button"
+                onClick={() => onFixAttentionFocus(attentionHeatmap.finding)}
+                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#10B981] px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#059669]"
+              >
+                <Wand2 className="h-3 w-3" />
+                <span>Fix Focus</span>
+              </button>
+            )}
+        </div>
+      </div>
+    )}
 
     {deepScan && (
       <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-sc-low p-2.5 text-[10px] ring-1 ring-outline-variant/65">

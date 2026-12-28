@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const MODEL_ID_RE = /^[a-zA-Z0-9._-]{1,80}$/;
 const DEPRECATED_MODELS = new Set([
   'gemini-1.5-flash',

@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  AcceptedCodePlan,
   EditSession,
   FiberNodeInfo,
   LiveDesignPatch,
@@ -36,7 +37,12 @@ import type {
   SiteSectionItem,
   WholeSiteBrief,
 } from '../../utils/siteIntelligence';
-import { DirectorPlanCards } from './DirectorPlanCards';
+import {
+  DirectorPlanCards,
+  buildDirectorReviewItems,
+  toAcceptedCodePlan,
+  type DirectorReviewItem,
+} from './DirectorPlanCards';
 import {
   COMMAND_BY_ID,
   VIBE_QUICK_CHIPS,
@@ -48,7 +54,10 @@ import {
   type CompanionFollowUpChip,
   type CompanionRouteAction,
 } from '../../utils/companionMentions';
-import { detectReferenceRestyleIntent } from '../../utils/aiClient';
+import {
+  detectReferenceRestyleIntent,
+  type GeminiModelTier,
+} from '../../utils/aiClient';
 import { CompanionMentionMenu } from './CompanionMentionMenu';
 import type { DesignDiffMode, DesignDiffState } from './DesignDiffOverlay';
 
@@ -59,6 +68,8 @@ export interface CompanionSubmission {
   command: CompanionCommandId | null;
   pastedImage?: { dataUrl: string; fileName?: string };
   referenceRestyle?: boolean;
+  borrowStyleOnly?: boolean;
+  geminiModelTier?: GeminiModelTier;
   forceWholePageReview?: boolean;
   sectionScope?: SiteSectionItem | null;
 }
@@ -223,6 +234,21 @@ interface StitchCompanionProps {
     brief: WholeSiteBrief,
     customNote: string
   ) => Promise<StructuralRedesignCard | null>;
+  exportQueueCount?: number;
+  acceptedCodePlanIds?: ReadonlySet<string>;
+  onAcceptCodePlan?: (plan: AcceptedCodePlan) => void;
+  onStageReviewFocus?: (
+    focus: {
+      itemId: string;
+      kind: 'live' | 'code';
+      title: string;
+      targetVreId?: string;
+      patch?: LiveDesignPatch;
+      card?: StructuralRedesignCard;
+      onAccept: () => void;
+      onDecline: () => void;
+    } | null
+  ) => void;
   onOpenSourceFile?: (filePath: string) => void;
   responsiveOverflowCount?: number;
   onFixMobileOverflows?: () => void;
@@ -231,6 +257,12 @@ interface StitchCompanionProps {
   onSaveSnapshot?: (slot: 'A' | 'B') => void;
   onSelectSnapshot?: (slot: 'A' | 'B') => void;
   onHighlightSection?: (vreId?: string) => void;
+  onSaveScreenshotAsDesignMd?: (
+    image: { dataUrl: string; fileName?: string },
+    tier: GeminiModelTier
+  ) => Promise<{ fileName: string; colorCount: number; fontCount: number; source: 'gemini' | 'local' } | null>;
+  onHoverCodePlan?: (card: StructuralRedesignCard | null) => void;
+  autoStageSafeFixes?: boolean;
   externalDraftTrigger?: { id: number; text: string } | null;
   streamingPreviewText?: string;
 }
@@ -258,7 +290,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenIssueExport,
   onUndoLast,
   onCopyPrompt,
-  onOpenExport: _onOpenExport,
+  onOpenExport,
   onClearSelection,
   openReviewTrigger = 0,
   wholeSiteReviewTrigger = null,
@@ -266,8 +298,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onPreviewDirectorPatch,
   onApplyDirectorPatch,
   onApplyAllDirectorPatches,
-  onCopyRedesignPrompt,
+  onCopyRedesignPrompt: _onCopyRedesignPrompt,
   onRegenerateBlueprint,
+  exportQueueCount = 0,
+  acceptedCodePlanIds,
+  onAcceptCodePlan,
+  onStageReviewFocus,
   onOpenSourceFile,
   responsiveOverflowCount = 0,
   onFixMobileOverflows,
@@ -276,10 +312,16 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onSaveSnapshot,
   onSelectSnapshot,
   onHighlightSection,
+  onSaveScreenshotAsDesignMd,
+  onHoverCodePlan,
+  autoStageSafeFixes = false,
   externalDraftTrigger = null,
   streamingPreviewText = '',
 }) => {
   const [draft, setDraft] = useState('');
+  const [geminiTier, setGeminiTier] = useState<GeminiModelTier>('fast');
+  const [savingDesignMd, setSavingDesignMd] = useState(false);
+  const autoStagedTurnIdsRef = useRef<Set<string>>(new Set());
   const lastExternalDraftIdRef = useRef(0);
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
   const [pinnedCommand, setPinnedCommand] = useState<CompanionCommandId | null>(null);
@@ -293,6 +335,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [dismissedFixIds, setDismissedFixIds] = useState<Set<string>>(() => new Set());
   const [appliedFixIds, setAppliedFixIds] = useState<Set<string>>(() => new Set());
   const [appliedDirectorPatchIds, setAppliedDirectorPatchIds] = useState<Set<string>>(() => new Set());
+  const [declinedDirectorIds, setDeclinedDirectorIds] = useState<Set<string>>(() => new Set());
+  const [activeSpotlightId, setActiveSpotlightId] = useState<string | null>(null);
+  const [revisedTurnNotices, setRevisedTurnNotices] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [thinkingKind, setThinkingKind] = useState<'review' | 'style'>('style');
   const [thinkingStep, setThinkingStep] = useState(0);
@@ -654,17 +699,22 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const dispatchPrompt = async (
     rawText: string,
     explicitCommand?: CompanionCommandId | null,
-    options?: { forceWholePageReview?: boolean }
+    options?: {
+      forceWholePageReview?: boolean;
+      borrowStyleOnly?: boolean;
+      tierOverride?: GeminiModelTier;
+    }
   ) => {
     const text = rawText.trim();
     const activeCommand = explicitCommand !== undefined ? explicitCommand : pinnedCommand;
     if (!text && !pendingImage && !activeCommand) return;
 
     const isRefRestyle =
-      activeCommand !== 'diff' &&
-      activeCommand !== 'review' &&
-      activeCommand !== 'issue' &&
-      detectReferenceRestyleIntent(text, Boolean(pendingImage), Boolean(selectedNode));
+      Boolean(options?.borrowStyleOnly) ||
+      (activeCommand !== 'diff' &&
+        activeCommand !== 'review' &&
+        activeCommand !== 'issue' &&
+        detectReferenceRestyleIntent(text, Boolean(pendingImage), Boolean(selectedNode)));
 
     const routed = routeCompanionPrompt({
       prompt: text,
@@ -672,11 +722,17 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       hasPastedImage: isRefRestyle ? false : Boolean(pendingImage),
     });
 
+    const effectiveTier: GeminiModelTier =
+      options?.tierOverride ??
+      (routed.action === 'review' && (options?.forceWholePageReview || !selectedNode)
+        ? geminiTier
+        : geminiTier);
+
     const submission: CompanionSubmission = {
       rawPrompt:
         text ||
         (isRefRestyle
-          ? 'Match reference screenshot'
+          ? 'Borrow style tokens from reference screenshot'
           : pendingImage
             ? 'Compare reference screenshot'
             : routed.command
@@ -687,6 +743,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       command: isRefRestyle ? null : routed.command,
       pastedImage: pendingImage ?? undefined,
       referenceRestyle: isRefRestyle || undefined,
+      borrowStyleOnly: options?.borrowStyleOnly || undefined,
+      geminiModelTier: aiProvider === 'gemini' ? effectiveTier : undefined,
       forceWholePageReview: options?.forceWholePageReview || undefined,
     };
 
@@ -694,7 +752,78 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       routed.action === 'review' && (submission.forceWholePageReview || !selectedNode);
     if (isWholeSiteReview) {
       setAppliedDirectorPatchIds(new Set());
+      setDeclinedDirectorIds(new Set());
+      setActiveSpotlightId(null);
     }
+
+    // Natural steering: replying after declining revises the staged Code proposal in place
+    const latestTurn = turns[turns.length - 1];
+    const hasExplicitCommand = Boolean(explicitCommand || text.startsWith('@'));
+    if (
+      !hasExplicitCommand &&
+      latestTurn?.directorPlan &&
+      latestTurn.directorBrief &&
+      onRegenerateBlueprint
+    ) {
+      const latestCodeCards = latestTurn.directorPlan.redesignBlueprints;
+      const targetCard =
+        latestCodeCards.find((c) => declinedDirectorIds.has(c.id)) ??
+        (activeSpotlightId
+          ? latestCodeCards.find((c) => c.id === activeSpotlightId)
+          : undefined);
+      const isSteeringPhrase =
+        declinedDirectorIds.size > 0 ||
+        /\b(minimal|simpler|cleaner|bolder|softer|tighter|spacious|editorial|less clutter|revise|instead|prefer|try again|different)\b/i.test(
+          text
+        );
+      if (targetCard && isSteeringPhrase) {
+        const steerText = text;
+        setThinkingKind('review');
+        setThinkingStep(0);
+        setPendingPrompt(steerText);
+        setIsSubmitting(true);
+        submitStartedAtRef.current = Date.now();
+        try {
+          const revised = await onRegenerateBlueprint(
+            targetCard,
+            latestTurn.directorBrief,
+            steerText
+          );
+          if (revised) {
+            setTurns((prev) =>
+              prev.map((t) => {
+                if (t.id !== latestTurn.id || !t.directorPlan) return t;
+                return {
+                  ...t,
+                  directorPlan: {
+                    ...t.directorPlan,
+                    redesignBlueprints: t.directorPlan.redesignBlueprints.map((c) =>
+                      c.id === targetCard.id ? { ...revised, id: targetCard.id } : c
+                    ),
+                  },
+                };
+              })
+            );
+            setDeclinedDirectorIds((prev) => {
+              const next = new Set(prev);
+              next.delete(targetCard.id);
+              return next;
+            });
+            setRevisedTurnNotices((prev) => ({ ...prev, [latestTurn.id]: 'Revised in place' }));
+            setActiveSpotlightId(targetCard.id);
+            setLiveStatusText(`Revised "${targetCard.title}" to match "${steerText}"`);
+            setDraft('');
+            setPendingImage(null);
+            closeMentionMenu();
+            return;
+          }
+        } finally {
+          setPendingPrompt(null);
+          setIsSubmitting(false);
+        }
+      }
+    }
+
     const isReasoningTurn =
       routed.action === 'review' ||
       routed.action === 'diff' ||
@@ -821,6 +950,226 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     setCopiedTurnId(turnId);
     window.setTimeout(() => setCopiedTurnId((cur) => (cur === turnId ? null : cur)), 1400);
   };
+
+  const acceptedCodeSet = useMemo(
+    () => acceptedCodePlanIds ?? new Set<string>(),
+    [acceptedCodePlanIds]
+  );
+
+  const acceptReviewItem = (item: DirectorReviewItem) => {
+    setDeclinedDirectorIds((prev) => {
+      if (!prev.has(item.id)) return prev;
+      const next = new Set(prev);
+      next.delete(item.id);
+      return next;
+    });
+    if (item.kind === 'live' && item.patch) {
+      const patch = item.patch;
+      onPreviewDirectorPatch?.(null);
+      setAppliedDirectorPatchIds((prev) => new Set(prev).add(patch.id));
+      void Promise.resolve(onApplyDirectorPatch?.(patch)).then((ok) => {
+        if (ok === false) {
+          setAppliedDirectorPatchIds((prev) => {
+            const next = new Set(prev);
+            next.delete(patch.id);
+            return next;
+          });
+        }
+      });
+    } else if (item.kind === 'code' && item.card) {
+      onAcceptCodePlan?.(toAcceptedCodePlan(item.card));
+    }
+    setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
+  };
+
+  const declineReviewItem = (item: DirectorReviewItem) => {
+    if (item.kind === 'live') {
+      onPreviewDirectorPatch?.(null);
+    }
+    setDeclinedDirectorIds((prev) => new Set(prev).add(item.id));
+    setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
+  };
+
+  const acceptAllReviewItems = (items: DirectorReviewItem[]) => {
+    const livePatches = items.filter((i) => i.kind === 'live' && i.patch).map((i) => i.patch!);
+    const codeCards = items.filter((i) => i.kind === 'code' && i.card).map((i) => i.card!);
+    if (livePatches.length > 0) {
+      const batchIds = livePatches.map((p) => p.id);
+      setAppliedDirectorPatchIds((prev) => {
+        const next = new Set(prev);
+        for (const id of batchIds) next.add(id);
+        return next;
+      });
+      void Promise.resolve(onApplyAllDirectorPatches?.(livePatches)).then((keptIds) => {
+        if (!Array.isArray(keptIds)) return;
+        const keptSet = new Set(keptIds);
+        setAppliedDirectorPatchIds((prev) => {
+          const next = new Set(prev);
+          for (const id of batchIds) {
+            if (!keptSet.has(id)) next.delete(id);
+          }
+          return next;
+        });
+      });
+    }
+    for (const card of codeCards) {
+      onAcceptCodePlan?.(toAcceptedCodePlan(card));
+    }
+    setActiveSpotlightId(null);
+    onPreviewDirectorPatch?.(null);
+  };
+
+  const declineAllReviewItems = (items: DirectorReviewItem[]) => {
+    onPreviewDirectorPatch?.(null);
+    setDeclinedDirectorIds((prev) => {
+      const next = new Set(prev);
+      for (const item of items) next.add(item.id);
+      return next;
+    });
+    setActiveSpotlightId(null);
+  };
+
+  const activeDirectorTurn = useMemo(() => {
+    for (let i = turns.length - 1; i >= 0; i--) {
+      if (turns[i].directorPlan) return turns[i];
+    }
+    return null;
+  }, [turns]);
+
+  const activePendingReviewItems = useMemo(() => {
+    if (!activeDirectorTurn?.directorPlan) return [] as DirectorReviewItem[];
+    return buildDirectorReviewItems(activeDirectorTurn.directorPlan).filter((item) => {
+      const isAcc =
+        item.kind === 'live'
+          ? appliedDirectorPatchIds.has(item.id)
+          : acceptedCodeSet.has(item.id);
+      return !isAcc && !declinedDirectorIds.has(item.id);
+    });
+  }, [activeDirectorTurn, appliedDirectorPatchIds, acceptedCodeSet, declinedDirectorIds]);
+
+  // Optional low-risk auto-stage: strictly contrast, 44px tap targets & whitespace-nowrap only
+  useEffect(() => {
+    if (!autoStageSafeFixes || !activeDirectorTurn?.directorPlan) return;
+    if (autoStagedTurnIdsRef.current.has(activeDirectorTurn.id)) return;
+    autoStagedTurnIdsRef.current.add(activeDirectorTurn.id);
+
+    const lowRiskPatches = activeDirectorTurn.directorPlan.livePatches.filter((patch) => {
+      if (patch.needsTarget) return false;
+      const text = `${patch.id} ${patch.title} ${patch.lawBadge} ${patch.rationale}`.toLowerCase();
+      const props = Object.keys(patch.cssOverrides).map((k) => k.toLowerCase());
+      const hasContrast = /contrast|wcag|\baa\b/.test(text);
+      const hasTapTarget =
+        /44px|tap|touch/.test(text) || props.includes('minheight') || props.includes('minwidth');
+      const hasNowrap =
+        props.includes('whitespace') && patch.cssOverrides.whiteSpace === 'nowrap';
+      return hasContrast || hasTapTarget || hasNowrap;
+    });
+    if (lowRiskPatches.length === 0) return;
+
+    const batchIds = lowRiskPatches.map((p) => p.id);
+    setAppliedDirectorPatchIds((prev) => {
+      const next = new Set(prev);
+      for (const id of batchIds) next.add(id);
+      return next;
+    });
+    void Promise.resolve(onApplyAllDirectorPatches?.(lowRiskPatches)).then((keptIds) => {
+      if (!Array.isArray(keptIds)) return;
+      const keptSet = new Set(keptIds);
+      setAppliedDirectorPatchIds((prev) => {
+        const next = new Set(prev);
+        for (const id of batchIds) {
+          if (!keptSet.has(id)) next.delete(id);
+        }
+        return next;
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStageSafeFixes, activeDirectorTurn?.id]);
+
+  // Clear ghost preview slot whenever companion closes
+  useEffect(() => {
+    if (!open) {
+      onHoverCodePlan?.(null);
+    }
+  }, [open, onHoverCodePlan]);
+
+  // Sync spotlighted review item with CanvasOverlay floating pill
+  useEffect(() => {
+    if (!onStageReviewFocus) return;
+    if (!open || activePendingReviewItems.length === 0) {
+      onStageReviewFocus(null);
+      return;
+    }
+    const target = activePendingReviewItems.find((i) => i.id === activeSpotlightId) ?? null;
+    if (!target) {
+      onStageReviewFocus(null);
+      return;
+    }
+    const targetVreId = target.kind === 'live' ? target.patch?.targetVreId : undefined;
+    if (targetVreId) {
+      onHighlightSection?.(targetVreId);
+    }
+    onStageReviewFocus({
+      itemId: target.id,
+      kind: target.kind,
+      title: target.title,
+      targetVreId,
+      patch: target.patch,
+      card: target.card,
+      onAccept: () => acceptReviewItem(target),
+      onDecline: () => declineReviewItem(target),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeSpotlightId, activePendingReviewItems]);
+
+  // Keyboard review shortcuts when a review turn is open and focus is NOT inside a text input
+  useEffect(() => {
+    if (!open || activePendingReviewItems.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const curIdx = activePendingReviewItems.findIndex((i) => i.id === activeSpotlightId);
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx =
+          curIdx === -1
+            ? delta === 1
+              ? 0
+              : activePendingReviewItems.length - 1
+            : (curIdx + delta + activePendingReviewItems.length) % activePendingReviewItems.length;
+        const nextItem = activePendingReviewItems[nextIdx];
+        setActiveSpotlightId(nextItem.id);
+        if (nextItem.kind === 'live' && nextItem.patch) {
+          onPreviewDirectorPatch?.(nextItem.patch);
+        } else {
+          onPreviewDirectorPatch?.(null);
+        }
+        return;
+      }
+      if (e.key === 'Enter' && e.shiftKey) {
+        e.preventDefault();
+        acceptAllReviewItems(activePendingReviewItems);
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Backspace') {
+        const cur =
+          activePendingReviewItems.find((i) => i.id === activeSpotlightId) ??
+          activePendingReviewItems[0];
+        if (!cur) return;
+        e.preventDefault();
+        if (e.key === 'Enter') acceptReviewItem(cur);
+        else declineReviewItem(cur);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activePendingReviewItems, activeSpotlightId]);
 
   const handleTextareaChange = (val: string, cursor: number) => {
     setDraft(val);
@@ -1575,66 +1924,27 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     </div>
                   )}
 
-                  {/* Whole-Site / Section Design Director Plan (Track A + Track B) */}
+                  {/* Whole-Site / Section Design Director Plan (Stage → Review → Accept/Decline → Unified Export) */}
                   {turn.directorPlan && (
                     <DirectorPlanCards
                       plan={turn.directorPlan}
                       auditScore={turn.directorAuditScore ?? null}
-                      liveEditCount={activeEditCount}
-                      appliedPatchIds={appliedDirectorPatchIds}
+                      acceptedLiveIds={appliedDirectorPatchIds}
+                      acceptedCodeIds={acceptedCodeSet}
+                      declinedIds={declinedDirectorIds}
                       verificationNotes={directorVerificationNotes}
+                      activeSpotlightId={activeSpotlightId}
+                      exportQueueCount={exportQueueCount}
+                      revisedNotice={revisedTurnNotices[turn.id] ?? null}
+                      onFocusItem={(item) => setActiveSpotlightId(item?.id ?? null)}
                       onPreviewPatch={onPreviewDirectorPatch}
-                      onApplyPatch={(patch) => {
-                        setAppliedDirectorPatchIds((prev) => new Set(prev).add(patch.id));
-                        void Promise.resolve(onApplyDirectorPatch?.(patch)).then((ok) => {
-                          if (ok === false) {
-                            setAppliedDirectorPatchIds((prev) => {
-                              const next = new Set(prev);
-                              next.delete(patch.id);
-                              return next;
-                            });
-                          }
-                        });
-                      }}
-                      onApplyAllPatches={(patches) => {
-                        const batchIds = patches.map((p) => p.id);
-                        setAppliedDirectorPatchIds((prev) => {
-                          const next = new Set(prev);
-                          for (const id of batchIds) next.add(id);
-                          return next;
-                        });
-                        void Promise.resolve(onApplyAllDirectorPatches?.(patches)).then((keptIds) => {
-                          if (!Array.isArray(keptIds)) return;
-                          const keptSet = new Set(keptIds);
-                          setAppliedDirectorPatchIds((prev) => {
-                            const next = new Set(prev);
-                            for (const id of batchIds) {
-                              if (!keptSet.has(id)) next.delete(id);
-                            }
-                            return next;
-                          });
-                        });
-                      }}
-                      onCopyRedesignPrompt={(card, options) => {
-                        if (turn.directorBrief) {
-                          onCopyRedesignPrompt?.(card, turn.directorBrief, options);
-                        }
-                      }}
-                      onRegenerateBlueprint={
-                        onRegenerateBlueprint && turn.directorBrief
-                          ? (card, customNote) =>
-                              onRegenerateBlueprint(card, turn.directorBrief!, customNote)
-                          : undefined
-                      }
+                      onHoverCodePlan={onHoverCodePlan}
+                      onAcceptItem={acceptReviewItem}
+                      onDeclineItem={declineReviewItem}
+                      onAcceptAll={acceptAllReviewItems}
+                      onDeclineAll={declineAllReviewItems}
                       onOpenSourceFile={onOpenSourceFile}
-                      onUndoLast={onUndoLast}
-                      onUndoPatch={(patchId) => {
-                        setAppliedDirectorPatchIds((prev) => {
-                          const next = new Set(prev);
-                          next.delete(patchId);
-                          return next;
-                        });
-                      }}
+                      onOpenExport={onOpenExport}
                     />
                   )}
 
@@ -1733,8 +2043,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     </div>
                   )}
 
-                  {/* Single Quiet Micro-action on Latest Turn Only */}
-                  {isLatest && !turn.issueMarkdown && (
+                  {/* Single Quiet Micro-action on Latest Turn Only (hidden on Director review turns — zero Copy buttons in review) */}
+                  {isLatest && !turn.issueMarkdown && !turn.directorPlan && (
                     <div className="flex items-center pt-0.5">
                       {turn.canUndo && onUndoLast ? (
                         <button
@@ -1968,27 +2278,93 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                 </button>
               </span>
             )}
-            {pendingImage && (
-              <>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                  <ImageIcon className="h-3 w-3 shrink-0 text-primary" />
-                  <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
-                  <button
-                    type="button"
-                    aria-label="Remove pasted image"
-                    onClick={() => setPendingImage(null)}
-                    className="rounded-full text-ink-muted hover:text-ink"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-                {selectedNode && pinnedCommand !== 'diff' && (
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-primary-container px-2 py-0.5 text-[10px] font-semibold text-on-primary-container">
-                    Reference restyle
+                {pendingImage && (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] font-medium text-ink">
+                    <ImageIcon className="h-3 w-3 shrink-0 text-primary" />
+                    <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
+                    <button
+                      type="button"
+                      aria-label="Remove pasted image"
+                      onClick={() => setPendingImage(null)}
+                      className="rounded-full text-ink-muted hover:text-ink"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
                   </span>
                 )}
-              </>
+              </div>
             )}
+
+        {/* Reference Screenshot Style-vs-Layout Decoupling: thumbnail + 2 explicit intent chips */}
+        {pendingImage && (
+          <div className="space-y-1.5 rounded-[12px] bg-surface-sc-low p-2">
+            <div className="flex items-center gap-2">
+              <img
+                src={pendingImage.dataUrl}
+                alt={pendingImage.fileName || 'Reference screenshot'}
+                className="h-10 w-14 shrink-0 rounded-[8px] border border-outline-variant/50 object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[11px] font-semibold text-ink">
+                  {pendingImage.fileName || 'Reference screenshot'}
+                </p>
+                <p className="text-[10px] leading-snug text-ink-subtle">
+                  Borrow style only — layout structure stays intact.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={generating || savingDesignMd}
+                onClick={() =>
+                  void dispatchPrompt(
+                    draft.trim() ||
+                      'Borrow palette, radius, shadow, and mood only without mutating DOM structure',
+                    null,
+                    { borrowStyleOnly: true }
+                  )
+                }
+                className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-[#2563EB] px-2.5 text-[10.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Sparkles className="h-3 w-3" strokeWidth={2} />
+                <span>Borrow Style → Apply to selected</span>
+              </button>
+              {onSaveScreenshotAsDesignMd && (
+                <button
+                  type="button"
+                  disabled={savingDesignMd}
+                  onClick={() => {
+                    const img = pendingImage;
+                    setSavingDesignMd(true);
+                    void onSaveScreenshotAsDesignMd(img, geminiTier)
+                      .then((res) => {
+                        if (!res) return;
+                        const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                        setTurns((prev) => [
+                          ...prev.slice(-(MAX_COMPANION_TURNS - 1)),
+                          {
+                            id: turnId,
+                            prompt: `Save ${img.fileName || 'screenshot'} as DESIGN.md`,
+                            action: 'review',
+                            reply: `Saved ${res.fileName} to Imported System (${res.colorCount} color${res.colorCount === 1 ? '' : 's'} · ${res.fontCount} font${res.fontCount === 1 ? '' : 's'}). Open System → DESIGN.md to preview or export.`,
+                          },
+                        ]);
+                        setPendingImage(null);
+                      })
+                      .finally(() => setSavingDesignMd(false));
+                  }}
+                  className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[10.5px] font-semibold text-ink hover:bg-surface-sc-highest disabled:opacity-50"
+                >
+                  {savingDesignMd ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Check className="h-3 w-3 text-[#10B981]" strokeWidth={2.5} />
+                  )}
+                  <span>Save as DESIGN.md</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -2067,11 +2443,44 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             >
               <AtSign className="h-4 w-4" />
             </button>
-            {aiProvider !== 'none' && (
+            {aiProvider === 'gemini' ? (
+              <div
+                role="group"
+                aria-label="Gemini model tier"
+                className="ml-1 inline-flex items-center rounded-full bg-surface-sc-low p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={geminiTier === 'fast'}
+                  onClick={() => setGeminiTier('fast')}
+                  title="Fast · gemini-2.5-flash (<1.5s element edits & micro-polish)"
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                    geminiTier === 'fast'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Fast
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={geminiTier === 'deep'}
+                  onClick={() => setGeminiTier('deep')}
+                  title="Deep · gemini-2.5-pro (whole-site @review, Code Plans & DESIGN.md)"
+                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                    geminiTier === 'deep'
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Deep
+                </button>
+              </div>
+            ) : aiProvider !== 'none' ? (
               <span className="ml-1 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-ink-muted">
                 {aiProvider === 'anthropic' ? 'claude' : aiProvider}
               </span>
-            )}
+            ) : null}
           </div>
           <div className="flex items-center gap-1.5">
             {speechCtor && (

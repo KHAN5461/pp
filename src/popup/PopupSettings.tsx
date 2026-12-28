@@ -55,6 +55,7 @@ const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
 ];
 
 const AI_PROVIDER_ORIGINS: Partial<Record<Exclude<MorphAiProvider, 'none'>, string>> = {
+  gemini: 'https://generativelanguage.googleapis.com/*',
   openai: 'https://api.openai.com/*',
   anthropic: 'https://api.anthropic.com/*',
 };
@@ -201,12 +202,12 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
     const key = apiKeyDraft.trim();
     if (!key && settings.aiProvider !== 'custom' && settings.aiProvider !== 'gemini') return;
     setAiTestStatus({ state: 'testing' });
-    if (settings.aiProvider !== 'gemini') {
+    if (settings.aiProvider !== 'gemini' || key) {
       await requestProviderPermission(settings.aiProvider);
     }
     const res = await testAiConnection({
       aiProvider: settings.aiProvider,
-      aiApiKey: settings.aiProvider === 'gemini' ? '' : key,
+      aiApiKey: key,
       aiModel: settings.aiModel,
       aiBaseUrl: settings.aiProvider === 'custom' ? normalizeAiBaseUrl(baseUrlDraft) : undefined,
     });
@@ -438,90 +439,99 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                   </div>
                 )}
 
-                {settings.aiProvider === 'gemini' ? (
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`text-[11px] leading-snug ${mutedText}`}>
-                        Server-managed Gemini connection
-                      </span>
-                      <button
-                        type="button"
-                        disabled={aiTestStatus.state === 'testing'}
-                        onClick={() => void handleTestAiKey()}
-                        className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
-                          isDark
-                            ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                            : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
-                        }`}
+                <div className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
+                      {settings.aiProvider === 'gemini'
+                        ? 'Gemini API Key'
+                        : settings.aiProvider === 'openai'
+                          ? 'OpenAI API Key'
+                          : settings.aiProvider === 'custom'
+                            ? 'API Key (optional for local Ollama/LM Studio)'
+                            : 'Anthropic API Key'}
+                    </label>
+                    {settings.aiProvider === 'gemini' && (
+                      <a
+                        href="https://aistudio.google.com/apikey"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10.5px] font-medium text-[#2563EB] hover:underline whitespace-nowrap"
                       >
-                        {aiTestStatus.state === 'testing' && (
-                          <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
-                        )}
-                        <span>{aiTestStatus.state === 'testing' ? 'Testing…' : 'Test Connection'}</span>
-                      </button>
-                    </div>
-                    {aiTestStatus.state === 'ok' && (
-                      <div
-                        className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                          isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
-                        }`}
-                      >
-                        <Check className="h-3 w-3" strokeWidth={2.25} />
-                        <span>Connected</span>
-                      </div>
-                    )}
-                    {aiTestStatus.state === 'error' && (
-                      <p
-                        className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
-                          isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
-                        }`}
-                      >
-                        {aiTestStatus.error}
-                      </p>
+                        Get a Gemini API key →
+                      </a>
                     )}
                   </div>
-                ) : (
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
-                      {settings.aiProvider === 'openai'
-                        ? 'OpenAI API Key'
-                        : settings.aiProvider === 'custom'
-                          ? 'API Key (optional for local Ollama/LM Studio)'
-                          : 'Anthropic API Key'}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <div className="relative flex flex-1 items-center">
-                        <input
-                          id="morph-ai-key"
-                          type={showAiKey ? 'text' : 'password'}
-                          value={apiKeyDraft}
-                          onChange={(e) => {
-                            setApiKeyDraft(e.target.value);
-                            setAiTestStatus({ state: 'idle' });
-                            onUpdateSettings({ aiApiKey: e.target.value });
-                          }}
-                          placeholder={
-                            settings.aiProvider === 'openai'
+                  <div className="flex items-center gap-1.5">
+                    <div className="relative flex flex-1 items-center">
+                      <input
+                        id="morph-ai-key"
+                        type={showAiKey ? 'text' : 'password'}
+                        value={apiKeyDraft}
+                        onChange={(e) => {
+                          setApiKeyDraft(e.target.value);
+                          setAiTestStatus({ state: 'idle' });
+                          onUpdateSettings({ aiApiKey: e.target.value });
+                        }}
+                        placeholder={
+                          settings.aiProvider === 'gemini'
+                            ? 'AIza… (optional)'
+                            : settings.aiProvider === 'openai'
                               ? 'sk-…'
                               : settings.aiProvider === 'custom'
                                 ? 'Optional for localhost'
                                 : 'sk-ant-…'
-                          }
-                          autoComplete="off"
-                          className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
-                        />
-                        <button
-                          type="button"
-                          aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
-                          onClick={() => setShowAiKey((v) => !v)}
-                          className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
-                        >
-                          {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
-                        </button>
-                      </div>
+                        }
+                        autoComplete="off"
+                        className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                        onClick={() => setShowAiKey((v) => !v)}
+                        className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                      >
+                        {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                      </button>
                     </div>
+                    <button
+                      type="button"
+                      disabled={
+                        aiTestStatus.state === 'testing' ||
+                        (!apiKeyDraft.trim() && settings.aiProvider !== 'custom' && settings.aiProvider !== 'gemini')
+                      }
+                      onClick={() => void handleTestAiKey()}
+                      className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
+                        isDark
+                          ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                          : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                      }`}
+                    >
+                      {aiTestStatus.state === 'testing' && (
+                        <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
+                      )}
+                      <span>{aiTestStatus.state === 'testing' ? 'Testing…' : 'Test Key'}</span>
+                    </button>
                   </div>
-                )}
+                  {aiTestStatus.state === 'ok' && (
+                    <div
+                      className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                        isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
+                      }`}
+                    >
+                      <Check className="h-3 w-3" strokeWidth={2.25} />
+                      <span>Connected · {aiTestStatus.model}</span>
+                    </div>
+                  )}
+                  {aiTestStatus.state === 'error' && (
+                    <p
+                      className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
+                        isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {aiTestStatus.error}
+                    </p>
+                  )}
+                </div>
 
                 <div className="flex flex-col gap-1">
                   <label htmlFor="morph-ai-model" className={`text-[11px] ${mutedText}`}>
@@ -562,7 +572,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                   />
                 </div>
 
-                {settings.aiProvider !== 'gemini' && (
+                {(settings.aiProvider !== 'gemini' || apiKeyDraft.trim().length > 0) && (
                   <>
                     {apiPermStatus === 'granted' ? (
                       <div
@@ -648,6 +658,20 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               <span className={`text-[11px] ${mutedText}`}>Auto-attach on localhost</span>
               {renderSwitch(settings.autoAttach, 'Auto-attach on localhost', () =>
                 onUpdateSettings({ autoAttach: !settings.autoAttach })
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium">Auto-stage low-risk fixes</p>
+                <p className={`truncate text-[10.5px] ${mutedText}`}>
+                  Contrast, 44px tap targets &amp; nowrap only
+                </p>
+              </div>
+              {renderSwitch(
+                Boolean(settings.autoStageSafeFixes),
+                'Auto-stage low-risk fixes',
+                () => onUpdateSettings({ autoStageSafeFixes: !settings.autoStageSafeFixes })
               )}
             </div>
 

@@ -15,6 +15,7 @@ export interface FloatingBounds {
 export interface MorphSettings {
   theme: MorphThemePreference;
   autoAttach: boolean;
+  autoStageSafeFixes: boolean;
   defaultOpenDrawer: MorphDefaultDrawer;
   panelWindowMode: MorphPanelWindowMode;
   floatingBounds?: FloatingBounds;
@@ -47,6 +48,7 @@ export const DEFAULT_AI_MODELS: Record<MorphAiProvider, string> = {
 export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   theme: 'dark',
   autoAttach: true,
+  autoStageSafeFixes: false,
   defaultOpenDrawer: 'none',
   panelWindowMode: 'side',
   hasSeenOnboarding: false,
@@ -219,6 +221,10 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   return {
     theme,
     autoAttach: typeof src.autoAttach === 'boolean' ? src.autoAttach : DEFAULT_MORPH_SETTINGS.autoAttach,
+    autoStageSafeFixes:
+      typeof src.autoStageSafeFixes === 'boolean'
+        ? src.autoStageSafeFixes
+        : DEFAULT_MORPH_SETTINGS.autoStageSafeFixes,
     defaultOpenDrawer,
     panelWindowMode,
     ...(floatingBounds ? { floatingBounds } : {}),

@@ -25,6 +25,7 @@ interface StitchToolRailProps {
   systemActive?: boolean;
   activeCount?: number;
   activeCountTitle?: string;
+  exportPulse?: boolean;
   mcpConnected?: boolean;
   onSelectTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onUndo: () => void;
@@ -48,6 +49,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   systemActive = false,
   activeCount = 0,
   activeCountTitle,
+  exportPulse = false,
   mcpConnected = false,
   onSelectTool,
   onUndo,
@@ -238,7 +240,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
             type="button"
             onClick={onOpenExport}
             aria-label="Export edits [Cmd+E]"
-            className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover"
+            className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-[11px] font-semibold text-white hover:bg-primary-hover ${
+              exportPulse ? 'morph-export-pulse' : ''
+            }`}
           >
             {mcpConnected && (
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.9)]" />

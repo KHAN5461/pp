@@ -419,6 +419,34 @@
   animation: morphCanvasSpotlight 450ms var(--morph-ease-expressive) forwards;
 }
 
+@keyframes morphExportPulse {
+  0% {
+    background-color: #10b981;
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.72);
+    transform: scale(1);
+  }
+  40% {
+    background-color: #059669;
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.16);
+    transform: scale(1.045);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(16, 185, 129, 0);
+    transform: scale(1);
+  }
+}
+
+.morph-export-pulse {
+  animation: morphExportPulse 600ms var(--morph-ease-expressive) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .morph-export-pulse {
+    animation: none;
+    background-color: #059669;
+  }
+}
+
 .morph-composer-pill {
   transition:
     box-shadow 180ms var(--morph-ease-expressive),

@@ -487,6 +487,210 @@ describe('aiClient', () => {
     });
   });
 
+  it('calls Gemini BYOK directly with x-goog-api-key header (never ?key=) when aiApiKey is provided and sends Anthropic CORS header', async () => {
+    const fetchMock = vi.fn(async (): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    variants: [
+                      {
+                        id: 'g-direct',
+                        label: 'Crisp',
+                        summary: 'Balanced',
+                        cssOverrides: { padding: '16px' },
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const directRes = await requestRemoteVariants({
+      prompt: 'refine card',
+      nodeSummary: { componentName: 'Card' },
+      settings: {
+        aiProvider: 'gemini',
+        aiApiKey: 'AIza-test-123',
+        aiModel: 'gemini-2.5-flash',
+      },
+    });
+    expect(directRes.ok).toBe(true);
+    const [genUrl, genInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(genUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    );
+    expect(genUrl).not.toContain('?key=');
+    expect((genInit.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-123');
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+    });
+    const testRes = await testAiConnection({
+      aiProvider: 'gemini',
+      aiApiKey: 'AIza-test-123',
+      aiModel: 'gemini-2.5-pro',
+    });
+    expect(testRes).toEqual({ ok: true, model: 'gemini-2.5-pro' });
+    const [testUrl, testInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(testUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent'
+    );
+    expect(testUrl).not.toContain('?key=');
+    expect((testInit.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-123');
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              variants: [
+                {
+                  id: 'a1',
+                  label: 'Calm',
+                  summary: 'Clean spacing',
+                  cssOverrides: { padding: '20px' },
+                },
+              ],
+            }),
+          },
+        ],
+      }),
+    });
+    const antRes = await requestRemoteVariants({
+      prompt: 'refine card',
+      nodeSummary: { componentName: 'Card' },
+      settings: {
+        aiProvider: 'anthropic',
+        aiApiKey: 'sk-ant-test',
+        aiModel: DEFAULT_AI_MODELS.anthropic,
+      },
+    });
+    expect(antRes.ok).toBe(true);
+    const [antUrl, antInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(antUrl).toBe('https://api.anthropic.com/v1/messages');
+    expect((antInit.headers as Record<string, string>)['anthropic-dangerous-direct-browser-access']).toBe(
+      'true'
+    );
+  });
+
+  it('calls Gemini BYOK directly with x-goog-api-key header (never ?key=) when aiApiKey is provided and sends Anthropic CORS header', async () => {
+    const fetchMock = vi.fn(async (): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    variants: [
+                      {
+                        id: 'g-direct',
+                        label: 'Crisp',
+                        summary: 'Balanced',
+                        cssOverrides: { padding: '16px' },
+                      },
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const directRes = await requestRemoteVariants({
+      prompt: 'refine card',
+      nodeSummary: { componentName: 'Card' },
+      settings: {
+        aiProvider: 'gemini',
+        aiApiKey: 'AIza-test-123',
+        aiModel: 'gemini-2.5-flash',
+      },
+    });
+    expect(directRes.ok).toBe(true);
+    const [genUrl, genInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(genUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent'
+    );
+    expect(genUrl).not.toContain('?key=');
+    expect((genInit.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-123');
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+    });
+    const testRes = await testAiConnection({
+      aiProvider: 'gemini',
+      aiApiKey: 'AIza-test-123',
+      aiModel: 'gemini-2.5-pro',
+    });
+    expect(testRes).toEqual({ ok: true, model: 'gemini-2.5-pro' });
+    const [testUrl, testInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(testUrl).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent'
+    );
+    expect(testUrl).not.toContain('?key=');
+    expect((testInit.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-123');
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              variants: [
+                {
+                  id: 'a1',
+                  label: 'Calm',
+                  summary: 'Clean spacing',
+                  cssOverrides: { padding: '20px' },
+                },
+              ],
+            }),
+          },
+        ],
+      }),
+    });
+    const antRes = await requestRemoteVariants({
+      prompt: 'refine card',
+      nodeSummary: { componentName: 'Card' },
+      settings: {
+        aiProvider: 'anthropic',
+        aiApiKey: 'sk-ant-test',
+        aiModel: DEFAULT_AI_MODELS.anthropic,
+      },
+    });
+    expect(antRes.ok).toBe(true);
+    const [antUrl, antInit] = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(antUrl).toBe('https://api.anthropic.com/v1/messages');
+    expect((antInit.headers as Record<string, string>)['anthropic-dangerous-direct-browser-access']).toBe(
+      'true'
+    );
+  });
+
   it('parses SSE deltas in streamGeminiText and handles error events cleanly', async () => {
     const encoder = new TextEncoder();
     const sseBody = new ReadableStream<Uint8Array>({

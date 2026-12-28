@@ -22,6 +22,7 @@ import type {
 import { buildLayoutBadgeText } from '../../utils/domHelpers';
 import { normalizeMarqueeRect, type MarqueeRect } from '../../utils/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
+import type { AttentionHeatmapResult } from '../../utils/attentionHeatmap';
 import { WaveReveal } from '../../components/motion/wave-reveal';
 
 export interface LensActionCardData {
@@ -68,6 +69,8 @@ interface VisualScanOverlayProps {
   onSelectAuditPin: (issue: VisualAuditIssue) => void;
   showTabOrder: boolean;
   focusableElements: FocusableOrderItem[];
+  showAttentionHeatmap?: boolean;
+  attentionHeatmap?: AttentionHeatmapResult | null;
   hoverTarget?: HoverHighlightTarget | null;
 }
 
@@ -117,6 +120,8 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   onSelectAuditPin,
   showTabOrder,
   focusableElements,
+  showAttentionHeatmap = false,
+  attentionHeatmap = null,
   hoverTarget = null,
 }) => {
   const [liveAuditRects, setLiveAuditRects] = useState<Record<string, RectBox | null>>({});
@@ -805,6 +810,100 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             </div>
           ))}
         </>
+      )}
+
+      {/* 4b. Deterministic Attention Heatmap Overlay (red → amber → cool radial field) */}
+      {!scanning && showAttentionHeatmap && attentionHeatmap && attentionHeatmap.nodes.length > 0 && (
+        <div
+          aria-hidden="true"
+          data-morph-attention-heatmap="true"
+          className="pointer-events-none fixed inset-0 overflow-hidden"
+        >
+          {/* Cool atmospheric veil so thermal blobs read cleanly on both dark & light sites */}
+          <div
+            className="fixed inset-0"
+            style={{
+              background: isLight
+                ? 'rgba(15, 23, 42, 0.14)'
+                : 'rgba(2, 6, 23, 0.24)',
+            }}
+          />
+          {attentionHeatmap.nodes.map((node) => {
+            const cx = node.rect.left + node.rect.width / 2;
+            const cy = node.rect.top + node.rect.height / 2;
+            const radius = Math.max(72, Math.min(240, Math.max(node.rect.width, node.rect.height) * 0.95));
+            const intensity = Math.max(0.25, Math.min(1, node.score / 85));
+            const grad =
+              node.score >= 66
+                ? `radial-gradient(circle closest-side, rgba(239,68,68,${(0.54 * intensity).toFixed(2)}) 0%, rgba(245,158,11,${(0.32 * intensity).toFixed(2)}) 45%, rgba(56,189,248,${(0.1 * intensity).toFixed(2)}) 75%, transparent 100%)`
+                : node.score >= 46
+                  ? `radial-gradient(circle closest-side, rgba(245,158,11,${(0.42 * intensity).toFixed(2)}) 0%, rgba(250,204,21,${(0.2 * intensity).toFixed(2)}) 45%, rgba(56,189,248,${(0.1 * intensity).toFixed(2)}) 75%, transparent 100%)`
+                  : `radial-gradient(circle closest-side, rgba(56,189,248,${(0.28 * intensity).toFixed(2)}) 0%, rgba(37,99,235,${(0.1 * intensity).toFixed(2)}) 58%, transparent 100%)`;
+
+            return (
+              <div
+                key={`heat-${node.vreId}`}
+                style={{
+                  position: 'fixed',
+                  left: Math.round(cx - radius),
+                  top: Math.round(cy - radius),
+                  width: Math.round(radius * 2),
+                  height: Math.round(radius * 2),
+                  background: grad,
+                  borderRadius: '9999px',
+                }}
+              />
+            );
+          })}
+          {/* Crisp callout rings on primary CTA and competing Von Restorff hotspot */}
+          {[attentionHeatmap.finding.primaryCta, attentionHeatmap.finding.competingElement]
+            .filter((n): n is NonNullable<typeof n> => Boolean(n))
+            .map((node) => {
+              const isCompeting = node.isSecondaryCompeting;
+              return (
+                <div
+                  key={`heat-ring-${node.vreId}`}
+                  style={{
+                    top: node.rect.top - 3,
+                    left: node.rect.left - 3,
+                    width: node.rect.width + 6,
+                    height: node.rect.height + 6,
+                  }}
+                  className={`fixed rounded-lg border-2 border-dashed ${
+                    isCompeting
+                      ? 'border-rose-400 bg-rose-500/10'
+                      : 'border-emerald-400 bg-emerald-500/10'
+                  }`}
+                >
+                  <span
+                    className={`absolute left-0 -top-6 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold text-white shadow-md tabular-nums ${
+                      isCompeting ? 'bg-rose-600' : 'bg-emerald-600'
+                    }`}
+                  >
+                    <span>{isCompeting ? 'Competitor' : 'Primary CTA'}</span>
+                    <span>{Math.round(node.score)}</span>
+                  </span>
+                </div>
+              );
+            })}
+          {/* Compact heatmap legend pill */}
+          <div
+            data-morph-ignore="true"
+            className="morph-pill-surface fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-3 py-1 text-[10.5px] font-medium text-ink shadow-lg"
+          >
+            <span>Cool</span>
+            <span
+              className="h-2 w-20 rounded-full"
+              style={{
+                background: 'linear-gradient(90deg, #38BDF8 0%, #F59E0B 55%, #EF4444 100%)',
+              }}
+            />
+            <span>Peak</span>
+            <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+              {attentionHeatmap.elapsedMs}ms
+            </span>
+          </div>
+        </div>
       )}
 
       {/* 5. List hover highlight */}

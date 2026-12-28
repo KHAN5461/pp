@@ -123,6 +123,52 @@ describe('buildAgentPrompt', () => {
     expect(compact).toContain('Text: "Submit" → "Start free trial"');
     expect(full).toContain('Text change: `Submit` → `Start free trial`');
   });
+
+  it('builds a unified 4-section engineering brief with overlap reconciliation and session receipt', () => {
+    const manifest = createSampleManifest();
+    const prompt = buildAgentPrompt(manifest, 'vite-react', {
+      preamble: 'cursor-claude',
+      designMdSummary: '- Primary: #2563EB · Surface: #09090B',
+      lockedMood: 'Editorial Dark',
+      scoreBefore: 72,
+      scoreAfter: 88,
+      acceptedCodePlans: [
+        {
+          id: 'plan-pricing',
+          title: 'Elevate Pro tier visual hierarchy',
+          sectionLabel: 'Pricing',
+          lawBadge: 'Von Restorff Effect',
+          beforeStructure: 'Three equal flat pricing cards with low contrast CTA.',
+          afterStructure: 'Highlight Pro card with 1px Cobalt border, Most Popular badge, and crisp pill CTA.',
+          targetFiles: ['src/components/PricingCard.tsx'],
+          blastRadiusLabel: '1 file · Low risk',
+          tailwindHints: ['ring-1', 'ring-[#2563EB]', 'rounded-2xl'],
+          acceptedAt: 1700000000000,
+        },
+      ],
+    });
+
+    expect(prompt).toContain('Session Design Receipt:** Score: 72 → 88/100 · Live fixes: 1 · Code plans: 1 · Locked mood: Editorial Dark');
+    expect(prompt).toContain('### 1. Locked DESIGN.md Tokens');
+    expect(prompt).toContain('- Primary: #2563EB · Surface: #09090B');
+    expect(prompt).toContain('### 2. Accepted Live Tweaks (1)');
+    expect(prompt).toContain('Reconciled: Overlaps queued Code Plan **"Elevate Pro tier visual hierarchy"**');
+    expect(prompt).toContain('### 3. Accepted Structural Redesigns (1)');
+    expect(prompt).toContain('Before: Three equal flat pricing cards');
+    expect(prompt).toContain('After: Highlight Pro card with 1px Cobalt border');
+    expect(prompt).toContain('_Von Restorff Effect_ · 1 file · Low risk');
+    expect(prompt).toContain('### 4. Verification Checklist');
+    expect(prompt).toContain('1 overlapping live tweak(s) were merged');
+  });
+
+  it('adapts preamble header for lovable-v0 and pr-description targets', () => {
+    const manifest = createSampleManifest();
+    const lovable = buildAgentPrompt(manifest, 'vite-react', { preamble: 'lovable-v0' });
+    const pr = buildAgentPrompt(manifest, 'vite-react', { preamble: 'pr-description' });
+
+    expect(lovable).toContain('Update the UI in this **Vite + React** app');
+    expect(pr).toContain('## Summary — UI & UX Polish (Vite + React)');
+  });
 });
 
 describe('buildIssueMarkdown', () => {
