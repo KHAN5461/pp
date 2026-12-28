@@ -215,6 +215,84 @@ app.post('/api/gemini/test', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/gemini/stream', async (req: Request, res: Response) => {
+  const ai = getGeminiClient();
+  if (!ai) {
+    res.status(503).json({
+      ok: false,
+      error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
+    });
+    return;
+  }
+
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const modelResult = resolveModel(body.model);
+  if (!modelResult.ok) {
+    res.status(400).json({ ok: false, error: modelResult.error });
+    return;
+  }
+
+  const userPrompt = typeof body.userPrompt === 'string' ? body.userPrompt.trim() : '';
+  if (!userPrompt) {
+    res.status(400).json({ ok: false, error: 'userPrompt is required.' });
+    return;
+  }
+  if (userPrompt.length > MAX_PROMPT_LENGTH) {
+    res.status(400).json({ ok: false, error: 'userPrompt exceeds maximum length.' });
+    return;
+  }
+
+  const systemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim() : '';
+  if (systemPrompt.length > MAX_SYSTEM_LENGTH) {
+    res.status(400).json({ ok: false, error: 'systemPrompt exceeds maximum length.' });
+    return;
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let clientClosed = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientClosed = true;
+    }
+  });
+
+  const writeEvent = (payload: Record<string, unknown>) => {
+    if (clientClosed || res.writableEnded) return;
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
+  try {
+    const stream = await ai.interactions.create({
+      model: modelResult.model,
+      input: userPrompt,
+      ...(systemPrompt ? { system_instruction: systemPrompt } : {}),
+      stream: true,
+      store: false,
+    });
+
+    let fullText = '';
+    for await (const event of stream) {
+      if (clientClosed) break;
+      if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+        fullText += event.delta.text;
+        writeEvent({ type: 'delta', text: event.delta.text });
+      }
+    }
+    writeEvent({ type: 'done', text: fullText });
+  } catch (err) {
+    const status = extractUpstreamStatus(err);
+    writeEvent({ type: 'error', error: formatServerGeminiError(status, err) });
+  } finally {
+    if (!res.writableEnded) {
+      res.end();
+    }
+  }
+});
+
 const rootDir = resolve(import.meta.dirname);
 const distDir = resolve(rootDir, 'dist');
 const isProd = process.env.NODE_ENV === 'production';

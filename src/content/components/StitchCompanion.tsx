@@ -218,6 +218,11 @@ interface StitchCompanionProps {
     brief: WholeSiteBrief,
     options: RedesignPromptOptions
   ) => void;
+  onRegenerateBlueprint?: (
+    card: StructuralRedesignCard,
+    brief: WholeSiteBrief,
+    customNote: string
+  ) => Promise<StructuralRedesignCard | null>;
   onOpenSourceFile?: (filePath: string) => void;
   responsiveOverflowCount?: number;
   onFixMobileOverflows?: () => void;
@@ -226,6 +231,8 @@ interface StitchCompanionProps {
   onSaveSnapshot?: (slot: 'A' | 'B') => void;
   onSelectSnapshot?: (slot: 'A' | 'B') => void;
   onHighlightSection?: (vreId?: string) => void;
+  externalDraftTrigger?: { id: number; text: string } | null;
+  streamingPreviewText?: string;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
@@ -260,6 +267,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onApplyDirectorPatch,
   onApplyAllDirectorPatches,
   onCopyRedesignPrompt,
+  onRegenerateBlueprint,
   onOpenSourceFile,
   responsiveOverflowCount = 0,
   onFixMobileOverflows,
@@ -268,8 +276,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onSaveSnapshot,
   onSelectSnapshot,
   onHighlightSection,
+  externalDraftTrigger = null,
+  streamingPreviewText = '',
 }) => {
   const [draft, setDraft] = useState('');
+  const lastExternalDraftIdRef = useRef(0);
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
   const [pinnedCommand, setPinnedCommand] = useState<CompanionCommandId | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -740,6 +751,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openReviewTrigger]);
+
+  useEffect(() => {
+    if (externalDraftTrigger && externalDraftTrigger.id > lastExternalDraftIdRef.current) {
+      lastExternalDraftIdRef.current = externalDraftTrigger.id;
+      setPinnedCommand(null);
+      setDraft(externalDraftTrigger.text);
+      window.requestAnimationFrame(() => textareaRef.current?.focus());
+    }
+  }, [externalDraftTrigger]);
 
   useEffect(() => {
     if (
@@ -1600,6 +1620,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           onCopyRedesignPrompt?.(card, turn.directorBrief, options);
                         }
                       }}
+                      onRegenerateBlueprint={
+                        onRegenerateBlueprint && turn.directorBrief
+                          ? (card, customNote) =>
+                              onRegenerateBlueprint(card, turn.directorBrief!, customNote)
+                          : undefined
+                      }
                       onOpenSourceFile={onOpenSourceFile}
                       onUndoLast={onUndoLast}
                       onUndoPatch={(patchId) => {
@@ -1819,7 +1845,17 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     );
                   })}
                 </div>
-                <div className="morph-shimmer-bar h-1.5 w-[72%] rounded-full" />
+                {streamingPreviewText.trim() ? (
+                  <p className="rounded-[12px] bg-surface-sc-lowest px-2.5 py-1.5 text-[11px] leading-snug text-ink-muted">
+                    {streamingPreviewText}
+                    <span
+                      aria-hidden="true"
+                      className="morph-caret-blink ml-0.5 inline-block h-[11px] w-[2px] align-middle bg-[#2563EB]"
+                    />
+                  </p>
+                ) : (
+                  <div className="morph-shimmer-bar h-1.5 w-[72%] rounded-full" />
+                )}
               </div>
             </div>
           )}

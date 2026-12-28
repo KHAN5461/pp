@@ -118,6 +118,8 @@ import {
   generateCopyRewrites,
   generateLiveStyleVariants,
   generateWholeSiteReview,
+  regenerateBlueprintCard,
+  streamGeminiText,
 } from '../../utils/aiClient';
 import {
   SECTION_BLUEPRINTS,
@@ -379,6 +381,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
   const [closeCommentTrigger, setCloseCommentTrigger] = useState(0);
   const [commentPopoverOpen, setCommentPopoverOpen] = useState(false);
+  const [companionDraftTrigger, setCompanionDraftTrigger] = useState<{ id: number; text: string } | null>(null);
+  const [streamingPreviewText, setStreamingPreviewText] = useState('');
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
 
@@ -1625,9 +1629,47 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             return hasAnything;
           })
       );
-      onToast('Resolved comment pin');
+      onToast('Deleted comment pin (Cmd+Z to undo)');
     },
     [commitEdits, onToast, pushTextOnlyHistory]
+  );
+
+  const handleToggleResolveComment = useCallback(
+    (commentId: string) => {
+      const node = selectedNodeRef.current;
+      if (!node) return;
+      pushTextOnlyHistory();
+      let nowResolved = false;
+      commitEdits((prev) =>
+        prev.map((ed) => {
+          if (ed.vreId !== node.vreId) return ed;
+          const updated = (ed.comments ?? []).map((c) => {
+            if (c.id !== commentId) return c;
+            nowResolved = !c.resolved;
+            return { ...c, resolved: nowResolved };
+          });
+          return { ...ed, comments: updated, updatedAt: Date.now() };
+        })
+      );
+      onToast(nowResolved ? 'Marked comment resolved (Cmd+Z to undo)' : 'Reopened comment');
+    },
+    [commitEdits, onToast, pushTextOnlyHistory]
+  );
+
+  const handlePromoteCommentToIssue = useCallback(
+    (comment: { id: string; text: string; pinNumber?: number }) => {
+      const node = selectedNodeRef.current;
+      const compLabel = node?.componentName ? `<${node.componentName} />` : 'Element';
+      const sourceInfo = node?.sourceLocation?.fileName
+        ? ` (${node.sourceLocation.fileName}${node.sourceLocation.lineNumber ? `:${node.sourceLocation.lineNumber}` : ''})`
+        : '';
+      const pinPrefix = comment.pinNumber ? `#${comment.pinNumber} ` : '';
+      const issuePrompt = `@issue ${pinPrefix}${compLabel}${sourceInfo}: ${comment.text}`;
+      onChangeLeftDrawer?.('companion');
+      setCompanionDraftTrigger({ id: Date.now(), text: issuePrompt });
+      onToast('Loaded comment into @issue');
+    },
+    [onChangeLeftDrawer, onToast]
   );
 
   const handleSelectVreId = useCallback(
@@ -2739,6 +2781,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onStartInlineEdit={startInlineEditOnSelected}
           onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
           onDeleteComment={handleDeleteComment}
+          onToggleResolveComment={handleToggleResolveComment}
+          onPromoteCommentToIssue={handlePromoteCommentToIssue}
           onCopyTailwind={() => {
             const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
             if (cls) onCopyText(cls, 'Copied Tailwind deltas');
@@ -2992,6 +3036,26 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
             wholeSiteReviewTrigger={wholeSiteReviewTrigger}
+            externalDraftTrigger={companionDraftTrigger}
+            streamingPreviewText={streamingPreviewText}
+            onRegenerateBlueprint={async (card, brief, customNote) => {
+              const res = await regenerateBlueprintCard({
+                card,
+                brief,
+                customNote,
+                settings: { aiProvider, aiApiKey, aiModel, aiBaseUrl },
+              });
+              onToast({
+                message:
+                  res.source === 'server'
+                    ? 'Blueprint updated with Gemini'
+                    : res.error
+                      ? `Updated locally (${res.error})`
+                      : 'Blueprint refined locally',
+                tone: res.source === 'server' ? 'success' : 'info',
+              });
+              return res.card;
+            }}
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
             getHmrStatus={getHmrStatus}
@@ -3768,14 +3832,38 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         ),
                       ]);
                     }
-                    const plan = await generateWholeSiteReview({
-                      brief,
-                      sectionScope: submission.sectionScope ?? null,
-                      liveEdits: edits,
-                      settings: activeSettings,
-                      userNote: cleanedPrompt || undefined,
-                      viewportScreenshotDataUrl: viewportShot,
-                    });
+                    let streamController: AbortController | null = null;
+                    if (activeSettings.aiProvider === 'gemini') {
+                      streamController = new AbortController();
+                      setStreamingPreviewText('');
+                      void streamGeminiText({
+                        model: activeSettings.aiModel,
+                        systemPrompt:
+                          'Give a 1-sentence live status insight (<18 words) summarizing the highest-impact design opportunity for this site.',
+                        userPrompt: `Archetype: ${brief.archetype}. Score: ${brief.auditScore ?? 'n/a'}. Issues: ${brief.topAuditIssues
+                          .slice(0, 3)
+                          .map((i) => i.title)
+                          .join('; ') || 'none'}. User note: ${cleanedPrompt || 'general review'}.`,
+                        signal: streamController.signal,
+                        onDelta: (_d, acc) => {
+                          setStreamingPreviewText(acc.slice(0, 180));
+                        },
+                      });
+                    }
+                    let plan: Awaited<ReturnType<typeof generateWholeSiteReview>>;
+                    try {
+                      plan = await generateWholeSiteReview({
+                        brief,
+                        sectionScope: submission.sectionScope ?? null,
+                        liveEdits: edits,
+                        settings: activeSettings,
+                        userNote: cleanedPrompt || undefined,
+                        viewportScreenshotDataUrl: viewportShot,
+                      });
+                    } finally {
+                      streamController?.abort();
+                      setStreamingPreviewText('');
+                    }
                     directorPlan = plan;
                     directorAuditScore = brief.auditScore;
                     directorBrief = brief;

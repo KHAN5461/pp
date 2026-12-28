@@ -146,14 +146,23 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] tabular-nums">
         <div className="flex flex-wrap items-center gap-1.5">
         {liveScore !== null && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 font-mono text-[10.5px] font-bold">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${
+              typeof displayDelta === 'number' && displayDelta > 0
+                ? 'bg-[#10B981]/15 text-[#10B981]'
+                : 'bg-surface-sc-high'
+            }`}
+          >
             {scanScore !== null && liveScore !== scanScore && (
-              <span className="text-[9.5px] font-normal text-ink-subtle line-through">{scanScore}</span>
+              <>
+                <span className="text-[9.5px] font-medium text-ink-subtle">{scanScore}</span>
+                <span className="text-[9.5px] text-ink-subtle">→</span>
+              </>
             )}
             <span
               className={
                 liveScore >= 85
-                  ? 'text-emerald-400'
+                  ? 'text-[#10B981]'
                   : liveScore >= 65
                   ? 'text-amber-400'
                   : 'text-rose-400'
@@ -162,8 +171,8 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               {liveScore}/100
             </span>
             {typeof displayDelta === 'number' && displayDelta !== 0 && (
-              <span className={displayDelta > 0 ? 'text-[9.5px] text-emerald-300' : 'text-[9.5px] text-rose-300'}>
-                {displayDelta > 0 ? `+${displayDelta}` : displayDelta}
+              <span className={displayDelta > 0 ? 'text-[9.5px] text-[#10B981]' : 'text-[9.5px] text-rose-300'}>
+                ({displayDelta > 0 ? `+${displayDelta}` : displayDelta})
               </span>
             )}
           </span>

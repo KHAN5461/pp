@@ -1,6 +1,7 @@
 import React from 'react';
 import { Check, Palette, RotateCcw } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
+import { getContrastRatio } from '../../../utils/contrast';
 import { THEME_REMIX_OPTIONS } from '../../../utils/visualAnalyzer';
 
 interface ThemeRemixTabProps {
@@ -44,6 +45,36 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
       <div className="space-y-2">
         {THEME_REMIX_OPTIONS.map((opt) => {
           const isActive = effectiveActive === opt.id;
+          let surfaceHex = opt.swatches[1] || opt.swatches[0];
+          let inkHex = opt.swatches[3];
+          if (opt.id === 'remix-original' && snapshot.palette.length >= 2) {
+            const byRole = (pattern: RegExp) =>
+              snapshot.palette
+                .filter((p) => pattern.test(p.role))
+                .sort((a, b) => b.usageCount - a.usageCount)[0]?.hex;
+            const roleSurface = byRole(/surface|bg|background/i);
+            const roleInk = byRole(/text|ink|fg|foreground/i);
+            if (roleSurface && roleInk && roleSurface.toLowerCase() !== roleInk.toLowerCase()) {
+              surfaceHex = roleSurface;
+              inkHex = roleInk;
+            } else {
+              let bestRatio = -1;
+              for (let i = 0; i < snapshot.palette.length; i += 1) {
+                for (let j = i + 1; j < snapshot.palette.length; j += 1) {
+                  const candidate = getContrastRatio(snapshot.palette[j].hex, snapshot.palette[i].hex);
+                  if (candidate && candidate.ratio > bestRatio) {
+                    bestRatio = candidate.ratio;
+                    surfaceHex = snapshot.palette[i].hex;
+                    inkHex = snapshot.palette[j].hex;
+                  }
+                }
+              }
+            }
+          }
+          const contrast = getContrastRatio(inkHex, surfaceHex);
+          const passesAa = contrast ? contrast.ratio >= 4.5 : false;
+          const passesAaa = contrast ? contrast.ratio >= 7 : false;
+
           return (
             <div
               key={opt.id}
@@ -55,13 +86,28 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="truncate text-[11.5px] font-semibold text-ink">
                       {opt.name}
                     </span>
                     {isActive && (
                       <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                    )}
+                    {contrast && (
+                      <span
+                        title={`Surface ${surfaceHex} vs Ink ${inkHex}: ${contrast.ratio.toFixed(1)}:1`}
+                        className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${
+                          passesAaa || passesAa
+                            ? 'bg-[#10B981]/15 text-[#10B981]'
+                            : contrast.ratio >= 3
+                              ? 'bg-amber-500/15 text-amber-400'
+                              : 'bg-rose-500/15 text-rose-400'
+                        }`}
+                      >
+                        {passesAaa ? 'AAA' : passesAa ? 'AA' : contrast.ratio >= 3 ? 'AA Lg' : 'Low'}{' '}
+                        {contrast.ratio.toFixed(1)}:1
+                      </span>
                     )}
                   </div>
                   <p className="mt-0.5 text-[10px] leading-relaxed text-ink-muted">

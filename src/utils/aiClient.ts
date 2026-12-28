@@ -416,7 +416,9 @@ function parseDataUrlParts(dataUrl?: string): { mimeType: string; base64: string
   return { mimeType: m[1], base64: m[2] };
 }
 
-function resolveServerGeminiUrl(path: '/api/gemini/generate' | '/api/gemini/test'): string {
+function resolveServerGeminiUrl(
+  path: '/api/gemini/generate' | '/api/gemini/test' | '/api/gemini/stream'
+): string {
   if (typeof window !== 'undefined' && window.location?.protocol === 'chrome-extension:') {
     return `http://localhost:3000${path}`;
   }
@@ -1385,4 +1387,188 @@ export async function generateWholeSiteReview(params: {
   }
 
   return localFallback();
+}
+
+/**
+ * Streams plain text deltas from the server-side `/api/gemini/stream` SSE endpoint.
+ */
+export async function streamGeminiText(params: {
+  userPrompt: string;
+  systemPrompt?: string;
+  model?: string;
+  onDelta?: (delta: string, accumulated: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const { userPrompt, systemPrompt, model, onDelta, signal } = params;
+  try {
+    const res = await fetch(resolveServerGeminiUrl('/api/gemini/stream'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        userPrompt,
+        ...(systemPrompt ? { systemPrompt } : {}),
+        ...(model ? { model } : {}),
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+      return { ok: false, error: errJson?.error || formatAiHttpError('Gemini', res.status) };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let accumulated = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() ?? '';
+      for (const block of blocks) {
+        const line = block
+          .split('\n')
+          .find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        let evt: { type?: string; text?: string; error?: string };
+        try {
+          evt = JSON.parse(raw) as { type?: string; text?: string; error?: string };
+        } catch {
+          continue;
+        }
+        if (evt.type === 'delta' && typeof evt.text === 'string' && evt.text) {
+          accumulated += evt.text;
+          onDelta?.(evt.text, accumulated);
+        } else if (evt.type === 'error') {
+          return { ok: false, error: evt.error || 'Streaming failed' };
+        } else if (evt.type === 'done' && typeof evt.text === 'string' && !accumulated) {
+          accumulated = evt.text;
+        }
+      }
+    }
+    return { ok: true, text: accumulated };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error && err.name === 'AbortError'
+          ? 'Stream canceled'
+          : 'Network error during stream',
+    };
+  }
+}
+
+/**
+ * Rewrites a Track B Structural Redesign Blueprint card live using the user's
+ * direction note. Uses server-side Gemini when `aiProvider === 'gemini'`, and
+ * falls back cleanly to a deterministic local refinement otherwise.
+ */
+export async function regenerateBlueprintCard(params: {
+  card: StructuralRedesignCard;
+  brief: WholeSiteBrief;
+  customNote: string;
+  settings: AiClientSettings;
+}): Promise<{ source: 'server' | 'local'; card: StructuralRedesignCard; error?: string }> {
+  const { card, brief, customNote, settings } = params;
+  const note = customNote.trim();
+  if (!note) return { source: 'local', card };
+
+  const localRewrite = (): StructuralRedesignCard => {
+    const lower = note.toLowerCase();
+    const extraHints: string[] = [];
+    if (/\bbento\b/.test(lower)) extraHints.push('grid grid-cols-1 md:grid-cols-3 gap-4');
+    if (/\bminimal|clean|calm|airy\b/.test(lower)) extraHints.push('space-y-8 p-8');
+    if (/\bdark|noir|midnight\b/.test(lower)) extraHints.push('bg-zinc-950 text-zinc-50 border-zinc-800');
+    if (/\bcontrast|accessible|wcag\b/.test(lower)) extraHints.push('min-h-[44px] text-base');
+    const mergedHints = Array.from(new Set([...(card.tailwindHints ?? []), ...extraHints])).slice(0, 6);
+    const cleanedDirection = note.replace(/\s+/g, ' ').slice(0, 90);
+    return {
+      ...card,
+      rationale: `Updated for "${cleanedDirection}": ${card.rationale}`.slice(0, 220),
+      afterStructure: `${card.afterStructure.replace(/\s*\(Updated:.*?\)\s*$/, '')} — refined with: ${cleanedDirection}`.slice(0, 260),
+      ...(mergedHints.length > 0 ? { tailwindHints: mergedHints } : {}),
+    };
+  };
+
+  if (settings.aiProvider !== 'gemini') {
+    return { source: 'local', card: localRewrite() };
+  }
+
+  const model = (settings.aiModel || '').trim() || DEFAULT_AI_MODELS.gemini;
+  const systemPrompt = [
+    'You are Morph AI Design Director. Rewrite ONE structural redesign blueprint card based on the user direction note.',
+    'Return ONLY strict JSON matching:',
+    '{"title":"<=10 words","rationale":"<=22 words","afterStructure":"<=35 words describing proposed layout","tailwindHints":["class1","class2"]}',
+    `Preserve the ${brief.archetype} archetype and cite concrete layout/Tailwind patterns without generic filler.`,
+  ].join('\n');
+  const userPrompt = JSON.stringify({
+    direction: note,
+    currentCard: {
+      title: card.title,
+      sectionLabel: card.sectionLabel,
+      lawBadge: card.lawBadge,
+      beforeStructure: card.beforeStructure,
+      afterStructure: card.afterStructure,
+      tailwindHints: card.tailwindHints ?? [],
+    },
+    paletteHexes: brief.paletteHexes.slice(0, 5),
+  });
+
+  try {
+    const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        systemPrompt,
+        userPrompt,
+        responseMimeType: 'application/json',
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      text?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || data?.ok === false || !data?.text) {
+      return {
+        source: 'local',
+        card: localRewrite(),
+        error: data?.error || formatAiHttpError('Gemini', res.status),
+      };
+    }
+    const parsed = extractJsonObject(data.text) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { source: 'local', card: localRewrite(), error: 'Could not parse regenerated blueprint.' };
+    }
+    const nextTitle =
+      typeof parsed.title === 'string' && parsed.title.trim()
+        ? parsed.title.trim().slice(0, 80)
+        : card.title;
+    const nextRationale =
+      typeof parsed.rationale === 'string' && parsed.rationale.trim()
+        ? parsed.rationale.trim().slice(0, 220)
+        : card.rationale;
+    const nextAfter =
+      typeof parsed.afterStructure === 'string' && parsed.afterStructure.trim()
+        ? parsed.afterStructure.trim().slice(0, 260)
+        : card.afterStructure;
+    const nextHints = sanitizeTailwindList(parsed.tailwindHints);
+    return {
+      source: 'server',
+      card: {
+        ...card,
+        title: nextTitle,
+        rationale: nextRationale,
+        afterStructure: nextAfter,
+        tailwindHints: nextHints.length > 0 ? nextHints : card.tailwindHints,
+      },
+    };
+  } catch {
+    return { source: 'local', card: localRewrite(), error: 'Network error — applied local refinement.' };
+  }
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
-import { Move, ArrowLeftRight, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
+import { Move, ArrowLeftRight, ArrowUpRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
 import type {
   ElementComment,
   FiberNodeInfo,
@@ -47,6 +47,8 @@ interface CanvasOverlayProps {
   onStartInlineEdit: () => void;
   onAddComment: (text: string) => void;
   onDeleteComment?: (commentId: string) => void;
+  onToggleResolveComment?: (commentId: string) => void;
+  onPromoteCommentToIssue?: (comment: ElementComment) => void;
   onCopyTailwind: () => void;
   onDeleteSelected: () => void;
   onGestureStart: () => void;
@@ -105,6 +107,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onStartInlineEdit,
   onAddComment,
   onDeleteComment,
+  onToggleResolveComment,
+  onPromoteCommentToIssue,
   onCopyTailwind,
   onDeleteSelected,
   onGestureStart,
@@ -909,20 +913,55 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     {comments.map((c) => (
                       <div
                         key={c.id}
-                        className="group flex items-start justify-between gap-2 rounded-xl bg-surface-sc-high px-2.5 py-1.5 text-[11px] leading-snug text-ink"
+                        className="group flex items-start justify-between gap-1.5 rounded-xl bg-surface-sc-high px-2.5 py-1.5 text-[11px] leading-snug text-ink"
                       >
-                        <span className="min-w-0 flex-1 break-words">{c.text}</span>
-                        {onDeleteComment && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteComment(c.id)}
-                            aria-label="Resolve and remove comment"
-                            title="Resolve & remove"
-                            className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-figma-red"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        )}
+                        <span
+                          className={`min-w-0 flex-1 break-words ${
+                            c.resolved ? 'line-through text-ink-subtle' : ''
+                          }`}
+                        >
+                          {c.text}
+                        </span>
+                        <div className="mt-0.5 flex shrink-0 items-center gap-0.5">
+                          {onToggleResolveComment && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleResolveComment(c.id)}
+                              aria-label={c.resolved ? 'Reopen comment' : 'Resolve comment'}
+                              title={c.resolved ? 'Reopen' : 'Resolve'}
+                              className={`flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-surface-sc-highest ${
+                                c.resolved ? 'text-[#10B981]' : 'text-ink-subtle hover:text-[#10B981]'
+                              }`}
+                            >
+                              <Check className="h-3 w-3" strokeWidth={2.25} />
+                            </button>
+                          )}
+                          {onPromoteCommentToIssue && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onPromoteCommentToIssue(c);
+                                setCommentOpen(false);
+                              }}
+                              aria-label="Promote comment to @issue"
+                              title="Promote to @issue"
+                              className="flex h-5 w-5 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-[#2563EB]"
+                            >
+                              <ArrowUpRight className="h-3 w-3" strokeWidth={2} />
+                            </button>
+                          )}
+                          {onDeleteComment && (
+                            <button
+                              type="button"
+                              onClick={() => onDeleteComment(c.id)}
+                              aria-label="Delete comment"
+                              title="Delete"
+                              className="flex h-5 w-5 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-figma-red"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

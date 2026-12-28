@@ -9,7 +9,9 @@ import {
   normalizeCritiqueResponse,
   normalizeSiteReviewResponse,
   normalizeVariantResponse,
+  regenerateBlueprintCard,
   requestRemoteVariants,
+  streamGeminiText,
   testAiConnection,
 } from '../aiClient';
 import type { WholeSiteBrief } from '../siteIntelligence';
@@ -483,5 +485,112 @@ describe('aiClient', () => {
       ok: false,
       error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
     });
+  });
+
+  it('parses SSE deltas in streamGeminiText and handles error events cleanly', async () => {
+    const encoder = new TextEncoder();
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"delta","text":"Boost "}\n\n'));
+        controller.enqueue(encoder.encode('data: {"type":"delta","text":"CTA contrast."}\n\n'));
+        controller.enqueue(encoder.encode('data: {"type":"done","text":"Boost CTA contrast."}\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        body: sseBody,
+      }))
+    );
+
+    const seen: string[] = [];
+    const res = await streamGeminiText({
+      userPrompt: 'summarize site',
+      model: 'gemini-helium',
+      onDelta: (_delta, acc) => seen.push(acc),
+    });
+    expect(res).toEqual({ ok: true, text: 'Boost CTA contrast.' });
+    expect(seen).toEqual(['Boost ', 'Boost CTA contrast.']);
+
+    const errBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"error","error":"Quota reached"}\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        body: errBody,
+      }))
+    );
+    const errRes = await streamGeminiText({ userPrompt: 'summarize site' });
+    expect(errRes).toEqual({ ok: false, error: 'Quota reached' });
+  });
+
+  it('regenerates Track B blueprint cards locally and via server Gemini', async () => {
+    const sampleBrief = {
+      url: 'https://example.com',
+      title: 'Example',
+      archetype: 'saas',
+      auditScore: 80,
+      auditIssueCounts: { contrast: 1, overflow: 0, typography: 0, tapTarget: 0, total: 1 },
+      topAuditIssues: [],
+      paletteHexes: ['#0e0f12', '#2563eb'],
+      fontFamilies: ['Plus Jakarta Sans'],
+      sections: [],
+    } as unknown as WholeSiteBrief;
+    const sampleCard = {
+      id: 'bp-1',
+      title: 'Hero Split',
+      sectionLabel: 'Hero',
+      lawBadge: 'Visual Hierarchy (F/Z-Pattern)',
+      rationale: 'Tighter scan path.',
+      beforeStructure: 'Centered stack',
+      afterStructure: 'Two-column hero',
+      targetFiles: ['src/Hero.tsx'],
+      tailwindHints: ['grid lg:grid-cols-12'],
+    };
+
+    const localRes = await regenerateBlueprintCard({
+      card: sampleCard,
+      brief: sampleBrief,
+      customNote: 'minimal dark bento',
+      settings: { aiProvider: 'none', aiApiKey: '', aiModel: '' },
+    });
+    expect(localRes.source).toBe('local');
+    expect(localRes.card.afterStructure).toContain('minimal dark bento');
+    expect(localRes.card.tailwindHints).toContain('grid grid-cols-1 md:grid-cols-3 gap-4');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          text: JSON.stringify({
+            title: 'Bento Hero Frame',
+            rationale: 'Anchors KPI preview right beside primary value prop.',
+            afterStructure: 'Asymmetric 3-tile dark bento hero with single cobalt CTA.',
+            tailwindHints: ['grid-cols-12', 'gap-4', 'bg-zinc-950'],
+          }),
+        }),
+      }))
+    );
+    const serverRes = await regenerateBlueprintCard({
+      card: sampleCard,
+      brief: sampleBrief,
+      customNote: 'minimal dark bento',
+      settings: { aiProvider: 'gemini', aiApiKey: '', aiModel: 'gemini-helium' },
+    });
+    expect(serverRes.source).toBe('server');
+    expect(serverRes.card.title).toBe('Bento Hero Frame');
+    expect(serverRes.card.tailwindHints).toEqual(['grid-cols-12', 'gap-4', 'bg-zinc-950']);
   });
 });

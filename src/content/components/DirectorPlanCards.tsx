@@ -4,6 +4,8 @@ import {
   Copy,
   FileCode2,
   Layers,
+  Loader2,
+  RefreshCw,
   Sparkles,
   Undo2,
   Wand2,
@@ -28,6 +30,10 @@ interface DirectorPlanCardsProps {
     card: StructuralRedesignCard,
     options: RedesignPromptOptions
   ) => void;
+  onRegenerateBlueprint?: (
+    card: StructuralRedesignCard,
+    customNote: string
+  ) => Promise<StructuralRedesignCard | null>;
   onOpenSourceFile?: (filePath: string) => void;
   onUndoLast?: () => void;
   onUndoPatch?: (patchId: string) => void;
@@ -55,6 +61,10 @@ interface RedesignBlueprintCardItemProps {
     card: StructuralRedesignCard,
     options: RedesignPromptOptions
   ) => void;
+  onRegenerateBlueprint?: (
+    card: StructuralRedesignCard,
+    customNote: string
+  ) => Promise<StructuralRedesignCard | null>;
   onOpenSourceFile?: (filePath: string) => void;
 }
 
@@ -63,14 +73,22 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
   staggerIndex,
   liveEditCount,
   onCopyRedesignPrompt,
+  onRegenerateBlueprint,
   onOpenSourceFile,
 }) => {
+  const [liveCard, setLiveCard] = useState<StructuralRedesignCard>(card);
   const [lockDesignTokens, setLockDesignTokens] = useState(true);
   const [keepExistingCopy, setKeepExistingCopy] = useState(true);
   const [includeLiveEdits, setIncludeLiveEdits] = useState(() => liveEditCount > 0);
   const [customNote, setCustomNote] = useState('');
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenDone, setRegenDone] = useState(false);
   const [copied, setCopied] = useState(false);
   const userToggledLiveEditsRef = useRef(false);
+
+  useEffect(() => {
+    setLiveCard(card);
+  }, [card]);
 
   // Auto-enable "Include live tweaks" when Track A fixes or manual edits are applied later,
   // unless the user has explicitly toggled this chip themselves.
@@ -81,7 +99,7 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
   }, [liveEditCount]);
 
   const handleCopy = () => {
-    onCopyRedesignPrompt?.(card, {
+    onCopyRedesignPrompt?.(liveCard, {
       lockDesignTokens,
       keepExistingCopy,
       includeLiveEdits: includeLiveEdits && liveEditCount > 0,
@@ -89,6 +107,22 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
     });
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleRegenerate = async () => {
+    const trimmed = customNote.trim();
+    if (!trimmed || !onRegenerateBlueprint || regenerating) return;
+    setRegenerating(true);
+    try {
+      const updated = await onRegenerateBlueprint(liveCard, trimmed);
+      if (updated) {
+        setLiveCard(updated);
+        setRegenDone(true);
+        window.setTimeout(() => setRegenDone(false), 1800);
+      }
+    } finally {
+      setRegenerating(false);
+    }
   };
 
   return (
@@ -99,14 +133,14 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
       <div>
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[12px] font-semibold leading-tight text-ink">
-            {card.title}
+            {liveCard.title}
           </span>
           <span className="inline-flex items-center rounded-md bg-surface-sc-highest px-1.5 py-0.5 text-[10px] font-semibold text-[#2563EB]">
-            {card.lawBadge}
+            {liveCard.lawBadge}
           </span>
         </div>
         <p className="mt-1 text-[10.5px] leading-snug text-ink-muted">
-          {card.rationale}
+          {liveCard.rationale}
         </p>
       </div>
 
@@ -116,20 +150,20 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
           <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#2563EB]">
             Before
           </span>
-          <span className="text-ink-muted">{card.beforeStructure}</span>
+          <span className="text-ink-muted">{liveCard.beforeStructure}</span>
         </div>
         <div className="flex items-baseline gap-2">
           <span className="w-[52px] shrink-0 text-[10px] font-semibold uppercase tracking-wide text-[#10B981]">
             Proposed
           </span>
-          <span className="font-medium text-ink">{card.afterStructure}</span>
+          <span className="font-medium text-ink">{liveCard.afterStructure}</span>
         </div>
       </div>
 
       {/* Clickable target React source file chip(s) */}
-      {card.targetFiles.length > 0 && (
+      {liveCard.targetFiles.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
-          {card.targetFiles.map((file) => (
+          {liveCard.targetFiles.map((file) => (
             <button
               key={file}
               type="button"
@@ -190,15 +224,45 @@ const RedesignBlueprintCardItem: React.FC<RedesignBlueprintCardItemProps> = ({
         </button>
       </div>
 
-      {/* Optional 1-line "Adjust plan…" input */}
-      <input
-        type="text"
-        value={customNote}
-        onChange={(e) => setCustomNote(e.target.value)}
-        placeholder="Adjust plan… (e.g. minimal dark bento)"
-        aria-label={`Adjust redesign plan prompt for ${card.title}`}
-        className="h-7 w-full rounded-lg bg-surface-sc-lowest px-2.5 text-[11px] text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
-      />
+      {/* Optional 1-line "Adjust plan…" input + Live Regenerate */}
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={customNote}
+          onChange={(e) => setCustomNote(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && customNote.trim() && onRegenerateBlueprint) {
+              e.preventDefault();
+              void handleRegenerate();
+            }
+          }}
+          placeholder="Adjust plan… (e.g. minimal dark bento)"
+          aria-label={`Adjust redesign plan prompt for ${liveCard.title}`}
+          className="h-7 min-w-0 flex-1 rounded-lg bg-surface-sc-lowest px-2.5 text-[11px] text-ink placeholder:text-ink-subtle focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+        />
+        {onRegenerateBlueprint && (
+          <button
+            type="button"
+            disabled={!customNote.trim() || regenerating}
+            onClick={() => void handleRegenerate()}
+            title="Rewrite blueprint card live from your note"
+            className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-lg px-2 text-[10.5px] font-semibold whitespace-nowrap disabled:opacity-40 ${
+              regenDone
+                ? 'bg-[#10B981]/15 text-[#10B981]'
+                : 'bg-surface-sc-highest text-ink hover:text-[#2563EB]'
+            }`}
+          >
+            {regenerating ? (
+              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
+            ) : regenDone ? (
+              <Check className="morph-check-pop h-3 w-3" strokeWidth={2.25} />
+            ) : (
+              <RefreshCw className="h-3 w-3" strokeWidth={1.75} />
+            )}
+            <span>{regenerating ? 'Updating' : regenDone ? 'Updated' : 'Regen'}</span>
+          </button>
+        )}
+      </div>
 
       {/* Primary Action */}
       <button
@@ -236,11 +300,14 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   onApplyPatch,
   onApplyAllPatches,
   onCopyRedesignPrompt,
+  onRegenerateBlueprint,
   onOpenSourceFile,
   onUndoLast,
   onUndoPatch,
 }) => {
   const [hoveredPatchId, setHoveredPatchId] = useState<string | null>(null);
+  const [polishCopyBusy, setPolishCopyBusy] = useState(false);
+  const [polishCopyDone, setPolishCopyDone] = useState(false);
   const eligiblePatches = plan.livePatches.filter((p) => !p.needsTarget);
   const unappliedPatches = eligiblePatches.filter((p) => !appliedPatchIds.has(p.id));
   const appliedCount = eligiblePatches.filter((p) => appliedPatchIds.has(p.id)).length;
@@ -276,6 +343,59 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         <p className="mt-1.5 text-[11px] leading-snug text-ink-muted">
           {plan.archetypeSummary}
         </p>
+        {eligiblePatches.length > 0 && plan.redesignBlueprints.length > 0 && onCopyRedesignPrompt && (
+          <button
+            type="button"
+            disabled={polishCopyBusy}
+            onClick={() => {
+              const topBlueprint = plan.redesignBlueprints[0];
+              if (!topBlueprint) return;
+              setPolishCopyBusy(true);
+              setHoveredPatchId(null);
+              onPreviewPatch?.(null);
+              void (async () => {
+                try {
+                  if (unappliedPatches.length > 0 && onApplyAllPatches) {
+                    await Promise.resolve(onApplyAllPatches(unappliedPatches));
+                  } else if (unappliedPatches.length > 0 && onApplyPatch) {
+                    for (const p of unappliedPatches) {
+                      await Promise.resolve(onApplyPatch(p));
+                    }
+                  }
+                  onCopyRedesignPrompt(topBlueprint, {
+                    lockDesignTokens: true,
+                    keepExistingCopy: true,
+                    includeLiveEdits: true,
+                  });
+                  setPolishCopyDone(true);
+                  window.setTimeout(() => setPolishCopyDone(false), 2000);
+                } finally {
+                  setPolishCopyBusy(false);
+                }
+              })();
+            }}
+            className={`morph-press mt-2 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-xl px-2.5 text-[10.5px] font-semibold disabled:opacity-60 ${
+              polishCopyDone
+                ? 'bg-[#10B981] text-white'
+                : 'bg-[#2563EB]/15 text-[#2563EB] hover:bg-[#2563EB] hover:text-white'
+            }`}
+          >
+            {polishCopyBusy ? (
+              <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
+            ) : polishCopyDone ? (
+              <Check className="morph-check-pop h-3 w-3" strokeWidth={2.25} />
+            ) : (
+              <Wand2 className="h-3 w-3" strokeWidth={1.75} />
+            )}
+            <span>
+              {polishCopyDone
+                ? 'Polished & Brief Copied'
+                : unappliedPatches.length > 0
+                  ? `Polish (${unappliedPatches.length}) & Copy Redesign Brief`
+                  : 'Copy Redesign Brief with Live Fixes'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Safe Live Fixes (CSS-only, instant preview & undoable) */}
@@ -454,6 +574,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                 staggerIndex={Math.min(idx + 1 + plan.livePatches.length, 6)}
                 liveEditCount={liveEditCount}
                 onCopyRedesignPrompt={onCopyRedesignPrompt}
+                onRegenerateBlueprint={onRegenerateBlueprint}
                 onOpenSourceFile={onOpenSourceFile}
               />
             ))}

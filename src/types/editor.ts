@@ -398,6 +398,7 @@ export interface ElementComment {
   text: string;
   category?: CommentCategory;
   pinNumber?: number;
+  resolved?: boolean;
   createdAt: number;
 }
 

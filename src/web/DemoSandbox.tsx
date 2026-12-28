@@ -257,11 +257,50 @@ const AuditLabSite: React.FC<{ onQuickScan: () => void }> = ({ onQuickScan }) =>
 );
 
 export const DemoSandbox: React.FC = () => {
-  const [preset, setPreset] = useState<SandboxPreset>('saas');
+  const [preset, setPreset] = useState<SandboxPreset>(() => {
+    if (typeof window === 'undefined') return 'saas';
+    const raw = new URLSearchParams(window.location.search).get('preset')?.toLowerCase();
+    return raw === 'paper' || raw === 'audit' || raw === 'saas' ? raw : 'saas';
+  });
   const [popupOpen, setPopupOpen] = useState(false);
   const [billing, setBilling] = useState<'monthly' | 'annual'>('monthly');
 
   const prevPresetRef = useRef<SandboxPreset>(preset);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode')?.toLowerCase();
+    const tab = params.get('tab')?.toLowerCase();
+    const tabToQuickAction: Record<string, 'design-md' | 'page-audit' | 'theme-remix' | 'assets' | 'grab-component'> = {
+      tokens: 'design-md',
+      'design-md': 'design-md',
+      audit: 'page-audit',
+      themes: 'theme-remix',
+      'theme-remix': 'theme-remix',
+      assets: 'assets',
+      grab: 'grab-component',
+    };
+    const timer = window.setTimeout(() => {
+      if (tab && tabToQuickAction[tab]) {
+        chrome.runtime?.sendMessage?.({
+          type: 'RUN_QUICK_ACTION',
+          quickAction: tabToQuickAction[tab],
+        });
+      } else if (mode === 'lens') {
+        chrome.runtime?.sendMessage?.({
+          type: 'OPEN_SURFACE',
+          surface: 'lens',
+        });
+      } else if (mode === 'studio') {
+        chrome.runtime?.sendMessage?.({
+          type: 'OPEN_SURFACE',
+          surface: 'studio',
+        });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const prev = document.body.style.backgroundColor;
