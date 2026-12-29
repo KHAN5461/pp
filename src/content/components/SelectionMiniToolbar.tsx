@@ -1,14 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
   Ban,
   Check,
   ChevronRight,
   ClipboardPaste,
-  CopyPlus,
   ExternalLink,
   Eye,
   EyeOff,
@@ -18,17 +14,14 @@ import {
   MoreHorizontal,
   Paintbrush,
   Palette,
-  Pipette,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Type,
-  Ungroup,
   Unlock,
-  Unlink,
 } from 'lucide-react';
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
+import { MorphLogo } from '../../components/MorphLogo';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../core/dom/geometry';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
@@ -63,26 +56,17 @@ interface SelectionMiniToolbarProps {
   safeBounds?: SafeViewportBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
-  onEyedropper?: (target: 'auto' | 'color') => void;
   onEditText: () => void;
   onApplyQuickStyle: (property: string, value: string) => void;
   onResetQuickStyle?: () => void;
   onSelectAncestor?: (vreId: string) => void;
   onToggleEditScope?: () => void;
-  onDetachInstance?: () => void;
   onCopyStyle?: () => void;
   onPasteStyle?: () => void;
-  onClearCopiedStyle?: () => void;
-  onBringForward?: () => void;
-  onSendBackward?: () => void;
-  onAlign?: (align: 'left' | 'center' | 'right') => void;
   onTidyUp?: (gapPx?: number) => void;
   onToggleLock?: () => void;
   onToggleHide?: () => void;
-  onDuplicate?: () => void;
-  onUngroup?: () => void;
   onGroupInFlex?: (direction?: 'row' | 'col') => void;
-  onDelete?: () => void;
   onAddNote?: () => void;
   onAskAgent: () => void;
   onOpenInspector: () => void;
@@ -103,24 +87,17 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   safeBounds,
   ideProtocol = 'cursor',
   repoPath = '',
-  onEyedropper,
   onEditText,
   onApplyQuickStyle,
   onResetQuickStyle,
   onSelectAncestor,
   onToggleEditScope,
-  onDetachInstance,
   onCopyStyle,
   onPasteStyle,
-  onClearCopiedStyle,
-  onAlign,
   onTidyUp,
   onToggleLock,
   onToggleHide,
-  onDuplicate,
-  onUngroup,
   onGroupInFlex,
-  onDelete,
   onAddNote,
   onAskAgent,
   onOpenInspector,
@@ -213,7 +190,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   const showEditTextButton = elementKind === 'text' || elementKind === 'button';
   const instanceCount = selectedNode.instanceCount ?? 1;
   const ancestors = (selectedNode.ancestors ?? []).slice(0, inspectorOpen ? 1 : 2).reverse();
-  const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window && Boolean(onEyedropper);
   const sourceFile = selectedNode.sourceLocation?.fileName ?? null;
   const sourceLine = selectedNode.sourceLocation?.lineNumber ?? null;
   const sourceLabel = sourceFile
@@ -502,7 +478,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             title="Ask Morph (/)"
             className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[#2563EB] transition-colors duration-[120ms] hover:bg-surface-sc-high"
           >
-            <MessageSquarePlus className="h-4 w-4" strokeWidth={1.5} />
+            <MorphLogo size={16} variant="mono" title="Ask Morph" />
           </button>
         </KeycapTooltip>
 
@@ -689,307 +665,159 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         </div>
       )}
 
-      {/* Consolidated More (...) Popover */}
+      {/* Lean 6-action More (...) Popover */}
       {openMenu === 'more' && (
-        <div className="morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
-          {hasEyeDropper && (
-            <button
-              type="button"
-              onClick={(e) => {
-                setOpenMenu('none');
-                onEyedropper?.(e.shiftKey ? 'color' : 'auto');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Pipette className="h-3.5 w-3.5" />
-                Eyedropper
-              </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">I</kbd>
-            </button>
-          )}
-          {instanceCount > 1 && onDetachInstance && !selectedNode.isDetached && (
-            <button
-              type="button"
-              onClick={() => {
-                onDetachInstance();
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Unlink className="h-3.5 w-3.5" />
-                Detach instance
-              </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘B</kbd>
-            </button>
-          )}
-          {onCopyStyle && (
-            <button
-              type="button"
-              onClick={() => {
-                onCopyStyle();
-                flashDelta(`Copied style from <${selectedNode.componentName} />`);
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Paintbrush className="h-3.5 w-3.5" />
-                Copy style
-              </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘C</kbd>
-            </button>
-          )}
-          {hasCopiedStyle && onPasteStyle && (
-            <div className="flex items-center gap-0.5 rounded-xl bg-emerald-500/12 pr-1 text-emerald-400">
-              <button
-                type="button"
-                onClick={() => {
-                  onPasteStyle();
-                  flashDelta(`Pasted from <${copiedStyleSource || 'element'} />`);
-                  setOpenMenu('none');
-                }}
-                className="flex flex-1 items-center justify-between rounded-xl px-2.5 py-1.5 text-left hover:bg-emerald-500/15"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">Paste style</span>
-                </span>
-                <kbd className="font-mono text-[11px] opacity-80">⌥⌘V</kbd>
-              </button>
-              {onClearCopiedStyle && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClearCopiedStyle();
-                    setOpenMenu('none');
-                  }}
-                  title="Clear copied style"
-                  className="rounded-lg px-1.5 py-1 text-[11px] text-emerald-300/80 hover:bg-emerald-500/20 hover:text-emerald-200"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          )}
-
-          {onAlign && (
-            <div className="flex items-center gap-1 px-1 py-1">
-              <span className="pl-1.5 pr-1 text-[11px] text-ink-subtle">Align</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onAlign('left');
-                  setOpenMenu('none');
-                }}
-                aria-label="Align left"
-                title="Align Left"
-                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
-              >
-                <AlignLeft className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onAlign('center');
-                  setOpenMenu('none');
-                }}
-                aria-label="Align center"
-                title="Align Center"
-                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
-              >
-                <AlignCenter className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onAlign('right');
-                  setOpenMenu('none');
-                }}
-                aria-label="Align right"
-                title="Align Right"
-                className="flex h-6 flex-1 items-center justify-center rounded-full bg-surface-sc-low hover:bg-surface-sc-high"
-              >
-                <AlignRight className="h-3 w-3" />
-              </button>
-            </div>
-          )}
-
-          <div className="my-1 border-t border-outline-variant/45" />
-
+        <div
+          role="menu"
+          aria-label="More element actions"
+          className="morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-[16px] p-1.5 text-[12px] text-ink ring-1 ring-outline-variant/85"
+        >
+          {/* 1. Add Note (C) */}
           {onAddNote && (
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 onAddNote();
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
             >
               <span className="flex items-center gap-2">
-                <MessageSquarePlus className="h-3.5 w-3.5 text-amber-400" />
+                <MessageSquarePlus className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
                 <span>Add Note</span>
               </span>
               <kbd className="font-mono text-[11px] text-ink-subtle">C</kbd>
             </button>
           )}
 
-          {onDuplicate && (
+          {/* 2. Copy Style / Paste Style toggle */}
+          {hasCopiedStyle && onPasteStyle ? (
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
-                onDuplicate();
+                onPasteStyle();
+                flashDelta(`Pasted from <${copiedStyleSource || 'element'} />`);
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[#10B981] hover:bg-surface-sc-high"
             >
-              <span className="flex items-center gap-2">
-                <CopyPlus className="h-3.5 w-3.5" />
-                Duplicate
+              <span className="flex min-w-0 items-center gap-2">
+                <ClipboardPaste className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">Paste Style</span>
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⌘D</kbd>
+              <kbd className="font-mono text-[11px] opacity-80">⌥⌘V</kbd>
             </button>
+          ) : (
+            onCopyStyle && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onCopyStyle();
+                  flashDelta(`Copied style from <${selectedNode.componentName} />`);
+                  setOpenMenu('none');
+                }}
+                className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
+              >
+                <span className="flex items-center gap-2">
+                  <Paintbrush className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
+                  <span>Copy Style</span>
+                </span>
+                <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘C</kbd>
+              </button>
+            )
           )}
-          {onGroupInFlex && (
-            <button
-              type="button"
-              onClick={() => {
-                onGroupInFlex('row');
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Group className="h-3.5 w-3.5" />
-                Group in Flex
-              </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⇧A</kbd>
-            </button>
-          )}
-          {onTidyUp && (
-            <button
-              type="button"
-              onClick={() => {
-                onTidyUp(12);
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.5} />
-                Tidy sibling spacing
-              </span>
-            </button>
-          )}
-          {onUngroup && (
-            <button
-              type="button"
-              onClick={() => {
-                onUngroup();
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <Ungroup className="h-3.5 w-3.5" />
-                Ungroup
-              </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘G</kbd>
-            </button>
-          )}
+
+          {/* 3. Lock / Unlock */}
           {onToggleLock && (
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 onToggleLock();
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
             >
               <span className="flex items-center gap-2">
                 {selectedNode.isLocked ? (
-                  <Unlock className="h-3.5 w-3.5 text-amber-400" />
+                  <Unlock className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />
                 ) : (
-                  <Lock className="h-3.5 w-3.5" />
+                  <Lock className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                 )}
-                {selectedNode.isLocked ? 'Unlock' : 'Lock'}
+                <span>{selectedNode.isLocked ? 'Unlock' : 'Lock'}</span>
               </span>
               <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘L</kbd>
             </button>
           )}
+
+          {/* 4. Hide / Show */}
           {onToggleHide && (
             <button
               type="button"
+              role="menuitem"
               onClick={() => {
                 onToggleHide();
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
             >
               <span className="flex items-center gap-2">
                 {selectedNode.isHidden ? (
                   <Eye className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                 ) : (
-                  <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <EyeOff className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                 )}
-                {selectedNode.isHidden ? 'Show' : 'Hide'}
+                <span>{selectedNode.isHidden ? 'Show' : 'Hide'}</span>
               </span>
               <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘H</kbd>
             </button>
           )}
 
+          {/* 5. Open in IDE */}
           {ideUrl && sourceLabel && (
             <a
               href={ideUrl}
+              role="menuitem"
               onClick={(e) => {
                 e.stopPropagation();
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-primary hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[#2563EB] hover:bg-surface-sc-high"
             >
               <span className="flex min-w-0 items-center gap-2">
-                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">Open in {ideName}</span>
               </span>
-              <span className="ml-2 max-w-[76px] truncate font-mono text-[11px] text-ink-subtle">
+              <span className="ml-2 max-w-[72px] truncate font-mono text-[11px] text-ink-subtle">
                 {sourceLabel}
               </span>
             </a>
           )}
 
-          {editCount > 0 && onResetQuickStyle && (
-            <button
-              type="button"
-              onClick={() => {
-                onResetQuickStyle();
-                flashDelta('Reset element overrides');
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
-            >
-              <span className="flex items-center gap-2">
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset overrides
-              </span>
-            </button>
-          )}
-
-          {onDelete && (
-            <button
-              type="button"
-              onClick={() => {
-                onDelete();
-                setOpenMenu('none');
-              }}
-              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-figma-red hover:bg-figma-red/15"
-            >
-              <span className="flex items-center gap-2">
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </span>
-              <kbd className="font-mono text-[11px] text-figma-red">Del</kbd>
-            </button>
+          {/* 6. Reset Element */}
+          {onResetQuickStyle && (
+            <>
+              <div className="my-1 border-t border-[var(--morph-hairline)]" />
+              <button
+                type="button"
+                role="menuitem"
+                disabled={editCount === 0}
+                onClick={() => {
+                  onResetQuickStyle();
+                  flashDelta('Reset element overrides');
+                  setOpenMenu('none');
+                }}
+                className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-figma-red hover:bg-figma-red/12 disabled:pointer-events-none disabled:opacity-40"
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span>Reset Element</span>
+                </span>
+              </button>
+            </>
           )}
         </div>
       )}

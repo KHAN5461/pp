@@ -11,7 +11,7 @@ import type {
   SiteDesignDirectorPlan,
   StructuralRedesignCard,
 } from '../../types/editor';
-import type { MorphAiProvider } from '../../utils/settingsStore';
+import type { MorphAiAutonomyMode, MorphAiProvider } from '../../utils/settingsStore';
 import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../core/ai/aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
 import type { SiteSectionItem, WholeSiteBrief } from '../../core/audit/siteIntelligence';
@@ -200,6 +200,13 @@ interface StitchCompanionProps {
   ) => Promise<{ fileName: string; colorCount: number; fontCount: number; source: 'gemini' | 'local' } | null>;
   onHoverCodePlan?: (card: StructuralRedesignCard | null) => void;
   autoStageSafeFixes?: boolean;
+  aiAutonomyMode?: MorphAiAutonomyMode;
+  onChangeAiAutonomyMode?: (mode: MorphAiAutonomyMode) => void;
+  onStartAutopilotPlan?: (
+    plan: SiteDesignDirectorPlan,
+    opts?: { onlySafeLive?: boolean; includeCodePlans?: boolean }
+  ) => void;
+  choreographerAppliedIds?: ReadonlySet<string>;
   externalDraftTrigger?: { id: number; text: string } | null;
   streamingPreviewText?: string;
 }
@@ -241,6 +248,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onSaveScreenshotAsDesignMd,
   onHoverCodePlan,
   autoStageSafeFixes = false,
+  aiAutonomyMode = 'autopilot',
+  onChangeAiAutonomyMode,
+  onStartAutopilotPlan,
+  choreographerAppliedIds,
   externalDraftTrigger = null,
   streamingPreviewText = '',
 }) => {
@@ -729,10 +740,37 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     });
   }, [activeDirectorTurn, appliedDirectorPatchIds, acceptedCodeSet, declinedDirectorIds]);
 
-  // Auto-stage strictly contrast / 44px tap target / nowrap safe patches when enabled
+  // Sync live-applied IDs from the embodied choreographer sweep into ApprovalDeck rows
   useEffect(() => {
-    if (!autoStageSafeFixes || !activeDirectorTurn?.directorPlan) return;
+    if (!choreographerAppliedIds || choreographerAppliedIds.size === 0) return;
+    setAppliedDirectorPatchIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of choreographerAppliedIds) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [choreographerAppliedIds]);
+
+  // Execute embodied Gemini agent sweep automatically in `autopilot` mode, or fall back to safe auto-staging in `review-first` mode
+  useEffect(() => {
+    if (!activeDirectorTurn?.directorPlan) return;
     if (autoStagedTurnIdsRef.current.has(activeDirectorTurn.id)) return;
+
+    if (aiAutonomyMode === 'autopilot' && onStartAutopilotPlan) {
+      autoStagedTurnIdsRef.current.add(activeDirectorTurn.id);
+      onStartAutopilotPlan(activeDirectorTurn.directorPlan, {
+        onlySafeLive: false,
+        includeCodePlans: true,
+      });
+      return;
+    }
+
+    if (!autoStageSafeFixes) return;
     autoStagedTurnIdsRef.current.add(activeDirectorTurn.id);
     const lowRisk = activeDirectorTurn.directorPlan.livePatches.filter((patch) => {
       if (patch.needsTarget) return false;
@@ -753,7 +791,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoStageSafeFixes, activeDirectorTurn?.id]);
+  }, [aiAutonomyMode, autoStageSafeFixes, activeDirectorTurn?.id]);
 
   useEffect(() => {
     if (!onStageReviewFocus) return;
@@ -1001,6 +1039,34 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         </div>
 
         <div className="flex items-center gap-1">
+          {onChangeAiAutonomyMode && (
+            <button
+              type="button"
+              onClick={() =>
+                onChangeAiAutonomyMode(
+                  aiAutonomyMode === 'autopilot' ? 'review-first' : 'autopilot'
+                )
+              }
+              aria-pressed={aiAutonomyMode === 'autopilot'}
+              title={
+                aiAutonomyMode === 'autopilot'
+                  ? 'Autopilot on — applies edits live with undo (click for Review first)'
+                  : 'Review first — stage proposals before applying (click for Autopilot)'
+              }
+              className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                aiAutonomyMode === 'autopilot'
+                  ? 'bg-[#10B981]/14 text-[#10B981] hover:bg-[#10B981]/20'
+                  : 'bg-surface-sc-high text-ink-subtle hover:bg-surface-sc-highest hover:text-ink'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  aiAutonomyMode === 'autopilot' ? 'bg-[#10B981]' : 'bg-ink-subtle'
+                }`}
+              />
+              <span>{aiAutonomyMode === 'autopilot' ? 'Autopilot' : 'Review'}</span>
+            </button>
+          )}
           {turns.length > 0 && (
             <button
               type="button"

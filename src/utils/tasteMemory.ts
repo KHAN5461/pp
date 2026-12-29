@@ -2,12 +2,21 @@ export type TasteDensity = 'compact' | 'balanced' | 'airy';
 export type TasteCorners = 'sharp' | 'rounded' | 'pill';
 export type TasteSurface = 'flat' | 'tonal' | 'bordered';
 
+export interface RejectedTastePattern {
+  pattern: string;
+  properties: string[];
+  label: string;
+  count: number;
+  updatedAt: number;
+}
+
 export interface PassiveTasteProfile {
   hostname: string;
   density: TasteDensity;
   corners: TasteCorners;
   surface: TasteSurface;
   dismissedRuleIds: string[];
+  rejectedPatterns?: RejectedTastePattern[];
   samples: {
     density: Record<TasteDensity, number>;
     corners: Record<TasteCorners, number>;
@@ -18,10 +27,12 @@ export interface PassiveTasteProfile {
 
 export type TasteSignal =
   | { kind: 'styles'; styles: Record<string, string> }
-  | { kind: 'dismiss-rule'; ruleId: string };
+  | { kind: 'dismiss-rule'; ruleId: string }
+  | { kind: 'reject-styles'; styles: Record<string, string>; label?: string };
 
 const STORAGE_PREFIX = 'morph_passive_taste:';
 const MAX_DISMISSED = 30;
+const MAX_REJECTED_PATTERNS = 12;
 const memoryFallback = new Map<string, PassiveTasteProfile>();
 
 export function createEmptyTasteProfile(hostname: string): PassiveTasteProfile {
@@ -31,6 +42,7 @@ export function createEmptyTasteProfile(hostname: string): PassiveTasteProfile {
     corners: 'rounded',
     surface: 'tonal',
     dismissedRuleIds: [],
+    rejectedPatterns: [],
     samples: {
       density: { compact: 0, balanced: 0, airy: 0 },
       corners: { sharp: 0, rounded: 0, pill: 0 },
@@ -84,6 +96,71 @@ export function inferTasteFromStyles(
   return out;
 }
 
+function toKebab(prop: string): string {
+  return prop.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
+export function describeRejectedStylePattern(
+  styles: Record<string, string>,
+  fallbackLabel?: string
+): { pattern: string; label: string; properties: string[] } {
+  const entries = Object.entries(styles || {}).filter(([, v]) => String(v ?? '').trim().length > 0);
+  const properties = entries.map(([k]) => toKebab(k));
+
+  const inferred = inferTasteFromStyles(styles);
+  if (entries.length === 1) {
+    const [k, v] = entries[0];
+    const kebab = toKebab(k);
+    const shortVal = String(v).length > 18 ? `${String(v).slice(0, 17)}…` : String(v);
+    return {
+      pattern: `${kebab}:${String(v).toLowerCase().trim()}`,
+      label: `${kebab}: ${shortVal}`,
+      properties,
+    };
+  }
+
+  if (inferred.corners && (styles.borderRadius !== undefined)) {
+    return {
+      pattern: `corners:${inferred.corners}`,
+      label: `${inferred.corners} corners`,
+      properties,
+    };
+  }
+
+  if (inferred.density && (styles.padding !== undefined || styles.paddingTop !== undefined || styles.gap !== undefined)) {
+    return {
+      pattern: `density:${inferred.density}`,
+      label: `${inferred.density} spacing`,
+      properties,
+    };
+  }
+
+  if (inferred.surface && (styles.backgroundColor !== undefined || styles.borderWidth !== undefined || styles.boxShadow !== undefined)) {
+    return {
+      pattern: `surface:${inferred.surface}`,
+      label: `${inferred.surface} surfaces`,
+      properties,
+    };
+  }
+
+  if (properties.length > 0) {
+    const primary = properties[0];
+    const extra = properties.length > 1 ? ` (+${properties.length - 1})` : '';
+    return {
+      pattern: properties.slice(0, 2).sort().join('+'),
+      label: fallbackLabel?.trim() || `${primary}${extra}`,
+      properties,
+    };
+  }
+
+  const cleanFallback = fallbackLabel?.trim() || 'that style tweak';
+  return {
+    pattern: cleanFallback.toLowerCase(),
+    label: cleanFallback,
+    properties: [],
+  };
+}
+
 export function applyTasteSignal(
   profile: PassiveTasteProfile,
   signal: TasteSignal
@@ -91,6 +168,10 @@ export function applyTasteSignal(
   const next: PassiveTasteProfile = {
     ...profile,
     dismissedRuleIds: profile.dismissedRuleIds.slice(),
+    rejectedPatterns: (profile.rejectedPatterns ?? []).map((p) => ({
+      ...p,
+      properties: p.properties.slice(),
+    })),
     samples: {
       density: { ...profile.samples.density },
       corners: { ...profile.samples.corners },
@@ -107,6 +188,32 @@ export function applyTasteSignal(
         ...next.dismissedRuleIds.filter((r) => r !== id),
       ].slice(0, MAX_DISMISSED);
     }
+    return next;
+  }
+
+  if (signal.kind === 'reject-styles') {
+    const desc = describeRejectedStylePattern(signal.styles, signal.label);
+    const list = next.rejectedPatterns ?? [];
+    const existing = list.find((p) => p.pattern === desc.pattern);
+    const updatedItem: RejectedTastePattern = existing
+      ? {
+          ...existing,
+          count: existing.count + 1,
+          label: desc.label,
+          properties: Array.from(new Set([...existing.properties, ...desc.properties])),
+          updatedAt: Date.now(),
+        }
+      : {
+          pattern: desc.pattern,
+          properties: desc.properties,
+          label: desc.label,
+          count: 1,
+          updatedAt: Date.now(),
+        };
+    next.rejectedPatterns = [
+      updatedItem,
+      ...list.filter((p) => p.pattern !== desc.pattern),
+    ].slice(0, MAX_REJECTED_PATTERNS);
     return next;
   }
 
@@ -135,7 +242,10 @@ export async function loadTasteProfile(hostname: string): Promise<PassiveTastePr
       const data = await chrome.storage.local.get(key);
       const stored = data?.[key] as PassiveTasteProfile | undefined;
       if (stored && typeof stored.hostname === 'string' && stored.samples) {
-        return stored;
+        return {
+          ...stored,
+          rejectedPatterns: Array.isArray(stored.rejectedPatterns) ? stored.rejectedPatterns : [],
+        };
       }
     }
   } catch {
@@ -184,6 +294,11 @@ export function formatTastePrompt(profile: PassiveTasteProfile | null | undefine
     lines.push(
       `User Taste Preferences (${profile.hostname}): density=${profile.density}, corners=${profile.corners}, surface=${profile.surface}.`
     );
+  }
+  const rejected = profile.rejectedPatterns ?? [];
+  if (rejected.length > 0) {
+    const items = rejected.slice(0, 6).map((p) => p.label).join(', ');
+    lines.push(`Avoid repeating recently undone/rejected style patterns: ${items}.`);
   }
   if (profile.dismissedRuleIds.length > 0) {
     lines.push(

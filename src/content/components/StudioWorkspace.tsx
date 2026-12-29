@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentQuestionState,
   AgentStatusState,
@@ -37,7 +37,6 @@ import {
 import { buildGrabbedComponentSpec } from '../../core/tokens/visualAnalyzer';
 import {
   buildOverrideRulesFromSessions,
-  buildStudioCommentsMarkdown,
   convertOverridesToEditSessions,
   reconcileSessionsWithOverrides,
   resetSessionProperty,
@@ -58,6 +57,8 @@ import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
 import { useSessionRecovery } from '../hooks/useSessionRecovery';
 import { useCanvasShortcuts } from '../hooks/useCanvasShortcuts';
 import { useCompanionDirector } from '../hooks/useCompanionDirector';
+import { useAgentChoreographer } from '../hooks/useAgentChoreographer';
+import { formatMicroDeltaBadge } from '../../utils/agentChoreographer';
 import { useExportQueue } from '../hooks/useExportQueue';
 import { useTreeNavigation } from '../hooks/useTreeNavigation';
 import { SessionProvider } from '../../state/SessionStore';
@@ -74,12 +75,17 @@ import { LayersDrawer, type LayerNodeEntry } from './LayersDrawer';
 import { ContextMenu } from './ContextMenu';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
-import { AgentCanvasWidgets } from './AgentCanvasWidgets';
+import {
+  AgentCanvasWidgets,
+  type AiTouchedElementItem,
+  type MicroDeltaBadge,
+} from './AgentCanvasWidgets';
 import {
   StitchCompanion,
   type CompanionSubmission,
   type CompanionTurnPayload,
 } from './StitchCompanion';
+import { toAcceptedCodePlan } from './companion/ApprovalDeck';
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
@@ -87,13 +93,11 @@ import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
-import { isFlexOrGridContainer } from '../../utils/shellState';
 import {
   loadChecklistState,
   loadSeenTips,
   markTipSeen,
   saveChecklistState,
-  selectAdaptiveMicroTip,
   type AdaptiveTipId,
   type FirstRunChecklistKey,
   type FirstRunChecklistState,
@@ -104,6 +108,7 @@ import {
   DEFAULT_CUSTOM_AI_BASE_URL,
   buildMcpEndpoints,
   type FloatingBounds,
+  type MorphAiAutonomyMode,
   type MorphAiProvider,
   type MorphPanelWindowMode,
 } from '../../utils/settingsStore';
@@ -141,6 +146,7 @@ import { runUniversalVisualScan } from '../../core/dom/domScanner';
 import type {
   LiveDesignPatch,
   SiteDesignDirectorPlan,
+  StructuralRedesignCard,
   VisualScanSnapshot,
 } from '../../types/editor';
 import {
@@ -155,6 +161,7 @@ import {
   type DirectorPatchBaseline,
 } from '../../core/audit/directorVerify';
 import {
+  describeRejectedStylePattern,
   formatTastePrompt,
   loadTasteProfile as loadPassiveTasteProfile,
   recordTasteSignal,
@@ -216,6 +223,8 @@ interface StudioWorkspaceProps {
   aiModel?: string;
   aiBaseUrl?: string;
   autoStageSafeFixes?: boolean;
+  aiAutonomyMode?: MorphAiAutonomyMode;
+  onChangeAiAutonomyMode?: (mode: MorphAiAutonomyMode) => void;
   panelWindowMode?: MorphPanelWindowMode;
   floatingBounds?: FloatingBounds;
   hasSeenOnboarding?: boolean;
@@ -275,6 +284,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   aiModel = DEFAULT_AI_MODELS.gemini,
   aiBaseUrl = DEFAULT_CUSTOM_AI_BASE_URL,
   autoStageSafeFixes = false,
+  aiAutonomyMode = 'autopilot',
+  onChangeAiAutonomyMode,
   panelWindowMode = 'side',
   floatingBounds,
   hasSeenOnboarding = true,
@@ -292,8 +303,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 }) => {
   const [studioMode, setStudioMode] = useState<StudioMode>(initialMode);
   const [minimized, setMinimized] = useState(false);
-  const [edgeSide, setEdgeSide] = useState<'left' | 'right'>('right');
   const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('right');
+  const edgeSide: 'left' | 'right' = dockSide === 'left' ? 'left' : 'right';
   const [compactMode, setCompactMode] = useState(false);
   const pushCanvas = false;
   const [snapToScale, setSnapToScale] = useState(true);
@@ -333,7 +344,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [showShortcutSheet, setShowShortcutSheet] = useState(false);
   const [autoPeek, setAutoPeek] = useState(true);
   const [closeToolbarPopoverTrigger, setCloseToolbarPopoverTrigger] = useState(0);
-  const [seenTips, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
+  const [, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
   const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
 
   const closeOtherFloatingSurfaces = useCallback(
@@ -391,7 +402,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
   const [closeCommentTrigger, setCloseCommentTrigger] = useState(0);
   const [commentPopoverOpen, setCommentPopoverOpen] = useState(false);
-  const [inspectorPinned, setInspectorPinned] = useState(false);
+  const inspectorPinned = false;
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
   const openCompanionFocus = useCallback(() => {
@@ -402,9 +413,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   }, [inspectorPinned, onChangeLeftDrawer, onChangeRightDrawer, rightDrawer]);
 
   // Dev & Annotate diagnostics
-  const [zIndexMap, setZIndexMap] = useState(false);
-  const [overflowAudit, setOverflowAudit] = useState(false);
-  const [renderFlash, setRenderFlash] = useState(false);
+  const zIndexMap = false;
+  const overflowAudit = false;
+  const renderFlash = false;
   const [zIndices, setZIndices] = useState<ZIndexBadge[]>([]);
   const [overflows, setOverflows] = useState<OverflowCulprit[]>([]);
   const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>([]);
@@ -661,6 +672,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
   const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
+  const [directPromptNode, setDirectPromptNode] = useState<FiberNodeInfo | null>(null);
+  const [microDeltaBadges, setMicroDeltaBadges] = useState<MicroDeltaBadge[]>([]);
+  const [aiTouchedMap, setAiTouchedMap] = useState<Record<string, AiTouchedElementItem>>({});
+  const lastAiAppliedStylesRef = useRef<Array<{ vreId: string; label: string; styles: Record<string, string> }>>([]);
   const [generatingVariants, setGeneratingVariants] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
   const [hmrPrompt, setHmrPrompt] = useState(false);
@@ -1375,6 +1390,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       const node = inspectElementFallback(el);
       setSelectedNode(node);
       setContextMenu(null);
+      if (e.altKey) {
+        setDirectPromptNode(node);
+        return;
+      }
       if (activeTool === 'comment') {
         setOpenCommentTrigger((t) => t + 1);
         setActiveTool('select');
@@ -1414,6 +1433,24 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       document.removeEventListener('contextmenu', onContext, true);
     };
   }, [active, activeTool, bridgeConnected, inspectElementFallback, minimized]);
+
+  // Works in both live React bridge and fallback modes: Alt+Click opens the inline Point & Direct pill
+  useEffect(() => {
+    if (!active || minimized || !bridgeConnected) return;
+    const onAltClick = (e: MouseEvent) => {
+      if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (!target || target.closest('#visual-react-editor-root, [data-morph-ignore="true"]')) return;
+      if (target === document.body || target === document.documentElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const node = inspectElementFallback(target);
+      setSelectedNode(node);
+      setDirectPromptNode(node);
+    };
+    document.addEventListener('click', onAltClick, true);
+    return () => document.removeEventListener('click', onAltClick, true);
+  }, [active, bridgeConnected, inspectElementFallback, minimized]);
 
   const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
 
@@ -1860,6 +1897,435 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     }
   }, [bridgeConnected, inspectElementFallback, onToast, popUndo, postToBridge, restoreChangedTextDeltas]);
 
+  const resolveChoreographerLiveEl = useCallback(
+    (patch: LiveDesignPatch): HTMLElement | null => {
+      if (typeof document === 'undefined') return null;
+      const isTapTargetPatch =
+        patch.id === 'patch-tap-target' ||
+        /tap-target|tap target|fitts|hit target/i.test(`${patch.id} ${patch.lawBadge} ${patch.title}`);
+      const isCtaPatch =
+        patch.id === 'patch-optical-rhythm' ||
+        isTapTargetPatch ||
+        /cta|button/i.test(patch.title);
+      const targetVreId = patch.targetVreId || (isCtaPatch ? undefined : selectedNode?.vreId);
+      if (targetVreId) {
+        const direct = safeQueryVreElement(targetVreId);
+        if (direct) return direct;
+      }
+      return isCtaPatch
+        ? document.querySelector<HTMLElement>('main button, main a[href], button')
+        : document.querySelector<HTMLElement>('main h1, h1, main section, main');
+    },
+    [selectedNode?.vreId]
+  );
+
+  const resolveChoreographerSectionEl = useCallback((card: StructuralRedesignCard): HTMLElement | null => {
+    if (typeof document === 'undefined') return null;
+    const hint = `${card.sectionLabel} ${card.title}`.toLowerCase();
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>('main section, section, header, main > div, [role="region"]')
+    ).filter(
+      (el) =>
+        !el.closest('#visual-react-editor-root, [data-morph-ignore="true"]') &&
+        el.getBoundingClientRect().height >= 48
+    );
+    if (/hero|headline|above the fold|above-the-fold/.test(hint)) {
+      const h1 = document.querySelector<HTMLElement>('main h1, h1');
+      const wrap = h1?.closest('section, header, main > div') as HTMLElement | null;
+      if (wrap) return wrap;
+    }
+    if (/nav|header|top bar/.test(hint)) {
+      const nav = document.querySelector<HTMLElement>('header, nav');
+      if (nav) return nav;
+    }
+    if (/footer/.test(hint)) {
+      const footer = document.querySelector<HTMLElement>('footer');
+      if (footer) return footer;
+    }
+    if (/pricing|plan|tier/.test(hint)) {
+      const matched = candidates.find((el) => /pricing|plan|tier|month|annual/i.test(el.textContent || ''));
+      if (matched) return matched;
+    }
+    if (/proof|testimonial|logo|trust|customer/.test(hint)) {
+      const matched = candidates.find((el) => /trust|customer|logo|review|testimonial|rated/i.test(el.textContent || ''));
+      if (matched) return matched;
+    }
+    if (/bento|feature|grid|metric|stat|kpi/.test(hint)) {
+      const matched = candidates.find((el) => /feature|metric|stat|capability|grid|overview/i.test(el.textContent || ''));
+      if (matched) return matched;
+    }
+    return candidates[0] ?? document.querySelector<HTMLElement>('main') ?? null;
+  }, []);
+
+  const applyDirectorPatchVerified = useCallback(
+    async (
+      patch: LiveDesignPatch,
+      preResolvedEl?: HTMLElement | null,
+      opts?: { silent?: boolean }
+    ): Promise<{ ok: boolean; note?: string; reason?: string }> => {
+      if (patch.needsTarget) {
+        if (!opts?.silent) {
+          onToast({ message: `Pick an element first for "${patch.title}"`, tone: 'warning' });
+        }
+        return { ok: false, reason: 'needs target' };
+      }
+      const isTapTargetPatch =
+        patch.id === 'patch-tap-target' ||
+        /tap-target|tap target|fitts|hit target/i.test(`${patch.id} ${patch.lawBadge} ${patch.title}`);
+      const targetEl = preResolvedEl ?? resolveChoreographerLiveEl(patch);
+      const node =
+        selectedNode && patch.targetVreId && selectedNode.vreId === patch.targetVreId
+          ? selectedNode
+          : targetEl
+            ? inspectElementFallback(targetEl)
+            : selectedNode;
+      if (!node) {
+        if (!opts?.silent) {
+          onToast({ message: `No live DOM target found for "${patch.title}"`, tone: 'warning' });
+        }
+        return { ok: false, reason: 'no live DOM target' };
+      }
+      if (targetEl && !targetEl.getAttribute('data-vre-id')) {
+        targetEl.setAttribute('data-vre-id', node.vreId);
+      }
+      const healed = targetEl
+        ? autoHealCssOverrides(patch.cssOverrides, targetEl)
+        : { cssOverrides: { ...patch.cssOverrides } };
+      const baseline: DirectorPatchBaseline | undefined = targetEl
+        ? measureDirectorPatchBaseline(targetEl)
+        : undefined;
+      const finalOverrides: Record<string, string> = { ...healed.cssOverrides };
+      if (isTapTargetPatch) {
+        finalOverrides.display = 'inline-flex';
+        finalOverrides.alignItems = 'center';
+        finalOverrides.minHeight = '44px';
+        if (baseline && baseline.heightPx < 44) {
+          finalOverrides.height = 'auto';
+        }
+        if (targetEl && typeof window !== 'undefined') {
+          const maxH = parseFloat(window.getComputedStyle(targetEl).maxHeight);
+          if (Number.isFinite(maxH) && maxH < 44) {
+            finalOverrides.maxHeight = 'none';
+          }
+        }
+      }
+
+      let nextEditsSnapshot: EditSession[] = editsRef.current;
+      for (const [k, v] of Object.entries(finalOverrides)) {
+        nextEditsSnapshot = upsertSessionStyle(
+          nextEditsSnapshot,
+          node,
+          k,
+          v,
+          viewportMode,
+          snapToScale
+        );
+      }
+      editsRef.current = nextEditsSnapshot;
+      commitEdits((prev) => {
+        let next = prev;
+        for (const [k, v] of Object.entries(finalOverrides)) {
+          next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
+        }
+        return next;
+      });
+      onSyncOverrideRules(buildOverrideRulesFromSessions(nextEditsSnapshot), { transient: true });
+
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+
+      const verdict = targetEl
+        ? verifyAppliedLivePatch(targetEl, { ...patch, cssOverrides: finalOverrides }, baseline)
+        : { ok: true, note: 'Verified · Applied' };
+
+      if (!verdict.ok) {
+        const undone = popUndo();
+        if (undone) {
+          editsRef.current = undone.prev;
+          onSyncOverrideRules(buildOverrideRulesFromSessions(undone.prev), { transient: true });
+        }
+        setDirectorVerificationNotes((prev) => {
+          if (!(patch.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[patch.id];
+          return next;
+        });
+        if (!opts?.silent) {
+          onToast({
+            message: `Rolled back "${patch.title}" — ${verdict.reason || 'verification check failed'}`,
+            tone: 'warning',
+          });
+        }
+        return verdict;
+      }
+
+      if (verdict.note) {
+        setDirectorVerificationNotes((prev) => ({ ...prev, [patch.id]: verdict.note! }));
+      }
+      if (!opts?.silent) {
+        onToast({
+          message: verdict.note
+            ? `Applied "${patch.title}" (${verdict.note})`
+            : `Applied "${patch.title}" (${patch.lawBadge})`,
+          tone: 'success',
+        });
+      }
+      return verdict;
+    },
+    [
+      commitEdits,
+      inspectElementFallback,
+      onSyncOverrideRules,
+      onToast,
+      popUndo,
+      resolveChoreographerLiveEl,
+      selectedNode,
+      setDirectorVerificationNotes,
+      snapToScale,
+      viewportMode,
+    ]
+  );
+
+  const pushMicroDeltaBadge = useCallback((vreId: string, label: string) => {
+    if (!vreId || !label) return;
+    const id = `delta_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setMicroDeltaBadges((prev) => [...prev.slice(-4), { id, vreId, label, createdAt: Date.now() }]);
+    window.setTimeout(() => {
+      setMicroDeltaBadges((prev) => prev.filter((b) => b.id !== id));
+    }, 1450);
+  }, []);
+
+  const recordRejectedTasteFeedback = useCallback(
+    (styles: Record<string, string>, label?: string) => {
+      const desc = describeRejectedStylePattern(styles, label);
+      if (typeof window !== 'undefined') {
+        void recordTasteSignal(window.location.hostname, {
+          kind: 'reject-styles',
+          styles,
+          label: desc.label,
+        });
+      }
+      onToast({
+        message: `Noted — won't repeat ${desc.label}`,
+        tone: 'info',
+      });
+    },
+    [onToast]
+  );
+
+  const handleRevertAiTouched = useCallback(
+    (vreId: string) => {
+      const touched = aiTouchedMap[vreId];
+      if (!touched) return;
+      commitEdits((prev) => prev.filter((e) => e.vreId !== vreId));
+      const nextEdits = editsRef.current.filter((e) => e.vreId !== vreId);
+      editsRef.current = nextEdits;
+      onSyncOverrideRules(buildOverrideRulesFromSessions(nextEdits), { transient: true });
+      setAiTouchedMap((prev) => {
+        if (!(vreId in prev)) return prev;
+        const next = { ...prev };
+        delete next[vreId];
+        return next;
+      });
+      lastAiAppliedStylesRef.current = lastAiAppliedStylesRef.current.filter((item) => item.vreId !== vreId);
+      recordRejectedTasteFeedback(touched.cssOverrides, touched.label);
+    },
+    [aiTouchedMap, commitEdits, onSyncOverrideRules, recordRejectedTasteFeedback]
+  );
+
+  const agentChoreographer = useAgentChoreographer({
+    resolveLiveElement: resolveChoreographerLiveEl,
+    resolveCodeSectionElement: resolveChoreographerSectionEl,
+    applyLivePatch: (patch, el) => applyDirectorPatchVerified(patch, el, { silent: true }),
+    stageCodePlan: (card) => handleAcceptCodePlan(toAcceptedCodePlan(card)),
+    onPreviewCodePlan: setHoveredCodePlan,
+    onStepComplete: (step, ok, note) => {
+      if (!ok || step.kind !== 'live') return;
+      const targetEl = resolveChoreographerLiveEl(step.patch);
+      const vreId = step.patch.targetVreId || targetEl?.getAttribute('data-vre-id') || '';
+      if (!vreId) return;
+      const badgeLabel = formatMicroDeltaBadge(step.patch.cssOverrides, note);
+      pushMicroDeltaBadge(vreId, badgeLabel);
+      setAiTouchedMap((prev) => {
+        const existing = prev[vreId];
+        return {
+          ...prev,
+          [vreId]: {
+            vreId,
+            label: step.label,
+            cssOverrides: {
+              ...(existing?.cssOverrides ?? {}),
+              ...step.patch.cssOverrides,
+            },
+          },
+        };
+      });
+      lastAiAppliedStylesRef.current = [
+        ...lastAiAppliedStylesRef.current.slice(-11),
+        { vreId, label: step.label, styles: step.patch.cssOverrides },
+      ];
+    },
+    onUndoBatch: (appliedLiveCount, planIds) => {
+      let lastUndone: { prev: EditSession[]; current: EditSession[] } | null = null;
+      for (let i = 0; i < appliedLiveCount; i++) {
+        const res = popUndo();
+        if (res) lastUndone = res;
+      }
+      if (lastUndone) {
+        editsRef.current = lastUndone.prev;
+        onSyncOverrideRules(buildOverrideRulesFromSessions(lastUndone.prev), { transient: true });
+      }
+      for (const id of planIds) {
+        handleRemoveCodePlan(id);
+      }
+      const revertedEntries = lastAiAppliedStylesRef.current.slice(-appliedLiveCount);
+      if (revertedEntries.length > 0) {
+        const combinedStyles: Record<string, string> = {};
+        const revertedIds = new Set<string>();
+        for (const entry of revertedEntries) {
+          revertedIds.add(entry.vreId);
+          Object.assign(combinedStyles, entry.styles);
+        }
+        setAiTouchedMap((prev) => {
+          const next = { ...prev };
+          for (const id of revertedIds) delete next[id];
+          return next;
+        });
+        lastAiAppliedStylesRef.current = lastAiAppliedStylesRef.current.slice(
+          0,
+          Math.max(0, lastAiAppliedStylesRef.current.length - revertedEntries.length)
+        );
+        recordRejectedTasteFeedback(combinedStyles, revertedEntries[0].label);
+      } else {
+        onToast(
+          `Reverted ${appliedLiveCount + planIds.length} Morph AI update${
+            appliedLiveCount + planIds.length === 1 ? '' : 's'
+          }`
+        );
+      }
+    },
+    onComplete: ({ appliedCount, rolledBackCount, queuedPlanCount }) => {
+      const total = appliedCount + queuedPlanCount;
+      if (total > 0) {
+        onToast({
+          message:
+            rolledBackCount > 0
+              ? `Morph AI applied ${total} update${total === 1 ? '' : 's'} (${rolledBackCount} rolled back safely)`
+              : `Morph AI applied ${total} update${total === 1 ? '' : 's'}`,
+          tone: rolledBackCount > 0 ? 'warning' : 'success',
+        });
+      }
+    },
+  });
+
+  const handleSubmitDirectPrompt = useCallback(
+    async (node: FiberNodeInfo, prompt: string) => {
+      setDirectPromptNode(null);
+      const targetEl = safeQueryVreElement(node.vreId);
+      const activeSettings = {
+        aiProvider,
+        aiApiKey,
+        aiModel,
+        aiBaseUrl,
+      };
+      let mergedTaste = buildTrainedAiInstruction(tasteProfile);
+      let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
+      if (typeof window !== 'undefined') {
+        const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
+        const passiveLine = formatTastePrompt(passiveTaste);
+        if (passiveLine) {
+          mergedTaste = mergedTaste ? `${mergedTaste}\n${passiveLine}` : passiveLine;
+        }
+      }
+      if (targetEl && aiProvider !== 'none') {
+        compactCtx = buildCompactDesignContext(targetEl, designTokens);
+      }
+
+      let cssOverrides: Record<string, string> = {};
+      let patchTitle = prompt.length > 42 ? `${prompt.slice(0, 41)}…` : prompt;
+
+      if (aiProvider !== 'none') {
+        try {
+          const variantRes = await generateLiveStyleVariants({
+            prompt,
+            node,
+            tasteInstruction: mergedTaste,
+            designContext: compactCtx?.designContext,
+            childSlots: compactCtx?.childSlots,
+            settings: activeSettings,
+          });
+          const best = variantRes.variants[0];
+          if (best && Object.keys(best.cssOverrides || {}).length > 0) {
+            const healed = targetEl
+              ? autoHealCssOverrides(best.cssOverrides, targetEl)
+              : { cssOverrides: best.cssOverrides };
+            cssOverrides = healed.cssOverrides;
+            patchTitle = best.label || patchTitle;
+          }
+        } catch {
+          // Fall back seamlessly to local intent parser
+        }
+      }
+
+      if (Object.keys(cssOverrides).length === 0) {
+        const localParsed = parseDesignIntentToCss(prompt, node);
+        if (Object.keys(localParsed.cssOverrides).length > 0) {
+          cssOverrides = localParsed.cssOverrides;
+          patchTitle = localParsed.summary || patchTitle;
+        }
+      }
+
+      if (Object.keys(cssOverrides).length === 0) {
+        onToast({
+          message: `Try a more specific style tweak for <${node.componentName} />`,
+          tone: 'info',
+        });
+        return;
+      }
+
+      const singlePlan: SiteDesignDirectorPlan = {
+        archetype: 'saas',
+        archetypeSummary: patchTitle,
+        source: aiProvider !== 'none' ? 'byok' : 'local',
+        livePatches: [
+          {
+            id: `direct_${Date.now()}`,
+            title: patchTitle,
+            rationale: prompt,
+            lawBadge: 'Direct Edit',
+            targetVreId: node.vreId,
+            targetLabel: node.componentName,
+            cssOverrides,
+          },
+        ],
+        redesignBlueprints: [],
+      };
+
+      agentChoreographer.startPlan(singlePlan, { includeCodePlans: false });
+    },
+    [
+      agentChoreographer,
+      aiApiKey,
+      aiBaseUrl,
+      aiModel,
+      aiProvider,
+      designTokens,
+      onToast,
+      tasteProfile,
+    ]
+  );
+
+  const aiTouchedItems = useMemo(
+    () => Object.values(aiTouchedMap),
+    [aiTouchedMap]
+  );
+
+  const choreographerAppliedIdSet = useMemo(
+    () => new Set(agentChoreographer.appliedPatchIds),
+    [agentChoreographer.appliedPatchIds]
+  );
+
   const handleRedo = useCallback(() => {
     const structTop = structuralRedoRef.current[structuralRedoRef.current.length - 1];
     if (structTop && structTop.overridePastLen === sharedPastLenRef.current) {
@@ -2197,12 +2663,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     setCopiedStyle(styles);
     setCopiedStyleSource(node.componentName);
     onToast(`Copied style from <${node.componentName} /> (⌥⌘V to paste)`);
-  }, [onToast]);
-
-  const handleClearCopiedStyle = useCallback(() => {
-    setCopiedStyle(null);
-    setCopiedStyleSource(null);
-    onToast('Cleared copied style');
   }, [onToast]);
 
   const handlePasteStyle = useCallback(() => {
@@ -2581,14 +3041,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     !showShortcutSheet &&
     !contextMenu;
 
-  const activeAdaptiveTip = selectAdaptiveMicroTip({
-    hasSelectedContainer: Boolean(selectedNode && isFlexOrGridContainer(selectedNode)),
-    hasEdits: edits.some((e) => e.enabled),
-    colorSectionOpen: Boolean(selectedNode && studioMode === 'design'),
-    companionOpen: partnerOpen,
-    seenTips,
-  });
-
   const handleShortcutAction = (action: ShortcutActionKey) => {
     switch (action) {
       case 'select-tool':
@@ -2837,6 +3289,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 })()
               : null
           }
+          directPromptNode={directPromptNode}
+          onSubmitDirectPrompt={(node, prompt) => {
+            void handleSubmitDirectPrompt(node, prompt);
+          }}
+          onDismissDirectPrompt={() => setDirectPromptNode(null)}
           onGestureStart={pushGestureSnapshot}
         />
       )}
@@ -2860,9 +3317,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           safeBounds={safeBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
-          onEyedropper={(target) => {
-            void handleEyedropper(target);
-          }}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
           onResetQuickStyle={() => {
@@ -2872,22 +3326,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           }}
           onSelectAncestor={handleSelectAncestor}
           onToggleEditScope={handleToggleEditScope}
-          onDetachInstance={handleDetachInstance}
           onCopyStyle={handleCopyStyle}
           onPasteStyle={handlePasteStyle}
-          onClearCopiedStyle={handleClearCopiedStyle}
-          onBringForward={() => handleZOrder('forward')}
-          onSendBackward={() => handleZOrder('backward')}
-          onAlign={handleAlign}
           onTidyUp={handleTidyUp}
           onToggleLock={handleToggleLock}
           onToggleHide={handleToggleHide}
-          onDuplicate={() => handleDuplicate(selectedNode.vreId)}
-          onUngroup={handleUngroupWrapper}
           onGroupInFlex={handleGroupInFlex}
-          onDelete={handleDeleteSelected}
           onAddNote={() => setOpenCommentTrigger((t) => t + 1)}
-          onAskAgent={openCompanionFocus}
+          onAskAgent={() => {
+            if (selectedNode) setDirectPromptNode(selectedNode);
+          }}
           onOpenInspector={() => {
             setStudioMode('design');
             onChangeRightDrawer?.('inspector');
@@ -2906,8 +3354,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           theme={theme}
           onChangeStudioMode={setStudioMode}
           onClose={() => onChangeRightDrawer?.('none')}
-          pinned={inspectorPinned}
-          onTogglePin={() => setInspectorPinned((p) => !p)}
           selectedNode={selectedNode}
           activeEdit={activeEdit}
           edits={edits}
@@ -2921,10 +3367,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onSetViewportMode={onSetViewportMode}
           pseudoState={pseudoState}
           onChangePseudoState={setPseudoState}
-          zIndexMap={zIndexMap}
-          overflowAudit={overflowAudit}
-          renderFlash={renderFlash}
-          runtimeErrors={runtimeErrors}
           panelWindowMode={panelWindowMode}
           activeTool={activeTool}
           floatingBounds={floatingBounds}
@@ -2935,17 +3377,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             if (panelWindowMode !== 'floating') onToggleWindowMode?.();
           }}
           onSaveFloatingBounds={(bounds) => onSaveFloatingBounds?.(bounds)}
-          onToggleZIndexMap={() => setZIndexMap((z) => !z)}
-          onToggleOverflowAudit={() => setOverflowAudit((o) => !o)}
-          onToggleRenderFlash={() => setRenderFlash((r) => !r)}
-          onExtractAsset={() => {
-            if (!selectedNode) return;
-            const el = safeQueryVreElement(selectedNode.vreId);
-            const svg = el?.tagName.toLowerCase() === 'svg' ? el : el?.querySelector('svg');
-            if (svg) onCopyText(svg.outerHTML, 'Copied inline <svg>');
-            else onToast('No SVG found inside selection');
-          }}
-          onCopyText={(label, txt) => onCopyText(txt, `Copied ${label}`)}
           onAddCategorizedComment={handleAddCategorizedComment}
           onRemoveAnyComment={(vreId, commentId) => {
             commitEdits((prev) =>
@@ -2956,68 +3387,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               )
             );
           }}
-          onCopyMarkdownBundle={() => {
-            const md = buildStudioCommentsMarkdown(edits, window.location.href);
-            onCopyText(md, 'Copied Markdown review bundle');
-          }}
           onStyleChange={(prop, val) => handleStyleChange(prop, val, false)}
           onResetProperty={handleResetProperty}
           onLoadFont={(family) => postToBridge({ source: 'morph-content-script', type: 'LOAD_FONT', fontFamily: family })}
-          onTextChange={handleTextChange}
-          onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
-          onRemoveComment={(cid) => {
-            if (!selectedNode) return;
-            commitEdits((prev) =>
-              prev.map((ed) =>
-                ed.vreId === selectedNode.vreId
-                  ? { ...ed, comments: (ed.comments ?? []).filter((c) => c.id !== cid) }
-                  : ed
-              )
-            );
-          }}
-          onCopyTailwind={() => {
-            const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
-            if (cls) onCopyText(cls, 'Copied Tailwind deltas');
-          }}
           onResetSelected={() => {
             if (!selectedNode) return;
             commitEdits((prev) => prev.filter((e) => e.vreId !== selectedNode.vreId));
             onToast('Reset component overrides');
-          }}
-          onDeleteSelected={handleDeleteSelected}
-          onNoteChange={(note) => {
-            if (!selectedNode) return;
-            commitEdits((prev) => {
-              const idx = prev.findIndex((e) => e.vreId === selectedNode.vreId);
-              if (idx >= 0) {
-                const next = prev.slice();
-                next[idx] = { ...next[idx], userIntentNote: note, updatedAt: Date.now() };
-                return next;
-              }
-              return [
-                ...prev,
-                {
-                  id: `session_${selectedNode.vreId}_${Date.now()}`,
-                  vreId: selectedNode.vreId,
-                  enabled: true,
-                  viewportContext: viewportMode,
-                  target: {
-                    component_name: selectedNode.componentName,
-                    source_file: selectedNode.sourceLocation?.fileName ?? null,
-                    source_line: selectedNode.sourceLocation?.lineNumber ?? null,
-                    fallback_selector: selectedNode.fallbackSelector,
-                    props_context: selectedNode.propsSnapshot,
-                  },
-                  userIntentNote: note,
-                  styleDeltas: [],
-                  layoutReorder: null,
-                  motionSpec: null,
-                  overrides: {},
-                  baselineBox: selectedNode.computedBox,
-                  updatedAt: Date.now(),
-                },
-              ];
-            });
           }}
           onToggleEditEnabled={(id) =>
             commitEdits((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)))
@@ -3032,12 +3408,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             onToast('Cleared all Studio edits');
           }}
           onSelectEdit={handleSelectVreId}
-          onOpenShortcutSheet={() => {
-            closeOtherFloatingSurfaces('shortcuts');
-            setShowShortcutSheet(true);
-          }}
-          adaptiveTip={activeAdaptiveTip}
-          onDismissTip={retireTip}
         />
         </SurfaceErrorBoundary>
       )}
@@ -3155,7 +3525,19 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 }, 220);
               }, 450);
             }}
-            onUndoLast={handleUndo}
+            onUndoLast={() => {
+              const lastAi = lastAiAppliedStylesRef.current.pop();
+              handleUndo();
+              if (lastAi) {
+                setAiTouchedMap((prev) => {
+                  if (!(lastAi.vreId in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[lastAi.vreId];
+                  return next;
+                });
+                recordRejectedTasteFeedback(lastAi.styles, lastAi.label);
+              }
+            }}
             onPreviewDirectorPatch={(patch: LiveDesignPatch | null) => {
               const baseRules = buildOverrideRulesFromSessions(edits);
               if (!patch) {
@@ -3193,6 +3575,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             onAcceptCodePlan={handleAcceptCodePlan}
             onHoverCodePlan={setHoveredCodePlan}
             autoStageSafeFixes={autoStageSafeFixes}
+            aiAutonomyMode={aiAutonomyMode}
+            onChangeAiAutonomyMode={onChangeAiAutonomyMode}
+            onStartAutopilotPlan={agentChoreographer.startPlan}
+            choreographerAppliedIds={choreographerAppliedIdSet}
             onStageReviewFocus={setStagedReviewFocus}
             onApplyDirectorPatch={async (patch: LiveDesignPatch): Promise<boolean> => {
               if (patch.needsTarget) {
@@ -3946,6 +4332,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                         },
                       });
                     }
+                    let directorTaste = tasteInstruction;
+                    if (typeof window !== 'undefined') {
+                      const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
+                      const passiveLine = formatTastePrompt(passiveTaste);
+                      if (passiveLine) {
+                        directorTaste = directorTaste
+                          ? `${directorTaste}\n${passiveLine}`
+                          : passiveLine;
+                      }
+                    }
                     let plan: Awaited<ReturnType<typeof generateWholeSiteReview>>;
                     try {
                       plan = await generateWholeSiteReview({
@@ -3954,6 +4350,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                         liveEdits: edits,
                         settings: activeSettings,
                         userNote: cleanedPrompt || undefined,
+                        tasteInstruction: directorTaste || undefined,
                         viewportScreenshotDataUrl: viewportShot,
                       });
                     } finally {
@@ -4248,6 +4645,37 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                   }
                 : null
             }
+            agentRunContext={
+              agentChoreographer.status === 'running' || agentChoreographer.status === 'paused'
+                ? {
+                    current: Math.max(1, agentChoreographer.currentIndex),
+                    total: Math.max(1, agentChoreographer.totalSteps),
+                    targetLabel: agentChoreographer.activeStep?.label ?? '',
+                    paused: agentChoreographer.paused,
+                    onPause: agentChoreographer.pause,
+                    onResume: agentChoreographer.resume,
+                    onStop: agentChoreographer.stop,
+                  }
+                : null
+            }
+            agentSummaryContext={
+              agentChoreographer.summaryVisible &&
+              (agentChoreographer.status === 'completed' || agentChoreographer.status === 'stopped')
+                ? {
+                    appliedCount: agentChoreographer.appliedCount,
+                    queuedCount: agentChoreographer.queuedPlanCount,
+                    onKeepAll: agentChoreographer.keepAll,
+                    onUndoAll: agentChoreographer.undoAll,
+                    onExport: () => {
+                      agentChoreographer.keepAll();
+                      closeOtherFloatingSurfaces('export');
+                      setExportInitialMode('prompt');
+                      setShowExport(true);
+                      markChecklistStep('exportedPrompt');
+                    },
+                  }
+                : null
+            }
           />
         </>
       )}
@@ -4258,20 +4686,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           theme={theme}
           editCount={edits.filter((e) => e.enabled).length}
           onExpand={() => setMinimized(false)}
-          onQuickExport={() => {
-            closeOtherFloatingSurfaces('export');
-            setShowExport(true);
-          }}
-          onToggleTheme={onToggleTheme}
-          onRevertAll={() => {
-            clearStructuralHistory();
-            clearRecoverySession();
-            commitEdits(() => []);
-            onSyncOverrideRules([]);
-            postToBridge({ source: 'morph-content-script', type: 'REVERT_ALL' });
-            onToast('Reverted all live edits');
-          }}
-          onChangeSide={setEdgeSide}
         />
       )}
 
@@ -4467,7 +4881,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           edits={edits}
           acceptedCodePlans={acceptedCodePlans}
           onRemoveCodePlan={handleRemoveCodePlan}
-          onExportComplete={handleExportComplete}
+          onExportComplete={(count) => {
+            handleExportComplete(count);
+            setAiTouchedMap({});
+            lastAiAppliedStylesRef.current = [];
+          }}
           designMdSummary={importedDesignMd || undefined}
           scoreBefore={sessionScoreBefore ?? latestScanScore ?? null}
           scoreAfter={latestScanScore ?? sessionScoreBefore ?? null}
@@ -4590,6 +5008,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         agentQuestion={agentQuestion}
         agentVariants={agentVariants}
         activeVariantId={activeVariantId}
+        agentCursor={agentChoreographer.cursor}
+        agentHalo={agentChoreographer.halo}
+        microDeltaBadges={microDeltaBadges}
+        aiTouchedItems={aiTouchedItems}
+        onRevertAiTouched={handleRevertAiTouched}
         onReplyQuestion={(requestId, answer) => {
           try {
             studioPortRef.current?.postMessage({

@@ -310,4 +310,21 @@ describe('settingsStore', () => {
     expect(custom.aiModel).toBe('qwen2.5-coder');
     expect(custom.aiApiKey).toBe('');
   });
+
+  it('defaults, normalizes, and persists aiAutonomyMode', async () => {
+    const mem = createMemoryStorage();
+    (globalThis as unknown as { chrome: unknown }).chrome = mem.chrome;
+
+    const initial = await loadMorphSettings();
+    expect(initial.aiAutonomyMode).toBe('autopilot');
+
+    const normalized = normalizeMorphSettings({ aiAutonomyMode: 'yolo' as 'autopilot' });
+    expect(normalized.aiAutonomyMode).toBe('autopilot');
+
+    const saved = await saveMorphSettings({ aiAutonomyMode: 'review-first' });
+    expect(saved.aiAutonomyMode).toBe('review-first');
+
+    const reloaded = await loadMorphSettings();
+    expect(reloaded.aiAutonomyMode).toBe('review-first');
+  });
 });

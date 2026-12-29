@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import { Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
+import { MorphLogo } from '../../components/MorphLogo';
 import type {
   ElementComment,
   FiberNodeInfo,
@@ -70,6 +71,9 @@ interface CanvasOverlayProps {
     targetVreId?: string;
     targetFiles?: string[];
   } | null;
+  directPromptNode?: FiberNodeInfo | null;
+  onSubmitDirectPrompt?: (node: FiberNodeInfo, prompt: string) => void;
+  onDismissDirectPrompt?: () => void;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -132,8 +136,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   hideActionBar = false,
   stagedReviewPill = null,
   ghostPreviewSlot = null,
+  directPromptNode = null,
+  onSubmitDirectPrompt,
+  onDismissDirectPrompt,
 }) => {
   const [stagedPillRect, setStagedPillRect] = useState<DOMRect | null>(null);
+  const [directPromptDraft, setDirectPromptDraft] = useState('');
+  const [directPromptRect, setDirectPromptRect] = useState<DOMRect | null>(null);
+  const directInputRef = useRef<HTMLInputElement | null>(null);
   const [ghostSlotRect, setGhostSlotRect] = useState<{
     top: number;
     left: number;
@@ -181,6 +191,29 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       window.clearInterval(interval);
     };
   }, [stagedReviewPill?.vreId]);
+
+  useEffect(() => {
+    if (!directPromptNode) {
+      setDirectPromptDraft('');
+      setDirectPromptRect(null);
+      return;
+    }
+    const updateRect = () => {
+      const el = safeQueryVreElement(directPromptNode.vreId);
+      setDirectPromptRect(el ? el.getBoundingClientRect() : null);
+    };
+    updateRect();
+    const focusTimer = window.setTimeout(() => {
+      directInputRef.current?.focus();
+    }, 10);
+    window.addEventListener('scroll', updateRect, { passive: true, capture: true });
+    window.addEventListener('resize', updateRect, { passive: true });
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('scroll', updateRect, { capture: true });
+      window.removeEventListener('resize', updateRect);
+    };
+  }, [directPromptNode]);
 
   useEffect(() => {
     if (!ghostPreviewSlot) {
@@ -1470,6 +1503,80 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           )}
         </div>
       )}
+
+      {/* Inline "Point & Direct" Canvas Pill (Alt+Click or Ask Morph on mini toolbar) */}
+      {directPromptNode && (() => {
+        const rect = directPromptRect ?? directPromptNode.computedBox.rect;
+        const pillWidth = 300;
+        const pillHeight = 44;
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+        const preferTop = rect.top - pillHeight - 10;
+        const top =
+          preferTop >= 12
+            ? preferTop
+            : Math.min(vh - pillHeight - 72, Math.max(12, rect.bottom + 10));
+        const left = Math.min(vw - pillWidth - 12, Math.max(12, rect.left));
+        return (
+          <div
+            role="dialog"
+            aria-label={`Direct Morph AI on ${directPromptNode.componentName}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: Math.round(top),
+              left: Math.round(left),
+              width: pillWidth,
+              zIndex: Z_LAYERS.OVERLAY_MENUS + 2,
+            }}
+            className="morph-enter morph-pill-surface pointer-events-auto fixed rounded-[16px] p-1 text-ink ring-1 ring-[#2563EB]"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = directPromptDraft.trim();
+                if (!trimmed) {
+                  onDismissDirectPrompt?.();
+                  return;
+                }
+                const target = directPromptNode;
+                setDirectPromptDraft('');
+                onSubmitDirectPrompt?.(target, trimmed);
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] bg-[#2563EB]/14 text-[#2563EB]">
+                <MorphLogo size={14} variant="mono" title="Morph AI" />
+              </span>
+              <input
+                ref={directInputRef}
+                type="text"
+                value={directPromptDraft}
+                onChange={(e) => setDirectPromptDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setDirectPromptDraft('');
+                    onDismissDirectPrompt?.();
+                  }
+                }}
+                placeholder={`Ask Morph to refine <${directPromptNode.componentName} />…`}
+                aria-label={`Ask Morph to refine ${directPromptNode.componentName}`}
+                className="min-w-0 flex-1 rounded-[10px] bg-surface-sc-high px-2 py-1.5 text-[12px] text-ink placeholder:text-ink-subtle outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]"
+              />
+              <button
+                type="submit"
+                disabled={!directPromptDraft.trim()}
+                aria-label="Run Morph AI refinement"
+                className="morph-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-[#2563EB] text-white hover:opacity-90 disabled:opacity-35"
+              >
+                <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </button>
+            </form>
+          </div>
+        );
+      })()}
 
       {/* Live Cursor HUD Pill during Drag, Resize, Radius & Gap */}
       {cursorHud && (

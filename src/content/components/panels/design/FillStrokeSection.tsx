@@ -20,6 +20,7 @@ interface FillStrokeSectionProps {
   onResetProperty?: (prop: string) => void;
   onEyedropper: (prop: string) => void;
   onNumericKeyDown: NumericKeyDownHandler;
+  children?: React.ReactNode;
 }
 
 export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
@@ -34,22 +35,33 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
   onResetProperty,
   onEyedropper,
   onNumericKeyDown,
+  children,
 }) => {
   const colorTokens = designTokens.filter((t) => t.category === 'color');
 
   return (
-    <section className="morph-card-tonal overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+    <section className="py-3">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className={`flex min-w-0 flex-1 items-center gap-1.5 text-left text-[11px] font-semibold text-ink-muted ${
-            onToggle ? 'cursor-pointer hover:text-ink' : 'cursor-default'
+          className={`flex min-w-0 flex-1 items-center gap-1.5 text-left text-[12px] font-semibold text-ink transition-colors ${
+            onToggle ? 'cursor-pointer' : 'cursor-default'
           }`}
         >
           <Palette className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
-          <span>Fill &amp; Stroke</span>
+          <span>Fill, Border &amp; Effects</span>
+          {contrast && open && (
+            <span
+              title={`WCAG contrast ratio: ${contrast.ratio}:1`}
+              className={`ml-1 shrink-0 rounded-[6px] bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                contrast.label === 'Fail' ? 'text-figma-red' : 'text-[#10B981]'
+              }`}
+            >
+              {contrast.ratio} {contrast.label}
+            </span>
+          )}
           {onToggle && (
             <ChevronDown
               className={`ml-auto h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform duration-200 morph-ease ${
@@ -59,20 +71,10 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
             />
           )}
         </button>
-        {contrast && open && (
-          <span
-            title={`WCAG contrast ratio: ${contrast.ratio}:1`}
-            className={`shrink-0 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
-              contrast.label === 'Fail' ? 'text-figma-red' : 'text-figma-green'
-            }`}
-          >
-            {contrast.ratio}:1 · {contrast.label}
-          </span>
-        )}
       </div>
 
       {open && (
-        <div className="space-y-2.5 px-3 pb-3">
+        <div className="mt-2.5 space-y-2">
           {[
             { label: 'Fill', prop: 'backgroundColor' },
             { label: 'Text', prop: 'color' },
@@ -82,29 +84,34 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
             return (
               <div key={prop} className="group flex items-center gap-2">
                 <span
-                  className={`flex w-10 shrink-0 items-center gap-1 text-[11px] font-medium ${
-                    isModified ? 'text-primary' : 'text-ink-subtle'
+                  className={`flex w-11 shrink-0 items-center gap-1 text-[11px] font-medium ${
+                    isModified ? 'text-[#2563EB]' : 'text-ink-subtle'
                   }`}
                 >
                   <span>{label}</span>
                   {isModified && (
-                    <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary" />
+                    <span
+                      aria-hidden="true"
+                      className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#2563EB]"
+                    />
                   )}
                 </span>
-                <div className="morph-field-tonal flex h-8 min-w-0 flex-1 items-center gap-2 px-2">
-                  <label className="relative h-5 w-5 shrink-0 cursor-pointer overflow-hidden rounded-full ring-1 ring-inset ring-black/15">
+                <div className="morph-field-tonal flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[10px] bg-surface-input px-2">
+                  <label className="relative h-4 w-4 shrink-0 cursor-pointer overflow-hidden rounded-[5px] ring-1 ring-inset ring-black/20">
                     <input
                       type="color"
+                      aria-label={`${label} color picker`}
                       value={cssColorToHex(val)}
                       onChange={(e) => onStyleChange(prop, e.target.value)}
-                      className="absolute -inset-1 h-7 w-7 cursor-pointer border-0 bg-transparent p-0"
+                      className="absolute -inset-1 h-6 w-6 cursor-pointer border-0 bg-transparent p-0"
                     />
                   </label>
                   <input
                     type="text"
+                    aria-label={`${label} color`}
                     value={val}
                     onChange={(e) => onStyleChange(prop, e.target.value)}
-                    className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none tabular-nums"
                   />
                   {isModified && onResetProperty && (
                     <button
@@ -112,7 +119,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                       onClick={() => onResetProperty(prop)}
                       aria-label={`Reset ${label}`}
                       title={`Reset ${label}`}
-                      className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc-highest hover:text-primary group-hover:opacity-100 focus:opacity-100"
+                      className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle opacity-0 transition-opacity hover:bg-surface-hover hover:text-[#2563EB] group-hover:opacity-100 focus:opacity-100"
                     >
                       <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                     </button>
@@ -123,7 +130,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                       onClick={() => onEyedropper(prop)}
                       title="Pick color from page [I]"
                       aria-label={`Pick ${label} color from page`}
-                      className="morph-press flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-highest hover:text-primary"
+                      className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle hover:bg-surface-hover hover:text-[#2563EB]"
                     >
                       <Pipette className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
@@ -135,18 +142,21 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
 
           <div className="group flex items-center gap-2">
             <span
-              className={`flex w-10 shrink-0 items-center gap-1 text-[11px] font-medium ${
-                modifiedProps?.has('borderWidth') ? 'text-primary' : 'text-ink-subtle'
+              className={`flex w-11 shrink-0 items-center gap-1 text-[11px] font-medium ${
+                modifiedProps?.has('borderWidth') ? 'text-[#2563EB]' : 'text-ink-subtle'
               }`}
             >
               <span>Border</span>
               {modifiedProps?.has('borderWidth') && (
-                <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary" />
+                <span
+                  aria-hidden="true"
+                  className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#2563EB]"
+                />
               )}
             </span>
             <label
               title="Border Width (drag icon or ↑/↓)"
-              className="morph-field-tonal flex h-8 flex-1 items-center gap-1.5 px-2.5"
+              className="morph-field-tonal flex h-8 flex-1 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
             >
               <ScrubLabel
                 label={<Square className="h-3.5 w-3.5" strokeWidth={1.75} />}
@@ -158,36 +168,34 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
               />
               <input
                 type="text"
+                aria-label="Border width"
                 value={getVal('borderWidth', '0px')}
                 onChange={(e) => onStyleChange('borderWidth', e.target.value)}
                 onKeyDown={(e) => onNumericKeyDown('borderWidth', getVal('borderWidth', '0px'), e)}
-                className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none"
+                className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none tabular-nums"
               />
             </label>
           </div>
 
           {colorTokens.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <div className="flex items-center justify-between text-[11px] font-medium text-ink-subtle">
-                <span>Tokens</span>
-                <span className="text-[11px]">Click: Fill · Shift: Text</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {colorTokens.slice(0, 12).map((tok) => (
-                  <button
-                    key={tok.name}
-                    type="button"
-                    title={`${tok.name}: ${tok.value}`}
-                    onClick={(e) =>
-                      onStyleChange(e.shiftKey ? 'color' : 'backgroundColor', `var(${tok.name})`)
-                    }
-                    className="morph-press h-5 w-5 rounded-full ring-1 ring-inset ring-black/15 transition-transform hover:scale-110"
-                    style={{ background: tok.value }}
-                  />
-                ))}
-              </div>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {colorTokens.slice(0, 10).map((tok) => (
+                <button
+                  key={tok.name}
+                  type="button"
+                  title={`${tok.name}: ${tok.value} (Shift+Click for text)`}
+                  aria-label={`Apply token ${tok.name}`}
+                  onClick={(e) =>
+                    onStyleChange(e.shiftKey ? 'color' : 'backgroundColor', `var(${tok.name})`)
+                  }
+                  className="morph-press h-5 w-5 rounded-[6px] ring-1 ring-inset ring-black/20 transition-transform hover:scale-110"
+                  style={{ background: tok.value }}
+                />
+              ))}
             </div>
           )}
+
+          {children}
         </div>
       )}
     </section>

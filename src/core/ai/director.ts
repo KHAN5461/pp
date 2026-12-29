@@ -334,6 +334,7 @@ export async function generateWholeSiteReview(params: {
   liveEdits?: EditSession[];
   settings: AiClientSettings;
   userNote?: string;
+  tasteInstruction?: string;
   viewportScreenshotDataUrl?: string;
 }): Promise<SiteDesignDirectorPlan> {
   const {
@@ -342,6 +343,7 @@ export async function generateWholeSiteReview(params: {
     liveEdits = [],
     settings,
     userNote,
+    tasteInstruction,
     viewportScreenshotDataUrl,
   } = params;
 
@@ -420,6 +422,7 @@ export async function generateWholeSiteReview(params: {
           componentName: sectionScope?.componentName || brief.title || 'WholeSite',
         },
         designContext: brief.designMdSummary,
+        ...(tasteInstruction?.trim() ? { tasteInstruction: tasteInstruction.trim() } : {}),
         settings,
       };
       const res = (await chrome.runtime.sendMessage(msg)) as

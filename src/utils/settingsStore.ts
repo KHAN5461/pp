@@ -4,6 +4,7 @@ export type MorphThemePreference = 'system' | 'dark' | 'light';
 export type MorphDefaultDrawer = 'none' | 'system';
 export type MorphPanelWindowMode = 'side' | 'floating';
 export type MorphAiProvider = 'none' | 'gemini' | 'openai' | 'anthropic' | 'custom';
+export type MorphAiAutonomyMode = 'autopilot' | 'review-first';
 
 export interface FloatingBounds {
   x: number;
@@ -32,6 +33,7 @@ export interface MorphSettings {
   aiApiKey: string;
   aiModel: string;
   aiBaseUrl: string;
+  aiAutonomyMode: MorphAiAutonomyMode;
 }
 
 export const MORPH_SETTINGS_KEY = 'morph_settings_v1';
@@ -64,6 +66,7 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   aiApiKey: '',
   aiModel: DEFAULT_AI_MODELS.gemini,
   aiBaseUrl: DEFAULT_CUSTOM_AI_BASE_URL,
+  aiAutonomyMode: 'autopilot',
 };
 
 const VALID_THEMES = new Set<MorphThemePreference>(['system', 'dark', 'light']);
@@ -71,6 +74,7 @@ const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'system']);
 const VALID_WINDOW_MODES = new Set<MorphPanelWindowMode>(['side', 'floating']);
 const VALID_IDES = new Set<IdeProtocol>(['vscode', 'cursor', 'windsurf', 'zed']);
 const VALID_AI_PROVIDERS = new Set<MorphAiProvider>(['none', 'gemini', 'openai', 'anthropic', 'custom']);
+const VALID_AI_AUTONOMY_MODES = new Set<MorphAiAutonomyMode>(['autopilot', 'review-first']);
 
 const LEGACY_STORAGE_KEYS = {
   theme: 'morph_studio_theme',
@@ -217,6 +221,9 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const aiModelRaw = typeof src.aiModel === 'string' ? src.aiModel.trim() : '';
   const aiModel = aiModelRaw || DEFAULT_AI_MODELS[aiProvider === 'none' ? 'gemini' : aiProvider];
   const aiBaseUrl = normalizeAiBaseUrl(src.aiBaseUrl);
+  const aiAutonomyMode = VALID_AI_AUTONOMY_MODES.has(src.aiAutonomyMode as MorphAiAutonomyMode)
+    ? (src.aiAutonomyMode as MorphAiAutonomyMode)
+    : DEFAULT_MORPH_SETTINGS.aiAutonomyMode;
 
   return {
     theme,
@@ -249,6 +256,7 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     aiApiKey: typeof src.aiApiKey === 'string' ? src.aiApiKey.trim() : DEFAULT_MORPH_SETTINGS.aiApiKey,
     aiModel,
     aiBaseUrl,
+    aiAutonomyMode,
   };
 }
 

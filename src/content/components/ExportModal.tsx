@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   Check,
-  Code2,
+  ChevronDown,
   Copy,
   Download,
   FileCode2,
@@ -92,7 +92,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const [viewMode, setViewMode] = useState<ExportViewMode>(initialViewMode);
-  const [diffSubView, setDiffSubView] = useState<'diff' | 'patch'>('diff');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [preamble, setPreamble] = useState<PromptTargetPreamble>('cursor-claude');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -100,7 +100,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [mcpToken, setMcpToken] = useState<string>('');
   const [repoPath, setRepoPath] = useState<string>('');
   const [mcpPort, setMcpPort] = useState<number>(DEFAULT_MCP_PORT);
-  const [mcpEnabled, setMcpEnabled] = useState<boolean>(false);
   const [bridgeStatus, setBridgeStatus] = useState<{
     state: 'idle' | 'sending' | 'ok' | 'error';
     msg?: string;
@@ -147,7 +146,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setMcpToken(s.mcpToken);
       setRepoPath(s.repoPath);
       setMcpPort(s.mcpPort);
-      setMcpEnabled(s.mcpEnabled);
       if (
         s.mcpEnabled &&
         typeof chrome !== 'undefined' &&
@@ -161,7 +159,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setMcpToken(next.mcpToken);
       setRepoPath(next.repoPath);
       setMcpPort(next.mcpPort);
-      setMcpEnabled(next.mcpEnabled);
       if (
         next.mcpEnabled &&
         typeof chrome !== 'undefined' &&
@@ -250,9 +247,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     viewMode === 'prompt'
       ? 'Copy Prompt'
       : viewMode === 'diff'
-        ? diffSubView === 'patch'
-          ? 'Copy Patch'
-          : 'Copy Diff'
+        ? 'Copy Diff'
         : 'Copy Config';
 
   const handleDownloadSession = () => {
@@ -601,114 +596,143 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
           )}
 
-          {/* Diff Tab: Visual Diff | CSS Patch */}
+          {/* Diff Tab: Unified Diff Summary (no sub-toggle) */}
           {viewMode === 'diff' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-              <div className="inline-flex items-center gap-0.5 rounded-full bg-surface-input p-0.5 ring-1 ring-outline-variant/60">
-                <button
-                  type="button"
-                  aria-pressed={diffSubView === 'diff'}
-                  onClick={() => setDiffSubView('diff')}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    diffSubView === 'diff'
-                      ? 'bg-surface-sc-highest font-semibold text-ink'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <FileDiff className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>Visual Diff</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={diffSubView === 'patch'}
-                  onClick={() => setDiffSubView('patch')}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                    diffSubView === 'patch'
-                      ? 'bg-surface-sc-highest font-semibold text-ink'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>CSS Patch</span>
-                </button>
-              </div>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                <FileDiff className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.75} />
+                <span>Unified Diff</span>
+              </span>
               <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
                 {edits.filter((e) => e.enabled).length} selected · D:{responsiveSummary.desktop} T:{responsiveSummary.tablet} M:{responsiveSummary.mobile}
               </span>
             </div>
           )}
 
-          {/* Connect IDE Tab: Local repo + MCP token + quick push */}
+          {/* Connect IDE Tab: Single Test & Connect action + collapsed Advanced settings */}
           {viewMode === 'setup' && (
             <div className="space-y-2 text-[11px] text-ink-muted">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={repoPath}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setRepoPath(val);
-                    void saveMorphSettings({ repoPath: val });
-                  }}
-                  placeholder="Local repo path (/path/to/your-project)"
-                  aria-label="Local repo path"
-                  className="min-w-[200px] flex-1 rounded-full bg-surface-input px-3 py-1 font-mono text-[11px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
-                />
-                <input
-                  type="password"
-                  value={mcpToken}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setMcpToken(val);
-                    void saveMorphSettings({ mcpToken: val });
-                  }}
-                  placeholder="MCP token"
-                  aria-label="MCP token"
-                  className="w-32 rounded-full bg-surface-input px-3 py-1 font-mono text-[11px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle"
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handlePushHttp}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
-                  >
-                    <Send className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
-                    Push HTTP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePushWs}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
-                  >
-                    <Wifi className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
-                    Push WS
-                  </button>
-                </div>
-                {(mcpEnabled || mcpHealth === 'online') && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => checkMcpHealth()}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition ${
-                      mcpHealth === 'online'
-                        ? 'bg-emerald-500/15 text-emerald-400'
-                        : mcpHealth === 'checking'
-                          ? 'bg-blue-500/15 text-blue-400'
-                          : 'bg-surface-input text-ink-muted hover:text-ink'
-                    }`}
+                    className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[10px] bg-[#2563EB] px-3 text-[12px] font-medium text-white hover:bg-primary-hover"
                   >
                     <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    <span>
-                      {mcpHealth === 'online'
-                        ? 'MCP Online'
-                        : mcpHealth === 'checking'
-                          ? 'Pinging…'
-                          : 'MCP Offline · Ping'}
-                    </span>
+                    <span>{mcpHealth === 'checking' ? 'Testing…' : 'Test & Connect'}</span>
                   </button>
-                )}
+                  <span
+                    role="status"
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                      mcpHealth === 'online'
+                        ? 'text-[#10B981]'
+                        : mcpHealth === 'checking'
+                          ? 'text-ink-muted'
+                          : 'text-ink-subtle'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        mcpHealth === 'online'
+                          ? 'bg-[#10B981]'
+                          : mcpHealth === 'checking'
+                            ? 'bg-[#2563EB]'
+                            : 'bg-ink-subtle/60'
+                      }`}
+                    />
+                    {mcpHealth === 'online'
+                      ? `Connected (:${mcpPort})`
+                      : mcpHealth === 'checking'
+                        ? 'Checking…'
+                        : 'Not connected'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className="morph-press inline-flex items-center gap-1 rounded-[8px] px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-input hover:text-ink"
+                >
+                  <span>Advanced</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 morph-ease ${
+                      advancedOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                </button>
               </div>
+
+              {advancedOpen && (
+                <div className="space-y-2 border-t border-[var(--morph-hairline)] pt-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={repoPath}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRepoPath(val);
+                        void saveMorphSettings({ repoPath: val });
+                      }}
+                      placeholder="Local repo path (/path/to/your-project)"
+                      aria-label="Local repo path"
+                      className="h-8 min-w-[200px] flex-1 rounded-[10px] bg-surface-input px-3 font-mono text-[11px] text-ink outline-none ring-1 ring-[var(--morph-hairline)] placeholder:text-ink-subtle focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={mcpPort}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(parsed) && parsed > 0 && parsed <= 65535) {
+                          setMcpPort(parsed);
+                          void saveMorphSettings({ mcpPort: parsed });
+                        }
+                      }}
+                      aria-label="MCP port"
+                      title="MCP server port"
+                      className="h-8 w-20 rounded-[10px] bg-surface-input px-2.5 font-mono text-[11px] text-ink outline-none ring-1 ring-[var(--morph-hairline)] tabular-nums focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                    <input
+                      type="password"
+                      value={mcpToken}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMcpToken(val);
+                        void saveMorphSettings({ mcpToken: val });
+                      }}
+                      placeholder="Auth token"
+                      aria-label="MCP auth token"
+                      className="h-8 w-32 rounded-[10px] bg-surface-input px-3 font-mono text-[11px] text-ink outline-none ring-1 ring-[var(--morph-hairline)] placeholder:text-ink-subtle focus:ring-2 focus:ring-[#2563EB]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePushHttp}
+                      className="morph-press inline-flex h-7 items-center gap-1.5 rounded-[8px] bg-surface-input px-2.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                    >
+                      <Send className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
+                      Push HTTP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePushWs}
+                      className="morph-press inline-flex h-7 items-center gap-1.5 rounded-[8px] bg-surface-input px-2.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                    >
+                      <Wifi className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
+                      Push WS
+                    </button>
+                    <span className="ml-auto truncate font-mono text-[11px] text-ink-subtle">
+                      {endpoints.uiEditsUrl}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -751,8 +775,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-auto bg-surface-sc-low p-4 text-ink">
-          {viewMode === 'diff' && diffSubView === 'diff' ? (
+        <div className="flex-1 overflow-auto p-4 text-ink">
+          {viewMode === 'diff' ? (
             <div className="space-y-2.5">
               {edits.length === 0 ? (
                 <MorphEmptyState
@@ -765,10 +789,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 edits.map((ed) => (
                   <div
                     key={ed.id}
-                    className={`rounded-lg border p-2.5 text-[11px] transition-opacity ${
-                      ed.enabled
-                        ? 'border-surface-border bg-surface opacity-100'
-                        : 'border-surface-border/60 bg-surface-sc-low opacity-60'
+                    className={`rounded-[12px] bg-surface-input p-3 text-[11px] ring-1 ring-[var(--morph-hairline)] transition-opacity ${
+                      ed.enabled ? 'opacity-100' : 'opacity-60'
                     }`}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -841,7 +863,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
           ) : (
             <pre
-              className="whitespace-pre-wrap break-words rounded-[12px] bg-surface-sc-high p-3.5 font-mono text-[11px] leading-relaxed text-ink"
+              className="whitespace-pre-wrap break-words rounded-[12px] bg-surface-input p-3.5 font-mono text-[11px] leading-relaxed text-ink"
               style={{ border: '1px solid var(--morph-hairline)' }}
             >
               {displayCode}
@@ -874,8 +896,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </div>
         )}
 
-        {/* Footer: Revert | ⋯ Overflow (Export JSON / Import Session) | Single Primary Copy CTA */}
-        <div className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface px-4 py-2.5">
+        {/* Footer: Revert All | ⋯ Overflow (Download Session JSON / Import Session) | Single Primary Copy CTA */}
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--morph-hairline)] px-4 py-2.5">
           <button
             type="button"
             onClick={() => {
@@ -885,7 +907,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Revert
+            Revert All
           </button>
 
           <div className="flex items-center gap-2">
@@ -933,7 +955,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
                   >
                     <Download className="h-3.5 w-3.5 text-ink-muted" />
-                    Export JSON
+                    Download Session JSON
                   </button>
                   <button
                     type="button"

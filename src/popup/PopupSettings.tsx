@@ -22,6 +22,7 @@ import { copyToClipboardSafe } from '../utils/download';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_CUSTOM_AI_BASE_URL,
+  type MorphAiAutonomyMode,
   type MorphAiProvider,
   type MorphPanelWindowMode,
   type MorphSettings,
@@ -847,6 +848,44 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               )}
             </>
           )}
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-medium">Agent Execution</p>
+              <p className={`truncate text-[11px] ${mutedText}`}>
+                {settings.aiAutonomyMode === 'autopilot'
+                  ? 'Apply live edits with undo & summary'
+                  : 'Stage proposals for approval first'}
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Agent autonomy mode"
+              className={`grid shrink-0 grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}
+            >
+              {(
+                [
+                  ['autopilot', 'Autopilot'],
+                  ['review-first', 'Review first'],
+                ] as Array<[MorphAiAutonomyMode, string]>
+              ).map(([id, label]) => {
+                const selected = settings.aiAutonomyMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onUpdateSettings({ aiAutonomyMode: id })}
+                    className={`rounded-full px-2 py-1 font-medium whitespace-nowrap transition-all duration-150 ${focusRing} ${
+                      selected ? segActive : `${mutedText} hover:text-current`
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
       )}
     </div>

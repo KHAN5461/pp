@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 import type { DesignToken, EditSession, FiberNodeInfo, PseudoStateMode } from '../../../../types/editor';
 import {
   extractComputedTailwind,
@@ -9,6 +9,8 @@ import {
 } from '../../../../core/tokens/tailwindMapper';
 
 interface TailwindTokenBarProps {
+  open?: boolean;
+  onToggle?: () => void;
   selectedNode: FiberNodeInfo;
   activeEdit: EditSession | null;
   pseudoState: PseudoStateMode;
@@ -25,6 +27,8 @@ interface TokenChipItem {
 }
 
 export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
+  open = true,
+  onToggle,
   selectedNode,
   activeEdit,
   pseudoState,
@@ -55,7 +59,6 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
     const out: TokenChipItem[] = [];
     const seen = new Set<string>();
 
-    // Edited deltas for the currently active pseudoState (removable via ×)
     if (activeEdit) {
       const relevantDeltas = activeEdit.styleDeltas.filter((d) =>
         pseudoState === 'default'
@@ -70,7 +73,6 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
       }
     }
 
-    // Baseline computed Tailwind tokens (when viewing default state)
     if (pseudoState === 'default') {
       const computed = extractComputedTailwind(selectedNode.computedBox, snapToScale)
         .split(/\s+/)
@@ -125,8 +127,6 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
       e.preventDefault();
       const trimmed = query.trim();
       if (!trimmed) return;
-      // If user explicitly typed a complete valid token (e.g. p-[18px] or px-5), apply it directly;
-      // otherwise pick the highlighted autocomplete suggestion.
       if (parseTailwindClassToCss(trimmed)) {
         applyToken(trimmed);
       } else if (suggestions[activeIndex]) {
@@ -137,108 +137,131 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
     }
   };
 
-  const showDropdown = focused && suggestions.length > 0 && (query.trim().length > 0 || focused);
+  const showDropdown = focused && suggestions.length > 0;
 
   return (
-    <div className="space-y-2 border-b border-outline-variant/60 px-3 py-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold text-ink-muted">
-          Tailwind Tokens
+    <section className="py-3">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`flex w-full items-center justify-between gap-2 text-left text-[12px] font-semibold text-ink transition-colors ${
+          onToggle ? 'cursor-pointer hover:text-ink' : 'cursor-default'
+        }`}
+      >
+        <span className="flex items-center gap-1.5">
+          <span>Tailwind</span>
           {pseudoState !== 'default' && (
-            <span className="ml-1.5 font-mono text-[11px] text-primary">
-              ({pseudoState === 'hover' ? ':hover' : ':focus'})
+            <span className="font-mono text-[11px] font-medium text-[#2563EB]">
+              {pseudoState === 'hover' ? ':hover' : ':focus'}
+            </span>
+          )}
+          {chips.length > 0 && (
+            <span className="font-mono text-[11px] font-medium text-ink-subtle tabular-nums">
+              {chips.length}
             </span>
           )}
         </span>
-        <span className="font-mono text-[11px] text-ink-subtle">Enter to apply</span>
-      </div>
+        {onToggle && (
+          <ChevronDown
+            className={`h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform duration-200 morph-ease ${
+              open ? 'rotate-180' : ''
+            }`}
+            strokeWidth={1.75}
+          />
+        )}
+      </button>
 
-      {chips.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {chips.map((chip) => (
-            <span
-              key={chip.label}
-              className={`group inline-flex max-w-full items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] ${
-                chip.editable
-                  ? 'bg-primary-container/75 text-on-primary-container ring-1 ring-primary/35'
-                  : 'bg-surface-input text-ink-muted'
-              }`}
-            >
-              <span className="truncate">{chip.label}</span>
-              {chip.editable && onResetProperty && (
-                <button
-                  type="button"
-                  aria-label={`Remove ${chip.label}`}
-                  title={`Remove ${chip.label}`}
-                  onClick={() => {
-                    for (const p of chip.properties) onResetProperty(p);
-                  }}
-                  className="inline-flex h-5 w-5 min-h-[20px] min-w-[20px] shrink-0 items-center justify-center rounded opacity-75 transition-opacity hover:bg-black/15 hover:opacity-100"
+      {open && (
+        <div className="mt-2.5 space-y-2">
+          <div className="relative">
+            <div className="flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-2 focus-within:ring-[#2563EB]">
+              <Plus className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
+              <input
+                type="text"
+                value={query}
+                onFocus={() => setFocused(true)}
+                onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setActiveIndex(0);
+                  if (error) setError(null);
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="Add class… (px-5, rounded-xl)"
+                aria-label="Add Tailwind class"
+                className="min-w-0 flex-1 bg-transparent font-mono text-[12px] text-ink outline-none placeholder:font-sans placeholder:text-ink-subtle"
+              />
+            </div>
+
+            {showDropdown && (
+              <div
+                role="listbox"
+                aria-label="Tailwind class suggestions"
+                className="absolute left-0 right-0 top-full z-40 mt-1 max-h-40 overflow-y-auto rounded-[12px] bg-surface-input py-1 shadow-xl ring-1 ring-[var(--morph-hairline)]"
+              >
+                {suggestions.map((token, idx) => (
+                  <button
+                    key={token}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === activeIndex}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyToken(token);
+                    }}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    className={`flex w-full items-center justify-between px-2.5 py-1.5 text-left font-mono text-[11px] ${
+                      idx === activeIndex
+                        ? 'bg-[#2563EB] text-white'
+                        : 'text-ink hover:bg-surface-hover'
+                    }`}
+                  >
+                    <span>{token}</span>
+                    {pseudoState !== 'default' && (
+                      <span className="text-[11px] opacity-80">
+                        {pseudoState === 'hover' ? 'hover:' : 'focus-visible:'}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {chips.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {chips.map((chip) => (
+                <span
+                  key={chip.label}
+                  className={`inline-flex max-w-full items-center gap-0.5 rounded-[8px] px-1.5 py-0.5 font-mono text-[11px] ${
+                    chip.editable
+                      ? 'bg-[#2563EB]/15 text-[#2563EB] ring-1 ring-[#2563EB]/30'
+                      : 'bg-surface-input text-ink-muted'
+                  }`}
                 >
-                  <X className="h-2.5 w-2.5" strokeWidth={2} />
-                </button>
-              )}
-            </span>
-          ))}
+                  <span className="truncate">{chip.label}</span>
+                  {chip.editable && onResetProperty && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${chip.label}`}
+                      title={`Remove ${chip.label}`}
+                      onClick={() => {
+                        for (const p of chip.properties) onResetProperty(p);
+                      }}
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-75 hover:bg-black/15 hover:opacity-100"
+                    >
+                      <X className="h-3 w-3" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {error && <p className="text-[11px] text-figma-red">{error}</p>}
         </div>
       )}
-
-      <div className="relative">
-        <div className="flex items-center gap-1.5 rounded-lg bg-surface-input px-2 ring-1 ring-outline-variant/60 focus-within:ring-primary">
-          <Plus className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
-          <input
-            type="text"
-            value={query}
-            onFocus={() => setFocused(true)}
-            onBlur={() => window.setTimeout(() => setFocused(false), 120)}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActiveIndex(0);
-              if (error) setError(null);
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder="Add Tailwind class… (px-5, rounded-2xl)"
-            aria-label="Add Tailwind class"
-            className="h-7 w-full bg-transparent font-mono text-[11px] text-ink outline-none placeholder:text-ink-subtle"
-          />
-        </div>
-
-        {showDropdown && (
-          <div
-            role="listbox"
-            aria-label="Tailwind class suggestions"
-            className="morph-surface absolute left-0 right-0 top-full z-40 mt-1 max-h-40 overflow-y-auto rounded-lg border border-outline-variant/80 bg-surface py-1 shadow-xl"
-          >
-            {suggestions.map((token, idx) => (
-              <button
-                key={token}
-                type="button"
-                role="option"
-                aria-selected={idx === activeIndex}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  applyToken(token);
-                }}
-                onMouseEnter={() => setActiveIndex(idx)}
-                className={`flex w-full items-center justify-between px-2.5 py-1 text-left font-mono text-[11px] ${
-                  idx === activeIndex
-                    ? 'bg-primary text-white'
-                    : 'text-ink hover:bg-surface-sc-high'
-                }`}
-              >
-                <span>{token}</span>
-                {pseudoState !== 'default' && (
-                  <span className="text-[11px] opacity-75">
-                    {pseudoState === 'hover' ? 'hover:' : 'focus-visible:'}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {error && <p className="text-[11px] text-figma-red">{error}</p>}
-    </div>
+    </section>
   );
 };

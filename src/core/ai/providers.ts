@@ -369,7 +369,7 @@ function buildSystemPrompt(
     base.push(`Strict Host Design System (stay on-brand with these colors, fonts, and radii):\n${designContext.trim().slice(0, 1400)}`);
   }
   if (tasteInstruction?.trim()) {
-    base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 600)}`);
+    base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 900)}`);
   }
   return base.join('\n');
 }

@@ -1,16 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React from 'react';
 import { Z_LAYERS } from '../zLayers';
-import {
-  ArrowLeftRight,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  GripHorizontal,
-  Maximize2,
-  Moon,
-  RotateCcw,
-  Sun,
-} from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 
 interface EdgeLauncherProps {
@@ -18,10 +7,6 @@ interface EdgeLauncherProps {
   theme: 'dark' | 'light';
   editCount: number;
   onExpand: () => void;
-  onQuickExport: () => void;
-  onToggleTheme: () => void;
-  onRevertAll: () => void;
-  onChangeSide: (side: 'left' | 'right') => void;
 }
 
 export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
@@ -29,162 +14,42 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
   theme,
   editCount,
   onExpand,
-  onQuickExport,
-  onToggleTheme,
-  onRevertAll,
-  onChangeSide,
 }) => {
-  const [topPx, setTopPx] = useState(() => Math.round(window.innerHeight * 0.38));
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const dragState = useRef<{ startX: number; startY: number; startTop: number; moved: boolean } | null>(null);
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    e.preventDefault();
-    dragState.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startTop: topPx,
-      moved: false,
-    };
-
-    const onMove = (ev: MouseEvent) => {
-      if (!dragState.current) return;
-      const dy = ev.clientY - dragState.current.startY;
-      const dx = ev.clientX - dragState.current.startX;
-      if (Math.abs(dy) > 4 || Math.abs(dx) > 4) {
-        dragState.current.moved = true;
-      }
-      const nextTop = Math.max(24, Math.min(window.innerHeight - 160, dragState.current.startTop + dy));
-      setTopPx(nextTop);
-
-      if (ev.clientX < window.innerWidth * 0.35 && side !== 'left') {
-        onChangeSide('left');
-      } else if (ev.clientX > window.innerWidth * 0.65 && side !== 'right') {
-        onChangeSide('right');
-      }
-    };
-
-    const onUp = () => {
-      const wasMoved = dragState.current?.moved ?? false;
-      dragState.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      if (!wasMoved) {
-        onExpand();
-      }
-    };
-
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
+  const isLight = theme === 'light';
   const isRight = side === 'right';
 
   return (
-    <div
-      style={{ top: topPx, zIndex: Z_LAYERS.DOCKED_CHROME }}
-      onMouseEnter={() => setDrawerOpen(true)}
-      onMouseLeave={() => setDrawerOpen(false)}
-      onMouseDown={handleMouseDown}
-      className={`morph-enter pointer-events-auto fixed flex cursor-grab select-none items-center border border-surface-border bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-all duration-150 hover:border-figma-blue active:cursor-grabbing ${
-        isRight ? 'right-0 flex-row-reverse rounded-l-2xl border-r-0' : 'left-0 flex-row rounded-r-2xl border-l-0'
-      }`}
+    <button
+      type="button"
+      onClick={onExpand}
+      title="Open Morph Studio (Cmd/Ctrl + \)"
+      aria-label="Open Morph Studio"
+      style={{
+        bottom: 16,
+        ...(isRight ? { right: 16 } : { left: 16 }),
+        zIndex: Z_LAYERS.DOCKED_CHROME,
+        backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+        opacity: 1,
+        isolation: 'isolate',
+        backdropFilter: 'blur(14px) saturate(135%)',
+        WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+        border: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+        boxShadow: isLight
+          ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 8px 24px rgba(15, 23, 42, 0.12)'
+          : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.38)',
+      }}
+      className="morph-enter morph-press pointer-events-auto fixed inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[12px] font-medium text-ink transition-colors hover:text-[#2563EB]"
     >
-      {/* Compact Edge Dock Handle */}
-      <div className="flex flex-col items-center gap-1.5 px-2 py-2.5">
-        <GripHorizontal className="h-3 w-3 text-ink-subtle" />
-
-        <button
-          type="button"
-          onClick={onExpand}
-          title="Open Morph Studio (Cmd/Ctrl + \)"
-          aria-label="Open Morph Studio"
-          className="relative flex h-9 w-9 items-center justify-center rounded-2xl bg-primary text-white shadow-sm transition-transform hover:scale-105 hover:bg-primary-hover"
+      <MorphLogo size={16} variant="mono" title="Morph" />
+      <span className="whitespace-nowrap">Open Morph</span>
+      {editCount > 0 && (
+        <span
+          aria-label={`${editCount} staged edit${editCount === 1 ? '' : 's'}`}
+          className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#2563EB] px-1 font-mono text-[11px] font-semibold leading-none text-white tabular-nums"
         >
-          <MorphLogo size={20} variant="mono" title="Morph Studio" />
-        </button>
-
-        <span className="font-mono text-[11px] font-medium text-ink-muted tabular-nums">
-          {editCount > 0 ? `${editCount}` : 'Morph'}
+          {editCount}
         </span>
-
-        <button
-          type="button"
-          onClick={() => setDrawerOpen((o) => !o)}
-          title="Toggle Quick Actions"
-          className="rounded-md p-0.5 text-ink-subtle hover:bg-surface-hover hover:text-ink"
-        >
-          {isRight ? (
-            drawerOpen ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />
-          ) : drawerOpen ? (
-            <ChevronLeft className="h-3 w-3" />
-          ) : (
-            <ChevronRight className="h-3 w-3" />
-          )}
-        </button>
-      </div>
-
-      {/* Expandable Quick-Action Rail */}
-      {drawerOpen && (
-        <div
-          className={`flex flex-col gap-1 py-2 ${
-            isRight ? 'border-r border-surface-border pl-2 pr-1.5' : 'border-l border-surface-border pl-1.5 pr-2'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={onExpand}
-            title="Expand Studio"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink hover:bg-figma-blue hover:text-white"
-          >
-            <Maximize2 className="h-3 w-3" />
-            <span>Studio</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onQuickExport}
-            title="Quick Export JSON (Cmd/Ctrl+E)"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
-          >
-            <Download className="h-3 w-3 text-figma-blue" />
-            <span>Export</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title="Toggle Dark / Light Studio"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
-          >
-            {theme === 'dark' ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-
-          {editCount > 0 && (
-            <button
-              type="button"
-              onClick={onRevertAll}
-              title="Revert All Live Overrides"
-              className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-figma-red hover:bg-figma-red/15"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>Revert</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onChangeSide(isRight ? 'left' : 'right')}
-            title={`Dock to ${isRight ? 'left' : 'right'} edge`}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
-          >
-            <ArrowLeftRight className="h-3 w-3" />
-            <span>Flip</span>
-          </button>
-        </div>
       )}
-    </div>
+    </button>
   );
 };

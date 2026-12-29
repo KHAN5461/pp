@@ -8,20 +8,29 @@ import {
   History,
   LocateFixed,
   MessageSquare,
+  Plus,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
-import type { AcceptedCodePlan, EditSession, ElementComment } from '../../../../types/editor';
+import type {
+  AcceptedCodePlan,
+  CommentCategory,
+  EditSession,
+  ElementComment,
+  FiberNodeInfo,
+} from '../../../../types/editor';
 import type { HmrVerifyStatus } from '../../../../state/SessionStore';
 import { MorphEmptyState } from '../../ui/MorphEmptyState';
 
 export type ChangesFilter = 'all' | 'live' | 'plans' | 'notes';
 
 interface EditsQueueSectionProps {
+  selectedNode?: FiberNodeInfo | null;
   stackEdits: EditSession[];
   acceptedCodePlans?: AcceptedCodePlan[];
   hmrStatuses?: Record<string, HmrVerifyStatus>;
+  onAddComment?: (text: string, category: CommentCategory) => void;
   onToggleEditEnabled: (id: string) => void;
   onSelectEdit: (vreId: string) => void;
   onRemoveEdit: (id: string) => void;
@@ -83,7 +92,7 @@ function buildEditChips(ed: EditSession): string[] {
 const STATUS_BADGE_STYLES: Record<HmrVerifyStatus, { label: string; className: string }> = {
   staged: {
     label: 'Staged',
-    className: 'bg-surface-sc-high text-ink-muted',
+    className: 'bg-surface-input text-ink-muted',
   },
   sent: {
     label: 'Sent',
@@ -96,9 +105,11 @@ const STATUS_BADGE_STYLES: Record<HmrVerifyStatus, { label: string; className: s
 };
 
 export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
+  selectedNode = null,
   stackEdits,
   acceptedCodePlans = [],
   hmrStatuses = {},
+  onAddComment,
   onToggleEditEnabled,
   onSelectEdit,
   onRemoveEdit,
@@ -108,6 +119,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
 }) => {
   const [filter, setFilter] = useState<ChangesFilter>('all');
   const [query, setQuery] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
 
   const allItems = useMemo<TimelineItem[]>(() => {
     const items: TimelineItem[] = [];
@@ -205,6 +217,13 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
     });
   }, [allItems, filter, query]);
 
+  const submitNote = () => {
+    const text = noteDraft.trim();
+    if (!text || !selectedNode || !onAddComment) return;
+    onAddComment(text, 'Polish');
+    setNoteDraft('');
+  };
+
   const filterOptions: Array<{ id: ChangesFilter; label: string; count: number }> = [
     { id: 'all', label: 'All', count: counts.all },
     { id: 'live', label: 'Live', count: counts.live },
@@ -213,27 +232,40 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
   ];
 
   return (
-    <div className="space-y-2.5">
-      {allItems.length > 0 && (
-        <div className="space-y-2 px-0.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-muted tabular-nums">
-              <span className="font-semibold text-ink">Timeline</span>
-              <span className="rounded-[8px] bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
-                {counts.all}
-              </span>
-            </div>
-            {stackEdits.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearAllEdits}
-                className="morph-press shrink-0 rounded-[8px] px-2 py-0.5 text-[11px] font-medium text-figma-red/90 transition-colors hover:bg-figma-red/15 hover:text-figma-red"
-              >
-                Clear Edits
-              </button>
-            )}
-          </div>
+    <div className="space-y-3">
+      {/* Inline note composer for the currently selected element */}
+      {selectedNode && onAddComment && (
+        <div className="flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-2 focus-within:ring-[#2563EB]">
+          <Plus className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
+          <input
+            type="text"
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                submitNote();
+              }
+            }}
+            placeholder={`Add note for <${selectedNode.componentName} />`}
+            aria-label={`Add note for ${selectedNode.componentName}`}
+            className="min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-ink-subtle"
+          />
+          {noteDraft.trim() && (
+            <button
+              type="button"
+              onClick={submitNote}
+              aria-label="Save note"
+              className="morph-press shrink-0 rounded-[6px] bg-[#2563EB] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-primary-hover"
+            >
+              Add
+            </button>
+          )}
+        </div>
+      )}
 
+      {allItems.length > 0 && (
+        <div className="space-y-2">
           {/* Search input */}
           <div className="relative flex items-center">
             <Search
@@ -244,49 +276,57 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter components, plans, notes..."
-              aria-label="Filter changes timeline"
-              className="h-8 w-full rounded-[12px] bg-surface-input pl-8 pr-7 text-[12px] text-ink outline-none ring-1 ring-outline-variant/60 placeholder:text-ink-subtle focus:ring-[#2563EB]"
+              placeholder="Search changes…"
+              aria-label="Filter changes"
+              className="h-8 w-full rounded-[10px] bg-surface-input pl-8 pr-7 text-[12px] text-ink outline-none ring-1 ring-[var(--morph-hairline)] placeholder:text-ink-subtle focus:ring-2 focus:ring-[#2563EB]"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear search"
-                className="morph-press absolute right-1.5 flex h-6 w-6 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
+                className="morph-press absolute right-1.5 flex h-5 w-5 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-hover hover:text-ink"
               >
                 <X className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             )}
           </div>
 
-          {/* Compact filter pills: All | Live | Plans | Notes */}
-          <div
-            role="group"
-            aria-label="Filter timeline items"
-            className="grid grid-cols-4 gap-1 rounded-[12px] bg-surface-sc-low p-1"
-          >
-            {filterOptions.map((opt) => {
-              const active = filter === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilter(opt.id)}
-                  className={`morph-press flex h-7 items-center justify-center gap-1 rounded-[8px] px-1.5 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
-                    active
-                      ? 'bg-surface-sc-highest font-semibold text-ink'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  {opt.count > 0 && (
-                    <span className="font-mono text-[11px] opacity-75">{opt.count}</span>
-                  )}
-                </button>
-              );
-            })}
+          {/* Filter pills + Clear all */}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Filter change items"
+              className="grid flex-1 grid-cols-4 gap-0.5 rounded-[10px] bg-surface-input p-0.5"
+            >
+              {filterOptions.map((opt) => {
+                const active = filter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilter(opt.id)}
+                    className={`morph-press flex h-6 items-center justify-center gap-1 rounded-[7px] px-1 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                      active
+                        ? 'bg-surface-hover font-semibold text-ink'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {stackEdits.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearAllEdits}
+                className="morph-press shrink-0 rounded-[8px] px-1.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-figma-red"
+              >
+                Clear all
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -295,11 +335,11 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
         <MorphEmptyState
           compact
           icon={History}
-          title="No changes queued yet"
-          description="Live style edits, accepted code plans, and pinned review notes will appear together here."
+          title="No changes queued"
+          description="Live edits, accepted code plans, and review notes collect here and ship inside Export (⌘E)."
         />
       ) : filteredItems.length === 0 ? (
-        <div className="rounded-[12px] bg-surface-sc-low p-4 text-center text-[12px] text-ink-muted ring-1 ring-outline-variant/50">
+        <div className="border-t border-[var(--morph-hairline)] py-6 text-center text-[12px] text-ink-muted">
           No matching changes.
           <button
             type="button"
@@ -313,7 +353,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
           </button>
         </div>
       ) : (
-        <div className="space-y-1.5">
+        <div className="divide-y divide-[var(--morph-hairline)] border-t border-[var(--morph-hairline)]">
           {filteredItems.map((item) => {
             const statusMeta = STATUS_BADGE_STYLES[item.status];
 
@@ -322,10 +362,8 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
               return (
                 <div
                   key={`live-${ed.id}`}
-                  className={`group flex items-start gap-2 rounded-[14px] p-2.5 ring-1 transition-colors ${
-                    ed.enabled
-                      ? 'bg-surface-sc-low ring-outline-variant/65 hover:bg-surface-sc-high'
-                      : 'bg-surface-sc-low opacity-65 ring-outline-variant/35'
+                  className={`group flex items-start gap-2 py-2.5 transition-opacity ${
+                    ed.enabled ? 'opacity-100' : 'opacity-60'
                   }`}
                 >
                   <button
@@ -350,17 +388,17 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Diamond
-                        className="h-2.5 w-2.5 shrink-0 fill-figma-violet text-figma-violet"
+                        className="h-3 w-3 shrink-0 text-figma-violet"
                         strokeWidth={1.75}
                       />
                       <span
                         title={ed.target.component_name}
-                        className="max-w-[130px] truncate font-mono text-[11px] font-semibold text-ink"
+                        className="max-w-[140px] truncate font-mono text-[11px] font-semibold text-ink"
                       >
                         {ed.target.component_name}
                       </span>
                       <span
-                        className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none ${statusMeta.className}`}
+                        className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums ${statusMeta.className}`}
                       >
                         {statusMeta.label}
                       </span>
@@ -371,7 +409,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                         {chips.map((chip, cIdx) => (
                           <span
                             key={`${ed.id}-c-${cIdx}`}
-                            className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-muted"
+                            className="rounded-[6px] bg-surface-input px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-muted"
                           >
                             {chip}
                           </span>
@@ -380,7 +418,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                     )}
 
                     {ed.userIntentNote && (
-                      <p className="mt-1.5 line-clamp-1 text-[11px] italic text-ink-subtle">
+                      <p className="mt-1 line-clamp-1 text-[11px] italic text-ink-subtle">
                         &ldquo;{ed.userIntentNote}&rdquo;
                       </p>
                     )}
@@ -396,7 +434,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                           ? `Disable ${ed.target.component_name} edit`
                           : `Enable ${ed.target.component_name} edit`
                       }
-                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-hover hover:text-ink"
                     >
                       {ed.enabled ? (
                         <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -409,7 +447,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       onClick={() => onSelectEdit(ed.vreId)}
                       title="Locate on page"
                       aria-label={`Locate ${ed.target.component_name} on page`}
-                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-hover hover:text-ink"
                     >
                       <LocateFixed className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
@@ -430,35 +468,27 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
             if (item.kind === 'plan') {
               const { plan } = item;
               return (
-                <div
-                  key={`plan-${plan.id}`}
-                  className="group flex items-start gap-2 rounded-[14px] bg-surface-sc-low p-2.5 ring-1 ring-outline-variant/65 transition-colors hover:bg-surface-sc-high"
-                >
-                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[6px] bg-[#10B981]/15 text-[#10B981]">
+                <div key={`plan-${plan.id}`} className="group flex items-start gap-2 py-2.5">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-[#10B981]/15 text-[#10B981]">
                     <Code2 className="h-3 w-3" strokeWidth={2} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
                         title={plan.title}
-                        className="max-w-[140px] truncate text-[12px] font-semibold text-ink"
+                        className="max-w-[150px] truncate text-[12px] font-medium text-ink"
                       >
                         {plan.title}
                       </span>
                       <span
-                        className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none ${statusMeta.className}`}
+                        className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums ${statusMeta.className}`}
                       >
                         {statusMeta.label}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                      <span className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 font-mono">
-                        {plan.targetFiles[0] || plan.sectionLabel}
-                      </span>
-                      <span className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5">
-                        Code Plan
-                      </span>
-                    </div>
+                    <p className="mt-1 truncate font-mono text-[11px] text-ink-muted">
+                      {plan.targetFiles[0] || plan.sectionLabel}
+                    </p>
                   </div>
                   {onRemoveCodePlan && (
                     <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -479,10 +509,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
 
             const { edit: ed, comment, pinFallback } = item;
             return (
-              <div
-                key={`note-${comment.id}`}
-                className="group flex items-start gap-2 rounded-[14px] bg-surface-sc-low p-2.5 ring-1 ring-outline-variant/65 transition-colors hover:bg-surface-sc-high"
-              >
+              <div key={`note-${comment.id}`} className="group flex items-start gap-2 py-2.5">
                 <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold text-white tabular-nums">
                   {comment.pinNumber ?? pinFallback}
                 </span>
@@ -495,22 +522,17 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                     <MessageSquare className="h-3 w-3 shrink-0 text-amber-400" strokeWidth={1.75} />
                     <span
                       title={ed.target.component_name}
-                      className="max-w-[120px] truncate font-mono text-[11px] font-semibold text-ink"
+                      className="max-w-[130px] truncate font-mono text-[11px] font-semibold text-ink"
                     >
                       {ed.target.component_name}
                     </span>
                     <span
-                      className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none ${statusMeta.className}`}
+                      className={`shrink-0 rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums ${statusMeta.className}`}
                     >
                       {statusMeta.label}
                     </span>
-                    {comment.category && (
-                      <span className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 text-[11px] leading-none text-ink-muted">
-                        {comment.category}
-                      </span>
-                    )}
                   </div>
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-ink">
+                  <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-ink-muted">
                     {comment.text}
                   </p>
                 </button>
@@ -518,9 +540,9 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectEdit(ed.vreId)}
-                    title="Locate pin on page"
+                    title="Locate on page"
                     aria-label={`Locate note on ${ed.target.component_name}`}
-                    className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                    className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-hover hover:text-ink"
                   >
                     <LocateFixed className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>

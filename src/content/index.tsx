@@ -1805,6 +1805,10 @@ const EditorApp: React.FC = () => {
             aiModel={morphSettings.aiModel}
             aiBaseUrl={morphSettings.aiBaseUrl}
             autoStageSafeFixes={Boolean(morphSettings.autoStageSafeFixes)}
+            aiAutonomyMode={morphSettings.aiAutonomyMode}
+            onChangeAiAutonomyMode={(mode) => {
+              void saveMorphSettings({ aiAutonomyMode: mode });
+            }}
             panelWindowMode={morphSettings.panelWindowMode}
             floatingBounds={morphSettings.floatingBounds}
             hasSeenOnboarding={Boolean(morphSettings.hasSeenOnboarding)}

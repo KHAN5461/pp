@@ -21,27 +21,25 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
   onStyleChange,
   onResetProperty,
 }) => (
-  <section className="morph-card-tonal space-y-2.5 p-3">
+  <div className="border-t border-[var(--morph-hairline)] pt-2">
     <button
       type="button"
       onClick={onToggle}
       aria-expanded={open}
-      className="flex w-full items-center justify-between text-[11px] font-semibold text-ink-muted transition-colors hover:text-ink"
+      className="flex w-full items-center justify-between text-[12px] font-medium text-ink-muted transition-colors hover:text-ink"
     >
       <span className="flex items-center gap-1.5">
         <Sparkles className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.75} />
         <span>Effects</span>
         {modifiedProps?.has('boxShadow') && (
-          <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary" />
+          <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#2563EB]" />
         )}
         {!open && !hasEffect && (
-          <span className="rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink-subtle">
-            None
-          </span>
+          <span className="text-[11px] font-normal text-ink-subtle">None</span>
         )}
       </span>
       {!open && !hasEffect ? (
-        <span className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink">
+        <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-ink-muted">
           <Plus className="h-3 w-3" strokeWidth={1.75} />
           Add
         </span>
@@ -56,17 +54,17 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
     </button>
 
     {open && (
-      <div className="group flex items-center gap-1">
-        <div className="grid flex-1 grid-cols-6 gap-1 rounded-full bg-surface-sc-high p-0.5">
+      <div className="mt-2 flex items-center gap-1">
+        <div className="grid flex-1 grid-cols-6 gap-0.5 rounded-[10px] bg-surface-input p-1">
           {SHADOW_PRESETS.map((p) => (
             <button
               key={p.label}
               type="button"
               aria-pressed={getVal('boxShadow') === p.css}
               onClick={() => onStyleChange('boxShadow', p.css)}
-              className={`morph-press rounded-full py-1 text-[11px] font-medium ${
+              className={`morph-press rounded-[6px] py-1 text-[11px] font-medium ${
                 getVal('boxShadow') === p.css
-                  ? 'morph-pill-active'
+                  ? 'morph-pill-active font-semibold'
                   : 'text-ink-muted hover:text-ink'
               }`}
             >
@@ -80,12 +78,12 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
             onClick={() => onResetProperty('boxShadow')}
             aria-label="Reset shadow"
             title="Reset shadow"
-            className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-high hover:text-primary"
+            className="morph-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-ink-subtle hover:bg-surface-hover hover:text-[#2563EB]"
           >
-            <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         )}
       </div>
     )}
-  </section>
+  </div>
 );

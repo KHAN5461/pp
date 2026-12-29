@@ -1,14 +1,38 @@
 import React, { useEffect, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
-import { Bot, Check, Send, Sparkles, X } from 'lucide-react';
-import type { AgentQuestionState, AgentStatusState, AgentVariantOption, AgentVariantProposal } from '../../types/editor';
+import { Bot, Check, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import type {
+  AgentQuestionState,
+  AgentStatusState,
+  AgentVariantOption,
+  AgentVariantProposal,
+} from '../../types/editor';
+import type { AgentCursorState, AgentHaloState } from '../hooks/useAgentChoreographer';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
+
+export interface MicroDeltaBadge {
+  id: string;
+  vreId: string;
+  label: string;
+  createdAt: number;
+}
+
+export interface AiTouchedElementItem {
+  vreId: string;
+  label: string;
+  cssOverrides: Record<string, string>;
+}
 
 interface AgentCanvasWidgetsProps {
   agentStatus: AgentStatusState | null;
   agentQuestion: AgentQuestionState | null;
   agentVariants: AgentVariantProposal | null;
   activeVariantId: string | null;
+  agentCursor?: AgentCursorState | null;
+  agentHalo?: AgentHaloState | null;
+  microDeltaBadges?: MicroDeltaBadge[];
+  aiTouchedItems?: AiTouchedElementItem[];
+  onRevertAiTouched?: (vreId: string) => void;
   onReplyQuestion: (requestId: string, answer: string) => void;
   onPreviewVariant: (variant: AgentVariantOption | null) => void;
   onAcceptVariant: (requestId: string, variant: AgentVariantOption) => void;
@@ -20,11 +44,24 @@ function getElementRect(vreId: string): DOMRect | null {
   return el ? el.getBoundingClientRect() : null;
 }
 
+/**
+ * Non-blocking Canva AI × Figma multiplayer presence layer:
+ * - GPU-transformed Agent Emerald (#10B981) pointer cursor + compact `Morph AI` pill tag
+ * - Breathing 1.5px Emerald halo (`rgba(16,185,129,0.06)` tint) + lite-frosted top-left status badge
+ * - Auto-fading (1.4s) Emerald micro-delta tags at the top-right corner after each step
+ * - Persistent 6px Emerald dots on AI-edited elements revealing a 1-click Revert action on hover
+ * - Spatial agent questions and A/B variant switcher
+ */
 export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
   agentStatus,
   agentQuestion,
   agentVariants,
   activeVariantId,
+  agentCursor = null,
+  agentHalo = null,
+  microDeltaBadges = [],
+  aiTouchedItems = [],
+  onRevertAiTouched,
   onReplyQuestion,
   onPreviewVariant,
   onAcceptVariant,
@@ -32,35 +69,191 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
 }) => {
   const [, setTick] = useState(0);
   const [replyDraft, setReplyDraft] = useState('');
+  const [hoveredDotVreId, setHoveredDotVreId] = useState<string | null>(null);
+
+  const needsScrollSync =
+    Boolean(agentStatus) ||
+    Boolean(agentQuestion) ||
+    Boolean(agentVariants) ||
+    microDeltaBadges.length > 0 ||
+    aiTouchedItems.length > 0;
 
   useEffect(() => {
-    if (!agentStatus && !agentQuestion && !agentVariants) return;
+    if (!needsScrollSync) return;
     const bump = () => setTick((t) => t + 1);
-    window.addEventListener('scroll', bump, true);
-    window.addEventListener('resize', bump);
+    window.addEventListener('scroll', bump, { passive: true, capture: true });
+    window.addEventListener('resize', bump, { passive: true });
     return () => {
-      window.removeEventListener('scroll', bump, true);
+      window.removeEventListener('scroll', bump, { capture: true });
       window.removeEventListener('resize', bump);
     };
-  }, [agentStatus, agentQuestion, agentVariants]);
+  }, [needsScrollSync]);
 
   const statusRect = agentStatus ? getElementRect(agentStatus.vreId) : null;
   const questionRect = agentQuestion ? getElementRect(agentQuestion.vreId) : null;
   const variantRect = agentVariants ? getElementRect(agentVariants.vreId) : null;
 
+  const haloRect = agentHalo?.rect ?? null;
+  const haloPlaceBelow = haloRect ? haloRect.top < 36 : false;
+  const haloIsRollback = agentHalo?.phase === 'rolled-back';
+  const haloIsDone = agentHalo?.phase === 'done';
+
   return (
     <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
-      {/* 1. Ghost Halo & Multiplayer Presence Tag */}
-      {agentStatus && statusRect && (
+      {/* 0a. Embodied Canva-AI "Editing by Morph AI" Halo (non-blocking) */}
+      {agentHalo && haloRect && (
         <div
-          className={`fixed rounded-sm transition-all duration-200 ${
+          aria-hidden="true"
+          data-morph-agent-halo={agentHalo.phase}
+          className={`morph-agent-halo pointer-events-none fixed left-0 top-0 rounded-[10px] ${
+            !haloIsRollback && !haloIsDone ? 'morph-agent-halo-breathing' : ''
+          }`}
+          style={{
+            transform: `translate3d(${Math.round(haloRect.left - 3)}px, ${Math.round(haloRect.top - 3)}px, 0)`,
+            width: Math.max(24, Math.round(haloRect.width + 6)),
+            height: Math.max(24, Math.round(haloRect.height + 6)),
+            border: haloIsRollback
+              ? '1.5px solid rgba(245, 158, 11, 0.85)'
+              : agentHalo.isCodePlan
+                ? '1.5px dashed rgba(16, 185, 129, 0.8)'
+                : '1.5px solid #10B981',
+            backgroundColor: haloIsRollback
+              ? 'rgba(245, 158, 11, 0.06)'
+              : 'rgba(16, 185, 129, 0.06)',
+          }}
+        >
+          <div
+            className="morph-agent-badge pointer-events-none absolute left-0 flex max-w-[260px] items-center gap-1.5 truncate whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-[-0.005em]"
+            style={{
+              top: haloPlaceBelow ? 'calc(100% + 6px)' : -26,
+            }}
+          >
+            {haloIsDone ? (
+              <Check className="h-3 w-3 shrink-0 text-[#10B981]" strokeWidth={2.5} />
+            ) : (
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  haloIsRollback ? 'bg-amber-500' : 'bg-[#10B981]'
+                } ${agentHalo.phase === 'scanning' || agentHalo.phase === 'editing' ? 'morph-preview-dot' : ''}`}
+              />
+            )}
+            <span className="truncate">{agentHalo.badgeText}</span>
+          </div>
+        </div>
+      )}
+
+      {/* 0b. Auto-fading (1.4s) Emerald micro-delta badges at top-right corner of edited elements */}
+      {microDeltaBadges.map((badge) => {
+        const rect = getElementRect(badge.vreId);
+        if (!rect) return null;
+        const top = rect.top > 28 ? rect.top - 24 : rect.top + 4;
+        const left = Math.min(window.innerWidth - 140, Math.max(12, rect.right - 96));
+        return (
+          <div
+            key={badge.id}
+            role="status"
+            data-morph-micro-delta="true"
+            style={{
+              top: Math.round(top),
+              left: Math.round(left),
+            }}
+            className="morph-delta-badge-fade pointer-events-none fixed inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#10B981] px-2 py-0.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums shadow-[0_6px_16px_rgba(16,185,129,0.34)]"
+          >
+            <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />
+            <span>{badge.label}</span>
+          </div>
+        );
+      })}
+
+      {/* 0c. Persistent 6px Emerald dots on AI-touched elements with 1-click Revert on hover */}
+      {aiTouchedItems.map((item) => {
+        const rect = getElementRect(item.vreId);
+        if (!rect || rect.width === 0 || rect.height === 0) return null;
+        const isHovered = hoveredDotVreId === item.vreId;
+        const dotTop = Math.max(8, Math.min(window.innerHeight - 24, Math.round(rect.top - 3)));
+        const dotLeft = Math.max(8, Math.min(window.innerWidth - 20, Math.round(rect.right - 3)));
+        return (
+          <div
+            key={item.vreId}
+            data-morph-ai-dot={item.vreId}
+            onMouseEnter={() => setHoveredDotVreId(item.vreId)}
+            onMouseLeave={() => setHoveredDotVreId((cur) => (cur === item.vreId ? null : cur))}
+            style={{ top: dotTop, left: dotLeft }}
+            className="pointer-events-auto fixed z-[2]"
+          >
+            {isHovered && onRevertAiTouched ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHoveredDotVreId(null);
+                  onRevertAiTouched(item.vreId);
+                }}
+                aria-label={`Revert Morph AI edit on ${item.label}`}
+                title={`Revert Morph AI edit on ${item.label}`}
+                className="morph-agent-badge morph-press inline-flex -translate-x-full -translate-y-1 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
+              >
+                <RotateCcw className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
+                <span>Revert</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onFocus={() => setHoveredDotVreId(item.vreId)}
+                aria-label={`AI-edited element ${item.label} — hover to revert`}
+                title={`Morph AI edited ${item.label} · Hover to revert`}
+                className="flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+              >
+                <span className="h-[6px] w-[6px] rounded-full bg-[#10B981] ring-2 ring-white/80 dark:ring-[#141518]" />
+              </button>
+            )}
+          </div>
+        );
+      })}
+
+      {/* 0d. Figma Multiplayer-Style `Morph AI` Cursor (GPU translate3d, non-blocking) */}
+      {agentCursor && (
+        <div
+          aria-hidden="true"
+          data-morph-agent-cursor={agentCursor.visible ? 'visible' : 'hidden'}
+          className="morph-agent-cursor pointer-events-none fixed left-0 top-0"
+          style={{
+            transform: `translate3d(${Math.round(agentCursor.x)}px, ${Math.round(agentCursor.y)}px, 0)`,
+            opacity: agentCursor.visible ? 1 : 0,
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 18 18"
+            fill="none"
+            className="-ml-[2px] -mt-[2px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+          >
+            <path
+              d="M2.25 1.75L15.1 7.2L9.2 9.15L7.15 15.15L2.25 1.75Z"
+              fill="#10B981"
+              stroke="#FFFFFF"
+              strokeWidth="1.25"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <div className="ml-3 -mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#10B981] px-2 py-0.5 text-[11px] font-semibold leading-none text-white shadow-[0_6px_18px_rgba(16,185,129,0.35)]">
+            <span>Morph AI</span>
+          </div>
+        </div>
+      )}
+
+      {/* 1. External MCP Agent Ghost Halo & Presence Tag */}
+      {!agentHalo && agentStatus && statusRect && (
+        <div
+          className={`pointer-events-none fixed rounded-[8px] transition-all duration-200 ${
             agentStatus.state === 'editing'
-              ? 'animate-pulse border-2 border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.35)]'
+              ? 'border-[1.5px] border-[#10B981] bg-[#10B981]/[0.06] morph-agent-halo-breathing'
               : agentStatus.state === 'done'
-              ? 'border-2 border-figma-green'
-              : agentStatus.state === 'error'
-              ? 'border-2 border-figma-red'
-              : 'animate-pulse border-2 border-figma-violet shadow-[0_0_16px_rgba(139,92,246,0.3)]'
+                ? 'border-[1.5px] border-[#10B981]'
+                : agentStatus.state === 'error'
+                  ? 'border-[1.5px] border-rose-500'
+                  : 'border-[1.5px] border-[#10B981]/80 bg-[#10B981]/[0.05] morph-agent-halo-breathing'
           }`}
           style={{
             top: statusRect.top - 2,
@@ -69,20 +262,14 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
             height: statusRect.height + 4,
           }}
         >
-          <div
-            className={`absolute -top-6 left-0 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-lg ${
-              agentStatus.state === 'editing'
-                ? 'bg-emerald-600'
-                : agentStatus.state === 'done'
-                ? 'bg-figma-green'
-                : agentStatus.state === 'error'
-                ? 'bg-figma-red'
-                : 'bg-figma-violet'
-            }`}
-          >
-            <Bot className="h-3 w-3" />
+          <div className="morph-agent-badge absolute -top-6 left-0 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                agentStatus.state === 'error' ? 'bg-rose-500' : 'bg-[#10B981]'
+              }`}
+            />
             <span>
-              Agent · {agentStatus.state}
+              Morph AI · {agentStatus.state}
               {agentStatus.message ? ` — ${agentStatus.message}` : ''}
             </span>
           </div>

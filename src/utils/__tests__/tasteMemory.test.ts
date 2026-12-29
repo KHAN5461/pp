@@ -38,4 +38,30 @@ describe('tasteMemory', () => {
     expect(prompt).toContain('corners=pill');
     expect(prompt).toContain('rule_34');
   });
+
+  it('records rejected style patterns on undo/revert and injects them into formatTastePrompt', () => {
+    let profile = createEmptyTasteProfile('localhost');
+    profile = applyTasteSignal(profile, {
+      kind: 'reject-styles',
+      styles: { borderRadius: '9999px' },
+    });
+    profile = applyTasteSignal(profile, {
+      kind: 'reject-styles',
+      styles: { borderRadius: '9999px' },
+    });
+    profile = applyTasteSignal(profile, {
+      kind: 'reject-styles',
+      styles: { padding: '32px', gap: '28px' },
+    });
+
+    expect(profile.rejectedPatterns).toHaveLength(2);
+    expect(profile.rejectedPatterns?.[0].label).toBe('airy spacing');
+    expect(profile.rejectedPatterns?.[1].label).toBe('border-radius: 9999px');
+    expect(profile.rejectedPatterns?.[1].count).toBe(2);
+
+    const prompt = formatTastePrompt(profile);
+    expect(prompt).toContain('Avoid repeating recently undone/rejected style patterns:');
+    expect(prompt).toContain('airy spacing');
+    expect(prompt).toContain('border-radius: 9999px');
+  });
 });
