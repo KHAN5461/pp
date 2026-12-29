@@ -10,12 +10,10 @@ import {
   Eye,
   Image as ImageIcon,
   Loader2,
-  Mic,
   Minimize2,
   ScanSearch,
   Send,
   Sparkles,
-  Square,
   Ticket,
   Trash2,
   Undo2,
@@ -33,7 +31,6 @@ import type { MorphAiProvider } from '../../utils/settingsStore';
 import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../utils/aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
 import type {
-  RedesignPromptOptions,
   SiteSectionItem,
   WholeSiteBrief,
 } from '../../utils/siteIntelligence';
@@ -117,38 +114,6 @@ export interface SavedLiveSnapshot {
   timestamp: number;
 }
 
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  0?: { transcript?: string };
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionInstance {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
 const MAX_COMPANION_TURNS = 8;
 const DEFAULT_VISIBLE_FIXES = 3;
 const PILL_POS_KEY = 'morph_companion_pill_pos';
@@ -198,7 +163,6 @@ interface StitchCompanionProps {
   onOpen: () => void;
   onClose: () => void;
   selectedNode: FiberNodeInfo | null;
-  activeEditCount?: number;
   activeTool?: 'select' | 'move' | 'text' | 'comment';
   theme: 'dark' | 'light';
   aiProvider?: MorphAiProvider;
@@ -224,11 +188,6 @@ interface StitchCompanionProps {
   onPreviewDirectorPatch?: (patch: LiveDesignPatch | null) => void;
   onApplyDirectorPatch?: (patch: LiveDesignPatch) => boolean | void | Promise<boolean>;
   onApplyAllDirectorPatches?: (patches: LiveDesignPatch[]) => string[] | void | Promise<string[]>;
-  onCopyRedesignPrompt?: (
-    card: StructuralRedesignCard,
-    brief: WholeSiteBrief,
-    options: RedesignPromptOptions
-  ) => void;
   onRegenerateBlueprint?: (
     card: StructuralRedesignCard,
     brief: WholeSiteBrief,
@@ -272,7 +231,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpen,
   onClose,
   selectedNode,
-  activeEditCount = 0,
   activeTool = 'select',
   theme,
   aiProvider = 'none',
@@ -298,7 +256,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onPreviewDirectorPatch,
   onApplyDirectorPatch,
   onApplyAllDirectorPatches,
-  onCopyRedesignPrompt: _onCopyRedesignPrompt,
   onRegenerateBlueprint,
   exportQueueCount = 0,
   acceptedCodePlanIds,
@@ -307,10 +264,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onOpenSourceFile,
   responsiveOverflowCount = 0,
   onFixMobileOverflows,
-  savedSnapshots = [],
-  activeSnapshotId = null,
-  onSaveSnapshot,
-  onSelectSnapshot,
   onHighlightSection,
   onSaveScreenshotAsDesignMd,
   onHoverCodePlan,
@@ -354,12 +307,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const [eyesVerifiedFlash, setEyesVerifiedFlash] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [pillPos, setPillPos] = useState<FloatingPos | null>(() => loadSavedPos(PILL_POS_KEY));
   const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
-  const speechCtor = useMemo(() => getSpeechRecognitionCtor(), []);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const voiceBaseDraftRef = useRef('');
 
   const pillRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -407,12 +356,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointerdown', onOutsidePointer, true);
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore cleanup error
-      }
-      recognitionRef.current = null;
     };
   }, []);
 
@@ -1183,62 +1126,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     }
   };
 
-  const stopVoiceInput = () => {
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore stop errors
-    }
-    recognitionRef.current = null;
-    setIsListening(false);
-  };
-
-  const toggleVoiceInput = () => {
-    if (isListening) {
-      stopVoiceInput();
-      setLiveStatusText('Voice input stopped');
-      return;
-    }
-    if (!speechCtor) return;
-    try {
-      const recognition = new speechCtor();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang =
-        typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
-      voiceBaseDraftRef.current = draft.trim();
-      recognition.onresult = (event) => {
-        let finalText = '';
-        let interimText = '';
-        for (let i = 0; i < event.results.length; i++) {
-          const result = event.results[i];
-          const transcript = result?.[0]?.transcript ?? '';
-          if (result.isFinal) finalText += transcript;
-          else interimText += transcript;
-        }
-        const combined = [voiceBaseDraftRef.current, finalText.trim(), interimText.trim()]
-          .filter(Boolean)
-          .join(' ')
-          .replace(/\s{2,}/g, ' ');
-        setDraft(combined);
-      };
-      recognition.onerror = () => {
-        stopVoiceInput();
-        setLiveStatusText('Voice input unavailable');
-      };
-      recognition.onend = () => {
-        recognitionRef.current = null;
-        setIsListening(false);
-      };
-      recognitionRef.current = recognition;
-      setIsListening(true);
-      setLiveStatusText('Listening for voice input');
-      recognition.start();
-    } catch {
-      stopVoiceInput();
-    }
-  };
-
   const toggleMentionButton = () => {
     if (mentionQuery !== null) {
       closeMentionMenu();
@@ -1386,9 +1273,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           )}
         </span>
         <span className="tracking-[-0.01em]">Ask Morph</span>
-        <kbd className="rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-muted">
-          /
-        </kbd>
       </button>
     );
   }
@@ -1416,11 +1300,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       }}
       style={{
         zIndex: companionZIndex,
-        backgroundColor: isDark ? '#18191F' : '#F0F1F4',
+        backgroundColor: isDark ? '#141519' : '#FFFFFF',
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
-      className={`pointer-events-auto morph-enter fixed flex max-h-[min(76vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-3 rounded-[24px] bg-surface-sc p-4 text-ink shadow-2xl ring-1 ring-outline-variant ${
-        panelPos ? '' : 'bottom-[68px] left-3 sm:bottom-16 sm:left-4'
+      className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(76vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 p-4 text-ink ${
+        panelPos ? '' : 'bottom-[68px] left-3'
       } ${dragOver ? 'ring-2 ring-primary' : ''} ${
         activeTool === 'move' ? 'cursor-grab active:cursor-grabbing select-none' : ''
       }`}
@@ -1489,51 +1373,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          {(savedSnapshots.length > 0 || (activeEditCount > 0 && onSaveSnapshot)) && (
-            <div
-              role="group"
-              aria-label="Live A/B snapshots"
-              className="inline-flex items-center gap-0.5 rounded-full bg-surface-sc-high p-0.5"
-            >
-              {(['A', 'B'] as const).map((slot) => {
-                const saved = savedSnapshots.find((s) => s.id === slot);
-                const isActive = activeSnapshotId === slot && Boolean(saved);
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => {
-                      if (saved) onSelectSnapshot?.(slot);
-                      else onSaveSnapshot?.(slot);
-                    }}
-                    onContextMenu={(e) => {
-                      if (!onSaveSnapshot) return;
-                      e.preventDefault();
-                      onSaveSnapshot(slot);
-                    }}
-                    title={
-                      saved
-                        ? `Switch to Snapshot ${slot} (${saved.edits.filter((e) => e.enabled).length} edits) · Right-click to overwrite`
-                        : `Save current edits to Snapshot ${slot}`
-                    }
-                    className={`morph-press inline-flex h-5 items-center gap-1 rounded-full px-2 text-[10px] font-semibold ${
-                      isActive
-                        ? 'bg-[#2563EB] text-white'
-                        : saved
-                          ? 'bg-surface-sc-highest text-ink hover:text-[#2563EB]'
-                          : 'text-ink-subtle hover:bg-surface-sc-highest hover:text-ink'
-                    }`}
-                  >
-                    <span>{slot}</span>
-                    {saved && !isActive && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
           <button
             type="button"
             onClick={onClose}
@@ -2043,54 +1882,31 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     </div>
                   )}
 
-                  {/* Single Quiet Micro-action on Latest Turn Only (hidden on Director review turns — zero Copy buttons in review) */}
-                  {isLatest && !turn.issueMarkdown && !turn.directorPlan && (
+                  {/* Single Quiet Undo Action on Latest Turn Only (no generic Copy on non-@issue turns) */}
+                  {isLatest && !turn.issueMarkdown && !turn.directorPlan && turn.canUndo && onUndoLast && (
                     <div className="flex items-center pt-0.5">
-                      {turn.canUndo && onUndoLast ? (
-                        <button
-                          type="button"
-                          onClick={onUndoLast}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition-colors hover:text-ink"
-                        >
-                          <Undo2 className="h-3 w-3" />
-                          <span>Undo</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyText(
-                              turn.id,
-                              turn.copyPrompt ||
-                                (selectedNode
-                                  ? `${turn.prompt}\nTarget: <${selectedNode.componentName} />`
-                                  : turn.prompt)
-                            )
-                          }
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition-colors hover:text-ink"
-                        >
-                          {copied ? (
-                            <Check className="morph-check-pop h-3 w-3 text-[#10B981]" strokeWidth={2.25} />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                          <span>{copied ? 'Copied' : 'Copy'}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={onUndoLast}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition-colors hover:text-ink"
+                      >
+                        <Undo2 className="h-3 w-3" />
+                        <span>Undo</span>
+                      </button>
                     </div>
                   )}
                 </div>
 
-                {/* Contextual 1-Click Next-Step Chips (+120ms cascade delay) */}
+                {/* Contextual 1-Click Next-Step Chips (strictly capped to 2 on one row) */}
                 {isLatest && !isThinking && streamingTurnId !== turn.id && followUpChips.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pl-0.5">
-                    {followUpChips.map((chip, cIdx) => (
+                  <div className="flex items-center gap-1.5 pl-0.5">
+                    {followUpChips.slice(0, 2).map((chip, cIdx) => (
                       <button
                         key={`${turn.id}-next-${chip.label}`}
                         type="button"
                         style={
                           {
-                            animationDelay: `${120 + Math.min(cIdx, 3) * 55}ms`,
+                            animationDelay: `${120 + Math.min(cIdx, 1) * 55}ms`,
                           } as React.CSSProperties
                         }
                         onClick={() =>
@@ -2098,9 +1914,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                             forceWholePageReview: chip.forceWholePageReview,
                           })
                         }
-                        className="morph-card-rise morph-press inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                        className="morph-card-rise morph-press inline-flex h-7 min-w-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
                       >
-                        <span>{chip.label}</span>
+                        <span className="truncate">{chip.label}</span>
                       </button>
                     ))}
                   </div>
@@ -2177,15 +1993,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           <h3 className="text-center text-[15px] font-semibold leading-snug tracking-tight text-ink">
             What should we refine?
           </h3>
-          <div className="space-y-1.5">
-            {starterChips.map((chip) => (
+          <div className="flex items-center gap-1.5">
+            {starterChips.slice(0, 2).map((chip) => (
               <button
                 key={chip.id}
                 type="button"
                 onClick={chip.run}
-                className="flex h-8 w-full items-center gap-2 rounded-full bg-surface-sc-low px-3 text-left text-[12px] font-medium text-ink transition-colors hover:bg-surface-hover"
+                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-surface-sc-low px-2.5 text-left text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover"
               >
-                <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+                <CornerDownRight className="h-3 w-3 shrink-0 text-ink-subtle" />
                 <span className="truncate">{chip.label}</span>
               </button>
             ))}
@@ -2416,10 +2232,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             }
           }}
           placeholder={activePlaceholder}
-          className="morph-composer-textarea w-full resize-none bg-transparent text-[13px] leading-snug text-ink outline-none placeholder:text-ink-subtle"
+          className="morph-composer-textarea h-[40px] min-h-[40px] w-full resize-none bg-transparent text-[13px] leading-snug text-ink outline-none placeholder:text-ink-subtle"
         />
 
-        <div className="flex items-center justify-between">
+        <div className="flex h-8 shrink-0 items-center justify-between">
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -2483,30 +2299,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             ) : null}
           </div>
           <div className="flex items-center gap-1.5">
-            {speechCtor && (
-              <button
-                type="button"
-                aria-pressed={isListening}
-                aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
-                title={isListening ? 'Stop listening' : 'Dictate prompt (review before sending)'}
-                onClick={toggleVoiceInput}
-                className={`morph-press flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
-                  isListening
-                    ? 'morph-mic-pulse bg-[#2563EB] text-white'
-                    : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-                }`}
-              >
-                {isListening ? (
-                  <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
-                ) : (
-                  <Mic className="h-4 w-4" strokeWidth={1.75} />
-                )}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => {
-                if (isListening) stopVoiceInput();
                 void dispatchPrompt(draft);
               }}
               disabled={(!draft.trim() && !pendingImage && !pinnedCommand) || generating}

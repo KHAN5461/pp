@@ -9,7 +9,6 @@ import {
   FileCode2,
   GitCompare,
   Grid,
-  Image as ImageIcon,
   Keyboard,
   Layers,
   MessageSquarePlus,
@@ -75,7 +74,6 @@ interface StudioPaletteProps {
   onToggleAutoPeek?: () => void;
   onRemixTheme?: () => void;
   onOpenExport?: () => void;
-  onOpenExportPrCard?: () => void;
   onOpenShortcuts?: () => void;
   onEyedropper?: () => void;
   onUngroup?: () => void;
@@ -508,18 +506,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               keywords: ['export', 'prompt', 'cursor', 'claude', 'json', 'patch', 'diff', 'mcp', 'copy', 'ide'],
               icon: <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />,
               run: props.onOpenExport,
-            },
-          ]
-        : []),
-      ...(props.onOpenExportPrCard
-        ? [
-            {
-              id: 'export-pr-card',
-              label: 'Copy Visual PR Card (PNG Summary)',
-              category: 'Export & IDE',
-              keywords: ['pr', 'pull request', 'card', 'png', 'image', 'screenshot', 'summary', 'share', 'github', 'linear'],
-              icon: <ImageIcon className="h-3.5 w-3.5 text-[#10B981]" />,
-              run: props.onOpenExportPrCard,
             },
           ]
         : []),

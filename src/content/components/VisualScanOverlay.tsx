@@ -747,6 +747,11 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             if (!rect) return null;
             if (rect.bottom < 0 || rect.top > window.innerHeight) return null;
             const isSelected = issue.id === activeAuditIssueId;
+            const badgeTop = rect.top < 26 ? Math.min(window.innerHeight - 28, rect.top + 2) : rect.top - 22;
+            const badgeLeft =
+              rect.top < 26
+                ? Math.min(window.innerWidth - 28, rect.right + 6)
+                : Math.max(8, rect.left - 8);
             return (
               <button
                 key={issue.id}
@@ -754,10 +759,10 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 onClick={() => onSelectAuditPin(issue)}
                 title={`${issue.title} — ${issue.detail}`}
                 style={{
-                  top: Math.max(8, rect.top - 10),
-                  left: Math.max(8, rect.left - 10),
+                  top: badgeTop,
+                  left: badgeLeft,
                 }}
-                className={`pointer-events-auto fixed flex h-5 w-5 items-center justify-center rounded-md border border-white font-mono text-[11px] font-bold text-white shadow-lg transition-transform hover:scale-110 ${
+                className={`pointer-events-auto fixed flex h-5 w-5 items-center justify-center rounded-[6px] border border-white/90 font-mono text-[11px] font-semibold tabular-nums text-white shadow-md transition-transform duration-[120ms] hover:scale-105 ${
                   isSelected
                     ? 'scale-110 bg-blue-600 ring-2 ring-blue-400'
                     : issue.severity === 'high'
@@ -869,10 +874,10 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                     width: node.rect.width + 6,
                     height: node.rect.height + 6,
                   }}
-                  className={`fixed rounded-lg border-2 border-dashed ${
+                  className={`fixed rounded-[10px] border border-dashed ${
                     isCompeting
-                      ? 'border-rose-400 bg-rose-500/10'
-                      : 'border-emerald-400 bg-emerald-500/10'
+                      ? 'border-rose-400/80 bg-rose-500/[0.06]'
+                      : 'border-emerald-400/80 bg-emerald-500/[0.06]'
                   }`}
                 >
                   <span

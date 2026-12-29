@@ -9,6 +9,8 @@ import {
   MousePointerClick,
   Paintbrush,
   PictureInPicture2,
+  Pin,
+  PinOff,
   RotateCcw,
   Type,
   X,
@@ -73,7 +75,6 @@ interface InspectorDockProps {
   floatingBounds?: FloatingBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
-  autoPeek?: boolean;
   onToggleWindowMode?: () => void;
   onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
@@ -99,7 +100,8 @@ interface InspectorDockProps {
   onRemoveEdit: (id: string) => void;
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
-  onOpenCommandPalette?: () => void;
+  pinned?: boolean;
+  onTogglePin?: () => void;
   onOpenShortcutSheet?: () => void;
   adaptiveTip?: AdaptiveTip | null;
   onDismissTip?: (id: AdaptiveTip['id']) => void;
@@ -127,7 +129,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   floatingBounds,
   ideProtocol = 'cursor',
   repoPath = '',
-  autoPeek: _autoPeek = false,
   onToggleWindowMode,
   onRequestFloat,
   onSaveFloatingBounds,
@@ -152,7 +153,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onRemoveEdit,
   onClearAllEdits,
   onSelectEdit,
-  onOpenCommandPalette,
+  pinned = false,
+  onTogglePin,
   onOpenShortcutSheet,
   adaptiveTip = null,
   onDismissTip,
@@ -300,12 +302,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   const effectiveWindowMode: MorphPanelWindowMode = isMobileViewport ? 'side' : panelWindowMode;
 
   const sideStyle: React.CSSProperties = isMobileViewport
-    ? { left: 8, right: 8, bottom: 72 }
+    ? { left: 12, right: 12, bottom: 72 }
     : {
-        top: 64,
+        top: 12,
         bottom: 68,
         width: Math.min(panelWidth, window.innerWidth - 24),
-        ...(isDockedLeft ? { left: 16 } : { right: 16 }),
+        ...(isDockedLeft ? { left: 12 } : { right: 12 }),
       };
 
   const sourceFile = selectedNode?.sourceLocation?.fileName ?? null;
@@ -350,14 +352,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
       defaultWidth={Math.min(panelWidth, typeof window !== 'undefined' ? window.innerWidth - 24 : 380)}
       sideStyle={sideStyle}
-      sideClassName={`morph-enter fixed flex flex-col overflow-hidden rounded-[24px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100 ${
+      sideClassName={`morph-enter morph-island fixed flex flex-col overflow-hidden text-ink pointer-events-auto opacity-100 ${
         isMobileViewport ? 'max-h-[48vh]' : ''
       }`}
-      floatingClassName="morph-enter flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100"
+      floatingClassName="morph-enter morph-island flex flex-col overflow-hidden text-ink pointer-events-auto opacity-100"
     >
       {({ dragHandleProps }) => (
         <>
-          {/* Single Calm Header Row: Component / Tabs Actions */}
+          {/* Single Calm Header Row: Component / Window Actions */}
           <div
             {...dragHandleProps}
             className={`flex items-center justify-between gap-2 px-4 py-3 ${
@@ -365,43 +367,46 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             }`}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <Diamond className="h-4 w-4 shrink-0 fill-primary text-primary" strokeWidth={1.75} />
+              <Diamond className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.5} />
               <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
                 {selectedNode ? selectedNode.componentName : 'Inspector'}
               </span>
               {isContainerFlexGrid && (
-                <span className="morph-pill-active shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-medium">
+                <span className="shrink-0 rounded-[8px] bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted">
                   {getVal('display').includes('grid') ? 'grid' : 'flex'}
                 </span>
               )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {(onOpenCommandPalette || onOpenShortcutSheet) && (
-                <div className="flex items-center gap-0.5 rounded-full bg-surface-sc-low p-0.5 ring-1 ring-outline-variant/60">
-                  {onOpenCommandPalette && (
-                    <button
-                      type="button"
-                      onClick={onOpenCommandPalette}
-                      aria-label="Open Command Palette [Cmd+K]"
-                      title="Command Palette [⌘K]"
-                      className="morph-press inline-flex h-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-semibold text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-                    >
-                      ⌘K
-                    </button>
+              {onOpenShortcutSheet && (
+                <button
+                  type="button"
+                  onClick={onOpenShortcutSheet}
+                  aria-label="Keyboard shortcuts [?]"
+                  title="Shortcuts [?] · Command Palette [⌘K]"
+                  className="morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc-high hover:text-ink sm:inline-flex"
+                >
+                  <HelpCircle className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              )}
+              {onTogglePin && !isMobileViewport && (
+                <button
+                  type="button"
+                  onClick={onTogglePin}
+                  aria-label={pinned ? 'Unpin Inspector' : 'Pin Inspector open'}
+                  aria-pressed={pinned}
+                  title={pinned ? 'Unpin (auto-collapse when Ask Morph opens)' : 'Pin open while using Ask Morph'}
+                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] sm:inline-flex ${
+                    pinned ? 'bg-[#2563EB]/15 text-[#2563EB]' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+                  }`}
+                >
+                  {pinned ? (
+                    <Pin className="h-4 w-4" strokeWidth={1.5} />
+                  ) : (
+                    <PinOff className="h-4 w-4" strokeWidth={1.5} />
                   )}
-                  {onOpenShortcutSheet && (
-                    <button
-                      type="button"
-                      onClick={onOpenShortcutSheet}
-                      aria-label="Keyboard shortcuts [?]"
-                      title="Shortcuts [?]"
-                      className="morph-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-                    >
-                      <HelpCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    </button>
-                  )}
-                </div>
+                </button>
               )}
               {onToggleWindowMode && !isMobileViewport && (
                 <button
@@ -409,14 +414,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   onClick={onToggleWindowMode}
                   aria-label={effectiveWindowMode === 'floating' ? 'Dock to side window' : 'Float window'}
                   title={effectiveWindowMode === 'floating' ? 'Dock to side panel' : 'Detach into floating window'}
-                  className={`morph-press hidden h-7 w-7 items-center justify-center rounded-full hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
-                    effectiveWindowMode === 'floating' ? 'morph-pill-active' : 'text-ink-muted'
+                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
+                    effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[#2563EB]' : 'text-ink-muted'
                   }`}
                 >
                   {effectiveWindowMode === 'floating' ? (
-                    <LayoutPanelLeft className="h-4 w-4" strokeWidth={1.75} />
+                    <LayoutPanelLeft className="h-4 w-4" strokeWidth={1.5} />
                   ) : (
-                    <PictureInPicture2 className="h-4 w-4" strokeWidth={1.75} />
+                    <PictureInPicture2 className="h-4 w-4" strokeWidth={1.5} />
                   )}
                 </button>
               )}

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  ALargeSmall,
   AlignCenter,
   AlignJustify,
   AlignLeft,
@@ -82,7 +81,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
             className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
           >
             <ScrubLabel
-              label={<ALargeSmall className="h-3.5 w-3.5" strokeWidth={1.75} />}
+              label={<span className="font-mono text-[11px] font-semibold">T</span>}
               value={getVal('fontSize')}
               min={6}
               modified={modifiedProps?.has('fontSize')}

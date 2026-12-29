@@ -12,9 +12,7 @@ import {
   PictureInPicture2,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Sun,
-  Terminal,
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
@@ -44,7 +42,7 @@ interface PopupSettingsProps {
   onClearSiteOverrides: () => void;
 }
 
-type AccordionKey = 'ai' | 'mcp';
+type SettingsTab = 'general' | 'ai';
 
 const AI_PROVIDER_OPTIONS: Array<{ id: MorphAiProvider; label: string }> = [
   { id: 'none', label: 'Local' },
@@ -68,8 +66,8 @@ const AI_PROVIDER_DISPLAY_NAMES: Record<Exclude<MorphAiProvider, 'none'>, string
 };
 
 const GEMINI_MODEL_PRESETS: Array<{ id: string; label: string; hint: string }> = [
-  { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash', hint: 'Fast' },
-  { id: 'gemini-2.5-pro', label: 'gemini-2.5-pro', hint: 'Deep' },
+  { id: 'gemini-2.5-flash', label: 'Fast', hint: '2.5 Flash' },
+  { id: 'gemini-2.5-pro', label: 'Deep', hint: '2.5 Pro' },
 ];
 
 function resolveCustomHostOrigin(baseUrl: string): { origin: string | null; isLocalhost: boolean } {
@@ -95,7 +93,8 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   onTestMcpConnection,
   onClearSiteOverrides,
 }) => {
-  const [openSection, setOpenSection] = useState<AccordionKey | null>(null);
+  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [showToken, setShowToken] = useState(false);
   const [showAiKey, setShowAiKey] = useState(false);
   const [portDraft, setPortDraft] = useState(String(settings.mcpPort));
@@ -265,44 +264,6 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
     </button>
   );
 
-  const renderAccordionHeader = (
-    key: AccordionKey,
-    title: string,
-    Icon: LucideIcon,
-    badgeBgClass: string,
-    badge?: string
-  ) => {
-    const isOpen = openSection === key;
-    return (
-      <button
-        type="button"
-        onClick={() => setOpenSection(isOpen ? null : key)}
-        aria-expanded={isOpen}
-        className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors duration-150 active:scale-[0.99] ${focusRing}`}
-      >
-        <span className="flex min-w-0 items-center gap-2.5 text-[12px] font-semibold tracking-tight">
-          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${badgeBgClass}`}>
-            <Icon className="h-4 w-4" strokeWidth={1.75} />
-          </span>
-          <span className="truncate">{title}</span>
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5">
-          {badge && (
-            <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] leading-none ${segTrack} ${mutedText}`}>
-              {badge}
-            </span>
-          )}
-          <ChevronDown
-            className={`h-4 w-4 transition-transform duration-200 [transition-timing-function:cubic-bezier(0.2,0,0,1)] ${mutedText} ${
-              isOpen ? 'rotate-180' : ''
-            }`}
-            strokeWidth={1.75}
-          />
-        </span>
-      </button>
-    );
-  };
-
   return (
     <div
       className="flex max-h-[520px] flex-col gap-2.5 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
@@ -310,537 +271,584 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
         scrollbarColor: isDark ? '#2E3342 transparent' : '#CFCBC0 transparent',
       }}
     >
-      {/* Pinned Top Segmented Pills: Theme (Dark | Light) & Inspector (Side | Float) */}
-      <section className={`relative z-10 flex shrink-0 flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
-        <div className="flex items-center justify-between gap-2">
-          <span className={`text-[11.5px] font-medium ${mutedText}`}>Theme</span>
-          <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
-            {(
-              [
-                ['dark', 'Dark', Moon],
-                ['light', 'Light', Sun],
-              ] as Array<['dark' | 'light', string, LucideIcon]>
-            ).map(([id, label, Icon]) => {
-              const selected = effectiveTheme === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onUpdateSettings({ theme: id })}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                    selected ? segActive : `${mutedText} hover:text-current`
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+      {/* 2 Clean Tabs: General | AI */}
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className={`grid shrink-0 grid-cols-2 gap-0.5 rounded-full p-1 text-[11.5px] ${segTrack}`}
+      >
+        {(
+          [
+            ['general', 'General'],
+            ['ai', 'AI'],
+          ] as Array<[SettingsTab, string]>
+        ).map(([id, label]) => {
+          const selected = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setActiveTab(id)}
+              className={`rounded-full py-1.5 font-semibold transition-all duration-150 ${focusRing} ${
+                selected ? segActive : `${mutedText} hover:text-current`
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <span className={`text-[11.5px] font-medium ${mutedText}`}>Inspector</span>
-          <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
-            {(
-              [
-                ['side', 'Side', LayoutPanelLeft],
-                ['floating', 'Float', PictureInPicture2],
-              ] as Array<[MorphPanelWindowMode, string, LucideIcon]>
-            ).map(([id, label, Icon]) => {
-              const selected = settings.panelWindowMode === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onUpdateSettings({ panelWindowMode: id })}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                    selected ? segActive : `${mutedText} hover:text-current`
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Accordion 1: AI Partner (Optional BYOK) */}
-      <section className={`relative z-10 shrink-0 overflow-hidden rounded-[16px] ${cardBg}`}>
-        {renderAccordionHeader(
-          'ai',
-          'AI Partner',
-          Sparkles,
-          isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-700',
-          settings.aiProvider === 'none'
-            ? 'Local'
-            : settings.aiProvider === 'gemini'
-              ? 'Gemini'
-              : settings.aiProvider === 'openai'
-                ? 'OpenAI'
-                : settings.aiProvider === 'custom'
-                  ? 'Custom'
-                  : 'Claude'
-        )}
-        {openSection === 'ai' && (
-          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 text-[10.5px] ${segTrack}`}>
-              {AI_PROVIDER_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={settings.aiProvider === opt.id}
-                  onClick={() =>
-                    onUpdateSettings({
-                      aiProvider: opt.id,
-                      aiModel:
-                        opt.id === 'none' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
-                    })
-                  }
-                  className={`rounded-full px-1 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                    settings.aiProvider === opt.id ? segActive : `${mutedText} hover:text-current`
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+      {activeTab === 'general' && (
+        <>
+          {/* Theme & Inspector Dock */}
+          <section className={`flex shrink-0 flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11.5px] font-medium ${mutedText}`}>Theme</span>
+              <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+                {(
+                  [
+                    ['dark', 'Dark', Moon],
+                    ['light', 'Light', Sun],
+                  ] as Array<['dark' | 'light', string, LucideIcon]>
+                ).map(([id, label, Icon]) => {
+                  const selected = effectiveTheme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => onUpdateSettings({ theme: id })}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                        selected ? segActive : `${mutedText} hover:text-current`
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {settings.aiProvider === 'none' ? (
-              <p className={`rounded-[12px] px-3 py-2 text-[11px] leading-relaxed ${segTrack} ${mutedText}`}>
-                Offline local engine active. Natural-language styling, @review, @diff, and @issue work with zero API keys.
-              </p>
-            ) : (
-              <>
-                {settings.aiProvider === 'custom' && (
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-ai-base-url" className={`text-[11px] ${mutedText}`}>
-                      Base URL
-                    </label>
-                    <input
-                      id="morph-ai-base-url"
-                      type="url"
-                      value={baseUrlDraft}
-                      onChange={(e) => {
-                        setBaseUrlDraft(e.target.value);
-                      }}
-                      onBlur={() => {
-                        const safe = normalizeAiBaseUrl(baseUrlDraft);
-                        setBaseUrlDraft(safe);
-                        onUpdateSettings({ aiBaseUrl: safe });
-                      }}
-                      placeholder="http://localhost:11434/v1 or https://openrouter.ai/api/v1"
-                      className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
-                    />
-                  </div>
-                )}
-
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
-                      {settings.aiProvider === 'gemini'
-                        ? 'Gemini API Key'
-                        : settings.aiProvider === 'openai'
-                          ? 'OpenAI API Key'
-                          : settings.aiProvider === 'custom'
-                            ? 'API Key (optional for local Ollama/LM Studio)'
-                            : 'Anthropic API Key'}
-                    </label>
-                    {settings.aiProvider === 'gemini' && (
-                      <a
-                        href="https://aistudio.google.com/apikey"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-[10.5px] font-medium text-[#2563EB] hover:underline whitespace-nowrap"
-                      >
-                        Get a Gemini API key →
-                      </a>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div className="relative flex flex-1 items-center">
-                      <input
-                        id="morph-ai-key"
-                        type={showAiKey ? 'text' : 'password'}
-                        value={apiKeyDraft}
-                        onChange={(e) => {
-                          setApiKeyDraft(e.target.value);
-                          setAiTestStatus({ state: 'idle' });
-                          onUpdateSettings({ aiApiKey: e.target.value });
-                        }}
-                        placeholder={
-                          settings.aiProvider === 'gemini'
-                            ? 'AIza… (optional)'
-                            : settings.aiProvider === 'openai'
-                              ? 'sk-…'
-                              : settings.aiProvider === 'custom'
-                                ? 'Optional for localhost'
-                                : 'sk-ant-…'
-                        }
-                        autoComplete="off"
-                        className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
-                      />
-                      <button
-                        type="button"
-                        aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
-                        onClick={() => setShowAiKey((v) => !v)}
-                        className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
-                      >
-                        {showAiKey ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
-                      </button>
-                    </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className={`text-[11.5px] font-medium ${mutedText}`}>Inspector Dock</span>
+              <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+                {(
+                  [
+                    ['side', 'Side', LayoutPanelLeft],
+                    ['floating', 'Float', PictureInPicture2],
+                  ] as Array<[MorphPanelWindowMode, string, LucideIcon]>
+                ).map(([id, label, Icon]) => {
+                  const selected = settings.panelWindowMode === id;
+                  return (
                     <button
+                      key={id}
                       type="button"
-                      disabled={
-                        aiTestStatus.state === 'testing' ||
-                        (!apiKeyDraft.trim() && settings.aiProvider !== 'custom' && settings.aiProvider !== 'gemini')
-                      }
-                      onClick={() => void handleTestAiKey()}
-                      className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
-                        isDark
-                          ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                          : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                      aria-pressed={selected}
+                      onClick={() => onUpdateSettings({ panelWindowMode: id })}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
+                        selected ? segActive : `${mutedText} hover:text-current`
                       }`}
                     >
-                      {aiTestStatus.state === 'testing' && (
-                        <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
-                      )}
-                      <span>{aiTestStatus.state === 'testing' ? 'Testing…' : 'Test Key'}</span>
+                      <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>{label}</span>
                     </button>
-                  </div>
-                  {aiTestStatus.state === 'ok' && (
-                    <div
-                      className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                        isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
-                      }`}
-                    >
-                      <Check className="h-3 w-3" strokeWidth={2.25} />
-                      <span>Connected · {aiTestStatus.model}</span>
-                    </div>
-                  )}
-                  {aiTestStatus.state === 'error' && (
-                    <p
-                      className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
-                        isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
-                      }`}
-                    >
-                      {aiTestStatus.error}
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {/* Collapsed Advanced Disclosure */}
+          <section className={`shrink-0 overflow-hidden rounded-[16px] ${cardBg}`}>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              aria-expanded={showAdvanced}
+              className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors ${focusRing}`}
+            >
+              <span className="text-[12px] font-semibold tracking-tight">Advanced</span>
+              <span className="flex items-center gap-1.5">
+                {settings.mcpEnabled && (
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${segTrack} ${mutedText}`}>
+                    {mcpHealth === 'online' ? 'MCP On' : `:${settings.mcpPort}`}
+                  </span>
+                )}
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-200 ${mutedText} ${
+                    showAdvanced ? 'rotate-180' : ''
+                  }`}
+                  strokeWidth={1.75}
+                />
+              </span>
+            </button>
+
+            {showAdvanced && (
+              <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-medium">Auto-stage low-risk fixes</p>
+                    <p className={`truncate text-[10.5px] ${mutedText}`}>
+                      Contrast, 44px tap targets &amp; nowrap only
                     </p>
+                  </div>
+                  {renderSwitch(
+                    Boolean(settings.autoStageSafeFixes),
+                    'Auto-stage low-risk fixes',
+                    () => onUpdateSettings({ autoStageSafeFixes: !settings.autoStageSafeFixes })
                   )}
                 </div>
 
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-[11px] ${mutedText}`}>Auto-attach on localhost</span>
+                  {renderSwitch(settings.autoAttach, 'Auto-attach on localhost', () =>
+                    onUpdateSettings({ autoAttach: !settings.autoAttach })
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-medium">MCP Bridge</p>
+                    <p className={`truncate text-[10.5px] ${mutedText}`}>
+                      Optional sync with local coding agents
+                    </p>
+                  </div>
+                  {renderSwitch(settings.mcpEnabled, 'Enable local MCP Bridge', () =>
+                    onUpdateSettings({ mcpEnabled: !settings.mcpEnabled })
+                  )}
+                </div>
+
+                {settings.mcpEnabled && (
+                  <>
+                    <div className={`grid grid-cols-4 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+                      {IDE_PROTOCOL_OPTIONS.map((ide) => (
+                        <button
+                          key={ide.id}
+                          type="button"
+                          aria-pressed={settings.ideProtocol === ide.id}
+                          onClick={() => onUpdateSettings({ ideProtocol: ide.id })}
+                          className={`rounded-full py-1 font-medium whitespace-nowrap transition-all duration-150 ${focusRing} ${
+                            settings.ideProtocol === ide.id ? segActive : `${mutedText} hover:text-current`
+                          }`}
+                        >
+                          {ide.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-[78px_1fr] gap-2">
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="morph-mcp-port" className={`text-[11px] ${mutedText}`}>
+                          Port
+                        </label>
+                        <input
+                          id="morph-mcp-port"
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={portDraft}
+                          onChange={(e) => {
+                            setPortDraft(e.target.value);
+                            const parsed = Number(e.target.value);
+                            if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+                              onUpdateSettings({ mcpPort: parsed });
+                            }
+                          }}
+                          onBlur={() => {
+                            const safe = normalizeMcpPort(portDraft);
+                            setPortDraft(String(safe));
+                            onUpdateSettings({ mcpPort: safe });
+                          }}
+                          className={`h-8 w-full rounded-lg border px-2 font-mono text-[11px] outline-none tabular-nums ${inputBg} ${focusRing}`}
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label htmlFor="morph-mcp-token" className={`text-[11px] ${mutedText}`}>
+                          Token
+                        </label>
+                        <div className="relative flex items-center">
+                          <input
+                            id="morph-mcp-token"
+                            type={showToken ? 'text' : 'password'}
+                            value={settings.mcpToken}
+                            onChange={(e) => onUpdateSettings({ mcpToken: e.target.value })}
+                            placeholder="Optional token"
+                            className={`h-8 w-full rounded-lg border pl-2 pr-7 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                          />
+                          <button
+                            type="button"
+                            aria-label={showToken ? 'Hide MCP token' : 'Show MCP token'}
+                            onClick={() => setShowToken((v) => !v)}
+                            className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                          >
+                            {showToken ? (
+                              <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={mcpHealth === 'checking'}
+                        onClick={() => {
+                          setTestedOnce(true);
+                          onTestMcpConnection();
+                        }}
+                        className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 disabled:opacity-50 ${focusRing} ${
+                          mcpHealth === 'online'
+                            ? isDark
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                            : isDark
+                              ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                              : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                        }`}
+                      >
+                        {mcpHealth === 'checking' ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                        ) : (
+                          <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        )}
+                        <span>
+                          {mcpHealth === 'checking'
+                            ? 'Testing…'
+                            : mcpHealth === 'online'
+                              ? 'Online'
+                              : 'Test'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyConfig()}
+                        className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 ${focusRing} ${
+                          isDark
+                            ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                            : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                        }`}
+                      >
+                        {copiedConfig ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        )}
+                        <span>{copiedConfig ? 'Copied' : 'mcp.json'}</span>
+                      </button>
+                    </div>
+
+                    {testedOnce && mcpHealth === 'offline' && (
+                      <p
+                        className={`rounded-[12px] px-2.5 py-1.5 font-mono text-[11px] leading-snug ${
+                          isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        Unreachable on 127.0.0.1:{settings.mcpPort}
+                      </p>
+                    )}
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  disabled={!canControlSite}
+                  onClick={() => {
+                    onClearSiteOverrides();
+                    setClearedDone(true);
+                    window.setTimeout(() => setClearedDone(false), 1600);
+                  }}
+                  className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 disabled:opacity-40 ${focusRing} ${
+                    isDark
+                      ? 'bg-[#21242D] text-rose-300 hover:bg-rose-500/15'
+                      : 'bg-[#ECEEF3] text-rose-700 hover:bg-rose-100'
+                  }`}
+                >
+                  {clearedDone ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                  ) : (
+                    <Eraser className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  )}
+                  <span>{clearedDone ? 'Overrides cleared' : 'Clear site overrides'}</span>
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {activeTab === 'ai' && (
+        <section className={`flex shrink-0 flex-col gap-3 rounded-[16px] p-3 ${cardBg}`}>
+          <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 text-[10.5px] ${segTrack}`}>
+            {AI_PROVIDER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={settings.aiProvider === opt.id}
+                onClick={() =>
+                  onUpdateSettings({
+                    aiProvider: opt.id,
+                    aiModel:
+                      opt.id === 'none' ? DEFAULT_AI_MODELS.gemini : DEFAULT_AI_MODELS[opt.id],
+                  })
+                }
+                className={`rounded-full px-1 py-1 font-medium whitespace-nowrap transition-all duration-150 ${focusRing} ${
+                  settings.aiProvider === opt.id ? segActive : `${mutedText} hover:text-current`
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {settings.aiProvider === 'none' ? (
+            <p className={`rounded-[12px] px-3 py-2 text-[11px] leading-relaxed ${segTrack} ${mutedText}`}>
+              Offline local engine active. Natural-language styling, @review, @diff, and @issue work with zero API keys.
+            </p>
+          ) : (
+            <>
+              {settings.aiProvider === 'custom' && (
                 <div className="flex flex-col gap-1">
-                  <label htmlFor="morph-ai-model" className={`text-[11px] ${mutedText}`}>
-                    Model
+                  <label htmlFor="morph-ai-base-url" className={`text-[11px] ${mutedText}`}>
+                    Base URL
+                  </label>
+                  <input
+                    id="morph-ai-base-url"
+                    type="url"
+                    value={baseUrlDraft}
+                    onChange={(e) => setBaseUrlDraft(e.target.value)}
+                    onBlur={() => {
+                      const safe = normalizeAiBaseUrl(baseUrlDraft);
+                      setBaseUrlDraft(safe);
+                      onUpdateSettings({ aiBaseUrl: safe });
+                    }}
+                    placeholder="http://localhost:11434/v1 or https://openrouter.ai/api/v1"
+                    className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="morph-ai-key" className={`text-[11px] ${mutedText}`}>
+                    {settings.aiProvider === 'gemini'
+                      ? 'Gemini API Key'
+                      : settings.aiProvider === 'openai'
+                        ? 'OpenAI API Key'
+                        : settings.aiProvider === 'custom'
+                          ? 'API Key (optional for local)'
+                          : 'Anthropic API Key'}
                   </label>
                   {settings.aiProvider === 'gemini' && (
-                    <div className={`grid grid-cols-2 gap-1 rounded-full p-0.5 text-[10.5px] ${segTrack}`}>
-                      {GEMINI_MODEL_PRESETS.map((preset) => {
-                        const activePreset = settings.aiModel === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            aria-pressed={activePreset}
-                            onClick={() => onUpdateSettings({ aiModel: preset.id })}
-                            className={`flex items-center justify-center gap-1 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                              activePreset ? segActive : `${mutedText} hover:text-current`
-                            }`}
-                          >
-                            <span className="font-mono text-[10px]">{preset.id.replace('gemini-', '')}</span>
-                            <span className="opacity-75">· {preset.hint}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10.5px] font-medium text-[#2563EB] hover:underline whitespace-nowrap"
+                    >
+                      Get a Gemini API key →
+                    </a>
                   )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex flex-1 items-center">
+                    <input
+                      id="morph-ai-key"
+                      type={showAiKey ? 'text' : 'password'}
+                      value={apiKeyDraft}
+                      onChange={(e) => {
+                        setApiKeyDraft(e.target.value);
+                        setAiTestStatus({ state: 'idle' });
+                        onUpdateSettings({ aiApiKey: e.target.value });
+                      }}
+                      placeholder={
+                        settings.aiProvider === 'gemini'
+                          ? 'AIza… (optional)'
+                          : settings.aiProvider === 'openai'
+                            ? 'sk-…'
+                            : settings.aiProvider === 'custom'
+                              ? 'Optional for localhost'
+                              : 'sk-ant-…'
+                      }
+                      autoComplete="off"
+                      className={`h-8 w-full rounded-lg border pl-2.5 pr-8 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
+                    />
+                    <button
+                      type="button"
+                      aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                      onClick={() => setShowAiKey((v) => !v)}
+                      className={`absolute right-2 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                    >
+                      {showAiKey ? (
+                        <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      )}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      aiTestStatus.state === 'testing' ||
+                      (!apiKeyDraft.trim() &&
+                        settings.aiProvider !== 'custom' &&
+                        settings.aiProvider !== 'gemini')
+                    }
+                    onClick={() => void handleTestAiKey()}
+                    className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 disabled:opacity-40 ${focusRing} ${
+                      isDark
+                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
+                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                    }`}
+                  >
+                    {aiTestStatus.state === 'testing' && (
+                      <Loader2 className="h-3 w-3 animate-spin" strokeWidth={2} />
+                    )}
+                    <span>{aiTestStatus.state === 'testing' ? 'Testing…' : 'Test Key'}</span>
+                  </button>
+                </div>
+                {aiTestStatus.state === 'ok' && (
+                  <div
+                    className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                      isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
+                    }`}
+                  >
+                    <Check className="h-3 w-3" strokeWidth={2.25} />
+                    <span>Connected · {aiTestStatus.model}</span>
+                  </div>
+                )}
+                {aiTestStatus.state === 'error' && (
+                  <p
+                    className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
+                      isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {aiTestStatus.error}
+                  </p>
+                )}
+              </div>
+
+              {settings.aiProvider === 'gemini' && (
+                <div className="flex flex-col gap-1">
+                  <span className={`text-[11px] ${mutedText}`}>Speed / Depth</span>
+                  <div className={`grid grid-cols-2 gap-1 rounded-full p-0.5 text-[11px] ${segTrack}`}>
+                    {GEMINI_MODEL_PRESETS.map((preset) => {
+                      const activePreset = settings.aiModel === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          aria-pressed={activePreset}
+                          onClick={() => onUpdateSettings({ aiModel: preset.id })}
+                          className={`flex items-center justify-center gap-1.5 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-all duration-150 ${focusRing} ${
+                            activePreset ? segActive : `${mutedText} hover:text-current`
+                          }`}
+                        >
+                          <span className="font-semibold">{preset.label}</span>
+                          <span className="opacity-75">· {preset.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {settings.aiProvider === 'custom' && (
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="morph-ai-model" className={`text-[11px] ${mutedText}`}>
+                    Model ID
+                  </label>
                   <input
                     id="morph-ai-model"
                     type="text"
                     value={settings.aiModel}
                     onChange={(e) => onUpdateSettings({ aiModel: e.target.value })}
-                    placeholder={
-                      settings.aiProvider === 'custom'
-                        ? 'llama3.2-vision'
-                        : DEFAULT_AI_MODELS[settings.aiProvider]
-                    }
+                    placeholder="llama3.2-vision"
                     className={`h-8 w-full rounded-lg border px-2.5 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
                   />
                 </div>
+              )}
 
-                {(settings.aiProvider !== 'gemini' || apiKeyDraft.trim().length > 0) && (
-                  <>
-                    {apiPermStatus === 'granted' ? (
-                      <div
-                        className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                          isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                        <span>API access granted</span>
-                      </div>
-                    ) : apiPermStatus === 'needed' ? (
-                      <div
-                        className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-[11px] ${
-                          isDark ? 'bg-amber-500/15 text-amber-200' : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                          <span className="truncate">
-                            Permission needed to call {AI_PROVIDER_DISPLAY_NAMES[settings.aiProvider]}
-                          </span>
+              {(settings.aiProvider !== 'gemini' || apiKeyDraft.trim().length > 0) && (
+                <>
+                  {apiPermStatus === 'granted' ? (
+                    <div
+                      className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                        isDark ? 'bg-emerald-500/15 text-emerald-300' : 'bg-emerald-100 text-emerald-800'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                      <span>API access granted</span>
+                    </div>
+                  ) : apiPermStatus === 'needed' ? (
+                    <div
+                      className={`flex items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-[11px] ${
+                        isDark ? 'bg-amber-500/15 text-amber-200' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                        <span className="truncate">
+                          Permission needed for {AI_PROVIDER_DISPLAY_NAMES[settings.aiProvider]}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => void requestProviderPermission(settings.aiProvider as Exclude<MorphAiProvider, 'none'>)}
-                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors active:scale-[0.97] ${focusRing} ${
-                            isDark
-                              ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
-                              : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
-                          }`}
-                        >
-                          Grant Access
-                        </button>
-                      </div>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={() => void handleSaveApiKey()}
-                      className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                        keySavedFlash
-                          ? isDark
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-emerald-100 text-emerald-800'
-                          : isDark
-                            ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                            : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
-                      }`}
-                    >
-                      {keySavedFlash ? (
-                        <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
-                      ) : (
-                        <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      )}
-                      <span>
-                        {keySavedFlash
-                          ? 'Key saved'
-                          : apiPermStatus === 'granted'
-                            ? 'Save Key'
-                            : 'Grant & Save Key'}
                       </span>
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Accordion 2: Developer / MCP */}
-      <section className={`relative z-10 shrink-0 overflow-hidden rounded-[16px] ${cardBg}`}>
-        {renderAccordionHeader(
-          'mcp',
-          'Developer / MCP',
-          Terminal,
-          isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-emerald-100 text-emerald-700',
-          settings.mcpEnabled ? (mcpHealth === 'online' ? 'Online' : `:${settings.mcpPort}`) : 'Off'
-        )}
-        {openSection === 'mcp' && (
-          <div className="flex flex-col gap-3 px-3 pb-3 pt-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11px] ${mutedText}`}>Auto-attach on localhost</span>
-              {renderSwitch(settings.autoAttach, 'Auto-attach on localhost', () =>
-                onUpdateSettings({ autoAttach: !settings.autoAttach })
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium">Auto-stage low-risk fixes</p>
-                <p className={`truncate text-[10.5px] ${mutedText}`}>
-                  Contrast, 44px tap targets &amp; nowrap only
-                </p>
-              </div>
-              {renderSwitch(
-                Boolean(settings.autoStageSafeFixes),
-                'Auto-stage low-risk fixes',
-                () => onUpdateSettings({ autoStageSafeFixes: !settings.autoStageSafeFixes })
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate text-[11px] font-medium">Enable local MCP Bridge</p>
-                <p className={`truncate text-[11px] ${mutedText}`}>
-                  Optional sync with coding agents
-                </p>
-              </div>
-              {renderSwitch(settings.mcpEnabled, 'Enable local MCP Bridge', () =>
-                onUpdateSettings({ mcpEnabled: !settings.mcpEnabled })
-              )}
-            </div>
-
-            {settings.mcpEnabled && (
-              <>
-                <div className={`grid grid-cols-4 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
-                  {IDE_PROTOCOL_OPTIONS.map((ide) => (
-                    <button
-                      key={ide.id}
-                      type="button"
-                      aria-pressed={settings.ideProtocol === ide.id}
-                      onClick={() => onUpdateSettings({ ideProtocol: ide.id })}
-                      className={`rounded-full py-1 font-medium whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                        settings.ideProtocol === ide.id ? segActive : `${mutedText} hover:text-current`
-                      }`}
-                    >
-                      {ide.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-[78px_1fr] gap-2">
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-mcp-port" className={`text-[11px] ${mutedText}`}>
-                      Port
-                    </label>
-                    <input
-                      id="morph-mcp-port"
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={portDraft}
-                      onChange={(e) => {
-                        setPortDraft(e.target.value);
-                        const parsed = Number(e.target.value);
-                        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
-                          onUpdateSettings({ mcpPort: parsed });
-                        }
-                      }}
-                      onBlur={() => {
-                        const safe = normalizeMcpPort(portDraft);
-                        setPortDraft(String(safe));
-                        onUpdateSettings({ mcpPort: safe });
-                      }}
-                      className={`h-8 w-full rounded-lg border px-2 font-mono text-[11px] outline-none tabular-nums ${inputBg} ${focusRing}`}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="morph-mcp-token" className={`text-[11px] ${mutedText}`}>
-                      Token
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        id="morph-mcp-token"
-                        type={showToken ? 'text' : 'password'}
-                        value={settings.mcpToken}
-                        onChange={(e) => onUpdateSettings({ mcpToken: e.target.value })}
-                        placeholder="Optional token"
-                        className={`h-8 w-full rounded-lg border pl-2 pr-7 font-mono text-[11px] outline-none ${inputBg} ${focusRing}`}
-                      />
                       <button
                         type="button"
-                        aria-label={showToken ? 'Hide MCP token' : 'Show MCP token'}
-                        onClick={() => setShowToken((v) => !v)}
-                        className={`absolute right-1.5 rounded p-0.5 ${mutedText} hover:text-current ${focusRing}`}
+                        onClick={() =>
+                          void requestProviderPermission(
+                            settings.aiProvider as Exclude<MorphAiProvider, 'none'>
+                          )
+                        }
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${focusRing} ${
+                          isDark
+                            ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
+                            : 'bg-amber-200 text-amber-950 hover:bg-amber-300'
+                        }`}
                       >
-                        {showToken ? <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} /> : <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                        Grant Access
                       </button>
                     </div>
-                  </div>
-                </div>
+                  ) : null}
 
-                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    disabled={mcpHealth === 'checking'}
-                    onClick={() => {
-                      setTestedOnce(true);
-                      onTestMcpConnection();
-                    }}
-                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-50 ${focusRing} ${
-                      mcpHealth === 'online'
+                    onClick={() => void handleSaveApiKey()}
+                    className={`inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-semibold transition-all duration-150 ${focusRing} ${
+                      keySavedFlash
                         ? isDark
-                          ? 'bg-emerald-500/15 text-emerald-300'
+                          ? 'bg-emerald-500/20 text-emerald-300'
                           : 'bg-emerald-100 text-emerald-800'
                         : isDark
                           ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
                           : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
                     }`}
                   >
-                    {mcpHealth === 'checking' ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                    {keySavedFlash ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={2} />
                     ) : (
-                      <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
                     <span>
-                      {mcpHealth === 'checking'
-                        ? 'Testing…'
-                        : mcpHealth === 'online'
-                          ? 'Online'
-                          : 'Test'}
+                      {keySavedFlash
+                        ? 'Key saved'
+                        : apiPermStatus === 'granted'
+                          ? 'Save Key'
+                          : 'Grant & Save Key'}
                     </span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyConfig()}
-                    className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] ${focusRing} ${
-                      isDark
-                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
-                    }`}
-                  >
-                    {copiedConfig ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    )}
-                    <span>{copiedConfig ? 'Copied' : 'mcp.json'}</span>
-                  </button>
-                </div>
-
-                {testedOnce && mcpHealth === 'offline' && (
-                  <p className={`rounded-[12px] px-2.5 py-1.5 font-mono text-[11px] leading-snug ${
-                    isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
-                  }`}>
-                    Unreachable on 127.0.0.1:{settings.mcpPort}
-                  </p>
-                )}
-              </>
-            )}
-
-            <button
-              type="button"
-              disabled={!canControlSite}
-              onClick={() => {
-                onClearSiteOverrides();
-                setClearedDone(true);
-                window.setTimeout(() => setClearedDone(false), 1600);
-              }}
-              className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 active:scale-[0.97] disabled:opacity-40 ${focusRing} ${
-                isDark
-                  ? 'bg-[#21242D] text-rose-300 hover:bg-rose-500/15'
-                  : 'bg-[#ECEEF3] text-rose-700 hover:bg-rose-100'
-              }`}
-            >
-              {clearedDone ? (
-                <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
-              ) : (
-                <Eraser className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </>
               )}
-              <span>{clearedDone ? 'Overrides cleared' : 'Clear site overrides'}</span>
-            </button>
-          </div>
-        )}
-      </section>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 };

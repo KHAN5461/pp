@@ -47,4 +47,18 @@ describe('responsiveAudit', () => {
       minHeight: '44px',
     });
   });
+
+  it('adds inline-flex and alignItems center when promoting inline tap targets to 44px', () => {
+    const patch = computeSafeResponsivePatch({
+      kind: 'tap-target',
+      display: 'inline',
+      height: 20,
+    });
+
+    expect(patch).toEqual({
+      minHeight: '44px',
+      display: 'inline-flex',
+      alignItems: 'center',
+    });
+  });
 });

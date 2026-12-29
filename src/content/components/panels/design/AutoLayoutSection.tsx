@@ -11,7 +11,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  BetweenHorizontalStart,
   ChevronDown,
   Columns2,
   EyeOff,
@@ -130,7 +129,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                   className="morph-field-tonal flex h-8 w-24 items-center gap-1.5 px-2.5"
                 >
                   <ScrubLabel
-                    label={<BetweenHorizontalStart className="h-3.5 w-3.5" strokeWidth={1.75} />}
+                    label={<span className="font-mono text-[11px] font-semibold">G</span>}
                     value={getVal('gap', '0px')}
                     modified={modifiedProps?.has('gap')}
                     onReset={onResetProperty ? () => onResetProperty('gap') : undefined}
@@ -210,7 +209,16 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
 
     <section className="morph-card-tonal space-y-2 p-3">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-ink-muted">Padding</span>
+        <ScrubLabel
+          label={<span className="font-mono text-[11px] font-semibold">P</span>}
+          value={getVal('paddingTop', '0px')}
+          modified={modifiedProps?.has('paddingTop')}
+          onReset={onResetProperty ? () => onResetProperty('paddingTop') : undefined}
+          twProp="padding"
+          onChange={(v) => onBoxSideChange('padding', 'paddingTop', v, true)}
+          title="Drag horizontally to scrub all padding sides"
+        />
+        <span className="ml-1.5 mr-auto text-[11px] font-semibold text-ink-muted">Padding</span>
         <button
           type="button"
           onClick={onToggleLinkPadding}

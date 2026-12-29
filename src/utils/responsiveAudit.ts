@@ -25,6 +25,13 @@ export function computeSafeResponsivePatch(info: {
   height?: number;
 }): Record<string, string> {
   if (info.kind === 'tap-target') {
+    if (info.display === 'inline') {
+      return {
+        minHeight: `${MIN_TAP_TARGET_PX}px`,
+        display: 'inline-flex',
+        alignItems: 'center',
+      };
+    }
     return { minHeight: `${MIN_TAP_TARGET_PX}px` };
   }
 
@@ -131,6 +138,7 @@ export function scanResponsiveOverflows(
         componentName: inferLabel(el),
         patch: computeSafeResponsivePatch({
           kind: 'tap-target',
+          display: cs.display,
           height: rect.height,
         }),
       });

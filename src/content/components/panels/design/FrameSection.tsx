@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, Droplet, Maximize2, Radius } from 'lucide-react';
+import { ChevronDown, Droplet, Maximize2 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../../types/editor';
 import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 
@@ -129,7 +129,7 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
             className="morph-field-tonal flex h-8 items-center gap-1.5 px-2.5"
           >
             <ScrubLabel
-              label={<Radius className="h-3.5 w-3.5" strokeWidth={1.75} />}
+              label={<span className="font-mono text-[11px] font-semibold">R</span>}
               value={getVal('borderRadius', '0px')}
               modified={modifiedProps?.has('borderRadius')}
               onReset={onResetProperty ? () => onResetProperty('borderRadius') : undefined}

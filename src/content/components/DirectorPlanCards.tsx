@@ -186,8 +186,11 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         )}
       </div>
 
-      {/* Compact 1-line proposal rows (Live + Code) */}
-      <div className="space-y-1.5">
+      {/* Single matte sheet divided by quiet 1px hairline rules (zero box-in-box nesting) */}
+      <div
+        className="overflow-hidden rounded-[16px] bg-surface-sc-high divide-y"
+        style={{ borderColor: 'var(--morph-hairline)', border: '1px solid var(--morph-hairline)' }}
+      >
         {items.map((item, idx) => {
           const isAccepted =
             item.kind === 'live' ? acceptedLiveIds.has(item.id) : acceptedCodeIds.has(item.id);
@@ -199,7 +202,10 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
           return (
             <div
               key={item.id}
-              style={{ '--morph-stagger': Math.min(idx, 6) } as React.CSSProperties}
+              style={{
+                '--morph-stagger': Math.min(idx, 6),
+                borderColor: 'var(--morph-hairline)',
+              } as React.CSSProperties}
               onMouseEnter={() => {
                 if (item.kind === 'live' && item.patch && !isAccepted && !isDeclined) {
                   onPreviewPatch?.(item.patch);
@@ -217,18 +223,18 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                   onHoverCodePlan?.(null);
                 }
               }}
-              className={`morph-card-rise rounded-[14px] transition-colors ${
+              className={`morph-card-rise transition-colors duration-[120ms] ${
                 isDeclined
-                  ? 'bg-surface-sc-low opacity-60'
+                  ? 'opacity-55'
                   : isAccepted
-                    ? 'bg-surface-sc-low'
+                    ? 'bg-surface-sc-low/60'
                     : isSpotlight
-                      ? 'bg-surface-sc-highest ring-1 ring-[#2563EB]'
-                      : 'bg-surface-sc-high hover:bg-surface-sc-highest'
+                      ? 'bg-surface-sc-highest'
+                      : 'hover:bg-surface-sc-highest'
               }`}
             >
-              {/* Spacious stacked layout suited for narrow companion panels */}
-              <div className="space-y-1.5 px-2.5 py-2">
+              {/* Crisp 2-line proposal row: Line 1 title (13px) + Live/Code pill (11px); Line 2 blast-radius (11px) + Decline/Accept (12px) */}
+              <div className="space-y-1.5 px-3 py-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -236,62 +242,49 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                     if (!isAccepted && !isDeclined) onFocusItem?.(item);
                   }}
                   aria-expanded={isExpanded}
-                  className="flex w-full items-start gap-2 text-left"
+                  className="flex w-full items-center gap-2 text-left"
                 >
                   <span
-                    className={`mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-wide ${
+                    className={`shrink-0 rounded-[8px] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${
                       item.kind === 'live'
-                        ? 'bg-[#10B981]/15 text-[#10B981]'
-                        : 'bg-[#2563EB]/15 text-[#60A5FA]'
+                        ? 'bg-[#10B981]/12 text-[#10B981]'
+                        : 'bg-[#2563EB]/12 text-[#2563EB]'
                     }`}
                   >
                     {item.kind === 'live' ? 'Live' : 'Code'}
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={`block text-[11.5px] font-semibold leading-snug ${
-                        isDeclined ? 'text-ink-subtle line-through' : 'text-ink'
-                      }`}
-                    >
-                      {item.title}
-                    </span>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-snug text-ink-muted">
-                      <span className="font-mono">{item.targetLabel}</span>
-                      {item.deltaSummary && item.deltaSummary !== item.targetLabel && (
-                        <>
-                          <span className="text-ink-subtle">·</span>
-                          <span>{item.deltaSummary}</span>
-                        </>
-                      )}
-                      {item.lawBadge && (
-                        <>
-                          <span className="text-ink-subtle">·</span>
-                          <span className="font-medium text-ink-subtle">{item.lawBadge}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-snug ${
+                      isDeclined ? 'text-ink-subtle line-through' : 'text-ink'
+                    }`}
+                    title={item.title}
+                  >
+                    {item.title}
+                  </span>
                   <ChevronDown
-                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform ${
+                    className={`h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-[120ms] ${
                       isExpanded ? 'rotate-180' : ''
                     }`}
-                    strokeWidth={1.75}
+                    strokeWidth={1.5}
                   />
                 </button>
 
-                {/* Crisp row footer: blast-radius hint on left + Decline/Accept pills on right */}
-                <div className="flex items-center justify-between gap-2 pl-0.5">
-                  <span className="truncate font-mono text-[9.5px] text-ink-subtle">
-                    {item.blastRadiusLabel || ''}
+                {/* Line 2: blast-radius hint (or target summary) on left + Decline/Accept on right */}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="min-w-0 truncate font-mono text-[11px] tabular-nums text-ink-subtle"
+                    title={item.blastRadiusLabel || item.deltaSummary || item.targetLabel}
+                  >
+                    {item.blastRadiusLabel || item.deltaSummary || item.targetLabel}
                   </span>
                   {isAccepted ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-[#10B981]/15 px-2 text-[10px] font-semibold text-[#10B981]">
-                      <Check className="morph-check-pop h-3 w-3" strokeWidth={2.5} />
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[10px] bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>{item.kind === 'live' ? 'Applied' : 'Queued'}</span>
                     </span>
                   ) : isDeclined ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2 text-[10px] font-medium text-ink-subtle">
-                      <X className="h-3 w-3" strokeWidth={2} />
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[10px] px-2 text-[11px] font-medium text-ink-subtle">
+                      <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>Declined</span>
                     </span>
                   ) : (
@@ -302,7 +295,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                           e.stopPropagation();
                           onDeclineItem(item);
                         }}
-                        className="morph-press inline-flex h-6 items-center rounded-full bg-surface-sc-lowest px-2.5 text-[10.5px] font-medium text-ink-muted hover:text-ink"
+                        className="morph-press inline-flex h-7 items-center rounded-[10px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
                       >
                         Decline
                       </button>
@@ -312,11 +305,11 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                           e.stopPropagation();
                           onAcceptItem(item);
                         }}
-                        className={`morph-press inline-flex h-6 items-center gap-0.5 rounded-full px-2.5 text-[10.5px] font-semibold text-white hover:opacity-90 ${
+                        className={`morph-press inline-flex h-7 items-center gap-1 rounded-[10px] px-2.5 text-[12px] font-medium text-white hover:opacity-90 ${
                           item.kind === 'live' ? 'bg-[#10B981]' : 'bg-[#2563EB]'
                         }`}
                       >
-                        <Check className="h-3 w-3" strokeWidth={2.5} />
+                        <Check className="h-3.5 w-3.5" strokeWidth={2} />
                         <span>Accept</span>
                       </button>
                     </div>
@@ -325,27 +318,30 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
               </div>
 
               {/* Smoothly expandable 1-sentence rationale + Before → Proposed diff */}
-              <div className={`morph-collapse ${isExpanded ? 'is-open' : ''}`}>
+              <div className="morph-collapse" data-open={isExpanded ? 'true' : 'false'}>
                 <div className="morph-collapse-inner">
-                  <div className="space-y-1.5 border-t border-outline-variant/40 px-2.5 pb-2.5 pt-2">
-                    <p className="text-[11px] leading-relaxed text-ink-muted">{item.rationale}</p>
+                  <div
+                    className="space-y-2 border-t px-3 pb-3 pt-2.5"
+                    style={{ borderColor: 'var(--morph-hairline)' }}
+                  >
+                    <p className="text-[12px] leading-relaxed text-ink-muted">{item.rationale}</p>
 
                     {item.kind === 'live' && item.patch && (
-                      <div className="space-y-1 rounded-[10px] bg-surface-sc-lowest px-2.5 py-2 font-mono text-[10px] text-ink-muted">
+                      <div className="space-y-1.5 rounded-[12px] bg-surface-sc px-2.5 py-2 font-mono text-[11px] tabular-nums text-ink-muted">
                         <div className="flex flex-wrap items-center gap-1">
                           <span className="text-ink-subtle">Proposed:</span>
                           {Object.entries(item.patch.cssOverrides).map(([k, v]) => (
                             <span
                               key={k}
-                              className="rounded bg-surface-sc-high px-1.5 py-0.5 text-ink"
+                              className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 text-ink"
                             >
                               {k}: {v}
                             </span>
                           ))}
                         </div>
                         {verifyNote && (
-                          <div className="flex items-center gap-1 text-[10px] font-medium text-[#10B981]">
-                            <Check className="h-3 w-3" strokeWidth={2.5} />
+                          <div className="flex items-center gap-1 text-[11px] font-medium text-[#10B981]">
+                            <Check className="h-3.5 w-3.5" strokeWidth={2} />
                             <span>{verifyNote}</span>
                           </div>
                         )}
@@ -353,15 +349,15 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                     )}
 
                     {item.kind === 'code' && item.card && (
-                      <div className="space-y-1.5 rounded-[10px] bg-surface-sc-lowest px-2.5 py-2 text-[10.5px] leading-snug">
+                      <div className="space-y-1.5 rounded-[12px] bg-surface-sc px-2.5 py-2 text-[12px] leading-snug">
                         <div className="flex items-start gap-1.5 text-ink-muted">
-                          <span className="shrink-0 font-mono text-[9.5px] font-semibold uppercase text-ink-subtle">
+                          <span className="shrink-0 font-mono text-[11px] font-medium uppercase text-ink-subtle">
                             Before
                           </span>
                           <span>{item.card.beforeStructure}</span>
                         </div>
                         <div className="flex items-start gap-1.5 text-ink">
-                          <ArrowRight className="mt-0.5 h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={2} />
+                          <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
                           <span>{item.card.afterStructure}</span>
                         </div>
                         {item.card.targetFiles.length > 0 && (
@@ -374,9 +370,9 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                                   e.stopPropagation();
                                   onOpenSourceFile?.(filePath);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[9.5px] text-ink-muted hover:text-[#2563EB]"
+                                className="inline-flex items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-muted hover:text-[#2563EB]"
                               >
-                                <FileCode2 className="h-2.5 w-2.5" strokeWidth={1.75} />
+                                <FileCode2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                                 <span>{filePath}</span>
                               </button>
                             ))}
@@ -396,25 +392,25 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
       {pendingItems.length > 0 && (
         <div
           title="Keyboard: ↑/↓ spotlight · Enter accept · Backspace decline · Shift+Enter accept all"
-          className="flex items-center justify-between gap-2 rounded-full bg-surface-sc-low px-3 py-1.5"
+          className="flex items-center justify-between gap-2 rounded-[14px] bg-surface-sc-high px-3 py-1.5"
         >
-          <span className="text-[10.5px] text-ink-subtle">
+          <span className="text-[11px] tabular-nums text-ink-subtle">
             {pendingItems.length} staged
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => onDeclineAll(pendingItems)}
-              className="morph-press inline-flex h-6 items-center rounded-full px-2.5 text-[10.5px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+              className="morph-press inline-flex h-7 items-center rounded-[10px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
             >
               Decline all
             </button>
             <button
               type="button"
               onClick={() => onAcceptAll(pendingItems)}
-              className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-[#2563EB] px-2.5 text-[10.5px] font-semibold text-white hover:opacity-90"
+              className="morph-press inline-flex h-7 items-center gap-1 rounded-[10px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white hover:opacity-90"
             >
-              <Check className="h-3 w-3" strokeWidth={2.5} />
+              <Check className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Accept all ({pendingItems.length})</span>
             </button>
           </div>
@@ -423,15 +419,14 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
 
       {/* Confirmation strip once a Code plan is queued in Export */}
       {acceptedCodeInPlanCount > 0 && (
-        <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-2.5 py-1.5 text-[11px] text-ink">
-          <span className="truncate">
-            Added to Export ({exportQueueCount} item{exportQueueCount === 1 ? '' : 's'}). Open
-            Export (⌘E) when ready.
+        <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
+          <span className="whitespace-nowrap font-medium tabular-nums">
+            Queued for Export ({exportQueueCount})
           </span>
           <button
             type="button"
             onClick={onOpenExport}
-            className="morph-press shrink-0 rounded-full bg-[#10B981] px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-[#059669]"
+            className="morph-press shrink-0 whitespace-nowrap rounded-[10px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
           >
             Open Export (⌘E)
           </button>
@@ -440,7 +435,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
 
       {/* Natural steering hint after declining any proposal */}
       {anyDeclined && (
-        <p className="px-1 text-[10.5px] text-ink-subtle">
+        <p className="px-1 text-[11px] text-ink-subtle">
           Want a different direction? Reply below (e.g. &ldquo;keep it minimal&rdquo;) to revise in
           place.
         </p>

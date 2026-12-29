@@ -38,4 +38,35 @@ describe('aiAutoHeal', () => {
     const lightRatio = getContrastRatio(onLight.cssOverrides.color, onLight.cssOverrides.backgroundColor);
     expect(lightRatio!.ratio).toBeGreaterThanOrEqual(4.5);
   });
+
+  it('upgrades display:inline interactive elements to inline-flex centered on 44px tap-target patches', () => {
+    const originalWindow = globalThis.window;
+    try {
+      (globalThis as Record<string, unknown>).window = {
+        getComputedStyle: () => ({
+          display: 'inline',
+          color: 'rgb(15, 23, 42)',
+          backgroundColor: 'rgba(0, 0, 0, 0)',
+          fontSize: '14px',
+          fontWeight: '400',
+        }),
+      };
+      const fakeLink = {
+        tagName: 'A',
+        getAttribute: () => null,
+        getBoundingClientRect: () => ({ height: 20, width: 64 }),
+        isConnected: false,
+        clientWidth: 0,
+        scrollWidth: 0,
+      } as unknown as HTMLElement;
+      const res = autoHealCssOverrides({ minHeight: '44px' }, fakeLink);
+      expect(res.cssOverrides.display).toBe('inline-flex');
+      expect(res.cssOverrides.alignItems).toBe('center');
+      expect(res.cssOverrides.minHeight).toBe('44px');
+      expect(res.healedReasons).toContain('tap-target');
+    } finally {
+      (globalThis as Record<string, unknown>).window = originalWindow;
+    }
+  });
 });
+

@@ -771,7 +771,23 @@ function buildTrackAPatches(
       paddingLeft: '20px',
       paddingRight: '20px',
     };
-    const healed = autoHealCssOverrides(raw);
+    let targetEl: HTMLElement | null = null;
+    if (
+      targetIssue?.vreId &&
+      typeof document !== 'undefined' &&
+      typeof window !== 'undefined'
+    ) {
+      const escaped =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(targetIssue.vreId)
+          : targetIssue.vreId.replace(/["\\]/g, '\\$&');
+      targetEl = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
+      if (targetEl && window.getComputedStyle(targetEl).display === 'inline') {
+        raw.display = 'inline-flex';
+        raw.alignItems = 'center';
+      }
+    }
+    const healed = autoHealCssOverrides(raw, targetEl);
     patches.push({
       id: 'patch-tap-target',
       vreId: targetIssue?.vreId,

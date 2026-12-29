@@ -101,6 +101,15 @@ export function autoHealCssOverrides(
         next.minHeight = `${MIN_TAP_TARGET_PX}px`;
         healed.add('tap-target');
       }
+      if (
+        (parseFloat(next.minHeight || '0') >= MIN_TAP_TARGET_PX || healed.has('tap-target')) &&
+        cs?.display === 'inline' &&
+        !next.display
+      ) {
+        next.display = 'inline-flex';
+        if (!next.alignItems) next.alignItems = 'center';
+        healed.add('tap-target');
+      }
     }
 
     if (

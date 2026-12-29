@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ClipboardPaste,
   CopyPlus,
+  ExternalLink,
   Eye,
   EyeOff,
   Group,
@@ -323,22 +324,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             {Math.round(rect.width)}×{Math.round(rect.height)}
           </span>
         )}
-        {sourceLabel && (
-          ideUrl ? (
-            <a
-              href={ideUrl}
-              onClick={(e) => e.stopPropagation()}
-              title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
-              className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-primary transition-colors hover:text-primary-hover hover:underline"
-            >
-              {sourceLabel}
-            </a>
-          ) : (
-            <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle">
-              {sourceLabel}
-            </span>
-          )
-        )}
         {editCount > 0 && (
           <span
             aria-label={`${editCount} edit${editCount === 1 ? '' : 's'}`}
@@ -363,18 +348,6 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           >
             {editScope === 'all-instances' ? `All ${instanceCount}` : `1/${instanceCount}`}
           </button>
-          {onDetachInstance && !selectedNode.isDetached && !inspectorOpen && (
-            <KeycapTooltip label="Detach instance" shortcut="⌥⌘B">
-              <button
-                type="button"
-                onClick={onDetachInstance}
-                aria-label="Detach instance [Opt+Cmd+B]"
-                className="flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-              >
-                <Unlink className="h-2.5 w-2.5" />
-              </button>
-            </KeycapTooltip>
-          )}
         </div>
       )}
 
@@ -475,7 +448,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     >
       {breadcrumbPill}
 
-      {/* Strictly capped ≤ 5 buttons: Edit Text (text/button), Quick Style, Eyedropper, Open Inspector, More */}
+      {/* Strictly 5 primary buttons: Edit Text (T), Quick Style, Ask Morph (/), Inspector, More */}
       <div
         role="toolbar"
         aria-label={`Quick actions for ${selectedNode.componentName}`}
@@ -510,18 +483,19 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           </button>
         </KeycapTooltip>
 
-        {hasEyeDropper && (
-          <KeycapTooltip label="Eyedropper" shortcut="I">
-            <button
-              type="button"
-              onClick={(e) => onEyedropper?.(e.shiftKey ? 'color' : 'auto')}
-              aria-label="Eyedropper [I]"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
-            >
-              <Pipette className="h-3.5 w-3.5 text-ink-muted" />
-            </button>
-          </KeycapTooltip>
-        )}
+        <KeycapTooltip label="Ask Morph" shortcut="/">
+          <button
+            type="button"
+            onClick={() => {
+              setOpenMenu('none');
+              onAskAgent();
+            }}
+            aria-label="Ask Morph [/]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#2563EB] transition-colors hover:bg-surface-sc-high"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />
+          </button>
+        </KeycapTooltip>
 
         <KeycapTooltip label="Open Inspector">
           <button
@@ -707,26 +681,38 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       {/* Consolidated More (...) Popover */}
       {openMenu === 'more' && (
         <div className="morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-2xl p-1.5 text-[11px] text-ink ring-1 ring-outline-variant/85">
-          {!companionOpen && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu('none');
-                  onAskAgent();
-                }}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 font-medium hover:bg-surface-sc-high"
-              >
-                <span className="flex items-center gap-2">
-                  <MessageSquarePlus className="h-3.5 w-3.5 text-[#2563EB]" />
-                  Ask Morph
-                </span>
-                <kbd className="font-mono text-[10.5px] text-ink-subtle">/</kbd>
-              </button>
-              <div className="my-1 border-t border-outline-variant/45" />
-            </>
+          {hasEyeDropper && (
+            <button
+              type="button"
+              onClick={(e) => {
+                setOpenMenu('none');
+                onEyedropper?.(e.shiftKey ? 'color' : 'auto');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <Pipette className="h-3.5 w-3.5" />
+                Eyedropper
+              </span>
+              <kbd className="font-mono text-[10px] text-ink-subtle">I</kbd>
+            </button>
           )}
-
+          {instanceCount > 1 && onDetachInstance && !selectedNode.isDetached && (
+            <button
+              type="button"
+              onClick={() => {
+                onDetachInstance();
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <Unlink className="h-3.5 w-3.5" />
+                Detach instance
+              </span>
+              <kbd className="font-mono text-[10px] text-ink-subtle">⌥⌘B</kbd>
+            </button>
+          )}
           {onCopyStyle && (
             <button
               type="button"
@@ -853,6 +839,21 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               <kbd className="font-mono text-[10px] text-ink-subtle">⇧A</kbd>
             </button>
           )}
+          {onTidyUp && (
+            <button
+              type="button"
+              onClick={() => {
+                onTidyUp(12);
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                Tidy sibling spacing
+              </span>
+            </button>
+          )}
           {onUngroup && (
             <button
               type="button"
@@ -908,6 +909,25 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               </span>
               <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘H</kbd>
             </button>
+          )}
+
+          {ideUrl && sourceLabel && (
+            <a
+              href={ideUrl}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-primary hover:bg-surface-sc-high"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">Open in {ideName}</span>
+              </span>
+              <span className="ml-2 max-w-[76px] truncate font-mono text-[10px] text-ink-subtle">
+                {sourceLabel}
+              </span>
+            </a>
           )}
 
           {editCount > 0 && onResetQuickStyle && (

@@ -77,7 +77,6 @@ interface VisualIntelligenceModalProps {
   attentionHeatmap?: AttentionHeatmapResult | null;
   compareOriginal: boolean;
   theme?: 'dark' | 'light';
-  onToggleTheme?: () => void;
   onUndo: () => void;
   onToggleTabOrder: () => void;
   onToggleAttentionHeatmap?: () => void;
@@ -96,8 +95,6 @@ interface VisualIntelligenceModalProps {
   onApplyAuditFix: (issue: VisualAuditIssue) => void;
   onFixAllAuditIssues: (issues: VisualAuditIssue[]) => void;
   onRescan: () => void;
-  onOpenStudio: () => void;
-  onOpenCommandPalette?: () => void;
   onRunAiDesignReview?: () => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   activeRemixId?: string | null;
@@ -165,7 +162,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   attentionHeatmap = null,
   compareOriginal,
   theme = 'dark',
-  onToggleTheme: _onToggleTheme,
   onUndo,
   onToggleTabOrder,
   onToggleAttentionHeatmap,
@@ -184,8 +180,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onApplyAuditFix,
   onFixAllAuditIssues,
   onRescan,
-  onOpenStudio: _onOpenStudio,
-  onOpenCommandPalette: _onOpenCommandPalette,
   onRunAiDesignReview,
   onEditInStudio,
   activeRemixId = null,
@@ -228,6 +222,13 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
 
   const dragStart = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const resizeStart = useRef<{ mx: number; w: number; px: number; side: 'left' | 'right' } | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTop = 0;
+    }
+  }, [activeAction]);
 
   const persistPrefs = (next: InspectorPrefs) => {
     setPrefs(next);
@@ -393,19 +394,19 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
       aria-label="Morph System Drawer"
       style={{
         zIndex: Z_LAYERS.DOCKED_CHROME,
-        backgroundColor: theme === 'light' ? '#F0F1F4' : '#18191F',
+        backgroundColor: theme === 'light' ? '#FFFFFF' : '#141519',
         ...(isMobileViewport
-          ? { left: 8, right: 8, bottom: 72 }
+          ? { left: 12, right: 12, bottom: 72 }
           : docked && !isDetached
           ? {
-              ...(prefs.side === 'left' ? { left: 16 } : { right: 16 }),
-              top: 16,
+              ...(prefs.side === 'left' ? { left: 12 } : { right: 12 }),
+              top: 12,
               bottom: collapsed ? undefined : 68,
-              width: prefs.wide ? Math.min(640, window.innerWidth - 32) : Math.min(392, window.innerWidth - 24),
+              width: prefs.wide ? Math.min(640, window.innerWidth - 24) : Math.min(392, window.innerWidth - 24),
             }
           : { left: pos.x, top: pos.y, width: panelWidth }),
       }}
-      className={`morph-enter fixed flex flex-col overflow-hidden rounded-[22px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant transition-opacity duration-150 pointer-events-auto opacity-100 ${
+      className={`morph-enter morph-island fixed flex flex-col overflow-hidden text-ink pointer-events-auto opacity-100 ${
         isMobileViewport
           ? 'max-h-[54vh]'
           : collapsed
@@ -667,7 +668,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           </div>
 
           {/* SCROLLABLE INSPECTOR BODY */}
-          <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3.5">
+          <div ref={scrollBodyRef} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto p-3.5">
             <WaveReveal
               type="vertical"
               duration={0.6}
@@ -687,7 +688,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         onClearImportedDesignMd={onClearImportedDesignMd}
                         onOpenAssets={() => onSelectTab('assets')}
                         onTweakElementStyle={onTweakElementStyle}
-                        onRunAiDesignReview={onRunAiDesignReview}
                         onCopyText={onCopyText}
                       />
                     )}

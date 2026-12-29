@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Code2, Copy, Download, GitCompare, Sparkles, Type, Upload, X } from 'lucide-react';
+import { Code2, Copy, Download, GitCompare, MoreHorizontal, Type, Upload, X } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
 import { FONT_PAIRINGS } from '../../../utils/antiSlop';
 import {
@@ -34,7 +34,6 @@ interface DesignMdTabProps {
   onClearImportedDesignMd?: () => void;
   onOpenAssets: () => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
-  onRunAiDesignReview?: () => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -48,14 +47,15 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   onClearImportedDesignMd,
   onOpenAssets,
   onTweakElementStyle,
-  onRunAiDesignReview,
   onCopyText,
 }) => {
   const hostname = typeof window !== 'undefined' ? window.location.hostname || 'default' : 'default';
   const [colorFormat, setColorFormat] = useState<'hex' | 'rgb' | 'hsl'>('hex');
   const [showDriftPanel, setShowDriftPanel] = useState(false);
+  const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
   const [brandBaselineText, setBrandBaselineText] = useState(() =>
     loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE)
   );
@@ -134,6 +134,21 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   useEffect(() => {
     setBrandBaselineText(loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE));
   }, [hostname]);
+
+  useEffect(() => {
+    if (!showActionsMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const node = actionsMenuRef.current;
+      if (!node) return;
+      const inside =
+        typeof e.composedPath === 'function'
+          ? e.composedPath().includes(node)
+          : e.target instanceof Node && node.contains(e.target);
+      if (!inside) setShowActionsMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [showActionsMenu]);
 
   const parsedBaseline = parseBrandTokensInput(brandBaselineText);
   const driftFindings = showDriftPanel ? analyzeTokenDrift(snapshot, parsedBaseline) : [];
@@ -351,22 +366,6 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <Copy className="h-3.5 w-3.5" />
               <span>Copy DESIGN.md</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onCopyText(cssVarsText, 'Copied :root CSS Variables')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
-            >
-              <Code2 className="h-3.5 w-3.5 text-indigo-400" />
-              <span>CSS :root</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => downloadFile('DESIGN.md', designMdText, 'text/markdown;charset=utf-8')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>.md</span>
-            </button>
             <input
               ref={importInputRef}
               type="file"
@@ -385,16 +384,61 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <Upload className="h-3.5 w-3.5" />
               <span>Import .md</span>
             </button>
-            {onRunAiDesignReview && (
+            <div ref={actionsMenuRef} className="relative">
               <button
                 type="button"
-                onClick={onRunAiDesignReview}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-2.5 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+                aria-haspopup="menu"
+                aria-expanded={showActionsMenu}
+                aria-label="More DESIGN.md actions"
+                onClick={() => setShowActionsMenu((v) => !v)}
+                className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-surface-border bg-surface-input text-ink-muted transition hover:bg-surface-hover hover:text-ink"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Run AI Design Review</span>
+                <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
-            )}
+              {showActionsMenu && (
+                <div
+                  role="menu"
+                  className="morph-surface absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 shadow-xl"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      downloadFile('DESIGN.md', designMdText, 'text/markdown;charset=utf-8');
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Download className="h-3.5 w-3.5 text-ink-muted" />
+                    <span>Download .md</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      onCopyText(cssVarsText, 'Copied :root CSS Variables');
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <Code2 className="h-3.5 w-3.5 text-indigo-400" />
+                    <span>Copy CSS :root</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      setShowDriftPanel((v) => !v);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <GitCompare className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>{showDriftPanel ? 'Hide Drift' : 'Check Drift'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
         {importError && (
@@ -470,6 +514,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </pre>
       </section>
 
+      {showDriftPanel && (
       <section className="min-w-0 space-y-2.5 rounded-xl border border-surface-border bg-surface-sc-low p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -480,20 +525,15 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setShowDriftPanel((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-              showDriftPanel
-                ? 'border-indigo-500 bg-indigo-600 text-white'
-                : 'border-surface-border bg-surface-input text-ink hover:bg-surface-hover'
-            }`}
+            onClick={() => setShowDriftPanel(false)}
+            aria-label="Hide drift auditor"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
-            <GitCompare className="h-3 w-3" />
-            <span>{showDriftPanel ? 'Hide Drift' : 'Check Drift'}</span>
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        {showDriftPanel && (
-          <div className="space-y-2.5 border-t border-surface-border pt-2.5">
+        <div className="space-y-2.5 border-t border-surface-border pt-2.5">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="morph-brand-baseline" className="text-[10px] font-medium text-ink-muted">
@@ -551,9 +591,9 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 ))}
               </div>
             )}
-          </div>
-        )}
+        </div>
       </section>
+      )}
     </div>
   );
 };

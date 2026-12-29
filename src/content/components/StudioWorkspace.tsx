@@ -75,7 +75,6 @@ import {
   StitchCompanion,
   type CompanionSubmission,
   type CompanionTurnPayload,
-  type SavedLiveSnapshot,
 } from './StitchCompanion';
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
@@ -130,13 +129,7 @@ import {
   type ParsedDesignMdTokens,
 } from '../../utils/designMdParser';
 import {
-  SECTION_BLUEPRINTS,
-  type SectionBlueprint,
-} from '../../utils/designKnowledge';
-import {
-  buildRedesignPromptMarkdown,
   buildWholeSiteBrief,
-  type RedesignPromptOptions,
   type SiteSectionItem,
   type WholeSiteBrief,
 } from '../../utils/siteIntelligence';
@@ -171,7 +164,6 @@ import {
 import {
   buildIssueMarkdown,
   detectFramework,
-  type IssueFixSummary,
 } from '../../utils/promptBuilder';
 import { compileAgentJson } from '../../utils/jsonCompiler';
 import type { ExportViewMode } from './ExportModal';
@@ -198,7 +190,6 @@ interface StudioWorkspaceProps {
   sharedCanRedo?: boolean;
   sharedPastLen?: number;
   viewportMode: 'full' | 'tablet' | 'mobile';
-  compareActive: boolean;
   initialMode?: StudioMode;
   openExportTrigger?: number;
   openReviewTrigger?: number;
@@ -213,7 +204,6 @@ interface StudioWorkspaceProps {
   onRedoOverride?: () => boolean;
   onPushUndoSnapshot?: () => void;
   onSetViewportMode: (mode: 'full' | 'tablet' | 'mobile') => void;
-  onSetCompare: (active: boolean) => void;
   onToggleTheme: () => void;
   onCopyText: (text: string, label: string) => void;
   onSwitchToLens: () => void;
@@ -259,7 +249,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   sharedCanRedo,
   sharedPastLen = 0,
   viewportMode,
-  compareActive: _compareActive,
   initialMode = 'design',
   openExportTrigger = 0,
   openReviewTrigger = 0,
@@ -274,7 +263,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onRedoOverride,
   onPushUndoSnapshot,
   onSetViewportMode,
-  onSetCompare: _onSetCompare,
   onToggleTheme,
   onCopyText,
   onSwitchToLens,
@@ -343,7 +331,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [active, freezeAnimations, peekMode]);
   const [showExport, setShowExport] = useState(false);
   const [exportInitialMode, setExportInitialMode] = useState<ExportViewMode>('prompt');
-  const [issueFixItems, setIssueFixItems] = useState<IssueFixSummary[]>([]);
   const [designDiff, setDesignDiff] = useState<DesignDiffState | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutSheet, setShowShortcutSheet] = useState(false);
@@ -400,8 +387,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [commentPopoverOpen, setCommentPopoverOpen] = useState(false);
   const [companionDraftTrigger, setCompanionDraftTrigger] = useState<{ id: number; text: string } | null>(null);
   const [streamingPreviewText, setStreamingPreviewText] = useState('');
+  const [inspectorPinned, setInspectorPinned] = useState(false);
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
+  const openCompanionFocus = useCallback(() => {
+    if (rightDrawer === 'inspector' && !inspectorPinned) {
+      onChangeRightDrawer?.('none');
+    }
+    onChangeLeftDrawer?.('companion');
+  }, [inspectorPinned, onChangeLeftDrawer, onChangeRightDrawer, rightDrawer]);
 
   // Dev & Annotate diagnostics
   const [zIndexMap, setZIndexMap] = useState(false);
@@ -937,59 +931,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     edits.filter((e) => e.enabled).length +
     edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0) +
     acceptedCodePlans.length;
-  const abStorageKey =
-    typeof window !== 'undefined' ? `morph_ab_snapshots_${window.location.origin}` : 'morph_ab_snapshots';
-  const [savedSnapshots, setSavedSnapshots] = useState<SavedLiveSnapshot[]>(() => {
-    try {
-      const raw = window.sessionStorage.getItem(abStorageKey);
-      if (!raw) return [];
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (s): s is SavedLiveSnapshot =>
-          Boolean(s) &&
-          typeof s === 'object' &&
-          (s.id === 'A' || s.id === 'B') &&
-          Array.isArray(s.edits) &&
-          typeof s.timestamp === 'number'
-      );
-    } catch {
-      return [];
-    }
-  });
-  const [activeSnapshotId, setActiveSnapshotId] = useState<'A' | 'B' | null>(null);
-  const persistSnapshots = useCallback(
-    (next: SavedLiveSnapshot[]) => {
-      try {
-        window.sessionStorage.setItem(abStorageKey, JSON.stringify(next));
-      } catch {
-        // ignore storage quota errors
-      }
-    },
-    [abStorageKey]
-  );
-  const handleSaveSnapshot = useCallback(
-    (slot: 'A' | 'B') => {
-      const clonedEdits: EditSession[] = JSON.parse(JSON.stringify(edits));
-      const entry: SavedLiveSnapshot = {
-        id: slot,
-        label: `Direction ${slot}`,
-        edits: clonedEdits,
-        timestamp: Date.now(),
-      };
-      setSavedSnapshots((prev) => {
-        const next = [...prev.filter((s) => s.id !== slot), entry].sort((a, b) =>
-          a.id.localeCompare(b.id)
-        );
-        persistSnapshots(next);
-        return next;
-      });
-      setActiveSnapshotId(slot);
-      const count = clonedEdits.filter((e) => e.enabled).length;
-      onToast(`Saved Direction ${slot} (${count} edit${count === 1 ? '' : 's'})`);
-    },
-    [edits, onToast, persistSnapshots]
-  );
   const clearStructuralHistory = useCallback(() => {
     structuralUndoRef.current = [];
     structuralRedoRef.current = [];
@@ -1877,11 +1818,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         : '';
       const pinPrefix = comment.pinNumber ? `#${comment.pinNumber} ` : '';
       const issuePrompt = `@issue ${pinPrefix}${compLabel}${sourceInfo}: ${comment.text}`;
-      onChangeLeftDrawer?.('companion');
+      openCompanionFocus();
       setCompanionDraftTrigger({ id: Date.now(), text: issuePrompt });
       onToast('Loaded comment into @issue');
     },
-    [onChangeLeftDrawer, onToast]
+    [onToast, openCompanionFocus]
   );
 
   const handleSelectVreId = useCallback(
@@ -2730,7 +2671,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     },
     onToggleLayers: () => onChangeLeftDrawer?.(leftDrawer === 'layers' ? 'none' : 'layers'),
     onToggleWireframe: () => setWireframe((w) => !w),
-    onToggleCompanion: () => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion'),
+    onToggleCompanion: () => {
+      if (leftDrawer === 'companion') onChangeLeftDrawer?.('none');
+      else openCompanionFocus();
+    },
     onToggleCommentPin: () => {
       const next = activeToolRef.current === 'comment' ? 'select' : 'comment';
       switchTool(next);
@@ -2872,7 +2816,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         onSetViewportMode('tablet');
         break;
       case 'companion':
-        onChangeLeftDrawer?.('companion');
+        openCompanionFocus();
         break;
       case 'system':
         onSwitchToLens();
@@ -2896,7 +2840,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         break;
       case 'export-pr-card':
         closeOtherFloatingSurfaces('export');
-        setExportInitialMode('summary');
+        setExportInitialMode('prompt');
         setShowExport(true);
         markChecklistStep('exportedPrompt');
         break;
@@ -2987,6 +2931,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onAdjustRadius={(px, _token, transient) =>
             handleStyleChange('borderRadius', px >= 9999 ? '9999px' : `${px}px`, transient)
           }
+          onAdjustPadding={(px, transient) => {
+            const clamped = `${Math.max(0, Math.round(px))}px`;
+            handleStyleChange('paddingTop', clamped, transient);
+            handleStyleChange('paddingRight', clamped, transient);
+            handleStyleChange('paddingBottom', clamped, transient);
+            handleStyleChange('paddingLeft', clamped, transient);
+          }}
           onAdjustGap={(px, _token, transient) =>
             handleStyleChange('gap', `${px}px`, transient)
           }
@@ -3087,7 +3038,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onUngroup={handleUngroupWrapper}
           onGroupInFlex={handleGroupInFlex}
           onDelete={handleDeleteSelected}
-          onAskAgent={() => onChangeLeftDrawer?.('companion')}
+          onAskAgent={openCompanionFocus}
           onOpenInspector={() => {
             setStudioMode('design');
             onChangeRightDrawer?.('inspector');
@@ -3105,6 +3056,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           studioMode={studioMode}
           onChangeStudioMode={setStudioMode}
           onClose={() => onChangeRightDrawer?.('none')}
+          pinned={inspectorPinned}
+          onTogglePin={() => setInspectorPinned((p) => !p)}
           selectedNode={selectedNode}
           activeEdit={activeEdit}
           edits={edits}
@@ -3123,7 +3076,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           floatingBounds={floatingBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
-          autoPeek={autoPeek}
           onToggleWindowMode={() => onToggleWindowMode?.()}
           onRequestFloat={() => {
             if (panelWindowMode !== 'floating') onToggleWindowMode?.();
@@ -3225,10 +3177,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onToast('Cleared all Studio edits');
           }}
           onSelectEdit={handleSelectVreId}
-          onOpenCommandPalette={() => {
-            closeOtherFloatingSurfaces('palette');
-            setShowCommandPalette(true);
-          }}
           onOpenShortcutSheet={() => {
             closeOtherFloatingSurfaces('shortcuts');
             setShowShortcutSheet(true);
@@ -3275,10 +3223,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           >
           <StitchCompanion
             open={partnerOpen}
-            onOpen={() => onChangeLeftDrawer?.('companion')}
+            onOpen={openCompanionFocus}
             onClose={() => onChangeLeftDrawer?.('none')}
             selectedNode={selectedNode}
-            activeEditCount={edits.filter((e) => e.enabled).length}
             activeTool={activeTool}
             theme={theme}
             aiProvider={aiProvider}
@@ -3353,19 +3300,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   target.style.transition = prevTransition;
                 }, 220);
               }, 450);
-            }}
-            savedSnapshots={savedSnapshots}
-            activeSnapshotId={activeSnapshotId}
-            onSaveSnapshot={handleSaveSnapshot}
-            onSelectSnapshot={(slot) => {
-              const snap = savedSnapshots.find((s) => s.id === slot);
-              if (!snap) return;
-              const nextEdits: EditSession[] = JSON.parse(JSON.stringify(snap.edits));
-              restoreChangedTextDeltas(edits, nextEdits);
-              setEdits(nextEdits);
-              onSyncOverrideRules(buildOverrideRulesFromSessions(nextEdits));
-              setActiveSnapshotId(slot);
-              onToast(`Switched to Direction ${slot}`);
             }}
             onUndoLast={handleUndo}
             onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
@@ -3593,42 +3527,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 tone: 'success',
               });
               return passedEntries.map((e) => e.patch.id);
-            }}
-            onCopyRedesignPrompt={(
-              card: StructuralRedesignCard,
-              brief: WholeSiteBrief,
-              options: RedesignPromptOptions
-            ) => {
-              const matched = card.blueprintId
-                ? SECTION_BLUEPRINTS.find((b) => b.id === card.blueprintId)
-                : undefined;
-              const blueprint: SectionBlueprint = matched ?? {
-                id: card.id,
-                name: card.title,
-                archetypes: [brief.archetype],
-                targetSection: card.sectionLabel.toLowerCase(),
-                beforePattern: card.beforeStructure,
-                afterStructure: card.afterStructure,
-                layoutSpec: card.afterStructure,
-                tailwindHints: card.tailwindHints ?? [],
-                citedLaws: [card.lawBadge],
-              };
-              const targetSection = brief.sections.find(
-                (s) =>
-                  (card.targetFiles.length > 0 &&
-                    s.sourceFile &&
-                    card.targetFiles.includes(s.sourceFile)) ||
-                  s.label.toLowerCase() === card.sectionLabel.toLowerCase() ||
-                  s.role === blueprint.targetSection
-              );
-              const md = buildRedesignPromptMarkdown({
-                blueprint,
-                brief,
-                options,
-                liveEdits: edits,
-                targetSection,
-              });
-              onCopyText(md, 'Copied Redesign Prompt');
             }}
             onOpenSourceFile={(filePath: string) => {
               const uri = buildIdeOpenUrl(filePath, null, ideProtocol, repoPath);
@@ -3915,18 +3813,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               });
               onToast(`Applied fix · ${item.title}`);
             }}
-            onOpenIssueExport={(fixes) => {
-              setIssueFixItems(
-                fixes.map((f) => ({
-                  lens: f.lens,
-                  severity: f.severity,
-                  title: f.title,
-                  status: getHmrStatus(f.id) || f.status,
-                  rationale: f.rationale,
-                }))
-              );
+            onOpenIssueExport={() => {
               closeOtherFloatingSurfaces('export');
-              setExportInitialMode('issue');
+              setExportInitialMode('prompt');
               setShowExport(true);
             }}
             onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
@@ -4121,6 +4010,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       setStreamingPreviewText('');
                       void streamGeminiText({
                         model: activeSettings.aiModel,
+                        apiKey: activeSettings.aiApiKey,
                         systemPrompt:
                           'Give a 1-sentence live status insight (<18 words) summarizing the highest-impact design opportunity for this site.',
                         userPrompt: `Archetype: ${brief.archetype}. Score: ${brief.auditScore ?? 'n/a'}. Issues: ${brief.topAuditIssues
@@ -4371,6 +4261,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             systemActive={rightDrawer === 'system'}
             activeCount={exportQueueCount}
             exportPulse={exportPulse}
+            hasQueuedCodePlans={acceptedCodePlans.length > 0}
             activeCountTitle={(() => {
               const editCnt = edits.filter((e) => e.enabled).length;
               const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
@@ -4400,6 +4291,35 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               markChecklistStep('exportedPrompt');
             }}
             onCloseStudio={handleRequestCloseStudio}
+            reviewContext={
+              stagedReviewFocus
+                ? {
+                    label: stagedReviewFocus.title,
+                    blinking: reviewBlinkActive,
+                    onDecline: stagedReviewFocus.onDecline,
+                    onAccept: stagedReviewFocus.onAccept,
+                    onToggleBlink:
+                      stagedReviewFocus.kind === 'live'
+                        ? () => setReviewBlinkActive((b) => !b)
+                        : undefined,
+                    onDone: () => {
+                      setReviewBlinkActive(false);
+                      setStagedReviewFocus(null);
+                    },
+                  }
+                : null
+            }
+            multiSelectContext={
+              multiSelectedVreIds.length >= 2
+                ? {
+                    count: multiSelectedVreIds.length,
+                    onAlignCenter: () => handleAlign('center'),
+                    onTidyGap: () => handleTidyUp(12),
+                    onGroup: () => handleGroupInFlex('row'),
+                    onDone: () => setMultiSelectedVreIds([]),
+                  }
+                : null
+            }
           />
         </>
       )}
@@ -4468,7 +4388,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
           onAskMorph={() => {
             setSelectedNode(contextMenu.node);
-            onChangeLeftDrawer?.('companion');
+            openCompanionFocus();
           }}
           onCenterInParent={() => {
             const node = contextMenu.node;
@@ -4531,18 +4451,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           hasSelection={Boolean(selectedNode)}
           pseudoState={pseudoState}
           onToggleSystem={onSwitchToLens}
-          onToggleCompanion={() => onChangeLeftDrawer?.(leftDrawer === 'companion' ? 'none' : 'companion')}
+          onToggleCompanion={() => {
+            if (leftDrawer === 'companion') onChangeLeftDrawer?.('none');
+            else openCompanionFocus();
+          }}
           onToggleAutoPeek={() => setAutoPeek((p) => !p)}
           onRemixTheme={() => onOpenSystemTab?.('theme-remix')}
           onOpenExport={() => {
             closeOtherFloatingSurfaces('export');
             setExportInitialMode('prompt');
-            setShowExport(true);
-            markChecklistStep('exportedPrompt');
-          }}
-          onOpenExportPrCard={() => {
-            closeOtherFloatingSurfaces('export');
-            setExportInitialMode('summary');
             setShowExport(true);
             markChecklistStep('exportedPrompt');
           }}
@@ -4624,7 +4541,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           scoreBefore={sessionScoreBefore ?? latestScanScore ?? null}
           scoreAfter={latestScanScore ?? sessionScoreBefore ?? null}
           initialViewMode={exportInitialMode}
-          fixItems={issueFixItems}
           responsiveOverflowCount={responsiveOverflows.length}
           onAutoFixGuardrails={(affectedContrastVreIds) => {
             const fixedContrast = affectedContrastVreIds.length;
@@ -4678,7 +4594,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             }
           }}
           extraInstruction={buildTrainedAiInstruction(tasteProfile)}
-          tasteProfile={tasteProfile}
           onToggleEditEnabled={(id) => {
             commitEdits((prev) =>
               prev.map((ed) => (ed.id === id ? { ...ed, enabled: !ed.enabled } : ed))

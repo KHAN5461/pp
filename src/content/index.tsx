@@ -435,6 +435,7 @@ const EditorApp: React.FC = () => {
       ensureSnapshotForSystem(true);
       setPostScanHighlights(false);
       setPickMode(false);
+      setLeftDrawer((l) => (l === 'companion' ? 'none' : l));
       return 'system';
     });
   }, [ensureSnapshotForSystem]);
@@ -445,6 +446,7 @@ const EditorApp: React.FC = () => {
       setActiveAction(action);
       setPostScanHighlights(false);
       setPickMode(false);
+      setLeftDrawer((l) => (l === 'companion' ? 'none' : l));
       setRightDrawer('system');
     },
     [ensureSnapshotForSystem]
@@ -1491,9 +1493,20 @@ const EditorApp: React.FC = () => {
   const handleApplyAuditFix = useCallback(
     (issue: VisualAuditIssue) => {
       if (!issue.vreId || !issue.quickFix) return;
+      const targetEl = document.querySelector<HTMLElement>(`[data-vre-id="${issue.vreId}"]`);
+      const styles = { ...issue.quickFix };
+      if (
+        targetEl &&
+        styles.minHeight &&
+        window.getComputedStyle(targetEl).display === 'inline' &&
+        !styles.display
+      ) {
+        styles.display = 'inline-flex';
+        if (!styles.alignItems) styles.alignItems = 'center';
+      }
       setCompareOriginal(false);
       setAppliedFixIds((prev) => (prev.includes(issue.id) ? prev : [...prev, issue.id]));
-      setPreviewOverrides((prev) => [...prev, { vreId: issue.vreId!, styles: issue.quickFix! }]);
+      setPreviewOverrides((prev) => [...prev, { vreId: issue.vreId!, styles }]);
       setActivePreviewTitle('Audit Live Fixes');
       showToast(`Applied live fix to <${issue.componentName || 'element'} />`);
     },
@@ -1798,7 +1811,6 @@ const EditorApp: React.FC = () => {
             sharedCanRedo={canRedo}
             sharedPastLen={overrideStack.past.length}
             viewportMode={viewportMode}
-            compareActive={compareOriginal}
             initialMode={studioInitialMode}
             openExportTrigger={studioExportTrigger}
             openReviewTrigger={studioReviewTrigger}
@@ -1813,13 +1825,15 @@ const EditorApp: React.FC = () => {
             onRedoOverride={handleRedo}
             onPushUndoSnapshot={handlePushUndoSnapshot}
             onSetViewportMode={setViewportMode}
-            onSetCompare={setCompareOriginal}
             onToggleTheme={handleToggleTheme}
             onCopyText={handleCopyText}
             onSwitchToLens={handleToggleSystemDrawer}
             rightDrawer={rightDrawer}
             onChangeRightDrawer={(slot) => {
               setHoverTarget(null);
+              if (slot === 'system') {
+                setLeftDrawer((l) => (l === 'companion' ? 'none' : l));
+              }
               setRightDrawer(slot);
             }}
             leftDrawer={leftDrawer}
@@ -2121,7 +2135,6 @@ const EditorApp: React.FC = () => {
               attentionHeatmap={attentionHeatmap}
               compareOriginal={compareOriginal}
               theme={theme}
-              onToggleTheme={handleToggleTheme}
               onUndo={handleUndo}
               onToggleTabOrder={() => setShowTabOrder((v) => !v)}
               onToggleAttentionHeatmap={() => {
@@ -2177,8 +2190,6 @@ const EditorApp: React.FC = () => {
               onApplyAuditFix={handleApplyAuditFix}
               onFixAllAuditIssues={handleFixAllAuditIssues}
               onRescan={() => startVisualScan(activeAction)}
-              onOpenStudio={handleOpenEditorStudio}
-              onOpenCommandPalette={() => setShowLensPalette(true)}
               onRunAiDesignReview={() => handleLaunchDesignDirectorReview(null)}
               onEditInStudio={handleEditInStudio}
               activeRemixId={activeRemixId}
@@ -2228,7 +2239,7 @@ const EditorApp: React.FC = () => {
         <div
           role="status"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className={`morph-enter morph-pill-surface fixed inset-x-3 bottom-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-xl ${
+          className={`morph-enter morph-pill-surface fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-[16px] px-3.5 py-2 text-[12px] font-medium text-ink ${
             toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'
           } ${toast.tone === 'warning' ? 'ring-1 ring-amber-400/50' : ''}`}
         >

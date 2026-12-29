@@ -1446,17 +1446,84 @@ export async function generateWholeSiteReview(params: {
 }
 
 /**
- * Streams plain text deltas from the server-side `/api/gemini/stream` SSE endpoint.
+ * Streams plain text deltas from Gemini directly via BYOK (`x-goog-api-key`
+ * header) when `apiKey` is provided, falling back to `/api/gemini/stream`
+ * when no key is set.
  */
 export async function streamGeminiText(params: {
   userPrompt: string;
   systemPrompt?: string;
   model?: string;
+  apiKey?: string;
   onDelta?: (delta: string, accumulated: string) => void;
   signal?: AbortSignal;
 }): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const { userPrompt, systemPrompt, model, onDelta, signal } = params;
+  const { userPrompt, systemPrompt, model, apiKey, onDelta, signal } = params;
+  const key = (apiKey || '').trim();
+  const effectiveModel = (model || '').trim() || DEFAULT_AI_MODELS.gemini;
+
   try {
+    if (key) {
+      const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(effectiveModel)}:streamGenerateContent?alt=sse`;
+      const res = await fetch(directUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        signal,
+        body: JSON.stringify({
+          ...(systemPrompt
+            ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+            : {}),
+          contents: [{ parts: [{ text: userPrompt }] }],
+        }),
+      });
+      if (!res.ok || !res.body) {
+        return { ok: false, error: formatAiHttpError('Gemini', res.status) };
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let accumulated = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const raw = trimmed.slice(5).trim();
+          if (!raw || raw === '[DONE]') continue;
+          let chunk: {
+            error?: { message?: string };
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          try {
+            chunk = JSON.parse(raw) as typeof chunk;
+          } catch {
+            continue;
+          }
+          if (chunk.error?.message) {
+            return { ok: false, error: chunk.error.message };
+          }
+          const delta =
+            chunk.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text ?? '')
+              .join('') ?? '';
+          if (delta) {
+            accumulated += delta;
+            onDelta?.(delta, accumulated);
+          }
+        }
+      }
+      return { ok: true, text: accumulated };
+    }
+
     const res = await fetch(resolveServerGeminiUrl('/api/gemini/stream'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1520,8 +1587,9 @@ export async function streamGeminiText(params: {
 
 /**
  * Rewrites a Track B Structural Redesign Blueprint card live using the user's
- * direction note. Uses server-side Gemini when `aiProvider === 'gemini'`, and
- * falls back cleanly to a deterministic local refinement otherwise.
+ * direction note. Uses direct Gemini BYOK (`x-goog-api-key`) when `aiApiKey`
+ * is set, `/api/gemini/generate` when no key is set, and falls back cleanly
+ * to a deterministic local refinement otherwise.
  */
 export async function regenerateBlueprintCard(params: {
   card: StructuralRedesignCard;
@@ -1554,6 +1622,7 @@ export async function regenerateBlueprintCard(params: {
     return { source: 'local', card: localRewrite() };
   }
 
+  const key = (settings.aiApiKey || '').trim();
   const model = (settings.aiModel || '').trim() || DEFAULT_AI_MODELS.gemini;
   const systemPrompt = [
     'You are Morph AI Design Director. Rewrite ONE structural redesign blueprint card based on the user direction note.',
@@ -1575,29 +1644,72 @@ export async function regenerateBlueprintCard(params: {
   });
 
   try {
-    const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        systemPrompt,
-        userPrompt,
-        responseMimeType: 'application/json',
-      }),
-    });
-    const data = (await res.json().catch(() => null)) as {
-      ok?: boolean;
-      text?: string;
-      error?: string;
-    } | null;
-    if (!res.ok || data?.ok === false || !data?.text) {
-      return {
-        source: 'local',
-        card: localRewrite(),
-        error: data?.error || formatAiHttpError('Gemini', res.status),
-      };
+    let rawText = '';
+    if (key) {
+      const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const res = await fetch(directUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': key,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.45,
+          },
+        }),
+      });
+      if (!res.ok) {
+        return {
+          source: 'local',
+          card: localRewrite(),
+          error: formatAiHttpError('Gemini', res.status),
+        };
+      }
+      const data = (await res.json().catch(() => null)) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      } | null;
+      rawText =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text ?? '')
+          .join('') ?? '';
+      if (!rawText) {
+        return {
+          source: 'local',
+          card: localRewrite(),
+          error: 'Empty response from Gemini.',
+        };
+      }
+    } else {
+      const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          systemPrompt,
+          userPrompt,
+          responseMimeType: 'application/json',
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        text?: string;
+        error?: string;
+      } | null;
+      if (!res.ok || data?.ok === false || !data?.text) {
+        return {
+          source: 'local',
+          card: localRewrite(),
+          error: data?.error || formatAiHttpError('Gemini', res.status),
+        };
+      }
+      rawText = data.text;
     }
-    const parsed = extractJsonObject(data.text) as Record<string, unknown> | null;
+
+    const parsed = extractJsonObject(rawText) as Record<string, unknown> | null;
     if (!parsed || typeof parsed !== 'object') {
       return { source: 'local', card: localRewrite(), error: 'Could not parse regenerated blueprint.' };
     }

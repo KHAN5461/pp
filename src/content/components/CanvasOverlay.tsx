@@ -43,6 +43,7 @@ interface CanvasOverlayProps {
   onGroupedDragWarning?: (parentName: string) => void;
   onAdjustRadius?: (px: number, token: string, transient?: boolean) => void;
   onAdjustGap?: (px: number, token: string, transient?: boolean) => void;
+  onAdjustPadding?: (px: number, transient?: boolean) => void;
   multiSelectedRects?: Array<{ vreId: string; rect: { top: number; left: number; width: number; height: number } }>;
   onStartInlineEdit: () => void;
   onAddComment: (text: string) => void;
@@ -120,6 +121,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onGroupedDragWarning,
   onAdjustRadius,
   onAdjustGap,
+  onAdjustPadding,
   multiSelectedRects = [],
   onStartInlineEdit,
   onAddComment,
@@ -149,6 +151,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [editedDots, setEditedDots] = useState<Array<{ vreId: string; top: number; left: number }>>([]);
   const [altHeld, setAltHeld] = useState(false);
   const [localDragging, setLocalDragging] = useState(false);
+  const [pointerInSelected, setPointerInSelected] = useState(false);
+  const selectedRectRef = useRef<{ top: number; left: number; width: number; height: number } | null>(null);
   const [liveGuides, setLiveGuides] = useState<{
     spacingGuides: DistanceGuideSegment[];
     alignmentLines: AlignmentSnapLine[];
@@ -596,6 +600,35 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         })()
       : rawRect
     : undefined;
+  selectedRectRef.current = rect ?? null;
+  const showDirectHandles =
+    pointerInSelected ||
+    Boolean(handleTip) ||
+    (hoveredNode != null && selectedNode != null && hoveredNode.vreId === selectedNode.vreId);
+
+  useEffect(() => {
+    if (!selectedNode) {
+      setPointerInSelected(false);
+      return;
+    }
+    const onMove = (e: MouseEvent) => {
+      const r = selectedRectRef.current;
+      if (!r) {
+        setPointerInSelected(false);
+        return;
+      }
+      const pad = 10;
+      const inside =
+        e.clientX >= r.left - pad &&
+        e.clientX <= r.left + r.width + pad &&
+        e.clientY >= r.top - pad &&
+        e.clientY <= r.top + r.height + pad;
+      setPointerInSelected((prev) => (prev === inside ? prev : inside));
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [selectedNode?.vreId]);
+
   const isSmallForPath = rect ? rect.width < 110 || rect.height < 28 : false;
   const placePathBelow = rect ? rect.top < 36 : false;
   const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
@@ -861,7 +894,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
           <div
             onMouseDown={activeTool === 'move' ? startMove : undefined}
-            className={`fixed border-[1.5px] border-figma-blue ${
+            className={`group fixed border border-[#2563EB] ${
               activeTool === 'move' ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''
             }`}
             style={{
@@ -1139,7 +1172,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {multiSelectedRects.map((m) => (
               <div
                 key={`multi-${m.vreId}`}
-                className="pointer-events-none fixed border-[1.5px] border-dashed border-figma-violet bg-figma-violet/5"
+                className="pointer-events-none fixed border border-dashed border-[#2563EB]/70 bg-[#2563EB]/[0.05]"
                 style={{ top: m.rect.top, left: m.rect.left, width: m.rect.width, height: m.rect.height }}
               />
             ))}
@@ -1191,9 +1224,59 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   window.addEventListener('mouseup', onUp);
                   window.addEventListener('pointerup', onUp);
                 }}
-                className="pointer-events-auto absolute left-2.5 top-2.5 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-figma-violet bg-white shadow-sm transition-transform hover:scale-125"
+                className={`pointer-events-auto absolute left-2.5 top-2.5 h-2.5 w-2.5 cursor-ew-resize rounded-full border-[1.5px] border-[#2563EB] bg-white shadow-sm transition-all duration-150 hover:scale-125 hover:opacity-100 ${
+                  showDirectHandles ? 'opacity-100' : 'opacity-0'
+                }`}
               />
             )}
+
+            {/* Direct Padding Scrub Handle (horizontal drag on inner top edge) */}
+            {onAdjustPadding &&
+              rect.width >= 96 &&
+              rect.height >= 48 &&
+              !['img', 'svg', 'input', 'textarea', 'select'].includes(
+                selectedNode.componentName.replace(/Element$/i, '').toLowerCase()
+              ) && (
+                <div
+                  title="Drag to adjust padding"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onGestureStart();
+                    startDragPulse();
+                    const startX = e.clientX;
+                    const basePad = Math.round(
+                      (parseFloat(selectedNode.computedBox.padding.top) ||
+                        parseFloat(selectedNode.computedBox.padding.left) ||
+                        0)
+                    );
+                    const onMove = (ev: MouseEvent) => {
+                      const raw = Math.max(0, Math.min(128, basePad + (ev.clientX - startX) * 0.5));
+                      const snapped = Math.round(raw / 4) * 4;
+                      const tip = `p ${snapped}px`;
+                      setHandleTip(tip);
+                      setCursorHud({ x: ev.clientX, y: ev.clientY, label: tip });
+                      onAdjustPadding(snapped, true);
+                    };
+                    const onUp = () => {
+                      setHandleTip(null);
+                      setCursorHud(null);
+                      endDragPulse();
+                      window.removeEventListener('mousemove', onMove);
+                      window.removeEventListener('mouseup', onUp);
+                      window.removeEventListener('pointerup', onUp);
+                    };
+                    window.addEventListener('mousemove', onMove);
+                    window.addEventListener('mouseup', onUp);
+                    window.addEventListener('pointerup', onUp);
+                  }}
+                  className={`pointer-events-auto absolute left-1/2 top-2 inline-flex h-4 -translate-x-1/2 cursor-ew-resize items-center rounded-full border border-[#2563EB]/60 bg-surface-sc px-1.5 font-mono text-[11px] leading-none font-medium text-[#2563EB] shadow-sm tabular-nums transition-opacity duration-150 hover:opacity-100 ${
+                    showDirectHandles ? 'opacity-100' : 'opacity-0'
+                  }`}
+                >
+                  p {Math.round(parseFloat(selectedNode.computedBox.padding.top) || 0)}
+                </div>
+              )}
 
             {/* Direct Flex/Grid Gap Drag Pill (only on containers >= 120x64 so it never covers button labels or resize squares) */}
             {onAdjustGap &&
@@ -1232,15 +1315,17 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     window.addEventListener('mouseup', onUp);
                     window.addEventListener('pointerup', onUp);
                   }}
-                  className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 cursor-ew-resize rounded-full border border-emerald-400/70 bg-surface-sc px-1.5 py-0.5 font-mono text-[9px] font-semibold text-emerald-400 shadow-sm"
+                  className={`pointer-events-auto absolute bottom-2.5 left-1/2 inline-flex h-4 -translate-x-1/2 cursor-ew-resize items-center rounded-full border border-[#10B981]/60 bg-surface-sc px-1.5 font-mono text-[11px] leading-none font-medium text-[#10B981] shadow-sm tabular-nums transition-opacity duration-150 hover:opacity-100 ${
+                    showDirectHandles ? 'opacity-100' : 'opacity-0'
+                  }`}
                 >
-                  gap {Math.round(parseFloat(selectedNode.computedBox.gap) || 0)}
+                  g {Math.round(parseFloat(selectedNode.computedBox.gap) || 0)}
                 </div>
               )}
 
             {/* Live Direct-Manipulation Tooltip (fallback when cursorHud isn't shown) */}
             {handleTip && !cursorHud && (
-              <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-ink px-2 py-0.5 font-mono text-[10px] font-semibold text-surface-sc-lowest shadow-lg">
+              <div className="pointer-events-none absolute -top-6 left-1/2 inline-flex h-4 -translate-x-1/2 items-center whitespace-nowrap rounded-full bg-ink px-1.5 font-mono text-[11px] leading-none font-medium text-surface-sc shadow-lg tabular-nums">
                 {handleTip}
               </div>
             )}
@@ -1334,13 +1419,13 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             height: ghostSlotRect.height,
             zIndex: Z_LAYERS.OVERLAY_MENUS - 1,
           }}
-          className="morph-enter pointer-events-none fixed rounded-2xl border-2 border-dashed border-[#2563EB] bg-surface-sc/80 p-3 shadow-xl"
+          className="morph-enter pointer-events-none fixed rounded-[16px] border border-dashed border-[#2563EB]/70 bg-[#2563EB]/[0.06] p-3"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2563EB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-white shadow-md">
+            <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#2563EB] px-2 py-0.5 font-mono text-[11px] font-medium text-white">
               <span>Wireframe Ghost · {ghostPreviewSlot.sectionLabel}</span>
             </span>
-            <span className="truncate rounded-full bg-surface-sc/95 px-2 py-0.5 text-[10px] font-medium text-ink shadow-sm ring-1 ring-[#2563EB]/35">
+            <span className="truncate rounded-[8px] bg-surface-sc px-2 py-0.5 text-[11px] font-medium text-ink">
               {ghostPreviewSlot.title}
             </span>
           </div>
@@ -1411,7 +1496,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             top: Math.min(window.innerHeight - 36, cursorHud.y + 14),
             zIndex: Z_LAYERS.OVERLAY_MENUS,
           }}
-          className="morph-pill-surface pointer-events-none fixed whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[11px] font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
+          className="morph-pill-surface pointer-events-none fixed inline-flex h-4 items-center whitespace-nowrap rounded-full px-1.5 font-mono text-[11px] leading-none font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
         >
           {cursorHud.label}
         </div>

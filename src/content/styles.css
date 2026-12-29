@@ -10,58 +10,62 @@
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 
-  /* Warm Obsidian M3 (Default Dark) */
-  --morph-bg: 14 15 18;
-  --morph-panel: 21 22 27;
-  --morph-input: 31 33 41;
-  --morph-hover: 42 45 55;
-  --morph-border: 48 52 63;
-  --morph-text: 245 245 247;
-  --morph-muted: 186 192 204;
-  --morph-subtle: 146 153 168;
+  /* 3-Step Solid Matte Obsidian Ladder (Zero Glass Blur) */
+  --morph-bg: 20 21 25;         /* #141519 panel base */
+  --morph-panel: 20 21 25;      /* #141519 panel base */
+  --morph-input: 28 30 36;      /* #1C1E24 recessed rows/inputs */
+  --morph-hover: 38 41 50;      /* #262932 hover/active */
+  --morph-border: 42 45 54;
+  --morph-hairline: rgba(255, 255, 255, 0.06);
+  --morph-text: 244 244 246;
+  --morph-muted: 168 175 189;
+  --morph-subtle: 122 130 146;
 
-  /* Stitch M3 Expressive Tonal Ladder */
-  --morph-sc-lowest: 11 12 15;
-  --morph-sc-low: 17 18 23;
-  --morph-sc: 24 25 31;
-  --morph-sc-high: 32 34 42;
-  --morph-sc-highest: 42 45 55;
-  --morph-outline: 92 98 112;
-  --morph-outline-variant: 48 52 63;
-  --morph-primary: 59 130 246;
-  --morph-primary-hover: 37 99 235;
+  /* 3-Step Tonal Ladder mapped to Tailwind surface-sc-* */
+  --morph-sc-lowest: 20 21 25;  /* #141519 panel base */
+  --morph-sc-low: 24 26 31;     /* subtle recessed band */
+  --morph-sc: 20 21 25;         /* #141519 floating island base */
+  --morph-sc-high: 28 30 36;    /* #1C1E24 recessed rows/inputs */
+  --morph-sc-highest: 38 41 50; /* #262932 hover/active */
+  --morph-outline: 76 82 96;
+  --morph-outline-variant: 42 45 54;
+  --morph-primary: 37 99 235;   /* #2563EB Human Cobalt */
+  --morph-primary-hover: 29 78 216;
   --morph-primary-container: 30 58 138;
   --morph-on-primary-container: 219 234 254;
+  --morph-emerald: 16 185 129;  /* #10B981 Agent Emerald */
   --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
-  --morph-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --morph-ease-spring: cubic-bezier(0.2, 0, 0, 1);
   color: rgb(var(--morph-text));
 }
 
 [data-theme='light'] {
-  /* Warm Paper M3 (Light) */
-  --morph-bg: 244 244 246;
-  --morph-panel: 252 252 253;
-  --morph-input: 234 235 239;
-  --morph-hover: 224 226 232;
-  --morph-border: 212 214 222;
-  --morph-text: 20 21 25;
-  --morph-muted: 68 73 84;
-  --morph-subtle: 94 100 112;
+  /* 3-Step Solid Matte Paper Ladder (Zero Glass Blur) */
+  --morph-bg: 244 245 247;      /* #F4F5F7 recessed */
+  --morph-panel: 255 255 255;   /* #FFFFFF panel base */
+  --morph-input: 244 245 247;   /* #F4F5F7 recessed rows/inputs */
+  --morph-hover: 232 235 240;   /* #E8EBF0 hover/active */
+  --morph-border: 220 224 232;
+  --morph-hairline: rgba(15, 23, 42, 0.07);
+  --morph-text: 15 23 42;
+  --morph-muted: 71 85 105;
+  --morph-subtle: 100 116 139;
 
-  /* Stitch M3 Expressive Tonal Ladder */
-  --morph-sc-lowest: 255 255 255;
-  --morph-sc-low: 247 247 249;
-  --morph-sc: 240 241 244;
-  --morph-sc-high: 232 233 238;
-  --morph-sc-highest: 222 224 230;
-  --morph-outline: 132 138 150;
-  --morph-outline-variant: 208 211 220;
-  --morph-primary: 37 99 235;
+  /* 3-Step Tonal Ladder mapped to Tailwind surface-sc-* */
+  --morph-sc-lowest: 244 245 247; /* #F4F5F7 */
+  --morph-sc-low: 249 250 251;
+  --morph-sc: 255 255 255;        /* #FFFFFF floating island base */
+  --morph-sc-high: 244 245 247;   /* #F4F5F7 recessed rows/inputs */
+  --morph-sc-highest: 232 235 240;/* #E8EBF0 hover/active */
+  --morph-outline: 148 163 184;
+  --morph-outline-variant: 220 224 232;
+  --morph-primary: 37 99 235;     /* #2563EB Human Cobalt */
   --morph-primary-hover: 29 78 216;
   --morph-primary-container: 219 234 254;
   --morph-on-primary-container: 30 58 138;
+  --morph-emerald: 16 185 129;    /* #10B981 Agent Emerald */
   --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
-  --morph-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --morph-ease-spring: cubic-bezier(0.2, 0, 0, 1);
   color: rgb(var(--morph-text));
 }
 
@@ -96,17 +100,36 @@
 }
 
 .morph-surface {
-  border: 1px solid rgb(var(--morph-border));
+  border: 1px solid var(--morph-hairline);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.55),
-    0 16px 40px rgba(0, 0, 0, 0.48);
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 18px 44px rgba(0, 0, 0, 0.42);
 }
 
 [data-theme='light'] .morph-surface {
-  border: 1px solid rgb(var(--morph-border));
+  border: 1px solid var(--morph-hairline);
   box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.1),
-    0 16px 36px rgba(15, 23, 42, 0.14);
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 14px 36px rgba(15, 23, 42, 0.1);
+}
+
+.morph-island {
+  background-color: rgb(var(--morph-panel));
+  border: 1px solid var(--morph-hairline);
+  border-radius: 20px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    0 20px 48px rgba(0, 0, 0, 0.42);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+[data-theme='light'] .morph-island {
+  background-color: rgb(var(--morph-panel));
+  border: 1px solid var(--morph-hairline);
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.05),
+    0 16px 40px rgba(15, 23, 42, 0.1);
 }
 
 /* Solid opaque matte surface for all work panels */
@@ -157,96 +180,72 @@
 
 .morph-press {
   transition-property: transform, background-color, color, opacity, box-shadow;
-  transition-duration: 160ms;
+  transition-duration: 120ms;
   transition-timing-function: var(--morph-ease-expressive);
 }
 
 .morph-press:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
-/* Tactile spring micro-interactions for StitchToolRail icon buttons */
+/* Crisp 120ms UI3 transitions for StitchToolRail icon buttons (zero bounce) */
 .morph-tool-btn {
   transition:
-    transform 260ms var(--morph-ease-spring),
-    background-color 180ms var(--morph-ease-expressive),
-    color 180ms var(--morph-ease-expressive),
-    opacity 160ms var(--morph-ease-expressive),
-    box-shadow 180ms var(--morph-ease-expressive);
-}
-
-.morph-tool-btn:hover:not(:disabled) {
-  transform: translateY(-0.5px) scale(1.04);
+    background-color 120ms var(--morph-ease-expressive),
+    color 120ms var(--morph-ease-expressive),
+    opacity 120ms var(--morph-ease-expressive),
+    box-shadow 120ms var(--morph-ease-expressive);
 }
 
 .morph-tool-btn:active:not(:disabled) {
-  transform: scale(0.9);
-  transition-duration: 90ms;
-}
-
-.morph-tool-btn svg {
-  transition: transform 260ms var(--morph-ease-spring);
-}
-
-.morph-tool-btn:hover:not(:disabled) .morph-tool-icon-undo {
-  transform: rotate(-14deg) scale(1.06);
-}
-
-.morph-tool-btn:hover:not(:disabled) .morph-tool-icon-redo {
-  transform: rotate(14deg) scale(1.06);
+  opacity: 0.88;
 }
 
 @keyframes morphToolPop {
-  0% {
-    transform: scale(0.82);
+  from {
+    opacity: 0.72;
   }
-  55% {
-    transform: scale(1.1);
-  }
-  100% {
-    transform: scale(1);
+  to {
+    opacity: 1;
   }
 }
 
 @keyframes morphToolPillSpring {
-  0% {
-    transform: scale(0.92);
+  from {
+    opacity: 0.82;
   }
-  60% {
-    transform: scale(1.04);
-  }
-  100% {
-    transform: scale(1);
+  to {
+    opacity: 1;
   }
 }
 
 .morph-tool-active-pop {
-  animation: morphToolPop 340ms var(--morph-ease-spring) both;
+  animation: morphToolPop 120ms var(--morph-ease-expressive) both;
 }
 
 .morph-tool-pill-spring {
-  animation: morphToolPillSpring 300ms var(--morph-ease-spring) both;
+  animation: morphToolPillSpring 120ms var(--morph-ease-expressive) both;
 }
 
 /* Solid matte pill surface strictly for bottom tool rail & collapsed Ask Morph pill */
 .morph-pill-surface {
-  background-color: rgb(var(--morph-sc));
+  background-color: rgb(var(--morph-panel));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid rgb(var(--morph-border));
+  border: 1px solid var(--morph-hairline);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.45),
-    0 12px 32px rgba(0, 0, 0, 0.42);
+    0 0 0 1px rgba(0, 0, 0, 0.38),
+    0 12px 32px rgba(0, 0, 0, 0.38);
 }
 
 [data-theme='light'] .morph-pill-surface {
-  background-color: rgb(var(--morph-sc));
+  background-color: rgb(var(--morph-panel));
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid rgb(var(--morph-border));
+  border: 1px solid var(--morph-hairline);
   box-shadow:
-    0 0 0 1px rgba(15, 23, 42, 0.1),
-    0 12px 28px rgba(15, 23, 42, 0.14);
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 10px 26px rgba(15, 23, 42, 0.1);
 }
 
 @keyframes morphEyesPulse {
@@ -271,32 +270,32 @@
 @keyframes morphEnter {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .morph-enter {
-  animation: morphEnter 220ms var(--morph-ease-expressive) both;
+  animation: morphEnter 200ms var(--morph-ease-expressive) both;
 }
 
 @keyframes morphCardRise {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .morph-card-rise {
-  animation: morphCardRise 260ms var(--morph-ease-expressive) both;
-  animation-delay: calc(var(--morph-stagger, 0) * 55ms);
+  animation: morphCardRise 200ms var(--morph-ease-expressive) both;
+  animation-delay: calc(var(--morph-stagger, 0) * 35ms);
 }
 
 @keyframes morphShimmer {
