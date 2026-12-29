@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
-import { Move, ArrowLeftRight, ArrowUpRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
+import { Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
 import type {
   ElementComment,
   FiberNodeInfo,
@@ -9,15 +9,15 @@ import type {
   StudioMode,
   ZIndexBadge,
 } from '../../types/editor';
-import { computeAnyToAnyRedlines } from '../../utils/geometry';
-import { safeQueryVreElement } from '../../utils/domHelpers';
-import { snapGapToTailwind, snapRadiusToTailwind } from '../../utils/canvasMath';
+import { computeAnyToAnyRedlines } from '../../core/dom/geometry';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import { snapGapToTailwind, snapRadiusToTailwind } from '../../core/dom/canvasMath';
 import {
   computeLiveAlignmentGuides,
   computeRectDistanceGuides,
   type AlignmentSnapLine,
   type DistanceGuideSegment,
-} from '../../utils/distanceGuides';
+} from '../../core/dom/distanceGuides';
 
 interface CanvasOverlayProps {
   studioMode?: StudioMode;
@@ -49,7 +49,6 @@ interface CanvasOverlayProps {
   onAddComment: (text: string) => void;
   onDeleteComment?: (commentId: string) => void;
   onToggleResolveComment?: (commentId: string) => void;
-  onPromoteCommentToIssue?: (comment: ElementComment) => void;
   onCopyTailwind: () => void;
   onDeleteSelected: () => void;
   onGestureStart: () => void;
@@ -127,7 +126,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onAddComment,
   onDeleteComment,
   onToggleResolveComment,
-  onPromoteCommentToIssue,
   onCopyTailwind,
   onDeleteSelected,
   onGestureStart,
@@ -1096,20 +1094,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                               }`}
                             >
                               <Check className="h-3 w-3" strokeWidth={2.25} />
-                            </button>
-                          )}
-                          {onPromoteCommentToIssue && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onPromoteCommentToIssue(c);
-                                setCommentOpen(false);
-                              }}
-                              aria-label="Promote comment to @issue"
-                              title="Promote to @issue"
-                              className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-md text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-[#2563EB]"
-                            >
-                              <ArrowUpRight className="h-3 w-3" strokeWidth={2} />
                             </button>
                           )}
                           {onDeleteComment && (

@@ -9,20 +9,20 @@ import type {
 import {
   CVD_SVG_MATRICES,
   type VisionFilterOption,
-} from '../utils/visualAnalyzer';
-import { formatOverrideRulesCss, type LiveOverrideRule } from '../utils/studioBridge';
+} from '../core/tokens/visualAnalyzer';
+import { formatOverrideRulesCss, type LiveOverrideRule } from '../core/export/studioBridge';
 import {
   buildDeterministicSelector,
   buildFallbackHierarchy,
   computeElementSiblingGuides,
   safeQueryVreElement,
-} from '../utils/domHelpers';
+} from '../core/dom/domHelpers';
 import {
   extractCleanElementHtml,
   inferSemanticComponentName,
   resolveEffectiveBackground,
   rgbTupleToHex,
-} from '../utils/domScanner';
+} from '../core/dom/domScanner';
 
 export const HOST_ID = 'visual-react-editor-root';
 export const OVERRIDE_STYLE_ID = 'vre-live-overrides';

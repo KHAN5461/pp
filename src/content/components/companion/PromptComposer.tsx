@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
 import type { MorphAiProvider } from '../../../utils/settingsStore';
-import type { GeminiModelTier } from '../../../utils/aiClient';
 import type {
   CompanionCommandDef,
   CompanionCommandId,
@@ -32,7 +31,6 @@ interface PromptComposerProps {
   mentionItems: CompanionCommandDef[];
   mentionIndex: number;
   aiProvider: MorphAiProvider;
-  geminiTier: GeminiModelTier;
   isBusy: boolean;
   savingDesignMd: boolean;
   canSaveDesignMd: boolean;
@@ -49,15 +47,14 @@ interface PromptComposerProps {
   onCloseMentionMenu: () => void;
   onHoverMentionIndex: (idx: number) => void;
   onSelectMentionItem: (item: CompanionCommandDef) => void;
-  onChangeGeminiTier: (tier: GeminiModelTier) => void;
 }
 
 /**
  * Lean @beui/prompt-input primitive.
  * Fixed-height base with auto-growing textarea (max-h-[120px]), top attachment strip
  * for selected <Component /> chip or pasted screenshot ("Borrow Style" / "Save as DESIGN.md"),
- * bottom-left @ trigger + image attach + Fast/Deep tier toggle (Gemini only),
- * bottom-right Send / Stop button. Omits voice/mic button.
+ * bottom-left @ trigger + image attach, bottom-right Send / Stop button.
+ * Gemini model tier is auto-routed silently (Flash for micro-edits, Pro for whole-page/DESIGN.md).
  */
 export const PromptComposer: React.FC<PromptComposerProps> = ({
   draft,
@@ -72,7 +69,6 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
   mentionItems,
   mentionIndex,
   aiProvider,
-  geminiTier,
   isBusy,
   savingDesignMd,
   canSaveDesignMd,
@@ -89,7 +85,6 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
   onCloseMentionMenu,
   onHoverMentionIndex,
   onSelectMentionItem,
-  onChangeGeminiTier,
 }) => {
   const hasContextStrip = Boolean(selectedNode || pinnedCommand || pendingImage);
   const canSend = Boolean(draft.trim() || pendingImage || pinnedCommand);
@@ -122,20 +117,22 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
       {hasContextStrip && (
         <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {selectedNode && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
-              <ScanSearch className="h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
-              <span className="max-w-[136px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
+            <>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+                <ScanSearch className="h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
+                <span className="max-w-[136px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
+              </span>
               {onClearSelection && (
                 <button
                   type="button"
                   onClick={onClearSelection}
-                  aria-label="Detach selected component"
-                  className="text-ink-subtle hover:text-ink"
+                  aria-label="Switch scope to whole page"
+                  className="morph-press inline-flex shrink-0 items-center rounded-[8px] px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
                 >
-                  <X className="h-3 w-3" strokeWidth={1.5} />
+                  Whole page
                 </button>
               )}
-            </span>
+            </>
           )}
           {pinnedCommand && (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/15 px-2 py-0.5 font-mono text-[11px] font-medium text-[#2563EB]">
@@ -271,7 +268,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             type="button"
             onClick={onToggleMentionMenu}
             aria-label="Open @ command menu"
-            title="Commands (@review, @diff, @issue)"
+            title="Commands (@review, @diff)"
             className={`morph-press flex h-8 w-8 items-center justify-center rounded-[12px] ${
               mentionQuery !== null
                 ? 'bg-[#2563EB]/15 text-[#2563EB]'
@@ -290,44 +287,11 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             <ImageIcon className="h-4 w-4" strokeWidth={1.5} />
           </button>
 
-          {aiProvider === 'gemini' ? (
-            <div
-              role="group"
-              aria-label="Gemini model tier"
-              className="ml-1 inline-flex items-center rounded-[12px] bg-surface-sc p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={geminiTier === 'fast'}
-                onClick={() => onChangeGeminiTier('fast')}
-                title="Fast · gemini-2.5-flash"
-                className={`morph-press rounded-[8px] px-2 py-0.5 text-[11px] font-medium ${
-                  geminiTier === 'fast'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Fast
-              </button>
-              <button
-                type="button"
-                aria-pressed={geminiTier === 'deep'}
-                onClick={() => onChangeGeminiTier('deep')}
-                title="Deep · gemini-2.5-pro"
-                className={`morph-press rounded-[8px] px-2 py-0.5 text-[11px] font-medium ${
-                  geminiTier === 'deep'
-                    ? 'bg-[#2563EB] text-white'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Deep
-              </button>
-            </div>
-          ) : aiProvider !== 'none' ? (
+          {aiProvider !== 'none' && aiProvider !== 'gemini' && (
             <span className="ml-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-ink-muted">
               {aiProvider === 'anthropic' ? 'claude' : aiProvider}
             </span>
-          ) : null}
+          )}
         </div>
 
         <button

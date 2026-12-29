@@ -1,22 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Code2, Copy, Download, GitCompare, MoreHorizontal, Type, Upload, X } from 'lucide-react';
-import type { VisualScanSnapshot } from '../../../types/editor';
-import { FONT_PAIRINGS } from '../../../utils/antiSlop';
+import { ChevronDown, ChevronRight, Code2, Copy, Download, GitCompare, MoreHorizontal, Type, Upload, X } from 'lucide-react';
+import type { ExtractedAssetItem, VisualScanSnapshot } from '../../../types/editor';
+import { FONT_PAIRINGS } from '../../../core/audit/antiSlop';
 import {
   parseDesignMdTokens,
   type ParsedDesignMdTokens,
-} from '../../../utils/designMdParser';
+} from '../../../core/tokens/designMdParser';
 import { downloadFile } from '../../../utils/download';
 import {
   DEFAULT_BRAND_BASELINE,
   analyzeTokenDrift,
   parseBrandTokensInput,
-} from '../../../utils/tokenDrift';
+} from '../../../core/tokens/tokenDrift';
 import {
   loadDomainBrandBaseline,
   saveDomainBrandBaseline,
-} from '../../../utils/tokenMemory';
-import { hexToHslString } from '../../../utils/visualAnalyzer';
+} from '../../../core/tokens/tokenMemory';
+import { hexToHslString } from '../../../core/tokens/visualAnalyzer';
 
 interface ImportedDesignMdPayload {
   fileName: string;
@@ -30,9 +30,12 @@ interface DesignMdTabProps {
   cssVarsText: string;
   isWide?: boolean;
   importedDesignMd?: { fileName: string; parsed: ParsedDesignMdTokens } | null;
+  extractedAssets?: ExtractedAssetItem[];
+  loadedFonts?: string[];
+  onDownloadAssetZip?: () => void;
+  onLocateElement?: (vreId: string) => void;
   onImportDesignMd?: (payload: ImportedDesignMdPayload) => void;
   onClearImportedDesignMd?: () => void;
-  onOpenAssets: () => void;
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onCopyText: (text: string, label: string) => void;
 }
@@ -43,9 +46,12 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   cssVarsText,
   isWide = false,
   importedDesignMd = null,
+  extractedAssets = [],
+  loadedFonts = [],
+  onDownloadAssetZip,
+  onLocateElement,
   onImportDesignMd,
   onClearImportedDesignMd,
-  onOpenAssets,
   onTweakElementStyle,
   onCopyText,
 }) => {
@@ -53,6 +59,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   const [colorFormat, setColorFormat] = useState<'hex' | 'rgb' | 'hsl'>('hex');
   const [showDriftPanel, setShowDriftPanel] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -334,18 +341,14 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               {snapshot.assets && (
                 <button
                   type="button"
-                  onClick={onOpenAssets}
-                  className="font-mono text-[11px] text-indigo-400 hover:underline tabular-nums"
+                  onClick={() => setAssetsOpen(true)}
+                  className="font-mono text-[11px] text-[#2563EB] hover:underline tabular-nums"
                 >
                   {(() => {
-                    const uniqueSvgs = snapshot.extractedAssets
-                      ? snapshot.extractedAssets.filter((a) => a.kind === 'svg').length
+                    const uniqueSvgs = extractedAssets.length > 0
+                      ? extractedAssets.filter((a) => a.kind === 'svg').length
                       : snapshot.assets.svgCount;
-                    const svgLabel =
-                      uniqueSvgs < snapshot.assets.svgCount
-                        ? `${uniqueSvgs} unique (${snapshot.assets.svgCount} total)`
-                        : String(snapshot.assets.svgCount);
-                    return `${svgLabel} SVG · ${snapshot.assets.imgCount} Img →`;
+                    return `${uniqueSvgs} SVG · ${snapshot.assets.imgCount} Img`;
                   })()}
                 </button>
               )}
@@ -594,6 +597,110 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </div>
       </section>
       )}
+
+      {/* Collapsed Assets (Fonts & SVGs) Accordion */}
+      <section className="min-w-0 overflow-hidden rounded-xl border border-surface-border bg-surface-sc-low">
+        <button
+          type="button"
+          aria-expanded={assetsOpen}
+          onClick={() => setAssetsOpen((open) => !open)}
+          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[12px] font-semibold text-ink transition-colors hover:bg-surface-sc-high"
+        >
+          <span className="flex items-center gap-1.5">
+            {assetsOpen ? (
+              <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
+            )}
+            <span>
+              Assets ({extractedAssets.length + loadedFonts.length})
+            </span>
+          </span>
+          <span className="font-mono text-[11px] font-normal text-ink-muted tabular-nums">
+            {loadedFonts.length} font{loadedFonts.length === 1 ? '' : 's'} · {extractedAssets.length} SVG/img
+          </span>
+        </button>
+
+        {assetsOpen && (
+          <div className="space-y-3 border-t border-surface-border p-3">
+            {/* Loaded Fonts */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-ink-muted">Fonts</div>
+              {loadedFonts.length === 0 ? (
+                <p className="text-[11px] text-ink-subtle">
+                  System stack ({snapshot.assets?.fonts.join(', ') || 'system-ui'}).
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {loadedFonts.map((font) => (
+                    <button
+                      key={font}
+                      type="button"
+                      onClick={() => onCopyText(font, `Copied font "${font}"`)}
+                      className="rounded-lg bg-surface-sc-high px-2 py-1 font-mono text-[11px] text-ink transition-colors hover:bg-surface-sc-highest"
+                    >
+                      {font}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Extracted SVGs & Images */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-ink-muted">
+                  SVGs &amp; Images ({extractedAssets.length})
+                </span>
+                {onDownloadAssetZip && extractedAssets.some((a) => a.kind === 'svg') && (
+                  <button
+                    type="button"
+                    onClick={onDownloadAssetZip}
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>ZIP</span>
+                  </button>
+                )}
+              </div>
+              {extractedAssets.length === 0 ? (
+                <p className="text-[11px] text-ink-subtle">No extracted SVGs or images on this page.</p>
+              ) : (
+                <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
+                  {extractedAssets.map((asset, idx) => (
+                    <div
+                      key={`${asset.kind}-${asset.label}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5 ring-1 ring-outline-variant/50"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => asset.vreId && onLocateElement?.(asset.vreId)}
+                        className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-ink hover:text-[#2563EB]"
+                        title={asset.label}
+                      >
+                        {asset.label}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCopyText(
+                            asset.content,
+                            asset.kind === 'svg' ? `Copied ${asset.label} SVG` : `Copied ${asset.label} URL`
+                          )
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:text-ink"
+                      >
+                        <Copy className="h-3 w-3" />
+                        <span>{asset.kind === 'svg' ? 'SVG' : 'URL'}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 };

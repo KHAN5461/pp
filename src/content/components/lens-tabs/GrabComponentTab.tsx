@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
-  LocateFixed,
   Minus,
   Plus,
   RotateCcw,
@@ -13,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { FiberNodeInfo, VisualScanSnapshot } from '../../../types/editor';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../../utils/ideLinks';
-import { buildGrabbedComponentSpec } from '../../../utils/visualAnalyzer';
+import { buildGrabbedComponentSpec } from '../../../core/tokens/visualAnalyzer';
 import { ComponentInventoryPanel } from './ComponentInventoryPanel';
 import { INSPECT_SUBTAB_ICONS } from '../../icons';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
@@ -29,8 +28,6 @@ interface GrabComponentTabProps {
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onApplyElementText: (vreId: string, text: string) => void;
   onResetElement: (vreId: string) => void;
-  onExtractSvgAsset: (vreId: string) => void;
-  onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -44,8 +41,6 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
   onTweakElementStyle,
   onApplyElementText,
   onResetElement,
-  onExtractSvgAsset,
-  onEditInStudio,
   onCopyText,
 }) => {
   const [inspectView, setInspectView] = useState<'selected' | 'components'>('selected');
@@ -92,10 +87,6 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
   const sourceLine = grabbedNode?.sourceLocation?.lineNumber ?? null;
   const preferredIdeUrl = sourceFile
     ? buildIdeOpenUrl(sourceFile, sourceLine, preferredIde, repoRoot)
-    : null;
-  const secondaryIde: IdeProtocol = preferredIde === 'vscode' ? 'cursor' : 'vscode';
-  const secondaryIdeUrl = sourceFile
-    ? buildIdeOpenUrl(sourceFile, sourceLine, secondaryIde, repoRoot)
     : null;
 
   const stateHintSuffix =
@@ -231,62 +222,27 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <p className="font-mono text-[11px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
-                {preferredIdeUrl && (
-                  <a
-                    href={preferredIdeUrl}
-                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-400 transition-colors hover:border-indigo-500/50 hover:text-ink"
-                    title={`Open source file at line in ${formatIdeLabel(preferredIde)}`}
-                  >
-                    <ExternalLink className="h-2.5 w-2.5" />
-                    <span>{formatIdeLabel(preferredIde)}</span>
-                  </a>
-                )}
-                {secondaryIdeUrl && (
-                  <a
-                    href={secondaryIdeUrl}
-                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted transition-colors hover:border-indigo-500/50 hover:text-ink"
-                    title={`Open source file at line in ${formatIdeLabel(secondaryIde)}`}
-                  >
-                    <ExternalLink className="h-2.5 w-2.5" />
-                    <span>{formatIdeLabel(secondaryIde)}</span>
-                  </a>
-                )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onLocateElement(grabbedNode.vreId)}
-                className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
-              >
-                <LocateFixed className="h-3 w-3 text-indigo-400" />
-                <span>Locate</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onExtractSvgAsset(grabbedNode.vreId)}
-                className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap hover:bg-surface-hover"
-              >
-                <span>SVG / Img</span>
-              </button>
-              {onEditInStudio && (
-                <button
-                  type="button"
-                  onClick={() => onEditInStudio(grabbedNode.vreId, undefined, grabbedSpec.componentName)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-medium text-indigo-300 whitespace-nowrap hover:bg-indigo-500/25"
+              {preferredIdeUrl && (
+                <a
+                  href={preferredIdeUrl}
+                  title={`Open source file at line in ${formatIdeLabel(preferredIde)}`}
+                  className="inline-flex items-center gap-1 rounded-lg bg-surface-sc-high px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap ring-1 ring-outline-variant/60 transition-colors hover:bg-surface-sc-highest"
                 >
-                  <SlidersHorizontal className="h-3 w-3" />
-                  <span>Studio</span>
-                </button>
+                  <ExternalLink className="h-3 w-3 text-[#2563EB]" />
+                  <span>Open in IDE</span>
+                </a>
               )}
               <button
                 type="button"
                 onClick={() => onCopyText(activeGrabCode, `Copied ${activeGrabLabel}`)}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-[#1D4ED8]"
               >
                 <Copy className="h-3 w-3" />
-                <span>Copy {activeGrabLabel}</span>
+                <span>Copy Spec</span>
               </button>
             </div>
           </div>

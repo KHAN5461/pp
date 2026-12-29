@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildCompactDesignContext, detectBatchScopeIntent } from '../aiDesignContext';
-import { normalizeVariantResponse } from '../aiClient';
+import { buildCompactDesignContext, detectBatchScopeIntent } from '../../core/ai/aiDesignContext';
+import { normalizeVariantResponse } from '../../core/ai/aiClient';
 
 describe('aiDesignContext', () => {
   it('builds a concise DESIGN.md context string even without a DOM element', () => {

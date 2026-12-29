@@ -11,9 +11,9 @@ import type {
   StructuralRedesignCard,
 } from '../../types/editor';
 import type { MorphAiProvider } from '../../utils/settingsStore';
-import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../utils/aiIntentParser';
+import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../core/ai/aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
-import type { SiteSectionItem, WholeSiteBrief } from '../../utils/siteIntelligence';
+import type { SiteSectionItem, WholeSiteBrief } from '../../core/audit/siteIntelligence';
 import {
   COMMAND_BY_ID,
   detectMentionTrigger,
@@ -24,7 +24,7 @@ import {
   type CompanionFollowUpChip,
   type CompanionRouteAction,
 } from '../../utils/companionMentions';
-import { detectReferenceRestyleIntent, type GeminiModelTier } from '../../utils/aiClient';
+import { detectReferenceRestyleIntent, type GeminiModelTier } from '../../core/ai/aiClient';
 import type { DesignDiffMode, DesignDiffState } from './DesignDiffOverlay';
 import { MessageScroller } from './companion/MessageScroller';
 import { AssistantMessageRow, UserMessageRow } from './companion/MessageRow';
@@ -63,7 +63,6 @@ export interface CompanionTurnPayload {
   styleVariants?: StyleVariantCandidate[];
   copyRewrites?: CopyRewriteCandidate[];
   fixItems?: CompanionFixItem[];
-  issueMarkdown?: string;
   showDiffControls?: boolean;
   directorPlan?: SiteDesignDirectorPlan;
   directorAuditScore?: number | null;
@@ -158,9 +157,7 @@ interface StitchCompanionProps {
   onPreviewFixItem?: (item: CompanionFixItem | null) => void;
   onApplyFixItem?: (item: CompanionFixItem) => void;
   onUpdateDesignDiff: (patch: Partial<DesignDiffState> | null) => void;
-  onOpenIssueExport?: (fixItems: CompanionFixItem[]) => void;
   onUndoLast?: () => void;
-  onCopyPrompt?: (text: string) => void;
   onOpenExport: () => void;
   onClearSelection?: () => void;
   openReviewTrigger?: number;
@@ -226,9 +223,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onPreviewFixItem,
   onApplyFixItem,
   onUpdateDesignDiff,
-  onOpenIssueExport,
   onUndoLast,
-  onCopyPrompt,
   onOpenExport,
   onClearSelection,
   openReviewTrigger = 0,
@@ -253,7 +248,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   streamingPreviewText = '',
 }) => {
   const [draft, setDraft] = useState('');
-  const [geminiTier, setGeminiTier] = useState<GeminiModelTier>('fast');
   const [savingDesignMd, setSavingDesignMd] = useState(false);
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
   const [pinnedCommand, setPinnedCommand] = useState<CompanionCommandId | null>(null);
@@ -468,7 +462,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       Boolean(options?.borrowStyleOnly) ||
       (activeCommand !== 'diff' &&
         activeCommand !== 'review' &&
-        activeCommand !== 'issue' &&
         detectReferenceRestyleIntent(text, Boolean(pendingImage), Boolean(selectedNode)));
 
     const routed = routeCompanionPrompt({
@@ -476,6 +469,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       pinnedCommand: isRefRestyle ? null : activeCommand,
       hasPastedImage: isRefRestyle ? false : Boolean(pendingImage),
     });
+
+    const isWholePageReview =
+      routed.action === 'review' && Boolean(options?.forceWholePageReview || !selectedNode);
+    const autoGeminiTier: GeminiModelTier = isWholePageReview ? 'deep' : 'fast';
 
     const submission: CompanionSubmission = {
       rawPrompt:
@@ -487,7 +484,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       pastedImage: pendingImage ?? undefined,
       referenceRestyle: isRefRestyle || undefined,
       borrowStyleOnly: options?.borrowStyleOnly || undefined,
-      geminiModelTier: aiProvider === 'gemini' ? geminiTier : undefined,
+      geminiModelTier: aiProvider === 'gemini' ? autoGeminiTier : undefined,
       forceWholePageReview: options?.forceWholePageReview || undefined,
       sectionScope: options?.sectionScope ?? undefined,
     };
@@ -571,7 +568,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       setPendingImage(null);
       closeMentionMenu();
       if (routed.command === 'review') setPinnedCommand('review');
-      else if (routed.command === 'issue') setPinnedCommand(null);
     } finally {
       if (seq === requestSeqRef.current) {
         setPendingPrompt(null);
@@ -913,8 +909,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   }
 
   const starterPills = [
-    { id: 'review', label: '@review', run: () => void dispatchPrompt('@review', 'review') },
-    { id: 'diff', label: '@diff', run: () => void dispatchPrompt('@diff', 'diff') },
+    { id: 'review', label: 'Review page', run: () => void dispatchPrompt('@review', 'review') },
+    { id: 'diff', label: 'Compare design', run: () => void dispatchPrompt('@diff', 'diff') },
   ];
 
   const activePlaceholder = pinnedCommand
@@ -1092,9 +1088,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     canUndo={Boolean(isLatest && turn.canUndo && !turn.directorPlan)}
                     onSkipStreaming={() => setStreamingTurnId(null)}
                     onUndo={onUndoLast}
-                    issueMarkdown={turn.issueMarkdown}
-                    onCopyIssue={turn.issueMarkdown ? (md) => onCopyPrompt?.(md) : undefined}
-                    onOpenIssueExport={turn.issueMarkdown && onOpenIssueExport ? () => onOpenIssueExport(allFixItems) : undefined}
                   />
 
                   {/* Inline style variants / copy rewrites / diff controls */}
@@ -1239,7 +1232,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                 key={pill.id}
                 type="button"
                 onClick={pill.run}
-                className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-3 font-mono text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+                className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-3 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
                 style={{ border: '1px solid var(--morph-hairline)' }}
               >
                 <CornerDownRight className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.5} />
@@ -1276,7 +1269,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         mentionItems={mentionItems}
         mentionIndex={mentionIndex}
         aiProvider={aiProvider}
-        geminiTier={geminiTier}
         isBusy={isThinking}
         savingDesignMd={savingDesignMd}
         canSaveDesignMd={Boolean(onSaveScreenshotAsDesignMd)}
@@ -1313,7 +1305,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           if (!pendingImage || !onSaveScreenshotAsDesignMd) return;
           const img = pendingImage;
           setSavingDesignMd(true);
-          void onSaveScreenshotAsDesignMd(img, geminiTier)
+          void onSaveScreenshotAsDesignMd(img, 'deep')
             .then((res) => {
               if (!res) return;
               commitTurn(
@@ -1342,7 +1334,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         onCloseMentionMenu={closeMentionMenu}
         onHoverMentionIndex={setMentionIndex}
         onSelectMentionItem={selectMentionItem}
-        onChangeGeminiTier={setGeminiTier}
       />
     </div>
   );

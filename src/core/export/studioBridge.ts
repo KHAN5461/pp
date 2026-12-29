@@ -5,14 +5,14 @@ import type {
   PseudoStateMode,
   StyleDelta,
   ZIndexBadge,
-} from '../types/editor';
+} from '../../types/editor';
 import {
   computeStyleDeltas,
   extractComputedTailwind,
   mapCssToTailwind,
   prefixTailwindForPseudoState,
-} from './tailwindMapper';
-import { inferSemanticComponentName } from './domScanner';
+} from '../tokens/tailwindMapper';
+import { inferSemanticComponentName } from '../dom/domScanner';
 
 export interface LiveOverrideRule {
   vreId: string;

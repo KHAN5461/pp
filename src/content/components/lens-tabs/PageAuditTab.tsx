@@ -18,11 +18,11 @@ import {
   scanComponentInventory,
   scanUxStructure,
 } from '../../../utils/uxTaxonomy';
-import { buildAuditMarkdown } from '../../../utils/visualAnalyzer';
+import { buildAuditMarkdown } from '../../../core/tokens/visualAnalyzer';
 import { UxStructurePanel } from './UxStructurePanel';
 import { AUDIT_SUBTAB_ICONS } from '../../icons';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
-import type { AttentionHeatmapResult, VonRestorffFinding } from '../../../utils/attentionHeatmap';
+import type { AttentionHeatmapResult, VonRestorffFinding } from '../../../core/audit/attentionHeatmap';
 
 interface PageAuditTabProps {
   snapshot: VisualScanSnapshot;
@@ -250,10 +250,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           <button
             type="button"
             onClick={onRunAiDesignReview}
-            className="inline-flex items-center gap-1 rounded-full bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+            aria-label="Open audit findings in Ask Morph"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink ring-1 ring-outline-variant/60 whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
           >
-            <Sparkles className="h-3 w-3" />
-            <span>Run AI Design Review</span>
+            <Sparkles className="h-3 w-3 text-[#2563EB]" />
+            <span>Open in Ask Morph</span>
           </button>
         )}
         <button

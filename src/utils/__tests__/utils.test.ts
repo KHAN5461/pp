@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '../tailwindMapper';
-import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../jsonCompiler';
-import { getContrastRatio } from '../contrast';
-import { computeAnyToAnyRedlines } from '../geometry';
+import { mapCssToTailwind, computeStyleDeltas, extractComputedTailwind } from '../../core/tokens/tailwindMapper';
+import { compileAgentJson, buildFramerMotionHint, buildCssScrollHint, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
+import { getContrastRatio } from '../../core/tokens/contrast';
+import { computeAnyToAnyRedlines } from '../../core/dom/geometry';
 import {
   DEFAULT_ANTI_SLOP_RULES,
   TASTE_PRESETS,
@@ -12,7 +12,7 @@ import {
   detectSlopFromSnapshot,
   exportTasteAsCursorRules,
   generateLocalProposals,
-} from '../antiSlop';
+} from '../../core/audit/antiSlop';
 import {
   buildIdeOpenUrl,
   buildPrSummaryMarkdown,
@@ -27,7 +27,7 @@ import {
   diffSnapshotAgainstBaseline,
   extractHostname,
   getBrandBaselineStorageKey,
-} from '../tokenMemory';
+} from '../../core/tokens/tokenMemory';
 import {
   analyzeHeadingOutline,
   attachFlowStagesToTree,
@@ -51,7 +51,7 @@ import {
   resolvePopupStatus,
 } from '../../popup/popupState';
 import { computeScanDiff } from '../scanDiff';
-import { findMarqueeLcaIndex } from '../geometry';
+import { findMarqueeLcaIndex } from '../../core/dom/geometry';
 import type { ComputedBox, EditSession, PageSkeleton } from '../../types/editor';
 
 const mockBox: ComputedBox = {
@@ -342,7 +342,7 @@ import {
   isLightColorHex,
   synthesizeCssVariables,
   synthesizeDesignMd,
-} from '../visualAnalyzer';
+} from '../../core/tokens/visualAnalyzer';
 import {
   buildLayoutBadgeText,
   computeSiblingGuidesFromRects,
@@ -350,7 +350,7 @@ import {
   pushUndoState,
   stepRedo,
   stepUndo,
-} from '../domHelpers';
+} from '../../core/dom/domHelpers';
 import type { FiberNodeInfo, VisualScanSnapshot } from '../../types/editor';
 
 describe('visualAnalyzer', () => {
@@ -568,7 +568,7 @@ describe('visualAnalyzer', () => {
   });
 });
 
-import { DEFAULT_BRAND_BASELINE, analyzeTokenDrift, parseBrandTokensInput } from '../tokenDrift';
+import { DEFAULT_BRAND_BASELINE, analyzeTokenDrift, parseBrandTokensInput } from '../../core/tokens/tokenDrift';
 import { buildZipBytes, crc32 } from '../zipPackager';
 
 describe('tokenDrift & zipPackager', () => {
@@ -648,7 +648,7 @@ import {
   compileResponsiveSummary,
   convertOverridesToEditSessions,
   upsertSessionStyle,
-} from '../studioBridge';
+} from '../../core/export/studioBridge';
 
 describe('studioBridge', () => {
   const sampleNode: FiberNodeInfo = {
@@ -715,8 +715,8 @@ import {
   getScanStageIndex,
 } from '../scanTiming';
 
-import { areOverrideRulesEqual, formatTextDeltaDiff } from '../overrideDiff';
-import { buildAgentPrompt, frameworkLabel } from '../promptBuilder';
+import { areOverrideRulesEqual, formatTextDeltaDiff } from '../../core/export/overrideDiff';
+import { buildAgentPrompt, frameworkLabel } from '../../core/export/promptBuilder';
 import { computeScanScore, type DeepScanReport } from '../deepScan';
 
 describe('deepScan scoring', () => {
@@ -907,7 +907,7 @@ describe('ideLinks and PR summary', () => {
 
 describe('lensRegistry', () => {
   it('organizes the 4 lean quick actions into 3 clear intent pillars', () => {
-    expect(LENS_PILLARS.map((p) => p.id)).toEqual(['inspect', 'system', 'audit']);
+    expect(LENS_PILLARS.map((p) => p.id)).toEqual(['audit', 'system', 'inspect']);
     expect(resolveLensPillar('grab-component')).toBe('inspect');
     expect(resolveLensPillar('design-md')).toBe('system');
     expect(resolveLensPillar('assets')).toBe('system');

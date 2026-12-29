@@ -1,4 +1,4 @@
-import type { ComputedBox, HierarchyNode, RectBox, SiblingGuide } from '../types/editor';
+import type { ComputedBox, HierarchyNode, RectBox, SiblingGuide } from '../../types/editor';
 
 export function computeSiblingGuidesFromRects(
   targetRect: RectBox,

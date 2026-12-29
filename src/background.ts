@@ -1,5 +1,5 @@
 import type { AgentJsonManifest, ExtensionMessage } from './types/editor';
-import { requestRemoteVariants } from './utils/aiClient';
+import { requestRemoteVariants } from './core/ai/aiClient';
 import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
 import {
   SESSION_PREFIX,
@@ -849,7 +849,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           referenceRestyle: message.referenceRestyle,
           tasteInstruction: message.tasteInstruction,
           designContext: message.designContext,
-          childSlots: message.childSlots as import('./utils/aiDesignContext').ChildSlotSummary[] | undefined,
+          childSlots: message.childSlots as import('./core/ai/aiDesignContext').ChildSlotSummary[] | undefined,
           settings: message.settings,
         });
         sendResponse(res);

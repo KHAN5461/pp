@@ -3,7 +3,7 @@ import {
   parseTailwindClassToCss,
   prefixTailwindForPseudoState,
   suggestTailwindTokens,
-} from '../tailwindMapper';
+} from '../../core/tokens/tailwindMapper';
 
 describe('parseTailwindClassToCss', () => {
   it('maps spacing utilities (padding, margin, gap)', () => {

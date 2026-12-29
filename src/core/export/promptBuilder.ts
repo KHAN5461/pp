@@ -1,4 +1,4 @@
-import type { AcceptedCodePlan, AgentJsonManifest } from '../types/editor';
+import type { AcceptedCodePlan, AgentJsonManifest } from '../../types/editor';
 
 export type DetectedFramework = 'nextjs' | 'vite-react' | 'react' | 'html';
 export type PromptBuildMode = 'compact' | 'json';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildOverrideRulesFromSessions,
   reconcileSessionsWithOverrides,
-} from '../studioBridge';
+} from '../../core/export/studioBridge';
 import type { EditSession, FiberNodeInfo } from '../../types/editor';
 
 function makeNode(vreId: string, componentName = 'Card'): FiberNodeInfo {

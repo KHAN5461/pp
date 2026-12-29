@@ -1,5 +1,5 @@
-import { MIN_TAP_TARGET_PX, WCAG_AA_BODY_RATIO, WCAG_AA_LARGE_RATIO } from './auditStandards';
-import { getContrastRatio } from './contrast';
+import { MIN_TAP_TARGET_PX, WCAG_AA_BODY_RATIO, WCAG_AA_LARGE_RATIO } from '../audit/auditStandards';
+import { getContrastRatio } from '../tokens/contrast';
 
 export interface AutoHealResult {
   cssOverrides: Record<string, string>;

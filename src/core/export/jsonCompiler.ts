@@ -1,5 +1,5 @@
-import type { AgentJsonManifest, EditSession, KeyframeStop, MotionSpec, PseudoStateMode } from '../types/editor';
-import { extractComputedTailwind, prefixTailwindForPseudoState } from './tailwindMapper';
+import type { AgentJsonManifest, EditSession, KeyframeStop, MotionSpec, PseudoStateMode } from '../../types/editor';
+import { extractComputedTailwind, prefixTailwindForPseudoState } from '../tokens/tailwindMapper';
 
 export const EASING_PRESETS: Array<{ label: string; value: string; framerEase: string }> = [
   { label: 'Ease Out (Cubic)', value: 'cubic-bezier(0.22, 1, 0.36, 1)', framerEase: '[0.22, 1, 0.36, 1]' },

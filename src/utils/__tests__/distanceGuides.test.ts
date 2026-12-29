@@ -3,7 +3,7 @@ import {
   computeAlignmentGuidesFromRects,
   computeRectDistanceGuides,
   type RectLike,
-} from '../distanceGuides';
+} from '../../core/dom/distanceGuides';
 
 function rect(left: number, top: number, width: number, height: number): RectLike {
   return {

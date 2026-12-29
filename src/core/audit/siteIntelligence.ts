@@ -10,8 +10,8 @@ import type {
   VisualAuditIssue,
   VisualRegionBox,
   VisualScanSnapshot,
-} from '../types/editor';
-import { autoHealCssOverrides } from './aiAutoHeal';
+} from '../../types/editor';
+import { autoHealCssOverrides } from '../ai/aiAutoHeal';
 import {
   MIN_TAP_TARGET_PX,
   WCAG_AA_BODY_RATIO,
@@ -23,7 +23,7 @@ import {
   type DesignRule,
   type SectionBlueprint,
   type WebsiteArchetype,
-} from './designKnowledge';
+} from '../../utils/designKnowledge';
 import { runPolishAudit, type PolishFinding } from './polishAudit';
 
 export type SiteSectionRole =

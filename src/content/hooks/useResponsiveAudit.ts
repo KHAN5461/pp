@@ -3,8 +3,8 @@ import type { EditSession, FiberNodeInfo, ToastInput } from '../../types/editor'
 import {
   scanResponsiveOverflows,
   type ResponsiveOverflowFinding,
-} from '../../utils/responsiveAudit';
-import { upsertSessionStyle } from '../../utils/studioBridge';
+} from '../../core/audit/responsiveAudit';
+import { upsertSessionStyle } from '../../core/export/studioBridge';
 
 interface UseResponsiveAuditOptions {
   active: boolean;

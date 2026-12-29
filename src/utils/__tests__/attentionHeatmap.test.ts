@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { computeAttentionHeatmap } from '../attentionHeatmap';
+import { computeAttentionHeatmap } from '../../core/audit/attentionHeatmap';
 import { DEFAULT_MORPH_SETTINGS, normalizeMorphSettings } from '../settingsStore';
 
 interface MockRect {

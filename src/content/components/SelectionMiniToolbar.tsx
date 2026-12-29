@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
 import { KeycapTooltip } from './ui/KeycapTooltip';
-import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../utils/geometry';
+import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../core/dom/geometry';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
   FIT_CYCLE,
@@ -83,6 +83,7 @@ interface SelectionMiniToolbarProps {
   onUngroup?: () => void;
   onGroupInFlex?: (direction?: 'row' | 'col') => void;
   onDelete?: () => void;
+  onAddNote?: () => void;
   onAskAgent: () => void;
   onOpenInspector: () => void;
 }
@@ -120,6 +121,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   onUngroup,
   onGroupInFlex,
   onDelete,
+  onAddNote,
   onAskAgent,
   onOpenInspector,
 }) => {
@@ -810,6 +812,23 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           )}
 
           <div className="my-1 border-t border-outline-variant/45" />
+
+          {onAddNote && (
+            <button
+              type="button"
+              onClick={() => {
+                onAddNote();
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-ink hover:bg-surface-sc-high"
+            >
+              <span className="flex items-center gap-2">
+                <MessageSquarePlus className="h-3.5 w-3.5 text-amber-400" />
+                <span>Add Note</span>
+              </span>
+              <kbd className="font-mono text-[11px] text-ink-subtle">C</kbd>
+            </button>
+          )}
 
           {onDuplicate && (
             <button

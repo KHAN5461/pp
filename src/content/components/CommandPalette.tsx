@@ -16,7 +16,6 @@ import {
   Monitor,
   Moon,
   MousePointerClick,
-  Palette,
   PanelLeft,
   PanelRight,
   Pipette,
@@ -72,7 +71,6 @@ interface StudioPaletteProps {
   onToggleSystem?: () => void;
   onToggleCompanion?: () => void;
   onToggleAutoPeek?: () => void;
-  onRemixTheme?: () => void;
   onOpenExport?: () => void;
   onOpenShortcuts?: () => void;
   onEyedropper?: () => void;
@@ -150,19 +148,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         },
         {
           id: 'system-assets',
-          label: 'System — Component Tree & Assets',
+          label: 'System — DESIGN.md, Fonts & Assets',
           category: 'Lens',
-          keywords: ['svg', 'image', 'assets', 'tree', 'inventory'],
+          keywords: ['svg', 'image', 'assets', 'fonts', 'design.md'],
           icon: <Layers className="h-3.5 w-3.5 text-primary" />,
-          run: () => props.onSelectAction('assets'),
-        },
-        {
-          id: 'system-theme',
-          label: 'Remix Theme — Live Palette Preview',
-          category: 'Lens',
-          keywords: ['color', 'palette', 'theme', 'remix', 'dark', 'light'],
-          icon: <Palette className="h-3.5 w-3.5 text-primary" />,
-          run: () => props.onSelectAction('theme-remix'),
+          run: () => props.onSelectAction('design-md'),
         },
         {
           id: 'audit',
@@ -458,7 +448,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         ? [
             {
               id: 'companion',
-              label: props.companionOpen ? 'Hide Morph Companion' : 'Ask Morph (@review, @diff, @issue)',
+              label: props.companionOpen ? 'Hide Morph Companion' : 'Ask Morph (@review, @diff)',
               category: 'AI & Lens',
               shortcut: '/',
               active: props.companionOpen,
@@ -479,18 +469,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               keywords: ['lens', 'system', 'tokens', 'audit', 'assets', 'contrast', 'a11y', 'design.md'],
               icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
               run: props.onToggleSystem,
-            },
-          ]
-        : []),
-      ...(props.onRemixTheme
-        ? [
-            {
-              id: 'remix-theme',
-              label: 'Remix Theme — Live Palette Preview',
-              category: 'AI & Lens',
-              keywords: ['color', 'palette', 'remix', 'theme', 'brand', 'swap'],
-              icon: <Palette className="h-3.5 w-3.5 text-primary" />,
-              run: props.onRemixTheme,
             },
           ]
         : []),

@@ -1,4 +1,4 @@
-import type { ComputedBox, FiberNodeInfo } from '../types/editor';
+import type { ComputedBox, FiberNodeInfo } from '../../types/editor';
 
 export type IntentConfidence = 'high' | 'medium' | 'none';
 

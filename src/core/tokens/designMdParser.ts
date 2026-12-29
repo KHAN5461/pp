@@ -1,4 +1,4 @@
-import type { DesignToken } from '../types/editor';
+import type { DesignToken } from '../../types/editor';
 
 export interface ParsedDesignMdColor {
   name: string;

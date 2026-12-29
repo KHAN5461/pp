@@ -1,4 +1,4 @@
-export type CompanionCommandId = 'review' | 'diff' | 'issue';
+export type CompanionCommandId = 'review' | 'diff';
 export type CompanionRouteAction = CompanionCommandId | 'style' | 'copy';
 
 export interface CompanionCommandDef {
@@ -21,18 +21,11 @@ export const COMPANION_COMMANDS: CompanionCommandDef[] = [
     label: 'Compare screenshot overlay',
     placeholder: 'Paste a screenshot or adjust diff…',
   },
-  {
-    id: 'issue',
-    handle: '@issue',
-    label: 'Copy Markdown issue ticket',
-    placeholder: 'Add ticket context or press Enter…',
-  },
 ];
 
 export const COMMAND_BY_ID: Record<CompanionCommandId, CompanionCommandDef> = {
   review: COMPANION_COMMANDS[0],
   diff: COMPANION_COMMANDS[1],
-  issue: COMPANION_COMMANDS[2],
 };
 
 export function filterMentionCommands(query: string): CompanionCommandDef[] {
@@ -74,7 +67,7 @@ export interface ParsedPromptMention {
 const VALID_COMMAND_IDS = new Set<string>(COMPANION_COMMANDS.map((c) => c.id));
 
 /**
- * Extracts a leading/inline `@review`, `@diff`, or `@issue` command token from raw text.
+ * Extracts a leading/inline `@review` or `@diff` command token from raw text.
  */
 export function parsePromptMention(raw: string): ParsedPromptMention {
   let command: CompanionCommandId | null = null;
@@ -102,7 +95,7 @@ export interface RoutedCompanionTurn {
 
 /**
  * Resolves which action runs for a Companion turn:
- * - Explicit `@review` | `@diff` | `@issue` wins first.
+ * - Explicit `@review` | `@diff` wins first.
  * - Active pinned command chip handles follow-ups / push-back.
  * - Pasted or dropped image auto-routes to `@diff`.
  * - Default (no `@`): copy intent → `'copy'`, otherwise natural-language `'style'` + 3 live variants.
@@ -265,11 +258,6 @@ export function buildCompanionFollowUpChips(params: {
   }
   if (params.action === 'diff') {
     return [
-      {
-        label: 'Copy visual brief',
-        prompt: 'Generate a visual diff ticket for this page',
-        command: 'issue',
-      },
       {
         label: 'Review selected',
         prompt: 'Review the selected element against the reference screenshot',

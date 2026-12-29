@@ -5,10 +5,10 @@ import {
   formatOverrideRulesCss,
   resetSessionProperty,
   upsertSessionStyle,
-} from '../studioBridge';
-import { compileAgentJson, generateTailwindCssPatch } from '../jsonCompiler';
-import { buildAgentPrompt, buildIssueMarkdown } from '../promptBuilder';
-import { computePreExportGuardrails } from '../preExportGuardrails';
+} from '../../core/export/studioBridge';
+import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
+import { buildAgentPrompt, buildIssueMarkdown } from '../../core/export/promptBuilder';
+import { computePreExportGuardrails } from '../../core/export/preExportGuardrails';
 
 function makeNode(vreId = 'vre-btn', color = '#94a3b8', backgroundColor = '#ffffff'): FiberNodeInfo {
   return {

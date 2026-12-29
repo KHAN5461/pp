@@ -1,6 +1,6 @@
 import React from 'react';
 import { ChevronDown, Plus, RotateCcw, Sparkles } from 'lucide-react';
-import { SHADOW_PRESETS } from '../../../../utils/tailwindMapper';
+import { SHADOW_PRESETS } from '../../../../core/tokens/tailwindMapper';
 
 interface EffectsSectionProps {
   open: boolean;

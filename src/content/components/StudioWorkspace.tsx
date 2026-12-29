@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  AcceptedCodePlan,
   AgentQuestionState,
   AgentStatusState,
   AgentVariantOption,
@@ -27,15 +26,15 @@ import type {
   ZIndexBadge,
 } from '../../types/editor';
 import { Z_LAYERS } from '../zLayers';
-import { computeStyleDeltas, extractComputedTailwind } from '../../utils/tailwindMapper';
-import { createStructuralIntent, extractCopyableStyles } from '../../utils/canvasMath';
+import { computeStyleDeltas, extractComputedTailwind } from '../../core/tokens/tailwindMapper';
+import { createStructuralIntent, extractCopyableStyles } from '../../core/dom/canvasMath';
 import {
   buildTrainedAiInstruction,
   loadTasteProfile,
   saveTasteProfile,
   type AiTasteProfile,
-} from '../../utils/antiSlop';
-import { buildGrabbedComponentSpec } from '../../utils/visualAnalyzer';
+} from '../../core/audit/antiSlop';
+import { buildGrabbedComponentSpec } from '../../core/tokens/visualAnalyzer';
 import {
   buildOverrideRulesFromSessions,
   buildStudioCommentsMarkdown,
@@ -45,20 +44,25 @@ import {
   scanLayoutDebugFallback,
   upsertSessionStyle,
   type LiveOverrideRule,
-} from '../../utils/studioBridge';
-import type { SafeViewportBounds } from '../../utils/geometry';
+} from '../../core/export/studioBridge';
+import type { SafeViewportBounds } from '../../core/dom/geometry';
 import {
   buildIdeOpenUrl,
   formatIdeLabel,
   type IdeProtocol,
 } from '../../utils/ideLinks';
 import { classifyElementKind } from '../../utils/quickStyle';
-import { safeQuerySelector, safeQueryVreElement } from '../../utils/domHelpers';
+import { safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelpers';
 import { useEditHistory } from '../hooks/useEditHistory';
 import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
 import { useSessionRecovery } from '../hooks/useSessionRecovery';
-import { useShortcuts } from '../hooks/useShortcuts';
+import { useCanvasShortcuts } from '../hooks/useCanvasShortcuts';
+import { useCompanionDirector } from '../hooks/useCompanionDirector';
+import { useExportQueue } from '../hooks/useExportQueue';
 import { useTreeNavigation } from '../hooks/useTreeNavigation';
+import { SessionProvider } from '../../state/SessionStore';
+import { SurfaceProvider, useSurface } from '../../state/SurfaceStore';
+import { SelectionProvider, useSelection } from '../../state/SelectionStore';
 import {
   captureCleanElementSnapshot,
   captureHudFreeTab,
@@ -108,7 +112,7 @@ import {
   parseDesignIntentToCss,
   type CopyRewriteCandidate,
   type StyleVariantCandidate,
-} from '../../utils/aiIntentParser';
+} from '../../core/ai/aiIntentParser';
 import {
   buildCompanionFollowUpChips,
   buildWholeSiteAgentTrace,
@@ -123,35 +127,33 @@ import {
   resolveGeminiModelForTier,
   streamGeminiText,
   type GeminiModelTier,
-} from '../../utils/aiClient';
+} from '../../core/ai/aiClient';
 import {
   parseDesignMdTokens,
   type ParsedDesignMdTokens,
-} from '../../utils/designMdParser';
+} from '../../core/tokens/designMdParser';
 import {
   buildWholeSiteBrief,
   type SiteSectionItem,
   type WholeSiteBrief,
-} from '../../utils/siteIntelligence';
-import { runUniversalVisualScan } from '../../utils/domScanner';
-import { runPolishAudit } from '../../utils/polishAudit';
+} from '../../core/audit/siteIntelligence';
+import { runUniversalVisualScan } from '../../core/dom/domScanner';
 import type {
   LiveDesignPatch,
   SiteDesignDirectorPlan,
-  StructuralRedesignCard,
   VisualScanSnapshot,
 } from '../../types/editor';
 import {
   buildCompactDesignContext,
   detectBatchScopeIntent,
   findMatchingSiblings,
-} from '../../utils/aiDesignContext';
-import { autoHealCssOverrides } from '../../utils/aiAutoHeal';
+} from '../../core/ai/aiDesignContext';
+import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
 import {
   measureDirectorPatchBaseline,
   verifyAppliedLivePatch,
   type DirectorPatchBaseline,
-} from '../../utils/directorVerify';
+} from '../../core/audit/directorVerify';
 import {
   formatTastePrompt,
   loadTasteProfile as loadPassiveTasteProfile,
@@ -161,11 +163,6 @@ import {
   runCompanionCritiqueOnDom,
   type CompanionFixItem,
 } from '../../utils/companionCritique';
-import {
-  buildIssueMarkdown,
-  detectFramework,
-} from '../../utils/promptBuilder';
-import { compileAgentJson } from '../../utils/jsonCompiler';
 import type { ExportViewMode } from './ExportModal';
 
 const ExportModal = React.lazy(() =>
@@ -235,7 +232,7 @@ interface StudioWorkspaceProps {
   onToast: (msg: ToastInput) => void;
 }
 
-export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
+const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   active,
   theme,
   bridgeConnected,
@@ -385,8 +382,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [openCommentTrigger, setOpenCommentTrigger] = useState(0);
   const [closeCommentTrigger, setCloseCommentTrigger] = useState(0);
   const [commentPopoverOpen, setCommentPopoverOpen] = useState(false);
-  const [companionDraftTrigger, setCompanionDraftTrigger] = useState<{ id: number; text: string } | null>(null);
-  const [streamingPreviewText, setStreamingPreviewText] = useState('');
   const [inspectorPinned, setInspectorPinned] = useState(false);
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
@@ -444,7 +439,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [editScope, setEditScope] = useState<'instance' | 'all-instances'>('instance');
 
   const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
-  const [mcpConnected, setMcpConnected] = useState(false);
   const [tasteProfile, setTasteProfile] = useState<AiTasteProfile>(() =>
     loadTasteProfile(typeof window !== 'undefined' ? window.location.origin : undefined)
   );
@@ -454,21 +448,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     saveTasteProfile(next, typeof window !== 'undefined' ? window.location.origin : undefined);
   }, []);
 
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
-      const inInput = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
-      if (inInput || target?.isContentEditable) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.shiftKey && (e.key === 'E' || e.key === 'e')) {
-        e.preventDefault();
-        onSwitchToLens();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, onSwitchToLens]);
+  const { openDrawer: syncSurfaceDrawer, setInspectorPinned: syncSurfacePinned, setTheme: syncSurfaceTheme, setViewportMode: syncSurfaceViewport, setCleanPeek: syncCleanPeek } = useSurface();
+  const { setTool: syncSelectionTool, setHoveredNode: syncHoveredNode, setSelectedNode: syncSelectedNode, setPseudoState: syncPseudoState } = useSelection();
 
   useEffect(() => {
     if (!active) return;
@@ -667,27 +648,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     };
   }, [active, selectedNode?.vreId, viewportMode]);
 
-  useEffect(() => {
-    if (!active || !mcpEnabled) {
-      setMcpConnected(false);
-      return;
-    }
-    const probe = () => {
-      try {
-        if (!chrome.runtime?.id || chrome.runtime.id === 'morph-web-studio') return;
-        chrome.runtime.sendMessage({ type: 'CHECK_MCP_HEALTH' }, (res?: { ok?: boolean }) => {
-          if (chrome.runtime.lastError) return;
-          setMcpConnected(Boolean(res?.ok));
-        });
-      } catch {
-        // ignore
-      }
-    };
-    probe();
-    const timer = window.setInterval(probe, 10000);
-    return () => window.clearInterval(timer);
-  }, [active, mcpEnabled]);
-
   // Agent collaboration overlays & bidirectional MCP WebSocket channel
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
@@ -736,218 +696,89 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const textOnlyRedoRef = useRef<number[]>([]);
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
-
-  useEffect(() => {
-    if (!showCloseConfirm) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setShowCloseConfirm(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [showCloseConfirm]);
-
-  useEffect(() => {
-    if (!hmrPrompt) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setHmrPrompt(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [hmrPrompt]);
-  const [directorVerificationNotes, setDirectorVerificationNotes] = useState<Record<string, string>>({});
-  const [acceptedCodePlans, setAcceptedCodePlans] = useState<AcceptedCodePlan[]>([]);
-  const [exportPulse, setExportPulse] = useState(false);
-  const exportPulseTimerRef = useRef<number | null>(null);
   const [sessionScoreBefore, setSessionScoreBefore] = useState<number | null>(null);
-  const [stagedReviewFocus, setStagedReviewFocus] = useState<{
-    itemId: string;
-    kind: 'live' | 'code';
-    title: string;
-    targetVreId?: string;
-    patch?: LiveDesignPatch;
-    card?: StructuralRedesignCard;
-    onAccept: () => void;
-    onDecline: () => void;
-  } | null>(null);
-  const [reviewBlinkActive, setReviewBlinkActive] = useState(false);
-  const [hoveredCodePlan, setHoveredCodePlan] = useState<StructuralRedesignCard | null>(null);
   const verifyStorageKey =
     typeof window !== 'undefined'
       ? `morph_pending_verify_${window.location.origin}`
       : 'morph_pending_verify';
 
-  const runPostHmrVerification = useCallback(
-    (expectedCount: number) => {
-      try {
-        window.sessionStorage.removeItem(verifyStorageKey);
-      } catch {
-        // ignore storage errors
-      }
-      const scan = runUniversalVisualScan({
-        getOrAssignVreId: (el) => el.getAttribute('data-vre-id') || '',
-      });
-      const polishFindings = runPolishAudit(document);
-      const remainingAudit = scan.auditIssues.length;
-      const livePolishCount = polishFindings.filter((f) => f.track === 'live').length;
-      const passAll = remainingAudit === 0 && livePolishCount === 0;
-      if (passAll) {
-        onToast({
-          message: `Verified ${expectedCount} accepted item${expectedCount === 1 ? '' : 's'} — 0 audit errors & ${polishFindings.length} minor polish note${polishFindings.length === 1 ? '' : 's'}.`,
-          tone: 'success',
-        });
-      } else {
-        onToast({
-          message: `Re-check complete: ${remainingAudit} audit issue${remainingAudit === 1 ? '' : 's'} · ${polishFindings.length} polish note${polishFindings.length === 1 ? '' : 's'} remain.`,
-          tone: 'warning',
-        });
-      }
-    },
-    [onToast, verifyStorageKey]
-  );
+  const {
+    streamingPreviewText,
+    setStreamingPreviewText,
+    directorVerificationNotes,
+    setDirectorVerificationNotes,
+    stagedReviewFocus,
+    setStagedReviewFocus,
+    reviewBlinkActive,
+    setReviewBlinkActive,
+    hoveredCodePlan,
+    setHoveredCodePlan,
+  } = useCompanionDirector({
+    edits,
+    onSyncOverrideRules,
+  });
 
-  const handleExportComplete = useCallback(
-    (count: number) => {
-      if (count <= 0) return;
-      try {
-        window.sessionStorage.setItem(
-          verifyStorageKey,
-          JSON.stringify({
-            count,
-            exportedAt: Date.now(),
-            url: window.location.pathname,
-          })
-        );
-      } catch {
-        // ignore storage errors
-      }
-    },
-    [verifyStorageKey]
-  );
+  const {
+    acceptedCodePlans,
+    acceptedCodePlanIds,
+    hmrStatuses,
+    exportQueueCount,
+    exportPulse,
+    mcpConnected,
+    setMcpConnected,
+    handleAcceptCodePlan,
+    handleRemoveCodePlan,
+    handleExportComplete,
+  } = useExportQueue({
+    active,
+    edits,
+    verifyStorageKey,
+    onToast,
+  });
 
   useEffect(() => {
-    const promptIfPending = () => {
-      try {
-        const raw = window.sessionStorage.getItem(verifyStorageKey);
-        if (!raw) return;
-        const parsed = JSON.parse(raw) as { count?: number; exportedAt?: number };
-        const count = typeof parsed?.count === 'number' ? parsed.count : 0;
-        if (count <= 0) return;
-        onToast({
-          message: `Code updated — re-check ${count} accepted item${count === 1 ? '' : 's'}?`,
-          tone: 'info',
-          actionLabel: 'Re-check',
-          onAction: () => runPostHmrVerification(count),
-        });
-      } catch {
-        // ignore malformed storage
-      }
-    };
-
-    const timer = window.setTimeout(promptIfPending, 450);
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.data && typeof ev.data === 'object' && ev.data.type === 'vite:afterUpdate') {
-        promptIfPending();
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('message', onMessage);
-    };
-  }, [onToast, runPostHmrVerification, verifyStorageKey]);
+    syncSurfaceTheme(theme);
+  }, [syncSurfaceTheme, theme]);
 
   useEffect(() => {
-    return () => {
-      if (exportPulseTimerRef.current !== null) {
-        window.clearTimeout(exportPulseTimerRef.current);
-      }
-    };
-  }, []);
+    syncSurfaceViewport(viewportMode);
+  }, [syncSurfaceViewport, viewportMode]);
 
   useEffect(() => {
-    setReviewBlinkActive(false);
-  }, [stagedReviewFocus?.itemId]);
+    syncSurfacePinned(inspectorPinned);
+  }, [inspectorPinned, syncSurfacePinned]);
 
   useEffect(() => {
-    if (!reviewBlinkActive || !stagedReviewFocus?.targetVreId || !stagedReviewFocus.patch) {
-      return;
-    }
-    const baseRules = buildOverrideRulesFromSessions(edits);
-    const targetVreId = stagedReviewFocus.targetVreId;
-    const patch = stagedReviewFocus.patch;
-    let showingAfter = false;
-    const toggle = () => {
-      showingAfter = !showingAfter;
-      if (!showingAfter) {
-        onSyncOverrideRules(baseRules, { transient: true });
-      } else {
-        const existingRule = baseRules.find((r) => r.vreId === targetVreId);
-        onSyncOverrideRules(
-          [
-            ...baseRules.filter((r) => r.vreId !== targetVreId),
-            {
-              vreId: targetVreId,
-              styles: { ...(existingRule?.styles ?? {}), ...patch.cssOverrides },
-            },
-          ],
-          { transient: true }
-        );
-      }
-    };
-    toggle();
-    const timer = window.setInterval(toggle, 650);
-    return () => {
-      window.clearInterval(timer);
-      onSyncOverrideRules(baseRules, { transient: true });
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewBlinkActive, stagedReviewFocus?.itemId]);
+    syncCleanPeek(Boolean(peekMode));
+  }, [peekMode, syncCleanPeek]);
 
-  const handleAcceptCodePlan = useCallback(
-    (plan: AcceptedCodePlan) => {
-      setAcceptedCodePlans((prev) => {
-        if (prev.some((p) => p.id === plan.id)) {
-          return prev;
-        }
-        const wasEmpty = prev.length === 0;
-        const next = [...prev, plan];
-        if (wasEmpty) {
-          setExportPulse(true);
-          if (exportPulseTimerRef.current !== null) {
-            window.clearTimeout(exportPulseTimerRef.current);
-          }
-          exportPulseTimerRef.current = window.setTimeout(() => {
-            exportPulseTimerRef.current = null;
-            setExportPulse(false);
-          }, 600);
-        }
-        return next;
-      });
-    },
-    []
-  );
+  useEffect(() => {
+    syncSurfaceDrawer(
+      showExport
+        ? 'export'
+        : leftDrawer === 'companion'
+          ? 'companion'
+          : rightDrawer === 'inspector'
+            ? 'inspector'
+            : 'none'
+    );
+  }, [leftDrawer, rightDrawer, showExport, syncSurfaceDrawer]);
 
-  const handleRemoveCodePlan = useCallback((id: string) => {
-    setAcceptedCodePlans((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  useEffect(() => {
+    syncSelectionTool(activeTool === 'move' ? 'move' : activeTool === 'comment' ? 'comment' : 'select');
+  }, [activeTool, syncSelectionTool]);
 
-  const acceptedCodePlanIds = React.useMemo(
-    () => new Set(acceptedCodePlans.map((p) => p.id)),
-    [acceptedCodePlans]
-  );
+  useEffect(() => {
+    syncHoveredNode(hoveredNode);
+  }, [hoveredNode, syncHoveredNode]);
 
-  const exportQueueCount =
-    edits.filter((e) => e.enabled).length +
-    edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0) +
-    acceptedCodePlans.length;
+  useEffect(() => {
+    syncSelectedNode(selectedNode);
+  }, [selectedNode, syncSelectedNode]);
+
+  useEffect(() => {
+    syncPseudoState(pseudoState);
+  }, [pseudoState, syncPseudoState]);
   const clearStructuralHistory = useCallback(() => {
     structuralUndoRef.current = [];
     structuralRedoRef.current = [];
@@ -1826,22 +1657,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     [commitEdits, onToast, pushTextOnlyHistory]
   );
 
-  const handlePromoteCommentToIssue = useCallback(
-    (comment: { id: string; text: string; pinNumber?: number }) => {
-      const node = selectedNodeRef.current;
-      const compLabel = node?.componentName ? `<${node.componentName} />` : 'Element';
-      const sourceInfo = node?.sourceLocation?.fileName
-        ? ` (${node.sourceLocation.fileName}${node.sourceLocation.lineNumber ? `:${node.sourceLocation.lineNumber}` : ''})`
-        : '';
-      const pinPrefix = comment.pinNumber ? `#${comment.pinNumber} ` : '';
-      const issuePrompt = `@issue ${pinPrefix}${compLabel}${sourceInfo}: ${comment.text}`;
-      openCompanionFocus();
-      setCompanionDraftTrigger({ id: Date.now(), text: issuePrompt });
-      onToast('Loaded comment into @issue');
-    },
-    [onToast, openCompanionFocus]
-  );
-
   const handleSelectVreId = useCallback(
     (vreId: string) => {
       if (bridgeConnected) {
@@ -2628,7 +2443,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     handleSelectVreId,
   });
 
-  useShortcuts({
+  useCanvasShortcuts({
+    active,
+    showCloseConfirm,
+    onDismissCloseConfirm: () => setShowCloseConfirm(false),
+    hmrPrompt,
+    onDismissHmrPrompt: () => setHmrPrompt(false),
+    onSwitchToLens,
+    shortcuts: {
     active,
     minimized,
     showCommandPalette,
@@ -2723,6 +2545,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     onToggleHide: handleToggleHide,
     onDuplicate: () => handleDuplicate(),
     onToast,
+    },
   });
 
   if (!active) return null;
@@ -2763,7 +2586,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         switchTool('select');
         break;
       case 'move-tool':
-        switchTool('move');
+        switchTool('select');
         break;
       case 'comment-tool':
         switchTool('comment');
@@ -2962,7 +2785,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onAddComment={(txt) => handleAddCategorizedComment(txt, 'Polish')}
           onDeleteComment={handleDeleteComment}
           onToggleResolveComment={handleToggleResolveComment}
-          onPromoteCommentToIssue={handlePromoteCommentToIssue}
           onCopyTailwind={() => {
             const cls = activeEdit?.styleDeltas.map((d) => d.tailwindSuggestion).join(' ') ?? '';
             if (cls) onCopyText(cls, 'Copied Tailwind deltas');
@@ -3055,6 +2877,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           onUngroup={handleUngroupWrapper}
           onGroupInFlex={handleGroupInFlex}
           onDelete={handleDeleteSelected}
+          onAddNote={() => setOpenCommentTrigger((t) => t + 1)}
           onAskAgent={openCompanionFocus}
           onOpenInspector={() => {
             setStudioMode('design');
@@ -3078,10 +2901,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           selectedNode={selectedNode}
           activeEdit={activeEdit}
           edits={edits}
+          acceptedCodePlans={acceptedCodePlans}
+          hmrStatuses={hmrStatuses}
           designTokens={designTokens}
           dockSide={dockSide}
           compactMode={compactMode}
           snapToScale={snapToScale}
+          viewportMode={viewportMode}
+          onSetViewportMode={onSetViewportMode}
           pseudoState={pseudoState}
           onChangePseudoState={setPseudoState}
           zIndexMap={zIndexMap}
@@ -3186,6 +3013,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             commitEdits((prev) => prev.map((e) => (e.id === id ? { ...e, enabled: !e.enabled } : e)))
           }
           onRemoveEdit={(id) => commitEdits((prev) => prev.filter((e) => e.id !== id))}
+          onRemoveCodePlan={handleRemoveCodePlan}
           onClearAllEdits={() => {
             clearStructuralHistory();
             clearRecoverySession();
@@ -3250,7 +3078,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
             wholeSiteReviewTrigger={wholeSiteReviewTrigger}
-            externalDraftTrigger={companionDraftTrigger}
             streamingPreviewText={streamingPreviewText}
             onRegenerateBlueprint={async (card, brief, customNote) => {
               const res = await regenerateBlueprintCard({
@@ -3319,7 +3146,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               }, 450);
             }}
             onUndoLast={handleUndo}
-            onCopyPrompt={(text) => onCopyText(text, 'Copied for agent')}
             onPreviewDirectorPatch={(patch: LiveDesignPatch | null) => {
               const baseRules = buildOverrideRulesFromSessions(edits);
               if (!patch) {
@@ -3834,14 +3660,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               });
               onToast(`Applied fix · ${item.title}`);
             }}
-            onOpenIssueExport={() => {
-              closeOtherFloatingSurfaces('export');
-              setExportInitialMode('prompt');
-              setShowExport(true);
-            }}
             onSubmitPartnerTurn={async (submission: CompanionSubmission): Promise<CompanionTurnPayload> => {
               const { action, cleanedPrompt, pastedImage, referenceRestyle, borrowStyleOnly, geminiModelTier } = submission;
-              if (action === 'review' || action === 'diff' || action === 'issue') {
+              if (action === 'review' || action === 'diff') {
                 retireTip('companion-mentions');
               }
               const isWholeSiteTarget =
@@ -3865,7 +3686,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               let styleVariants: StyleVariantCandidate[] | undefined;
               let copyRewrites: CopyRewriteCandidate[] | undefined;
               let fixItems: CompanionFixItem[] = [];
-              let issueMarkdown: string | undefined;
               let showDiffControls = false;
               let canUndo = false;
               let directorPlan: SiteDesignDirectorPlan | undefined;
@@ -4160,25 +3980,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   } else {
                     reply = 'Paste (Cmd+V) or pick a reference screenshot to compare live.';
                   }
-                } else if (action === 'issue') {
-                  const manifest = compileAgentJson(
-                    edits,
-                    window.location.href,
-                    { width: window.innerWidth, height: window.innerHeight },
-                    'react-tailwind',
-                    tasteInstruction
-                  );
-                  const fw = detectFramework(typeof document !== 'undefined' ? document : null);
-                  issueMarkdown = buildIssueMarkdown({
-                    manifest,
-                    fixItems: [],
-                    framework: fw,
-                    titleOverride: cleanedPrompt || undefined,
-                  });
-                  reply = 'Markdown ticket ready to paste into Linear or GitHub.';
-                  agentTrace = [
-                    `Compiled ${edits.length} edit${edits.length === 1 ? '' : 's'} into Markdown issue`,
-                  ];
                 }
               } finally {
                 if (needsNetwork) setGeneratingVariants(false);
@@ -4201,7 +4002,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 styleVariants,
                 copyRewrites,
                 fixItems: fixItems.length > 0 ? fixItems : undefined,
-                issueMarkdown,
                 showDiffControls,
                 directorPlan,
                 directorAuditScore,
@@ -4273,38 +4073,62 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Zone 3: Slim Bottom Dock (Select, Text, Comment, System, Viewport, Undo/Redo, Export) */}
+          {/* Subtle top-right breakpoint reset pill (only visible when non-Full breakpoint is active) */}
+          {viewportMode !== 'full' && (
+            <div
+              style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+              className="pointer-events-auto fixed right-3 top-3"
+            >
+              <button
+                type="button"
+                onClick={() => onSetViewportMode('full')}
+                title="Reset viewport to Full width"
+                className="morph-press morph-pill-surface inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-mono text-[11px] font-medium text-ink tabular-nums"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
+                <span>{viewportMode === 'mobile' ? '390px' : '768px'}</span>
+                <span className="font-sans text-ink-muted">· Reset</span>
+              </button>
+            </div>
+          )}
+
+          {/* Zone 3: Lean 5-Item Bottom Rail (Select, Ask Morph, Lens, Undo/Redo, Export) */}
           <StitchToolRail
             theme={theme}
             activeTool={activeTool}
             canUndo={canUndo}
             canRedo={canRedo}
-            viewportMode={viewportMode}
             systemActive={rightDrawer === 'system'}
+            companionOpen={partnerOpen}
             activeCount={exportQueueCount}
             exportPulse={exportPulse}
-            hasQueuedCodePlans={acceptedCodePlans.length > 0}
             activeCountTitle={(() => {
               const editCnt = edits.filter((e) => e.enabled).length;
               const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
               const planCnt = acceptedCodePlans.length;
               if (editCnt === 0 && commentCnt === 0 && planCnt === 0) {
-                return 'Export Prompt, Diff & PR Card';
+                return 'Export Prompt & Diff';
               }
               const parts: string[] = [];
               if (editCnt > 0) parts.push(`${editCnt} edit${editCnt === 1 ? '' : 's'}`);
-              if (commentCnt > 0) parts.push(`${commentCnt} comment${commentCnt === 1 ? '' : 's'}`);
+              if (commentCnt > 0) parts.push(`${commentCnt} note${commentCnt === 1 ? '' : 's'}`);
               if (planCnt > 0) parts.push(`${planCnt} code plan${planCnt === 1 ? '' : 's'}`);
               return `Export · ${parts.join(', ')}`;
             })()}
             mcpConnected={mcpConnected}
             onSelectTool={(tool) => {
               switchTool(tool);
-              if (tool === 'comment') onToast('Click any element to pin comment');
+              if (tool === 'comment') onToast('Click any element to pin note');
             }}
             onUndo={handleUndo}
             onRedo={handleRedo}
-            onSetViewportMode={onSetViewportMode}
+            onToggleCompanion={() => {
+              if (partnerOpen) {
+                onChangeLeftDrawer?.('none');
+              } else {
+                openCompanionFocus();
+              }
+            }}
             onToggleSystem={onSwitchToLens}
             onOpenExport={() => {
               closeOtherFloatingSurfaces('export');
@@ -4381,6 +4205,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           hasCopiedStyle={Boolean(copiedStyle)}
           multiSelectedCount={multiSelectedVreIds.length}
           safeBounds={safeBounds}
+          ideProtocol={ideProtocol}
+          repoPath={repoPath}
           onSelectLayer={handleSelectAncestor}
           onGroupInFlex={() => handleGroupInFlex('row')}
           onUngroup={handleUngroupWrapper}
@@ -4478,7 +4304,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             else openCompanionFocus();
           }}
           onToggleAutoPeek={() => setAutoPeek((p) => !p)}
-          onRemixTheme={() => onOpenSystemTab?.('theme-remix')}
           onOpenExport={() => {
             closeOtherFloatingSurfaces('export');
             setExportInitialMode('prompt');
@@ -4563,6 +4388,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           scoreBefore={sessionScoreBefore ?? latestScanScore ?? null}
           scoreAfter={latestScanScore ?? sessionScoreBefore ?? null}
           initialViewMode={exportInitialMode}
+          mcpConnected={mcpConnected}
           responsiveOverflowCount={responsiveOverflows.length}
           onAutoFixGuardrails={(affectedContrastVreIds) => {
             const fixedContrast = affectedContrastVreIds.length;
@@ -4769,3 +4595,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     </div>
   );
 };
+
+export const StudioWorkspace: React.FC<StudioWorkspaceProps> = (props) => (
+  <SessionProvider>
+    <SurfaceProvider initialState={{ theme: props.theme }}>
+      <SelectionProvider>
+        <StudioWorkspaceInner {...props} />
+      </SelectionProvider>
+    </SurfaceProvider>
+  </SessionProvider>
+);

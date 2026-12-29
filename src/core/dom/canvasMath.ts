@@ -1,4 +1,4 @@
-import type { ComputedBox, StructuralIntent, StructuralIntentType } from '../types/editor';
+import type { ComputedBox, StructuralIntent, StructuralIntentType } from '../../types/editor';
 
 export interface SnappedToken {
   px: number;

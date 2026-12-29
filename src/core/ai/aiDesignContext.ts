@@ -1,5 +1,5 @@
-import type { DesignToken } from '../types/editor';
-import { extractHostname, loadDomainBaseline } from './tokenMemory';
+import type { DesignToken } from '../../types/editor';
+import { extractHostname, loadDomainBaseline } from '../tokens/tokenMemory';
 
 export type ChildSlotKind =
   | 'heading'

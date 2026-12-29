@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeSafeResponsivePatch } from '../responsiveAudit';
+import { computeSafeResponsivePatch } from '../../core/audit/responsiveAudit';
 
 describe('responsiveAudit', () => {
   it('computes safe wrapping and padding reductions for horizontal flex overflows', () => {

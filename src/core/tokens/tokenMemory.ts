@@ -1,4 +1,4 @@
-import type { VisualScanSnapshot } from '../types/editor';
+import type { VisualScanSnapshot } from '../../types/editor';
 
 const TOKEN_BASELINE_STORAGE_PREFIX = 'morph_brand_snapshot:';
 const BRAND_BASELINE_TEXT_PREFIX = 'morph_brand_baseline:';

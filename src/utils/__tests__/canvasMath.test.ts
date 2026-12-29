@@ -5,9 +5,9 @@ import {
   formatStructuralIntentLabel,
   snapGapToTailwind,
   snapRadiusToTailwind,
-} from '../canvasMath';
-import { compileAgentJson } from '../jsonCompiler';
-import { buildAgentPrompt } from '../promptBuilder';
+} from '../../core/dom/canvasMath';
+import { compileAgentJson } from '../../core/export/jsonCompiler';
+import { buildAgentPrompt } from '../../core/export/promptBuilder';
 import type { ComputedBox, EditSession } from '../../types/editor';
 
 const sampleBox: ComputedBox = {

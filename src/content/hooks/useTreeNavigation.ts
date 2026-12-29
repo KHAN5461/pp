@@ -1,6 +1,6 @@
 import { useCallback, type MutableRefObject } from 'react';
 import type { FiberNodeInfo } from '../../types/editor';
-import { safeQueryVreElement } from '../../utils/domHelpers';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
 
 function isVisibleInspectableEl(el: Element): el is HTMLElement {
   if (!(el instanceof HTMLElement)) return false;

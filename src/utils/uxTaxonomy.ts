@@ -1,4 +1,4 @@
-import { MIN_TAP_TARGET_PX } from './auditStandards';
+import { MIN_TAP_TARGET_PX } from '../core/audit/auditStandards';
 
 export type UxComponentCategory =
   | 'navigation'

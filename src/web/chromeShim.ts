@@ -1,5 +1,5 @@
 import type { EditSession, ExtensionMessage } from '../types/editor';
-import { requestRemoteVariants } from '../utils/aiClient';
+import { requestRemoteVariants } from '../core/ai/aiClient';
 
 type MessageListener = (
   message: ExtensionMessage,
@@ -311,7 +311,7 @@ export function installChromeWebShim(): void {
           referenceRestyle: message.referenceRestyle,
           tasteInstruction: message.tasteInstruction,
           designContext: message.designContext,
-          childSlots: message.childSlots as import('../utils/aiDesignContext').ChildSlotSummary[] | undefined,
+          childSlots: message.childSlots as import('../core/ai/aiDesignContext').ChildSlotSummary[] | undefined,
           settings: message.settings,
         })
           .then((res) => respond(res))

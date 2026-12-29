@@ -5,7 +5,7 @@ import type {
   LayoutProposal,
   VisualAuditIssue,
   VisualScanSnapshot,
-} from '../types/editor';
+} from '../../types/editor';
 import { getContrastRatio } from './contrast';
 import { extractComputedTailwind } from './tailwindMapper';
 

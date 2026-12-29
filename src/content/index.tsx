@@ -25,14 +25,14 @@ import {
 import {
   buildGrabbedComponentSpec,
   compileLiveOverridesCss,
-} from '../utils/visualAnalyzer';
-import { parseDesignIntentToCss } from '../utils/aiIntentParser';
-import { findMarqueeLcaIndex, type MarqueeRect } from '../utils/geometry';
+} from '../core/tokens/visualAnalyzer';
+import { parseDesignIntentToCss } from '../core/ai/aiIntentParser';
+import { findMarqueeLcaIndex, type MarqueeRect } from '../core/dom/geometry';
 import {
   mergeImportedDesignTokens,
   type ParsedDesignMdTokens,
-} from '../utils/designMdParser';
-import type { SiteSectionItem } from '../utils/siteIntelligence';
+} from '../core/tokens/designMdParser';
+import type { SiteSectionItem } from '../core/audit/siteIntelligence';
 import {
   buildDeterministicSelector,
   createUndoStack,
@@ -41,12 +41,12 @@ import {
   stepUndo,
   type PersistedStyleEntry,
   type UndoRedoStack,
-} from '../utils/domHelpers';
+} from '../core/dom/domHelpers';
 import {
   inferSemanticComponentName,
   runUniversalVisualScan,
-} from '../utils/domScanner';
-import type { LiveOverrideRule } from '../utils/studioBridge';
+} from '../core/dom/domScanner';
+import type { LiveOverrideRule } from '../core/export/studioBridge';
 import {
   CVD_SVG_ID,
   GLOBAL_PREVIEW_STYLE_ID,
@@ -67,12 +67,12 @@ import {
 } from './domFallback';
 import type { HoverHighlightTarget } from '../utils/hoverHighlight';
 
-import { areOverrideRulesEqual } from '../utils/overrideDiff';
+import { areOverrideRulesEqual } from '../core/export/overrideDiff';
 import {
   computeAttentionHeatmap,
   type AttentionHeatmapResult,
   type VonRestorffFinding,
-} from '../utils/attentionHeatmap';
+} from '../core/audit/attentionHeatmap';
 import { collectDeepScanReport, computeScanScore, type DeepScanReport } from '../utils/deepScan';
 import {
   SCAN_REDUCED_DURATION_MS,
@@ -85,7 +85,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { SurfaceErrorBoundary } from './components/ui/SurfaceErrorBoundary';
 import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
-import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile } from '../utils/antiSlop';
+import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile } from '../core/audit/antiSlop';
 import {
   applyViewportMediaShim,
   restoreViewportMediaShim,
@@ -231,7 +231,6 @@ const EditorApp: React.FC = () => {
   // Unified authoritative shell drawer state: max 1 right drawer & max 1 left drawer open at a time
   const [rightDrawer, setRightDrawer] = useState<RightDrawerSlot>('none');
   const [leftDrawer, setLeftDrawer] = useState<LeftDrawerSlot>('none');
-  const [activeRemixId, setActiveRemixId] = useState<string | null>(null);
   const rightDrawerRef = useRef<RightDrawerSlot>('none');
   rightDrawerRef.current = rightDrawer;
   const [peekMode, setPeekMode] = useState(false);
@@ -271,7 +270,6 @@ const EditorApp: React.FC = () => {
   externalOverrideRevRef.current = externalOverrideRev;
   const snapshotOverrideRevRef = useRef(-1);
   const snapshotDirtyRef = useRef(false);
-  const preRemixRulesRef = useRef<LiveOverrideRule[] | null>(null);
   const bumpExternalRev = useCallback(() => {
     externalOverrideRevRef.current += 1;
     setExternalOverrideRev((r) => r + 1);
@@ -1454,8 +1452,6 @@ const EditorApp: React.FC = () => {
     setActivePreviewTitle(null);
     setViewportMode('full');
     setAppliedFixIds([]);
-    setActiveRemixId(null);
-    preRemixRulesRef.current = null;
     setShowTabOrder(false);
     setCompareOriginal(false);
     postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: '' });
@@ -1659,43 +1655,6 @@ const EditorApp: React.FC = () => {
     setTheme(next);
     void saveMorphSettings({ theme: next });
   }, [theme]);
-
-  const handleApplyThemeRemix = useCallback(
-    (
-      id: string,
-      name: string,
-      globalCss: string,
-      patches: Array<{ vreId: string; styles: Record<string, string> }>
-    ) => {
-      postToBridge({ source: 'morph-content-script', type: 'APPLY_GLOBAL_CSS', css: globalCss });
-      if (!bridgeConnectedRef.current) {
-        applyGlobalCssDirect(globalCss);
-      }
-      if (id === 'remix-original') {
-        const restored = preRemixRulesRef.current ?? [];
-        preRemixRulesRef.current = null;
-        setActiveRemixId(null);
-        setActivePreviewTitle(restored.length > 0 ? 'Studio Edits' : null);
-        const cleanStack = createUndoStack(restored);
-        overrideStackRef.current = cleanStack;
-        previewOverridesRef.current = cleanStack.present;
-        setOverrideStack(cleanStack);
-        bumpExternalRev();
-        showToast('Restored original site palette');
-      } else {
-        if (preRemixRulesRef.current === null) {
-          preRemixRulesRef.current = previewOverridesRef.current;
-        }
-        setActiveRemixId(id);
-        setActivePreviewTitle(name);
-        const base = preRemixRulesRef.current;
-        const merged = [...base.filter((r) => !patches.some((p) => p.vreId === r.vreId)), ...patches];
-        setPreviewOverrides(merged);
-        showToast(`Previewing "${name}"`);
-      }
-    },
-    [bumpExternalRev, setPreviewOverrides, showToast]
-  );
 
   const handleToggleWindowMode = useCallback(() => {
     const nextMode: MorphSettings['panelWindowMode'] =
@@ -2174,26 +2133,12 @@ const EditorApp: React.FC = () => {
               onTweakElementStyle={handleTweakElementStyle}
               onApplyElementText={handleApplyElementText}
               onResetElement={handleResetElement}
-              onExtractSvgAsset={(vreId) => {
-                if (bridgeConnectedRef.current) {
-                  postToBridge({ source: 'morph-content-script', type: 'EXTRACT_ASSET', vreId });
-                } else {
-                  const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
-                  const svg = el?.tagName.toLowerCase() === 'svg' ? el : el?.querySelector('svg');
-                  const img = el?.tagName.toLowerCase() === 'img' ? (el as HTMLImageElement) : el?.querySelector('img');
-                  if (svg) handleCopyText(svg.outerHTML, 'Copied inline <svg> markup');
-                  else if (img?.src) handleCopyText(img.src, 'Copied image URL');
-                  else showToast('No inline SVG or image found inside component');
-                }
-              }}
               onLocateIssue={handleLocateIssue}
               onApplyAuditFix={handleApplyAuditFix}
               onFixAllAuditIssues={handleFixAllAuditIssues}
               onRescan={() => startVisualScan(activeAction)}
               onRunAiDesignReview={() => handleLaunchDesignDirectorReview(null)}
               onEditInStudio={handleEditInStudio}
-              activeRemixId={activeRemixId}
-              onApplyThemeRemix={handleApplyThemeRemix}
               onCopyText={handleCopyText}
               onClose={() => {
                 setHoverTarget(null);

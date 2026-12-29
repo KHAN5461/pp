@@ -1,4 +1,4 @@
-import type { LayoutProposal, PageSkeleton, VisualScanSnapshot } from '../types/editor';
+import type { LayoutProposal, PageSkeleton, VisualScanSnapshot } from '../../types/editor';
 
 export type TastePresetId =
   | 'linear-craft'

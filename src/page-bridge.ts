@@ -23,7 +23,7 @@ import {
   resolveEffectiveBackground,
   rgbTupleToHex,
   runUniversalVisualScan,
-} from './utils/domScanner';
+} from './core/dom/domScanner';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
 

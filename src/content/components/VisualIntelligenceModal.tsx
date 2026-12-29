@@ -15,7 +15,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { ACTION_ICONS, PILLAR_ICONS } from '../icons';
+import { PILLAR_ICONS } from '../icons';
 import type { ScanDiffSummary } from '../../utils/scanDiff';
 import { MorphLogo } from '../../components/MorphLogo';
 import { WaveReveal } from '../../components/motion/wave-reveal';
@@ -30,29 +30,27 @@ import { downloadFile } from '../../utils/download';
 import {
   synthesizeCssVariables,
   synthesizeDesignMd,
-} from '../../utils/visualAnalyzer';
+} from '../../core/tokens/visualAnalyzer';
 import { createZipBlob } from '../../utils/zipPackager';
 import type { DeepScanReport } from '../../utils/deepScan';
-import type { ParsedDesignMdTokens } from '../../utils/designMdParser';
+import type { ParsedDesignMdTokens } from '../../core/tokens/designMdParser';
 import {
   buildAiUxJsonPrompt,
   scanComponentInventory,
   scanUxStructure,
 } from '../../utils/uxTaxonomy';
 import { clampInspectorWidth, type HoverHighlightTarget } from '../../utils/hoverHighlight';
-import type { AttentionHeatmapResult, VonRestorffFinding } from '../../utils/attentionHeatmap';
+import type { AttentionHeatmapResult, VonRestorffFinding } from '../../core/audit/attentionHeatmap';
 import {
   LENS_PILLARS,
   getDefaultActionForPillar,
   resolveLensPillar,
 } from '../lensRegistry';
 import {
-  AssetsTab,
   DesignMdTab,
   GrabComponentTab,
   PageAuditTab,
-  ThemeRemixTab,
-} from './lens-tabs';
+} from './lens-tabs/index';
 
 interface VisualIntelligenceModalProps {
   activeAction: QuickActionKind;
@@ -90,20 +88,12 @@ interface VisualIntelligenceModalProps {
   onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
   onApplyElementText: (vreId: string, text: string) => void;
   onResetElement: (vreId: string) => void;
-  onExtractSvgAsset: (vreId: string) => void;
   onLocateIssue: (issue: VisualAuditIssue) => void;
   onApplyAuditFix: (issue: VisualAuditIssue) => void;
   onFixAllAuditIssues: (issues: VisualAuditIssue[]) => void;
   onRescan: () => void;
   onRunAiDesignReview?: () => void;
   onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, label?: string) => void;
-  activeRemixId?: string | null;
-  onApplyThemeRemix?: (
-    id: string,
-    name: string,
-    globalCss: string,
-    patches: Array<{ vreId: string; styles: Record<string, string> }>
-  ) => void;
   onCopyText: (text: string, label: string) => void;
   importedDesignMd?: { fileName: string; parsed: ParsedDesignMdTokens } | null;
   onImportDesignMd?: (payload: {
@@ -175,15 +165,12 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
   onTweakElementStyle,
   onApplyElementText,
   onResetElement,
-  onExtractSvgAsset,
   onLocateIssue,
   onApplyAuditFix,
   onFixAllAuditIssues,
   onRescan,
   onRunAiDesignReview,
   onEditInStudio,
-  activeRemixId = null,
-  onApplyThemeRemix,
   onCopyText,
   importedDesignMd = null,
   onImportDesignMd,
@@ -362,7 +349,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     ? snapshot.auditIssues.filter((i) => i.vreId && i.quickFix && !appliedFixIds.includes(i.id))
     : [];
   const extractedAssets = snapshot?.extractedAssets ?? [];
-  const headingOutline = snapshot?.headingOutline ?? [];
   const loadedFonts = snapshot?.loadedFonts ?? [];
   const focusableCount = snapshot?.focusableElements?.length ?? 0;
   const hasEdits = liveCssDiff.trim().length > 0;
@@ -599,9 +585,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             </div>
           )}
 
-          {/* 3 CLEAN INTENT PILLARS */}
-          <div className="space-y-2 border-b border-outline-variant/60 bg-surface-sc-low px-3 py-2.5">
-            <div role="tablist" aria-label="Visual Lens views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-sc-high p-0.5">
+          {/* 3 FLAT TOP-LEVEL TABS: Audit | System | Grab */}
+          <div className="border-b border-outline-variant/60 bg-surface-sc-low px-3 py-2.5">
+            <div role="tablist" aria-label="Morph Lens views" className="grid grid-cols-3 gap-1 rounded-full bg-surface-sc-high p-0.5">
               {LENS_PILLARS.map((pillar) => {
                 const Icon = PILLAR_ICONS[pillar.id];
                 const isSelected = activePillar === pillar.id;
@@ -638,33 +624,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 );
               })}
             </div>
-
-            {activePillar === 'system' && (
-              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]">
-                {(
-                  [
-                    ['design-md', 'Tokens'],
-                    ['assets', `Assets (${extractedAssets.length})`],
-                    ['theme-remix', 'Theme'],
-                  ] as const
-                ).map(([id, label]) => {
-                  const SubIcon = ACTION_ICONS[id];
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => onSelectTab(id)}
-                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 font-medium whitespace-nowrap transition-colors ${
-                        activeAction === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      <SubIcon className="h-3 w-3 shrink-0" />
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           {/* SCROLLABLE INSPECTOR BODY */}
@@ -677,22 +636,25 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               revealedContent={
                 snapshot ? (
                   <>
-                    {activeAction === 'design-md' && (
+                    {activePillar === 'system' && (
                       <DesignMdTab
                         snapshot={snapshot}
                         designMdText={designMdText}
                         cssVarsText={cssVarsText}
                         isWide={Boolean(!isMobileViewport && (prefs.wide || (docked && !isDetached ? false : panelWidth >= 520)))}
                         importedDesignMd={importedDesignMd}
+                        extractedAssets={extractedAssets}
+                        loadedFonts={Array.from(new Set(loadedFonts.map((f) => f.family)))}
+                        onDownloadAssetZip={handleDownloadAssetZip}
+                        onLocateElement={onLocateElement}
                         onImportDesignMd={onImportDesignMd}
                         onClearImportedDesignMd={onClearImportedDesignMd}
-                        onOpenAssets={() => onSelectTab('assets')}
                         onTweakElementStyle={onTweakElementStyle}
                         onCopyText={onCopyText}
                       />
                     )}
 
-                    {activeAction === 'grab-component' && (
+                    {activePillar === 'inspect' && (
                       <GrabComponentTab
                         snapshot={snapshot}
                         grabbedNode={grabbedNode}
@@ -703,13 +665,11 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         onTweakElementStyle={onTweakElementStyle}
                         onApplyElementText={onApplyElementText}
                         onResetElement={onResetElement}
-                        onExtractSvgAsset={onExtractSvgAsset}
-                        onEditInStudio={onEditInStudio}
                         onCopyText={onCopyText}
                       />
                     )}
 
-                    {activeAction === 'page-audit' && (
+                    {activePillar === 'audit' && (
                       <PageAuditTab
                         snapshot={snapshot}
                         deepScan={deepScan}
@@ -733,35 +693,6 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                         onFixAllAuditIssues={onFixAllAuditIssues}
                         onEditInStudio={onEditInStudio}
                         onRunAiDesignReview={onRunAiDesignReview}
-                        onCopyText={onCopyText}
-                      />
-                    )}
-
-                    {activeAction === 'assets' && (
-                      <AssetsTab
-                        snapshot={snapshot}
-                        extractedAssets={extractedAssets}
-                        headingOutline={headingOutline}
-                        loadedFonts={loadedFonts}
-                        isWide={Boolean(!isMobileViewport && (prefs.wide || (docked && !isDetached ? false : panelWidth >= 520)))}
-                        onDownloadAssetZip={handleDownloadAssetZip}
-                        onDownloadFile={downloadFile}
-                        onLocateElement={onLocateElement}
-                        onCopyText={onCopyText}
-                      />
-                    )}
-
-                    {activeAction === 'theme-remix' && (
-                      <ThemeRemixTab
-                        snapshot={snapshot}
-                        activeRemixId={activeRemixId}
-                        onApplyRemix={(id, name, globalCss, patches) => {
-                          if (onApplyThemeRemix) {
-                            onApplyThemeRemix(id, name, globalCss, patches);
-                          } else {
-                            patches.forEach((p) => onTweakElementStyle(p.vreId, p.styles));
-                          }
-                        }}
                         onCopyText={onCopyText}
                       />
                     )}

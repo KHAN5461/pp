@@ -1,4 +1,4 @@
-import { mapCssToTailwind } from './tailwindMapper';
+import { mapCssToTailwind } from '../tokens/tailwindMapper';
 
 export interface SimpleRect {
   top: number;

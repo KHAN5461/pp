@@ -6,7 +6,7 @@ import {
   parseTailwindClassToCss,
   prefixTailwindForPseudoState,
   suggestTailwindTokens,
-} from '../../../../utils/tailwindMapper';
+} from '../../../../core/tokens/tailwindMapper';
 
 interface TailwindTokenBarProps {
   selectedNode: FiberNodeInfo;

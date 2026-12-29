@@ -1,4 +1,4 @@
-import type { VisualScanSnapshot } from '../types/editor';
+import type { VisualScanSnapshot } from '../../types/editor';
 
 export interface BrandTokenSpec {
   colors: string[];

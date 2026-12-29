@@ -19,10 +19,10 @@ import type {
   VisualAuditIssue,
   VisualRegionBox,
 } from '../../types/editor';
-import { buildLayoutBadgeText } from '../../utils/domHelpers';
-import { normalizeMarqueeRect, type MarqueeRect } from '../../utils/geometry';
+import { buildLayoutBadgeText } from '../../core/dom/domHelpers';
+import { normalizeMarqueeRect, type MarqueeRect } from '../../core/dom/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
-import type { AttentionHeatmapResult } from '../../utils/attentionHeatmap';
+import type { AttentionHeatmapResult } from '../../core/audit/attentionHeatmap';
 import { WaveReveal } from '../../components/motion/wave-reveal';
 
 export interface LensActionCardData {

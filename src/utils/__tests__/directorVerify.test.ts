@@ -3,7 +3,7 @@ import type { LiveDesignPatch } from '../../types/editor';
 import {
   measureDirectorPatchBaseline,
   verifyAppliedLivePatch,
-} from '../directorVerify';
+} from '../../core/audit/directorVerify';
 
 interface MockNodeOptions {
   color?: string;

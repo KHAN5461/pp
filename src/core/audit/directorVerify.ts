@@ -1,6 +1,6 @@
-import type { LiveDesignPatch } from '../types/editor';
-import { getContrastRatio } from './contrast';
-import { resolveEffectiveBackground, rgbTupleToHex } from './domScanner';
+import type { LiveDesignPatch } from '../../types/editor';
+import { getContrastRatio } from '../tokens/contrast';
+import { resolveEffectiveBackground, rgbTupleToHex } from '../dom/domScanner';
 
 export interface DirectorPatchBaseline {
   contrastRatio: number | null;

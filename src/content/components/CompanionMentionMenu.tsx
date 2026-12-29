@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScanEye, SplitSquareHorizontal, Ticket } from 'lucide-react';
+import { ScanEye, SplitSquareHorizontal } from 'lucide-react';
 import type { CompanionCommandDef, CompanionCommandId } from '../../utils/companionMentions';
 
 interface CompanionMentionMenuProps {
@@ -16,8 +16,6 @@ function commandIcon(id: CompanionCommandId) {
       return ScanEye;
     case 'diff':
       return SplitSquareHorizontal;
-    case 'issue':
-      return Ticket;
   }
 }
 

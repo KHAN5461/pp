@@ -192,10 +192,10 @@ describe('command palette grouping and keyword search', () => {
     },
     {
       id: 'companion',
-      label: 'Ask Morph (@review, @diff, @issue)',
+      label: 'Ask Morph (@review, @diff)',
       category: 'AI & Lens',
       shortcut: '/',
-      keywords: ['ai', 'review', 'diff', 'issue'],
+      keywords: ['ai', 'review', 'diff'],
     },
     {
       id: 'pr-card',
@@ -228,6 +228,6 @@ describe('command palette grouping and keyword search', () => {
     const styleKeys = SHORTCUT_MAP_COLUMNS[1].rows.map((r) => r.keys);
     expect(styleKeys).toEqual(['I', 'Shift+I', 'Space', '\\', '⌘Z', 'Del']);
     const aiKeys = SHORTCUT_MAP_COLUMNS[2].rows.map((r) => r.keys);
-    expect(aiKeys).toEqual(['/', '@review', '@diff', '@issue', 'Alt+L', '⌘K', '⌘E']);
+    expect(aiKeys).toEqual(['/', '@review', '@diff', 'Alt+L', '⌘K', '⌘E']);
   });
 });

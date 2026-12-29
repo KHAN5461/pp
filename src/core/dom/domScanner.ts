@@ -8,12 +8,12 @@ import type {
   VisualRegionBox,
   VisualScanSnapshot,
   VisualTypeSpecimen,
-} from '../types/editor';
+} from '../../types/editor';
 import {
   MIN_TAP_TARGET_PX,
   WCAG_AA_BODY_RATIO,
   WCAG_AA_LARGE_RATIO,
-} from './auditStandards';
+} from '../audit/auditStandards';
 
 export const HOST_ELEMENT_ID = 'visual-react-editor-root';
 

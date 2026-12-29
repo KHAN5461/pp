@@ -167,7 +167,7 @@ const EditorialPaperSite: React.FC<{ onQuickScan: () => void }> = ({ onQuickScan
           <rect x="172" y="48" width="64" height="80" rx="4" fill="#eff6ff" stroke="#3b82f6" />
           <path d="M184 110L198 86L212 98L226 68" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <figcaption className="mt-2 font-mono text-[10px] text-zinc-500">
+        <figcaption className="mt-2 font-mono text-[11px] text-zinc-500">
           Fig 1.2 — 8px baseline modular rhythm
         </figcaption>
       </figure>

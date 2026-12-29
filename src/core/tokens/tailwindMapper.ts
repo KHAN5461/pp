@@ -1,4 +1,4 @@
-import type { ComputedBox, PseudoStateMode, StyleDelta } from '../types/editor';
+import type { ComputedBox, PseudoStateMode, StyleDelta } from '../../types/editor';
 
 const SPACING_SCALE: Array<{ px: number; token: string }> = [
   { px: 0, token: '0' },

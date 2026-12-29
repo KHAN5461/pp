@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import { Bot, Check, Send, Sparkles, X } from 'lucide-react';
 import type { AgentQuestionState, AgentStatusState, AgentVariantOption, AgentVariantProposal } from '../../types/editor';
-import { safeQueryVreElement } from '../../utils/domHelpers';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
 
 interface AgentCanvasWidgetsProps {
   agentStatus: AgentStatusState | null;

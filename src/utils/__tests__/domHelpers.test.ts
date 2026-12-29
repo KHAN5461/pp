@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { escapeCssIdent, safeQuerySelector, safeQueryVreElement } from '../domHelpers';
+import { escapeCssIdent, safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelpers';
 
 function makeMockElement(id = '', ignored = false): HTMLElement {
   return {

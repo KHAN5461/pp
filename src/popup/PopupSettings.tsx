@@ -16,7 +16,7 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
-import { testAiConnection } from '../utils/aiClient';
+import { testAiConnection } from '../core/ai/aiClient';
 import { IDE_PROTOCOL_OPTIONS } from '../utils/ideLinks';
 import { copyToClipboardSafe } from '../utils/download';
 import {
@@ -610,7 +610,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 
           {settings.aiProvider === 'none' ? (
             <p className={`rounded-[12px] px-3 py-2 text-[11px] leading-relaxed ${segTrack} ${mutedText}`}>
-              Offline local engine active. Natural-language styling, @review, @diff, and @issue work with zero API keys.
+              Offline local engine active. Natural-language styling, @review, and @diff work with zero API keys.
             </p>
           ) : (
             <>

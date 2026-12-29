@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VisualRegionBox, VisualScanSnapshot } from '../../types/editor';
-import { normalizeSiteReviewResponse } from '../aiClient';
+import { normalizeSiteReviewResponse } from '../../core/ai/aiClient';
 import { selectRelevantDesignRules, type WebsiteArchetype } from '../designKnowledge';
 import {
   buildOfflineDesignDirectorPlan,
@@ -8,7 +8,7 @@ import {
   buildWholeSiteBrief,
   classifyWebsiteArchetype,
   inferVisualSignature,
-} from '../siteIntelligence';
+} from '../../core/audit/siteIntelligence';
 
 interface EvalFixture {
   expectedArchetype: WebsiteArchetype;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJsonManifest } from '../../types/editor';
-import { buildAgentPrompt, buildIssueMarkdown, estimatePromptTokens } from '../promptBuilder';
+import { buildAgentPrompt, buildIssueMarkdown, estimatePromptTokens } from '../../core/export/promptBuilder';
 
 function createSampleManifest(): AgentJsonManifest {
   return {

@@ -11,9 +11,9 @@ import {
 } from '../companionMentions';
 
 describe('companionMentions', () => {
-  it('registers exactly 3 clean commands: @review, @diff, and @issue', () => {
-    expect(COMPANION_COMMANDS.map((c) => c.id)).toEqual(['review', 'diff', 'issue']);
-    expect(COMPANION_COMMANDS.map((c) => c.handle)).toEqual(['@review', '@diff', '@issue']);
+  it('registers exactly 2 clean commands: @review and @diff', () => {
+    expect(COMPANION_COMMANDS.map((c) => c.id)).toEqual(['review', 'diff']);
+    expect(COMPANION_COMMANDS.map((c) => c.handle)).toEqual(['@review', '@diff']);
   });
 
   it('detects @mention triggers immediately before cursor', () => {
@@ -28,10 +28,9 @@ describe('companionMentions', () => {
   });
 
   it('filters commands by handle or label without scope clutter', () => {
-    expect(filterMentionCommands('')).toHaveLength(3);
+    expect(filterMentionCommands('')).toHaveLength(2);
     expect(filterMentionCommands('rev').map((c) => c.id)).toEqual(['review']);
     expect(filterMentionCommands('screenshot').map((c) => c.id)).toEqual(['diff']);
-    expect(filterMentionCommands('ticket').map((c) => c.id)).toEqual(['issue']);
   });
 
   it('parses known command tokens and preserves unknown @ text', () => {
@@ -39,9 +38,9 @@ describe('companionMentions', () => {
       command: 'review',
       cleanedPrompt: 'tighten this CTA',
     });
-    expect(parsePromptMention('@issue checkout overlap')).toEqual({
-      command: 'issue',
-      cleanedPrompt: 'checkout overlap',
+    expect(parsePromptMention('@diff compare screenshot')).toEqual({
+      command: 'diff',
+      cleanedPrompt: 'compare screenshot',
     });
     expect(parsePromptMention('ping @someone check layout')).toEqual({
       command: null,
@@ -131,6 +130,6 @@ describe('companionMentions', () => {
 
     expect(
       buildCompanionFollowUpChips({ action: 'diff' }).map((c) => c.label)
-    ).toEqual(['Copy visual brief', 'Review selected']);
+    ).toEqual(['Review selected']);
   });
 });

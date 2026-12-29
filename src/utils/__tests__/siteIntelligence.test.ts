@@ -6,7 +6,7 @@ import {
   buildWholeSiteBrief,
   classifyWebsiteArchetype,
   extractOrderedSections,
-} from '../siteIntelligence';
+} from '../../core/audit/siteIntelligence';
 
 function makeSnapshot(overrides: Partial<VisualScanSnapshot> = {}): VisualScanSnapshot {
   return {

@@ -35,7 +35,7 @@ export const ADAPTIVE_TIP_COPY: Record<AdaptiveTipId, string> = {
   'tree-nav': 'Enter dives in · Shift+Enter climbs up · Hold Alt for spacing',
   'peek-compare': 'Hold \\ to compare original CSS · Space peeks clean app',
   eyedropper: 'Press I to sample any pixel with EyeDropper',
-  'companion-mentions': 'Try @review, @diff, @issue — or paste a screenshot to restyle',
+  'companion-mentions': 'Try @review or @diff — or paste a screenshot to restyle',
   'shortcuts-default': 'Press ? for all shortcuts · ⌘K for commands',
 };
 
@@ -349,9 +349,8 @@ export const SHORTCUT_MAP_COLUMNS: readonly ShortcutMapColumn[] = [
     title: 'AI, Lens & Export',
     rows: [
       { id: 'companion', label: 'Ask Morph Companion', keys: '/', action: 'companion' },
-      { id: 'mention-review', label: 'UX / a11y critique', keys: '@review', hint: 'Type @review inside Morph Companion' },
-      { id: 'mention-diff', label: 'Screenshot diff overlay', keys: '@diff', hint: 'Type @diff or paste a screenshot in Companion' },
-      { id: 'mention-issue', label: 'Generate issue ticket', keys: '@issue', hint: 'Type @issue inside Morph Companion' },
+      { id: 'mention-review', label: 'UX / a11y critique', keys: '@review', hint: 'Type @review inside Ask Morph' },
+      { id: 'mention-diff', label: 'Screenshot diff overlay', keys: '@diff', hint: 'Type @diff or paste a screenshot in Ask Morph' },
       { id: 'lens', label: 'Morph Lens scan', keys: 'Alt+L', action: 'system' },
       { id: 'palette', label: 'Command Palette', keys: '⌘K', action: 'command-palette' },
       { id: 'export', label: 'Export prompt / diff', keys: '⌘E', action: 'export' },

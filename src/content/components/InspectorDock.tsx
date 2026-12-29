@@ -20,6 +20,7 @@ import { MorphWindowFrame } from './ui/MorphWindowFrame';
 import type { FloatingBounds, MorphPanelWindowMode } from '../../utils/settingsStore';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import type {
+  AcceptedCodePlan,
   CommentCategory,
   DesignToken,
   EditSession,
@@ -28,7 +29,8 @@ import type {
   RuntimeErrorEntry,
   StudioMode,
 } from '../../types/editor';
-import { getContrastRatio } from '../../utils/contrast';
+import type { HmrVerifyStatus } from '../../state/SessionStore';
+import { getContrastRatio } from '../../core/tokens/contrast';
 import {
   hasActiveBoxEffect,
   isFlexOrGridContainer,
@@ -49,7 +51,7 @@ import {
   getNodeStyleVal,
   stepCssValue,
   type NumericKeyDownHandler,
-} from './panels/design';
+} from './panels/design/index';
 import { TailwindTokenBar } from './panels/design/TailwindTokenBar';
 
 type InspectorTab = 'design' | 'changes';
@@ -60,10 +62,14 @@ interface InspectorDockProps {
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
   edits: EditSession[];
+  acceptedCodePlans?: AcceptedCodePlan[];
+  hmrStatuses?: Record<string, HmrVerifyStatus>;
   designTokens?: DesignToken[];
   dockSide: 'left' | 'center' | 'right';
   compactMode: boolean;
   snapToScale: boolean;
+  viewportMode?: 'full' | 'tablet' | 'mobile';
+  onSetViewportMode?: (mode: 'full' | 'tablet' | 'mobile') => void;
   pseudoState?: PseudoStateMode;
   onChangePseudoState?: (state: PseudoStateMode) => void;
   zIndexMap: boolean;
@@ -98,6 +104,7 @@ interface InspectorDockProps {
   onNoteChange: (note: string) => void;
   onToggleEditEnabled: (id: string) => void;
   onRemoveEdit: (id: string) => void;
+  onRemoveCodePlan?: (id: string) => void;
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
   pinned?: boolean;
@@ -114,10 +121,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   selectedNode,
   activeEdit,
   edits,
+  acceptedCodePlans = [],
+  hmrStatuses = {},
   designTokens = [],
   dockSide,
   compactMode,
   snapToScale,
+  viewportMode = 'full',
+  onSetViewportMode,
   pseudoState = 'default',
   onChangePseudoState,
   zIndexMap,
@@ -151,6 +162,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onNoteChange,
   onToggleEditEnabled,
   onRemoveEdit,
+  onRemoveCodePlan,
   onClearAllEdits,
   onSelectEdit,
   pinned = false,
@@ -285,7 +297,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
 
   const activeEditsCount = edits.filter((e) => e.enabled).length;
   const totalCommentsCount = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
-  const changesBadge = activeEditsCount + totalCommentsCount;
+  const changesBadge = activeEditsCount + totalCommentsCount + acceptedCodePlans.length;
   const stackEdits = edits.slice().reverse();
   const contrast = selectedNode ? getContrastRatio(getVal('color'), getVal('backgroundColor')) : null;
   const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
@@ -440,8 +452,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
           </div>
 
           <>
-              {/* 2-Tab Header Row: Design | Changes (N) */}
-              <div className="px-3 pb-2.5">
+              {/* 2-Tab Header Row + 1-click Pseudo-State Preview */}
+              <div className="space-y-2 px-3 pb-2.5">
                 <div
                   role="tablist"
                   aria-label="Inspector views"
@@ -476,15 +488,94 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     <span>{changesBadge > 0 ? `Changes (${changesBadge})` : 'Changes'}</span>
                   </button>
                 </div>
+
+                {(onChangePseudoState || onSetViewportMode) && (
+                  <div className="space-y-1.5">
+                    {onSetViewportMode && (
+                      <div
+                        role="group"
+                        aria-label="Viewport breakpoint preview"
+                        className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-low px-2.5 py-1"
+                      >
+                        <span className="text-[11px] font-medium text-ink-subtle">Viewport</span>
+                        <div className="grid grid-cols-3 gap-0.5 rounded-[8px] bg-surface-sc-high p-0.5">
+                          {(
+                            [
+                              { id: 'full', label: 'Full' },
+                              { id: 'tablet', label: '768px' },
+                              { id: 'mobile', label: '390px' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = viewportMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onSetViewportMode(opt.id)}
+                                className={`morph-press h-6 rounded-[6px] px-2 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                                  active
+                                    ? 'bg-[#2563EB] text-white'
+                                    : 'text-ink-muted hover:text-ink'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {onChangePseudoState && (
+                      <div
+                        role="group"
+                        aria-label="Interactive pseudo-state preview"
+                        className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-low px-2.5 py-1"
+                      >
+                        <span className="text-[11px] font-medium text-ink-subtle">State</span>
+                        <div className="grid grid-cols-3 gap-0.5 rounded-[8px] bg-surface-sc-high p-0.5">
+                          {(
+                            [
+                              { id: 'default', label: 'Default' },
+                              { id: 'hover', label: ':hover' },
+                              { id: 'focus', label: ':focus' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = pseudoState === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onChangePseudoState(opt.id)}
+                                className={`morph-press h-6 rounded-[6px] px-2 font-mono text-[11px] font-medium whitespace-nowrap transition-colors ${
+                                  active
+                                    ? 'bg-[#2563EB] text-white'
+                                    : 'text-ink-muted hover:text-ink'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {tab === 'changes' ? (
                 <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
                   <EditsQueueSection
                     stackEdits={stackEdits}
+                    acceptedCodePlans={acceptedCodePlans}
+                    hmrStatuses={hmrStatuses}
                     onToggleEditEnabled={onToggleEditEnabled}
                     onSelectEdit={onSelectEdit}
                     onRemoveEdit={onRemoveEdit}
+                    onRemoveCodePlan={onRemoveCodePlan}
+                    onRemoveComment={onRemoveAnyComment}
                     onClearAllEdits={onClearAllEdits}
                   />
                   <div className="morph-card-tonal overflow-hidden">
@@ -496,6 +587,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       onRemoveComment={onRemoveAnyComment}
                       onSelectEdit={onSelectEdit}
                       onCopyMarkdownBundle={onCopyMarkdownBundle}
+                      showPinsList={false}
                     />
                   </div>
                 </div>

@@ -1,5 +1,5 @@
-import type { EditSession } from '../types/editor';
-import { getContrastRatio } from './contrast';
+import type { EditSession } from '../../types/editor';
+import { getContrastRatio } from '../tokens/contrast';
 
 export interface PreExportGuardrailSummary {
   contrastIssues: number;

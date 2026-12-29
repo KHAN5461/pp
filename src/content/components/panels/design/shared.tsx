@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { EditSession, FiberNodeInfo } from '../../../../types/editor';
-import { mapCssToTailwind } from '../../../../utils/tailwindMapper';
+import { mapCssToTailwind } from '../../../../core/tokens/tailwindMapper';
 import { Z_LAYERS } from '../../../zLayers';
 
 export function stepCssValue(raw: string, delta: number, min = 0, fallbackUnit = 'px'): string {

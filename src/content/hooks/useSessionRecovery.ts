@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { EditSession, ToastInput } from '../../types/editor';
-import { safeQuerySelector, safeQueryVreElement } from '../../utils/domHelpers';
-import { buildOverrideRulesFromSessions, type LiveOverrideRule } from '../../utils/studioBridge';
+import { safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelpers';
+import { buildOverrideRulesFromSessions, type LiveOverrideRule } from '../../core/export/studioBridge';
 
 const RECOVERY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const RECOVERY_PERSIST_DEBOUNCE_MS = 350;

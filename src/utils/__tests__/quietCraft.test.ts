@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampFloatingToolbarRect, type SafeViewportBounds } from '../geometry';
-import { resetSessionProperty, upsertSessionStyle } from '../studioBridge';
+import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../core/dom/geometry';
+import { resetSessionProperty, upsertSessionStyle } from '../../core/export/studioBridge';
 import type { EditSession, FiberNodeInfo } from '../../types/editor';
 
 function makeNode(vreId: string): FiberNodeInfo {

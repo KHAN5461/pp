@@ -11,6 +11,7 @@ interface AnnotatePanelProps {
   onRemoveComment: (vreId: string, commentId: string) => void;
   onSelectEdit: (vreId: string) => void;
   onCopyMarkdownBundle: () => void;
+  showPinsList?: boolean;
 }
 
 const CATEGORIES: CommentCategory[] = ['Layout', 'Polish', 'Bug', 'Copy'];
@@ -23,6 +24,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
   onRemoveComment,
   onSelectEdit,
   onCopyMarkdownBundle,
+  showPinsList = true,
 }) => {
   const [category, setCategory] = useState<CommentCategory>('Polish');
   const [draft, setDraft] = useState('');
@@ -121,6 +123,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
       </div>
 
       {/* All Spatial Pins */}
+      {showPinsList && (
       <div className="space-y-1.5 p-3">
         <div className="text-[11px] font-semibold text-ink tabular-nums">
           Pins ({allPins.length})
@@ -172,6 +175,7 @@ export const AnnotatePanel: React.FC<AnnotatePanelProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

@@ -7,9 +7,9 @@ import {
   parseDesignMdTokens,
   resolveDesignTokenRef,
   resolveYamlTokenMap,
-} from '../designMdParser';
-import { synthesizeDesignMd } from '../visualAnalyzer';
-import { resolveGeminiModelForTier } from '../aiClient';
+} from '../../core/tokens/designMdParser';
+import { synthesizeDesignMd } from '../../core/tokens/visualAnalyzer';
+import { resolveGeminiModelForTier } from '../../core/ai/aiClient';
 
 describe('designMdParser', () => {
   it('parses colors, fonts, spacing, and radii from Stitch-style DESIGN.md', () => {

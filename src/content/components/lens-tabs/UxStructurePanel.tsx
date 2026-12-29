@@ -7,9 +7,7 @@ import {
   Download,
   FileJson2,
   GitBranch,
-  List,
   LocateFixed,
-  Network,
   RefreshCw,
 } from 'lucide-react';
 import type { VisualScanSnapshot } from '../../../types/editor';
@@ -24,7 +22,6 @@ import {
 import { Landmark, ListTree } from 'lucide-react';
 import { MorphEmptyState } from '../ui/MorphEmptyState';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
-import { IaTreeMapView } from './IaTreeMapView';
 
 interface UxStructurePanelProps {
   snapshot?: VisualScanSnapshot;
@@ -44,7 +41,6 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
   onCopyText,
 }) => {
   const [scanTick, setScanTick] = useState(0);
-  const [viewMode, setViewMode] = useState<'list' | 'treemap'>('treemap');
 
   const structure = useMemo(() => {
     if (typeof document === 'undefined') {
@@ -149,42 +145,10 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/50 pt-2">
-          {/* Compact List vs IA Tree Map switcher */}
-          <div
-            role="tablist"
-            aria-label="IA visualization mode"
-            className="inline-flex rounded-full bg-surface-sc-high/85 p-0.5 text-[11px]"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'treemap'}
-              onClick={() => setViewMode('treemap')}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                viewMode === 'treemap' ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Network className="h-3 w-3" />
-              <span>Tree</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                viewMode === 'list' ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <List className="h-3 w-3" />
-              <span>List</span>
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={handleCopyAiJson}
-            className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+            className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <FileJson2 className="h-3 w-3" />
             <span>AI JSON</span>
@@ -221,16 +185,6 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           </button>
         </div>
       </div>
-
-      {viewMode === 'treemap' ? (
-        <IaTreeMapView
-          tree={structure.tree ?? []}
-          flowSteps={structure.flowSteps}
-          onLocateElement={onLocateElement}
-          onHoverElement={onHoverElement}
-        />
-      ) : (
-        <>
 
       {/* Inferred Primary User Flow */}
       <div className="space-y-2 rounded-xl border border-surface-border bg-surface-elevated p-3">
@@ -433,8 +387,6 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           )}
         </div>
       </div>
-        </>
-      )}
     </div>
   );
 };

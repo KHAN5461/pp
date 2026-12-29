@@ -3,7 +3,7 @@ import {
   buildCopyRewrites,
   buildLocalStyleVariants,
   parseDesignIntentToCss,
-} from '../aiIntentParser';
+} from '../../core/ai/aiIntentParser';
 import type { FiberNodeInfo } from '../../types/editor';
 
 function makeNode(overrides?: {

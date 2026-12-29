@@ -13,8 +13,8 @@ import {
   requestRemoteVariants,
   streamGeminiText,
   testAiConnection,
-} from '../aiClient';
-import type { WholeSiteBrief } from '../siteIntelligence';
+} from '../../core/ai/aiClient';
+import type { WholeSiteBrief } from '../../core/audit/siteIntelligence';
 import { DEFAULT_AI_MODELS } from '../settingsStore';
 
 describe('aiClient', () => {

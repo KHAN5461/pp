@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { autoHealCssOverrides } from '../aiAutoHeal';
-import { getContrastRatio } from '../contrast';
+import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
+import { getContrastRatio } from '../../core/tokens/contrast';
 
 describe('aiAutoHeal', () => {
   it('snaps off-grid px spacing and radius values to the 4px grid while preserving 9999px pills', () => {

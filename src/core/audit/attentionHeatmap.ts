@@ -1,5 +1,5 @@
-import type { RectBox } from '../types/editor';
-import { getContrastRatio } from './contrast';
+import type { RectBox } from '../../types/editor';
+import { getContrastRatio } from '../tokens/contrast';
 
 let fallbackAttnCounter = 0;
 

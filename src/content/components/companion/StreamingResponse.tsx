@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Check, Copy, Ticket, Undo2 } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Check, Undo2 } from 'lucide-react';
 
 interface StreamingResponseProps {
   text: string;
@@ -10,16 +10,12 @@ interface StreamingResponseProps {
   canUndo?: boolean;
   onSkipStreaming?: () => void;
   onUndo?: () => void;
-  issueMarkdown?: string;
-  onCopyIssue?: (markdown: string) => void;
-  onOpenIssueExport?: () => void;
 }
 
 /**
  * Lean @beui/streaming-response primitive.
  * Renders calm 13px prose with a 2px Cobalt caret while streaming, Escape/click to skip,
- * zero generic Copy/Retry/Thumbs footer, quiet Undo when canUndo is true, and Ticket actions
- * strictly for explicit @issue turns.
+ * and quiet Undo when canUndo is true. Issue/PR output lives inside Export → PR Description.
  */
 export const StreamingResponse: React.FC<StreamingResponseProps> = ({
   text,
@@ -30,12 +26,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
   canUndo = false,
   onSkipStreaming,
   onUndo,
-  issueMarkdown,
-  onCopyIssue,
-  onOpenIssueExport,
 }) => {
-  const [copiedTicket, setCopiedTicket] = useState(false);
-
   useEffect(() => {
     if (!streaming || !onSkipStreaming) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -54,13 +45,6 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
     streaming && typeof wordCount === 'number'
       ? words.slice(0, Math.max(1, wordCount)).join(' ')
       : text;
-
-  const handleCopyTicket = () => {
-    if (!issueMarkdown || !onCopyIssue) return;
-    onCopyIssue(issueMarkdown);
-    setCopiedTicket(true);
-    window.setTimeout(() => setCopiedTicket(false), 1400);
-  };
 
   return (
     <div
@@ -96,46 +80,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
         </code>
       )}
 
-      {issueMarkdown && (
-        <div className="flex items-center gap-1.5 pt-0.5">
-          {onCopyIssue && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleCopyTicket();
-              }}
-              className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium ${
-                copiedTicket
-                  ? 'bg-[#10B981]/15 text-[#10B981]'
-                  : 'bg-[#2563EB] text-white hover:opacity-90'
-              }`}
-            >
-              {copiedTicket ? (
-                <Check className="morph-check-pop h-3.5 w-3.5" strokeWidth={2} />
-              ) : (
-                <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
-              )}
-              <span>{copiedTicket ? 'Copied' : 'Copy Ticket'}</span>
-            </button>
-          )}
-          {onOpenIssueExport && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenIssueExport();
-              }}
-              className="morph-press inline-flex h-7 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
-            >
-              <Ticket className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>Open Issue</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {!issueMarkdown && canUndo && onUndo && (
+      {canUndo && onUndo && (
         <div className="flex items-center">
           <button
             type="button"

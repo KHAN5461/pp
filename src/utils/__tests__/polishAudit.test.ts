@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { runPolishAudit } from '../polishAudit';
+import { runPolishAudit } from '../../core/audit/polishAudit';
 
 interface MockRect {
   top: number;

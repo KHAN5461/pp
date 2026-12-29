@@ -23,17 +23,17 @@ import type {
   ExtensionMessage,
   ScreenshotPair,
 } from '../../types/editor';
-import { compileAgentJson, generateTailwindCssPatch } from '../../utils/jsonCompiler';
+import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
 import {
   PROMPT_PREAMBLE_OPTIONS,
   buildAgentPrompt,
   detectFramework,
   type PromptTargetPreamble,
-} from '../../utils/promptBuilder';
+} from '../../core/export/promptBuilder';
 import { copyToClipboardSafe, downloadFile } from '../../utils/download';
-import { compileResponsiveSummary } from '../../utils/studioBridge';
-import { safeQueryVreElement } from '../../utils/domHelpers';
-import { computePreExportGuardrails } from '../../utils/preExportGuardrails';
+import { compileResponsiveSummary } from '../../core/export/studioBridge';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import { computePreExportGuardrails } from '../../core/export/preExportGuardrails';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 import {
   DEFAULT_MCP_PORT,
@@ -57,6 +57,7 @@ interface ExportModalProps {
   beforeSnapshots?: Record<string, string>;
   extraInstruction?: string;
   initialViewMode?: ExportViewMode;
+  mcpConnected?: boolean;
   responsiveOverflowCount?: number;
   onAutoFixGuardrails?: (affectedContrastVreIds: string[]) => void;
   onToggleEditEnabled?: (id: string) => void;
@@ -77,6 +78,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   beforeSnapshots = {},
   extraInstruction,
   initialViewMode = 'prompt',
+  mcpConnected = false,
   responsiveOverflowCount = 0,
   onAutoFixGuardrails,
   onToggleEditEnabled,
@@ -102,8 +104,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     msg?: string;
     lastTransport?: 'http' | 'ws';
   }>({ state: 'idle' });
-  const [mcpHealth, setMcpHealth] = useState<'checking' | 'online' | 'offline'>('offline');
+  const [mcpHealth, setMcpHealth] = useState<'checking' | 'online' | 'offline'>(
+    mcpConnected ? 'online' : 'offline'
+  );
   const endpoints = buildMcpEndpoints(mcpPort);
+
+  useEffect(() => {
+    if (mcpConnected) setMcpHealth('online');
+  }, [mcpConnected]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -337,6 +345,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         (res: { ok?: boolean; error?: string } | undefined) => {
           if (res?.ok) {
             window.dispatchEvent(new CustomEvent('morph-mcp-connected'));
+            setMcpHealth('online');
+            const count =
+              edits.filter((e) => e.enabled).length +
+              edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0) +
+              acceptedCodePlans.length;
+            if (count > 0) {
+              onExportComplete?.(count);
+            }
             const snapCount = screenshots ? Object.keys(screenshots).length : 0;
             setBridgeStatus({
               state: 'ok',
@@ -553,6 +569,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       )}
                     </span>
                   ))}
+                </div>
+              )}
+              {mcpHealth !== 'online' && (
+                <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                  <span>Push changes straight to your IDE via local MCP.</span>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('setup')}
+                    className="shrink-0 font-medium text-[#2563EB] hover:underline"
+                  >
+                    Connect IDE →
+                  </button>
                 </div>
               )}
             </div>
@@ -897,31 +925,72 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
             </div>
 
-            <WaveReveal
-              type="center"
-              duration={0.45}
-              colors={['#10B981', '#34D399', '#2563EB']}
-              revealed={copied}
-              className="rounded-lg"
-              revealedContent={
-                <div
-                  role="status"
-                  className="flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 py-1.5 text-[11px] font-semibold text-white"
+            {viewMode === 'prompt' && mcpHealth === 'online' ? (
+              <>
+                <WaveReveal
+                  type="center"
+                  duration={0.45}
+                  colors={['#10B981', '#34D399', '#2563EB']}
+                  revealed={copied}
+                  className="rounded-lg"
+                  revealedContent={
+                    <div
+                      role="status"
+                      className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 text-[11px] font-semibold text-white"
+                    >
+                      <Check className="h-3.5 w-3.5 shrink-0" />
+                      <span>Copied</span>
+                    </div>
+                  }
                 >
-                  <Check className="h-3.5 w-3.5 shrink-0" />
-                  <span>Copied to clipboard</span>
-                </div>
-              }
-            >
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 py-1.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    aria-label="Copy Prompt"
+                    title="Copy Prompt"
+                    className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-surface-border bg-surface-input px-3 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Prompt</span>
+                  </button>
+                </WaveReveal>
+                <button
+                  type="button"
+                  onClick={handlePushHttp}
+                  disabled={bridgeStatus.state === 'sending'}
+                  className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#10B981] px-4 text-[11px] font-semibold text-white transition-colors hover:bg-[#059669] disabled:opacity-60"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>{bridgeStatus.state === 'sending' ? 'Sending...' : 'Send to Agent'}</span>
+                </button>
+              </>
+            ) : (
+              <WaveReveal
+                type="center"
+                duration={0.45}
+                colors={['#10B981', '#34D399', '#2563EB']}
+                revealed={copied}
+                className="rounded-lg"
+                revealedContent={
+                  <div
+                    role="status"
+                    className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-[11px] font-semibold text-white"
+                  >
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    <span>Copied to clipboard</span>
+                  </div>
+                }
               >
-                <Copy className="h-3.5 w-3.5" />
-                {primaryCopyLabel}
-              </button>
-            </WaveReveal>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {primaryCopyLabel}
+                </button>
+              </WaveReveal>
+            )}
           </div>
         </div>
       </div>

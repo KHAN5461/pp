@@ -11,7 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
-import { extractComputedTailwind } from '../../../utils/tailwindMapper';
+import { extractComputedTailwind } from '../../../core/tokens/tailwindMapper';
 import {
   IDE_PROTOCOL_OPTIONS,
   buildIdeOpenUrl,
