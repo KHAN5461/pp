@@ -173,7 +173,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             <Type className="h-3.5 w-3.5 text-indigo-400" />
             <span>Live Font Pairing</span>
           </h3>
-          <span className="text-[10px] text-ink-subtle">Preview live on page</span>
+          <span className="text-[11px] text-ink-subtle">Preview live on page</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {FONT_PAIRINGS.map((pair) => (
@@ -206,7 +206,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
           <button
             type="button"
             onClick={() => document.getElementById('morph-live-font-pairing')?.remove()}
-            className="rounded-lg border border-surface-border px-2 py-1 text-[10px] text-ink-muted hover:text-ink"
+            className="rounded-lg border border-surface-border px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
           >
             Reset
           </button>
@@ -216,7 +216,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
       <section className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <h3 className="text-[12px] font-semibold">Color Palette</h3>
-          <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 font-mono text-[10px]">
+          <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 font-mono text-[11px]">
             {(['hex', 'rgb', 'hsl'] as const).map((fmt) => (
               <button
                 key={fmt}
@@ -254,12 +254,12 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                   />
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-semibold">{sw.role}</p>
-                    <p className="truncate font-mono text-[10px] text-ink-muted">{formatted}</p>
+                    <p className="truncate font-mono text-[11px] text-ink-muted">{formatted}</p>
                   </div>
                 </button>
                 <label
                   title={`Live-preview cascading ${sw.role} token across page`}
-                  className="relative flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border border-surface-border bg-surface-input text-[9px] text-ink-muted hover:text-ink"
+                  className="relative flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-[11px] text-ink-muted hover:text-ink"
                 >
                   <span
                     aria-hidden="true"
@@ -280,13 +280,13 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         </div>
         {cascadePreview && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2563EB]/40 bg-[#2563EB]/10 px-2.5 py-1.5 text-[11px] text-ink">
-            <span className="truncate font-mono text-[10.5px]">
+            <span className="truncate font-mono text-[11px]">
               Live cascade: {cascadePreview.role} {cascadePreview.originalHex} → {cascadePreview.nextHex}
             </span>
             <button
               type="button"
               onClick={resetTokenCascadePreview}
-              className="shrink-0 rounded-md bg-surface-input px-2 py-0.5 text-[10px] font-semibold text-ink hover:bg-surface-hover"
+              className="shrink-0 rounded-md bg-surface-input px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-surface-hover"
             >
               Reset
             </button>
@@ -301,7 +301,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             {snapshot.typography.map((t) => (
               <div key={t.role} className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
                 <span className="shrink-0 font-medium text-ink">{t.role}</span>
-                <span className="truncate font-mono text-[10px] text-ink-muted tabular-nums">
+                <span className="truncate font-mono text-[11px] text-ink-muted tabular-nums">
                   {t.fontFamily} · {t.fontSize} · w{t.fontWeight}
                 </span>
               </div>
@@ -316,7 +316,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <span className="text-ink-muted">Spacing:</span>
               <div className="mt-1 flex flex-wrap gap-1">
                 {snapshot.spacingScale.map((s) => (
-                  <span key={s} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px]">
+                  <span key={s} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px]">
                     {s}
                   </span>
                 ))}
@@ -326,7 +326,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-ink-muted">Radii:</span>
                 {snapshot.radiiScale.map((r) => (
-                  <span key={r} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px]">
+                  <span key={r} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px]">
                     {r}
                   </span>
                 ))}
@@ -335,7 +335,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 <button
                   type="button"
                   onClick={onOpenAssets}
-                  className="font-mono text-[10px] text-indigo-400 hover:underline tabular-nums"
+                  className="font-mono text-[11px] text-indigo-400 hover:underline tabular-nums"
                 >
                   {(() => {
                     const uniqueSvgs = snapshot.extractedAssets
@@ -450,14 +450,14 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
           <div className="space-y-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/10 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="inline-flex shrink-0 items-center rounded-full bg-[#10B981] px-2 py-0.5 text-[10px] font-semibold text-white">
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#10B981] px-2 py-0.5 text-[11px] font-semibold text-white">
                   Imported System
                 </span>
-                <span className="truncate font-mono text-[10.5px] text-ink">
+                <span className="truncate font-mono text-[11px] text-ink">
                   {importedDesignMd.fileName}
                 </span>
                 {importedDesignMd.parsed.hasFrontMatter && (
-                  <span className="shrink-0 rounded-full bg-surface-sc-low px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+                  <span className="shrink-0 rounded-full bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                     {importedDesignMd.parsed.version || 'alpha'}
                     {importedDesignMd.parsed.resolvedRefsCount
                       ? ` · ${importedDesignMd.parsed.resolvedRefsCount} refs`
@@ -470,7 +470,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                   type="button"
                   onClick={onClearImportedDesignMd}
                   aria-label="Clear imported DESIGN.md"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-input hover:text-ink"
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-input hover:text-ink"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -484,7 +484,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                     type="button"
                     onClick={() => onCopyText(c.hex, `Copied ${c.hex}`)}
                     title={`${c.name}: ${c.hex}`}
-                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink"
                   >
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/20"
@@ -500,7 +500,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 {importedDesignMd.parsed.fonts.map((font) => (
                   <span
                     key={font}
-                    className="rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[10px] text-ink-muted"
+                    className="rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
                   >
                     {font}
                   </span>
@@ -527,7 +527,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             type="button"
             onClick={() => setShowDriftPanel(false)}
             aria-label="Hide drift auditor"
-            className="flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -536,13 +536,13 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         <div className="space-y-2.5 border-t border-surface-border pt-2.5">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label htmlFor="morph-brand-baseline" className="text-[10px] font-medium text-ink-muted">
+                <label htmlFor="morph-brand-baseline" className="text-[11px] font-medium text-ink-muted">
                   Brand Baseline (CSS variables, DESIGN.md, or hex palette)
                 </label>
                 <button
                   type="button"
                   onClick={handleSaveBaseline}
-                  className="rounded-md border border-surface-border bg-surface-input px-2 py-0.5 text-[10px] font-medium text-ink hover:border-indigo-500/50"
+                  className="rounded-md border border-surface-border bg-surface-input px-2 py-0.5 text-[11px] font-medium text-ink hover:border-indigo-500/50"
                 >
                   {savedNotice ? 'Saved for domain' : `Save for ${hostname}`}
                 </button>
@@ -552,7 +552,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 rows={4}
                 value={brandBaselineText}
                 onChange={(e) => setBrandBaselineText(e.target.value)}
-                className="w-full rounded-lg border border-surface-border bg-surface-input p-2 font-mono text-[10.5px] text-ink focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-lg border border-surface-border bg-surface-input p-2 font-mono text-[11px] text-ink focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
@@ -582,7 +582,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onTweakElementStyle(finding.vreId!, finding.quickFix!)}
-                        className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+                        className="rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
                       >
                         Snap Live
                       </button>

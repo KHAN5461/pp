@@ -170,13 +170,17 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu('none');
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpenMenu('none');
+      }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [openMenu]);
 
@@ -320,14 +324,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           <span className="truncate">&lt;{selectedNode.componentName} /&gt;</span>
         </span>
         {!inspectorOpen && (
-          <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[10.5px] text-ink-subtle tabular-nums">
+          <span className="ml-0.5 shrink-0 border-l border-outline-variant/60 pl-1.5 font-mono text-[11px] text-ink-subtle tabular-nums">
             {Math.round(rect.width)}×{Math.round(rect.height)}
           </span>
         )}
         {editCount > 0 && (
           <span
             aria-label={`${editCount} edit${editCount === 1 ? '' : 's'}`}
-            className="ml-0.5 shrink-0 rounded-full bg-[#2563EB] px-1.5 py-px font-mono text-[9.5px] font-semibold leading-none text-white tabular-nums"
+            className="ml-0.5 shrink-0 rounded-full bg-[#2563EB] px-1.5 py-px font-mono text-[11px] font-semibold leading-none text-white tabular-nums"
           >
             {editCount}
           </span>
@@ -335,7 +339,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       </nav>
 
       {instanceCount > 1 && (
-        <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[10.5px] ring-1 ring-outline-variant/75">
+        <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[11px] ring-1 ring-outline-variant/75">
           <button
             type="button"
             onClick={onToggleEditScope}
@@ -354,7 +358,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       {deltaFlash && !inspectorOpen && (
         <div
           role="status"
-          className="morph-enter shrink-0 rounded-full bg-surface-sc-highest px-2 py-0.5 font-mono text-[10px] font-medium text-ink shadow-md ring-1 ring-primary/40 tabular-nums"
+          className="morph-enter shrink-0 rounded-full bg-surface-sc-highest px-2 py-0.5 font-mono text-[11px] font-medium text-ink shadow-md ring-1 ring-primary/40 tabular-nums"
         >
           {deltaFlash}
         </div>
@@ -547,7 +551,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           <div className="flex items-center justify-between px-0.5">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
               <span>Quick Style</span>
-              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
+              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
                 {elementKind}
               </span>
             </span>
@@ -558,7 +562,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                   onResetQuickStyle();
                   flashDelta('Reset element styles');
                 }}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
                 Reset
@@ -581,10 +585,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 title={`Click to cycle ${def.label} · Shift / Right-click to step back`}
                 className="group flex flex-col items-center justify-center rounded-xl bg-surface-sc-low px-2 py-1.5 ring-1 ring-outline-variant/55 transition-colors hover:bg-surface-sc-high hover:ring-primary/45 active:scale-[0.97]"
               >
-                <span className="text-[9.5px] font-medium uppercase tracking-wide text-ink-subtle">
+                <span className="text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
                   {def.label}
                 </span>
-                <span className="mt-0.5 font-mono text-[11.5px] font-semibold text-ink tabular-nums group-hover:text-primary">
+                <span className="mt-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums group-hover:text-primary">
                   {def.display}
                 </span>
               </button>
@@ -615,7 +619,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                       onApplyQuickStyle('flexDirection', dir.value);
                       flashDelta(`Direction: ${dir.tw}`);
                     }}
-                    className={`rounded-full py-1 text-[10.5px] font-medium transition-colors ${
+                    className={`rounded-full py-1 text-[11px] font-medium transition-colors ${
                       isActive ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
                     }`}
                   >
@@ -628,8 +632,8 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
           <div className="space-y-1.5 border-t border-outline-variant/45 pt-2">
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[10px] font-medium text-ink-subtle">Surface</span>
-              <span className="font-mono text-[10px] text-ink-muted">
+              <span className="text-[11px] font-medium text-ink-subtle">Surface</span>
+              <span className="font-mono text-[11px] text-ink-muted">
                 {curBgHex ?? 'none'}
               </span>
             </div>
@@ -642,7 +646,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 }}
                 aria-label="No background color"
                 title="No color (transparent)"
-                className={`flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-sc-low px-2 text-[10.5px] font-medium ring-1 transition-transform hover:scale-105 ${
+                className={`flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-sc-low px-2 text-[11px] font-medium ring-1 transition-transform hover:scale-105 ${
                   !curBgHex ? 'ring-2 ring-primary text-primary' : 'ring-outline-variant/70 text-ink-subtle hover:text-ink'
                 }`}
               >
@@ -694,7 +698,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Pipette className="h-3.5 w-3.5" />
                 Eyedropper
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">I</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">I</kbd>
             </button>
           )}
           {instanceCount > 1 && onDetachInstance && !selectedNode.isDetached && (
@@ -710,7 +714,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Unlink className="h-3.5 w-3.5" />
                 Detach instance
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⌥⌘B</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘B</kbd>
             </button>
           )}
           {onCopyStyle && (
@@ -727,7 +731,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Paintbrush className="h-3.5 w-3.5" />
                 Copy style
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⌥⌘C</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘C</kbd>
             </button>
           )}
           {hasCopiedStyle && onPasteStyle && (
@@ -745,7 +749,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                   <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">Paste style</span>
                 </span>
-                <kbd className="font-mono text-[10px] opacity-80">⌥⌘V</kbd>
+                <kbd className="font-mono text-[11px] opacity-80">⌥⌘V</kbd>
               </button>
               {onClearCopiedStyle && (
                 <button
@@ -755,7 +759,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                     setOpenMenu('none');
                   }}
                   title="Clear copied style"
-                  className="rounded-lg px-1.5 py-1 text-[10px] text-emerald-300/80 hover:bg-emerald-500/20 hover:text-emerald-200"
+                  className="rounded-lg px-1.5 py-1 text-[11px] text-emerald-300/80 hover:bg-emerald-500/20 hover:text-emerald-200"
                 >
                   Clear
                 </button>
@@ -765,7 +769,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 
           {onAlign && (
             <div className="flex items-center gap-1 px-1 py-1">
-              <span className="pl-1.5 pr-1 text-[10px] text-ink-subtle">Align</span>
+              <span className="pl-1.5 pr-1 text-[11px] text-ink-subtle">Align</span>
               <button
                 type="button"
                 onClick={() => {
@@ -820,7 +824,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <CopyPlus className="h-3.5 w-3.5" />
                 Duplicate
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⌘D</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⌘D</kbd>
             </button>
           )}
           {onGroupInFlex && (
@@ -836,7 +840,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Group className="h-3.5 w-3.5" />
                 Group in Flex
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⇧A</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⇧A</kbd>
             </button>
           )}
           {onTidyUp && (
@@ -867,7 +871,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Ungroup className="h-3.5 w-3.5" />
                 Ungroup
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘G</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘G</kbd>
             </button>
           )}
           {onToggleLock && (
@@ -887,7 +891,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 )}
                 {selectedNode.isLocked ? 'Unlock' : 'Lock'}
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘L</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘L</kbd>
             </button>
           )}
           {onToggleHide && (
@@ -907,7 +911,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 )}
                 {selectedNode.isHidden ? 'Show' : 'Hide'}
               </span>
-              <kbd className="font-mono text-[10px] text-ink-subtle">⇧⌘H</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘H</kbd>
             </button>
           )}
 
@@ -924,7 +928,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">Open in {ideName}</span>
               </span>
-              <span className="ml-2 max-w-[76px] truncate font-mono text-[10px] text-ink-subtle">
+              <span className="ml-2 max-w-[76px] truncate font-mono text-[11px] text-ink-subtle">
                 {sourceLabel}
               </span>
             </a>
@@ -960,7 +964,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 <Trash2 className="h-3.5 w-3.5" />
                 Delete
               </span>
-              <kbd className="font-mono text-[10px] text-figma-red">Del</kbd>
+              <kbd className="font-mono text-[11px] text-figma-red">Del</kbd>
             </button>
           )}
         </div>

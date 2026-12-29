@@ -73,13 +73,13 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
     {open && (
       <div className="space-y-2.5 px-3 pb-3">
         <div className="grid grid-cols-2 gap-1.5">
-          <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high/60 px-2.5">
+          <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-2.5">
             <span className="w-3.5 text-[11px] font-medium text-ink-subtle">X</span>
             <span className="font-mono text-[11px] text-ink-muted tabular-nums">
               {Math.round(selectedNode.computedBox.rect.left)}
             </span>
           </div>
-          <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high/60 px-2.5">
+          <div className="flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-2.5">
             <span className="w-3.5 text-[11px] font-medium text-ink-subtle">Y</span>
             <span className="font-mono text-[11px] text-ink-muted tabular-nums">
               {Math.round(selectedNode.computedBox.rect.top)}

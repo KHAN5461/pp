@@ -122,7 +122,8 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                       type="button"
                       onClick={() => onEyedropper(prop)}
                       title="Pick color from page [I]"
-                      className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-highest hover:text-primary"
+                      aria-label={`Pick ${label} color from page`}
+                      className="morph-press flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-highest hover:text-primary"
                     >
                       <Pipette className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>

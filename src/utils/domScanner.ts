@@ -610,7 +610,16 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
             right: Math.round(rect.right),
             bottom: Math.round(rect.bottom),
           },
-          quickFix: { minHeight: `${MIN_TAP_TARGET_PX}px`, paddingTop: '8px', paddingBottom: '8px' },
+          quickFix:
+            window.getComputedStyle(el).display === 'inline'
+              ? {
+                  minHeight: `${MIN_TAP_TARGET_PX}px`,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  paddingTop: '8px',
+                  paddingBottom: '8px',
+                }
+              : { minHeight: `${MIN_TAP_TARGET_PX}px`, paddingTop: '8px', paddingBottom: '8px' },
         });
       }
     }

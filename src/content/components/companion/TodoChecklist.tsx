@@ -130,7 +130,7 @@ export const TodoChecklist: React.FC<TodoChecklistProps> = ({ items, footerActio
                   type="button"
                   aria-label="Dismiss item"
                   onClick={item.onDismiss}
-                  className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
+                  className="morph-press flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-[12px] text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>

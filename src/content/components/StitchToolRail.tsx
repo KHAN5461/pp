@@ -59,7 +59,6 @@ interface StitchToolRailProps {
  * Select (V), Move (M), Comment (C), Canvas/System toggle, Viewport, Undo/Redo, Export, and Close.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = ({
-  theme,
   activeTool,
   canUndo,
   canRedo,
@@ -80,10 +79,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   reviewContext = null,
   multiSelectContext = null,
 }) => {
-  const isDark = theme === 'dark';
   const activeCircle = 'morph-pill-active';
   const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
-  const dividerClass = isDark ? 'bg-white/10' : 'bg-black/10';
+  const dividerClass = 'bg-[var(--morph-hairline)]';
 
   const selectActive = activeTool === 'select' && !systemActive;
   const moveActive = activeTool === 'move' && !systemActive;
@@ -112,7 +110,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           aria-label="Review Staged Proposal"
           className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
         >
-          <span className="max-w-[160px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
+          <span className="max-w-[240px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
             {reviewContext.label}
           </span>
           <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
@@ -378,7 +376,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
             <Download className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span>Export</span>
             {activeCount > 0 && (
-              <span className="rounded-[6px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
+              <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
                 {activeCount}
               </span>
             )}

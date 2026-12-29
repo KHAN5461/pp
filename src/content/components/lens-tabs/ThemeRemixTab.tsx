@@ -30,7 +30,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
           <button
             type="button"
             onClick={() => onApplyRemix('remix-original', 'Original Site Palette', '', [])}
-            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
           >
             <RotateCcw className="h-2.5 w-2.5" />
             <span>Reset</span>
@@ -38,7 +38,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
         )}
       </div>
 
-      <p className="text-[10.5px] leading-relaxed text-ink-muted">
+      <p className="text-[11px] leading-relaxed text-ink-muted">
         Preview cohesive surface &amp; ink palettes across the live page without modifying source files.
       </p>
 
@@ -88,7 +88,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-[11.5px] font-semibold text-ink">
+                    <span className="truncate text-[11px] font-semibold text-ink">
                       {opt.name}
                     </span>
                     {isActive && (
@@ -97,7 +97,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     {contrast && (
                       <span
                         title={`Surface ${surfaceHex} vs Ink ${inkHex}: ${contrast.ratio.toFixed(1)}:1`}
-                        className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold tabular-nums ${
+                        className={`inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
                           passesAaa || passesAa
                             ? 'bg-[#10B981]/15 text-[#10B981]'
                             : contrast.ratio >= 3
@@ -110,7 +110,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                       </span>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[10px] leading-relaxed text-ink-muted">
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
                     {opt.summary}
                   </p>
                 </div>
@@ -133,7 +133,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onCopyText(opt.globalCss.trim(), `Copied ${opt.name} CSS`)}
-                      className={`rounded-full px-2 py-1 text-[10px] font-medium whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink ${
+                      className={`rounded-full px-2 py-1 text-[11px] font-medium whitespace-nowrap hover:bg-surface-sc-highest hover:text-ink ${
                         isActive
                           ? 'bg-surface-sc-highest text-ink ring-1 ring-outline-variant/60'
                           : 'bg-surface-sc-high text-ink-muted'
@@ -147,7 +147,7 @@ export const ThemeRemixTab: React.FC<ThemeRemixTabProps> = ({
                     onClick={() =>
                       onApplyRemix(opt.id, opt.name, opt.globalCss, opt.buildPatches(snapshot))
                     }
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       isActive
                         ? 'bg-primary text-white'
                         : 'bg-ink text-surface-elevated hover:opacity-90'

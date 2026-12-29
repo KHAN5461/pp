@@ -70,7 +70,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           }}
         >
           <div
-            className={`absolute -top-6 left-0 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-lg ${
+            className={`absolute -top-6 left-0 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white shadow-lg ${
               agentStatus.state === 'editing'
                 ? 'bg-emerald-600'
                 : agentStatus.state === 'done'
@@ -99,7 +99,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           className="morph-enter pointer-events-auto fixed w-72 rounded-xl border border-figma-violet bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[10px] font-semibold text-figma-violet">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-figma-violet">
               <Bot className="h-3.5 w-3.5" />
               Agent Question
             </span>
@@ -119,7 +119,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                   key={opt}
                   type="button"
                   onClick={() => onReplyQuestion(agentQuestion.requestId, opt)}
-                  className="rounded-lg border border-figma-violet/40 bg-figma-violet/15 px-2 py-1 text-[10px] font-medium text-ink transition hover:bg-figma-violet hover:text-white"
+                  className="rounded-lg border border-figma-violet/40 bg-figma-violet/15 px-2 py-1 text-[11px] font-medium text-ink transition hover:bg-figma-violet hover:text-white"
                 >
                   {opt}
                 </button>
@@ -164,7 +164,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           }}
           className="morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-xl border border-figma-blue bg-surface-sc p-1 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
-          <span className="flex items-center gap-1 px-1.5 text-[10px] font-semibold text-figma-blue">
+          <span className="flex items-center gap-1 px-1.5 text-[11px] font-semibold text-figma-blue">
             <Sparkles className="h-3 w-3" />
             Variants
           </span>
@@ -180,7 +180,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                 onBlur={() => onPreviewVariant(null)}
                 onClick={() => onAcceptVariant(agentVariants.requestId, v)}
                 title={v.tailwindClasses || v.label}
-                className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
+                className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                   isSelected
                     ? 'bg-figma-blue text-white'
                     : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -197,7 +197,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                 const chosen = agentVariants.variants.find((v) => v.id === activeVariantId);
                 if (chosen) onAcceptVariant(agentVariants.requestId, chosen);
               }}
-              className="flex items-center gap-1 rounded-lg bg-figma-green px-2 py-1 text-[10px] font-semibold text-white hover:opacity-90"
+              className="flex items-center gap-1 rounded-lg bg-figma-green px-2 py-1 text-[11px] font-semibold text-white hover:opacity-90"
             >
               <Check className="h-3 w-3" />
               Apply

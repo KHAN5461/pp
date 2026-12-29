@@ -99,7 +99,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
                 aria-expanded={!isCollapsed}
                 aria-label={isCollapsed ? `Expand ${node.label}` : `Collapse ${node.label}`}
                 onClick={() => toggleNode(node.id)}
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-ink-subtle hover:bg-surface-input hover:text-ink"
+                className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md text-ink-subtle hover:bg-surface-input hover:text-ink"
               >
                 {isCollapsed ? (
                   <ChevronRight className="h-3 w-3" />
@@ -111,7 +111,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
               <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-surface-border" />
             )}
 
-            <span className={`shrink-0 font-mono text-[10px] font-semibold ${toneClass}`}>
+            <span className={`shrink-0 font-mono text-[11px] font-semibold ${toneClass}`}>
               {node.kind === 'heading' ? node.tag.toUpperCase() : `<${node.tag}>`}
             </span>
 
@@ -122,7 +122,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 text-[10px] text-ink-subtle">
+          <div className="flex shrink-0 items-center gap-2 text-[11px] text-ink-subtle">
             {node.flowStages.length > 0 && (
               <span className="hidden font-medium text-emerald-400 sm:inline">
                 {node.flowStages[0]}
@@ -144,7 +144,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
                 onClick={() => onLocateElement(node.vreId)}
                 title={`Locate ${node.label}`}
                 aria-label={`Locate ${node.label}`}
-                className="rounded p-0.5 text-ink-subtle opacity-75 transition hover:bg-surface-input hover:text-ink hover:opacity-100"
+                className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md text-ink-subtle opacity-80 transition hover:bg-surface-input hover:text-ink hover:opacity-100"
               >
                 <LocateFixed className="h-3 w-3 text-sky-400" />
               </button>
@@ -169,7 +169,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
       <div className="space-y-2 border-b border-surface-border pb-3">
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <span className="font-semibold text-ink">Proportional Section Map</span>
-          <span className="text-[10px] text-ink-subtle tabular-nums">
+          <span className="text-[11px] text-ink-subtle tabular-nums">
             {tree.length} top section{tree.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -211,7 +211,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <span
-                      className={`shrink-0 font-mono text-[10px] font-semibold ${
+                      className={`shrink-0 font-mono text-[11px] font-semibold ${
                         section.status === 'warn' ? 'text-amber-400' : 'text-blue-400'
                       }`}
                     >
@@ -221,13 +221,13 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
                       {section.label}
                     </span>
                   </div>
-                  <span className="shrink-0 font-mono text-[10px] text-ink-subtle tabular-nums">
+                  <span className="shrink-0 font-mono text-[11px] text-ink-subtle tabular-nums">
                     {pct}%
                   </span>
                 </div>
 
                 {/* Unboxed metadata line + mini proportional nested child blocks */}
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-ink-muted">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted">
                   <span>{headingsCount} heading{headingsCount === 1 ? '' : 's'}</span>
                   <span aria-hidden="true">·</span>
                   <span>{section.linksCount} link{section.linksCount === 1 ? '' : 's'}</span>
@@ -272,7 +272,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
             <ArrowRight className="h-3.5 w-3.5 text-emerald-400" />
             <span>Flow Sequence</span>
           </div>
-          <div className="flex flex-wrap items-center gap-1 text-[10.5px]">
+          <div className="flex flex-wrap items-center gap-1 text-[11px]">
             {flowSteps.map((step, idx) => (
               <React.Fragment key={`ribbon-${step.order}`}>
                 <button
@@ -290,7 +290,7 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
                     step.status === 'warn' ? 'text-amber-400' : 'text-emerald-400'
                   }`}
                 >
-                  <span className="font-mono text-[9.5px] opacity-80">0{step.order}</span>
+                  <span className="font-mono text-[11px] opacity-80">0{step.order}</span>
                   <span>{step.stage}</span>
                 </button>
                 {idx < flowSteps.length - 1 && (
@@ -308,9 +308,9 @@ export const IaTreeMapView: React.FC<IaTreeMapViewProps> = ({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[11px]">
           <span className="font-semibold text-ink">Hierarchy Tree</span>
-          <span className="text-[10px] text-ink-subtle">Hover to highlight · Click pin to locate</span>
+          <span className="text-[11px] text-ink-subtle">Hover to highlight · Click pin to locate</span>
         </div>
-        <div className="font-mono text-[10px] text-ink-muted">Document Root</div>
+        <div className="font-mono text-[11px] text-ink-muted">Document Root</div>
         <ul className="space-y-0.5">
           {tree.map((node, idx) => renderTreeNode(node, idx === tree.length - 1))}
         </ul>

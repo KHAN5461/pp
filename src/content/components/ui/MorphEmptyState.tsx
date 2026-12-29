@@ -58,11 +58,11 @@ export const MorphEmptyState: React.FC<MorphEmptyStateProps> = ({
       </div>
 
       <div className="max-w-[260px] space-y-1">
-        <p className={`${compact ? 'text-[11.5px]' : 'text-[12.5px]'} font-semibold tracking-[-0.01em] text-ink`}>
+        <p className={`${compact ? 'text-[11px]' : 'text-[12px]'} font-semibold tracking-[-0.01em] text-ink`}>
           {title}
         </p>
         {description && (
-          <p className={`${compact ? 'text-[10.5px]' : 'text-[11px]'} leading-relaxed text-ink-muted`}>
+          <p className={`${compact ? 'text-[11px]' : 'text-[11px]'} leading-relaxed text-ink-muted`}>
             {description}
           </p>
         )}

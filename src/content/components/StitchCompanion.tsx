@@ -751,9 +751,19 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   useEffect(() => {
     if (!open || activePendingReviewItems.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
       const tag = target?.tagName?.toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        tag === 'SUMMARY' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = activePendingReviewItems.find((i) => i.id === activeSpotlightId) ?? activePendingReviewItems[0];
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -816,7 +826,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     return (
       <div className="space-y-2.5 rounded-[16px] bg-surface-sc-high p-3" style={{ border: '1px solid var(--morph-hairline)' }}>
         <div className="flex items-center justify-between gap-2">
-          <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-[10px] bg-surface-sc p-0.5 text-[11px]">
+          <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-[12px] bg-surface-sc p-0.5 text-[11px]">
             {modes.map((m) => (
               <button
                 key={m.id}
@@ -833,7 +843,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             type="button"
             onClick={() => onUpdateDesignDiff(null)}
             aria-label="Clear design diff overlay"
-            className="morph-press flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc hover:text-figma-red"
+            className="morph-press flex h-7 w-7 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc hover:text-figma-red"
           >
             <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
@@ -995,7 +1005,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           onClick={onClose}
           aria-label="Minimize design partner"
           title="Minimize (Esc)"
-          className="morph-press flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+          className="morph-press flex h-7 w-7 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
         >
           <Minimize2 className="h-4 w-4" strokeWidth={1.5} />
         </button>
@@ -1099,7 +1109,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           onMouseLeave={() => onPreviewStyleVariant?.(null)}
                           onBlur={() => onPreviewStyleVariant?.(null)}
                           onClick={() => { setAppliedVariantId(variant.id); onApplyStyleVariant?.(variant); }}
-                          className={`morph-press flex h-8 items-center justify-center rounded-[10px] px-2 text-[12px] font-medium ${
+                          className={`morph-press flex h-8 items-center justify-center rounded-[12px] px-2 text-[12px] font-medium ${
                             appliedVariantId === variant.id ? 'bg-[#2563EB] text-white' : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
                           }`}
                         >
@@ -1171,14 +1181,14 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
                   {/* Slot 4: Single quiet Export handoff */}
                   {showExportHandoff && (
-                    <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
+                    <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
                       <span className="whitespace-nowrap font-medium tabular-nums">
                         Queued for Export ({exportQueueCount})
                       </span>
                       <button
                         type="button"
                         onClick={onOpenExport}
-                        className="morph-press shrink-0 whitespace-nowrap rounded-[10px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
+                        className="morph-press shrink-0 whitespace-nowrap rounded-[12px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
                       >
                         Open Export (⌘E)
                       </button>
@@ -1192,9 +1202,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           key={`${turn.id}-${chip.label}`}
                           type="button"
                           onClick={() => void dispatchPrompt(chip.prompt, chip.command ?? null, { forceWholePageReview: chip.forceWholePageReview })}
-                          className="morph-press inline-flex h-7 min-w-0 items-center rounded-[10px] bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+                          className="morph-press inline-flex h-7 min-w-0 items-center rounded-[12px] bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
                         >
-                          <span className="truncate">{chip.label}</span>
+                          <span className="truncate" title={chip.label}>{chip.label}</span>
                         </button>
                       ))}
                     </div>
@@ -1246,7 +1256,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         <button
           type="button"
           onClick={onFixMobileOverflows}
-          className="morph-press inline-flex h-7 w-fit items-center gap-1.5 rounded-[10px] bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20"
+          className="morph-press inline-flex h-7 w-fit items-center gap-1.5 rounded-[12px] bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20"
         >
           <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
           <span>Fix {responsiveOverflowCount} mobile overflow{responsiveOverflowCount === 1 ? '' : 's'}</span>

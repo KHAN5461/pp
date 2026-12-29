@@ -105,6 +105,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [mcpHealth, setMcpHealth] = useState<'checking' | 'online' | 'offline'>('offline');
   const endpoints = buildMcpEndpoints(mcpPort);
 
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const checkMcpHealth = (portOverride?: number) => {
     if (typeof chrome === 'undefined' || !chrome.runtime?.id) return;
     setMcpHealth('checking');
@@ -113,11 +121,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       chrome.runtime.sendMessage(
         { type: 'CHECK_MCP_HEALTH', endpoint: targetHealth } satisfies ExtensionMessage,
         (res?: { ok?: boolean }) => {
+          if (!mountedRef.current) return;
           setMcpHealth(res?.ok ? 'online' : 'offline');
         }
       );
     } catch {
-      setMcpHealth('offline');
+      if (mountedRef.current) setMcpHealth('offline');
     }
   };
 
@@ -163,6 +172,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         if (showMoreMenu) {
           setShowMoreMenu(false);
@@ -171,8 +181,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         }
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [onClose, showMoreMenu]);
 
   useEffect(() => {
@@ -406,7 +416,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   return (
     <div
       style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-      className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/60 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -415,7 +425,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Export Visual Intent"
-        className="morph-surface morph-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[22px] bg-surface text-ink ring-1 ring-outline-variant/85"
+        className="morph-surface morph-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] bg-surface text-ink ring-1 ring-outline-variant/85"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
@@ -460,7 +470,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 role="tab"
                 aria-selected={viewMode === id}
                 onClick={() => setViewMode(id)}
-                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
+                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors ${
                   viewMode === id
                     ? 'bg-[#2563EB] font-semibold text-white'
                     : 'text-ink-muted hover:text-ink'
@@ -488,7 +498,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       type="button"
                       aria-pressed={preamble === opt.id}
                       onClick={() => setPreamble(opt.id)}
-                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
                         preamble === opt.id
                           ? 'bg-surface-sc-highest font-semibold text-ink'
                           : 'text-ink-muted hover:text-ink'
@@ -498,7 +508,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums text-ink-muted">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-ink-muted">
                   {typeof scoreBefore === 'number' && typeof scoreAfter === 'number' && (
                     <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[#10B981]">
                       {scoreBefore !== scoreAfter
@@ -519,16 +529,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
               {acceptedCodePlans.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-subtle">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-subtle">
                     Queued plans:
                   </span>
                   {acceptedCodePlans.map((plan) => (
                     <span
                       key={plan.id}
-                      className="inline-flex items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 text-[10.5px] font-medium text-on-primary-container"
+                      className="inline-flex items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-medium text-on-primary-container"
                     >
                       <span className="max-w-[200px] truncate">{plan.title}</span>
-                      <span className="font-mono text-[9.5px] opacity-80">
+                      <span className="font-mono text-[11px] opacity-80">
                         ({plan.targetFiles[0] || plan.sectionLabel})
                       </span>
                       {onRemoveCodePlan && (
@@ -579,7 +589,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <span>CSS Patch</span>
                 </button>
               </div>
-              <span className="font-mono text-[10.5px] text-ink-subtle tabular-nums">
+              <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
                 {edits.filter((e) => e.enabled).length} selected · D:{responsiveSummary.desktop} T:{responsiveSummary.tablet} M:{responsiveSummary.mobile}
               </span>
             </div>
@@ -619,7 +629,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <button
                     type="button"
                     onClick={handlePushHttp}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink hover:bg-surface-sc-highest"
+                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
                   >
                     <Send className="h-3 w-3 text-primary" />
                     Push HTTP
@@ -627,7 +637,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <button
                     type="button"
                     onClick={handlePushWs}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink hover:bg-surface-sc-highest"
+                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
                   >
                     <Wifi className="h-3 w-3 text-sky-400" />
                     Push WS
@@ -637,7 +647,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <button
                     type="button"
                     onClick={() => checkMcpHealth()}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-medium whitespace-nowrap transition ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition ${
                       mcpHealth === 'online'
                         ? 'bg-emerald-500/15 text-emerald-400'
                         : mcpHealth === 'checking'
@@ -715,7 +725,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     className={`rounded-lg border p-2.5 text-[11px] transition-opacity ${
                       ed.enabled
                         ? 'border-surface-border bg-surface opacity-100'
-                        : 'border-surface-border/60 bg-surface/50 opacity-55'
+                        : 'border-surface-border/60 bg-surface-sc-low opacity-60'
                     }`}
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -733,7 +743,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           &lt;{ed.target.component_name} /&gt;
                         </span>
                       </label>
-                      <span className="truncate font-mono text-[11px] text-ink-subtle">
+                      <span
+                        className="truncate font-mono text-[11px] text-ink-subtle"
+                        title={
+                          ed.applyScope === 'all_instances'
+                            ? 'all .map() instances'
+                            : ed.target.source_file || ed.target.fallback_selector
+                        }
+                      >
                         {ed.applyScope === 'all_instances'
                           ? 'all .map() instances'
                           : ed.target.source_file || ed.target.fallback_selector}
@@ -780,7 +797,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
             </div>
           ) : (
-            <pre className="whitespace-pre-wrap break-words rounded-2xl bg-surface-sc p-3.5 font-mono text-[11.5px] leading-relaxed text-ink ring-1 ring-outline-variant/60">
+            <pre className="whitespace-pre-wrap break-words rounded-2xl bg-surface-sc p-3.5 font-mono text-[11px] leading-relaxed text-ink ring-1 ring-outline-variant/60">
               {displayCode}
             </pre>
           )}
@@ -790,7 +807,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {bridgeStatus.state !== 'idle' && (
           <div
             role={bridgeStatus.state === 'error' ? 'alert' : 'status'}
-            className={`flex items-center justify-between gap-2 border-t border-surface-border px-4 py-2 text-[10px] ${
+            className={`flex items-center justify-between gap-2 border-t border-surface-border px-4 py-2 text-[11px] ${
               bridgeStatus.state === 'ok'
                 ? 'bg-figma-green/10 text-figma-green'
                 : bridgeStatus.state === 'error'

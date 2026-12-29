@@ -145,12 +145,12 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         <span className="text-[11px] font-semibold text-ink-muted">
           Tailwind Tokens
           {pseudoState !== 'default' && (
-            <span className="ml-1.5 font-mono text-[10px] text-primary">
+            <span className="ml-1.5 font-mono text-[11px] text-primary">
               ({pseudoState === 'hover' ? ':hover' : ':focus'})
             </span>
           )}
         </span>
-        <span className="font-mono text-[10px] text-ink-subtle">Enter to apply</span>
+        <span className="font-mono text-[11px] text-ink-subtle">Enter to apply</span>
       </div>
 
       {chips.length > 0 && (
@@ -173,7 +173,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
                   onClick={() => {
                     for (const p of chip.properties) onResetProperty(p);
                   }}
-                  className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded opacity-70 transition-opacity hover:bg-black/15 hover:opacity-100"
+                  className="inline-flex h-5 w-5 min-h-[20px] min-w-[20px] shrink-0 items-center justify-center rounded opacity-75 transition-opacity hover:bg-black/15 hover:opacity-100"
                 >
                   <X className="h-2.5 w-2.5" strokeWidth={2} />
                 </button>
@@ -228,7 +228,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
               >
                 <span>{token}</span>
                 {pseudoState !== 'default' && (
-                  <span className="text-[10px] opacity-75">
+                  <span className="text-[11px] opacity-75">
                     {pseudoState === 'hover' ? 'hover:' : 'focus-visible:'}
                   </span>
                 )}
@@ -238,7 +238,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         )}
       </div>
 
-      {error && <p className="text-[10px] text-figma-red">{error}</p>}
+      {error && <p className="text-[11px] text-figma-red">{error}</p>}
     </div>
   );
 };

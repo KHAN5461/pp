@@ -42,7 +42,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
       aria-live="polite"
       aria-label="First-run checklist"
       style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className={`morph-enter pointer-events-auto fixed bottom-[64px] left-1/2 w-[308px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[18px] bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant/85 transition-opacity duration-300 ${
+      className={`morph-enter pointer-events-auto fixed bottom-[64px] left-1/2 w-[308px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[20px] bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant/85 transition-opacity duration-300 ${
         fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
@@ -52,7 +52,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
             {allComplete ? 'You are all set' : 'Quick start'}
           </span>
           <span
-            className={`font-mono text-[10px] font-semibold tabular-nums ${
+            className={`font-mono text-[11px] font-semibold tabular-nums ${
               allComplete ? 'text-[#10B981]' : 'text-ink-subtle'
             }`}
           >
@@ -63,7 +63,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
           type="button"
           onClick={onDismiss}
           aria-label="Skip checklist"
-          className="morph-press rounded-full bg-surface-sc-low px-2 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+          className="morph-press rounded-full bg-surface-sc-low px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
         >
           Skip
         </button>

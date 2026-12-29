@@ -106,7 +106,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
       <div
         role="tablist"
         aria-label="Audit view mode"
-        className="inline-flex shrink-0 gap-1 rounded-full bg-surface-sc-high p-0.5 text-[10.5px]"
+        className="inline-flex shrink-0 gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]"
       >
         {(
           [
@@ -132,7 +132,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           );
         })}
       </div>
-      <span className="truncate text-[10px] text-ink-subtle">
+      <span className="truncate text-[11px] text-ink-subtle">
         {auditView === 'structure'
           ? 'Landmarks, headings & flow'
           : 'Contrast, layout & a11y'}
@@ -153,11 +153,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
     ) : (
     <>
     <div className="space-y-2.5 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] tabular-nums">
         <div className="flex flex-wrap items-center gap-1.5">
         {liveScore !== null && (
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-bold ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
               typeof displayDelta === 'number' && displayDelta > 0
                 ? 'bg-[#10B981]/15 text-[#10B981]'
                 : 'bg-surface-sc-high'
@@ -165,8 +165,8 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           >
             {scanScore !== null && liveScore !== scanScore && (
               <>
-                <span className="text-[9.5px] font-medium text-ink-subtle">{scanScore}</span>
-                <span className="text-[9.5px] text-ink-subtle">→</span>
+                <span className="text-[11px] font-medium text-ink-subtle">{scanScore}</span>
+                <span className="text-[11px] text-ink-subtle">→</span>
               </>
             )}
             <span
@@ -181,7 +181,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               {liveScore}/100
             </span>
             {typeof displayDelta === 'number' && displayDelta !== 0 && (
-              <span className={displayDelta > 0 ? 'text-[9.5px] text-[#10B981]' : 'text-[9.5px] text-rose-300'}>
+              <span className={displayDelta > 0 ? 'text-[11px] text-[#10B981]' : 'text-[11px] text-rose-300'}>
                 ({displayDelta > 0 ? `+${displayDelta}` : displayDelta})
               </span>
             )}
@@ -201,7 +201,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         </span>
         </div>
         {liveScore !== null && (
-          <span className="shrink-0 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[9.5px] text-ink-subtle">
+          <span className="shrink-0 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-subtle">
             {scanSynced ? 'MCP' : 'Local'}
           </span>
         )}
@@ -211,7 +211,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           <button
             type="button"
             onClick={onToggleTabOrder}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
               showTabOrder
                 ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
                 : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
@@ -226,7 +226,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             type="button"
             aria-pressed={showAttentionHeatmap}
             onClick={onToggleAttentionHeatmap}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-medium whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
               showAttentionHeatmap
                 ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
                 : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
@@ -240,7 +240,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           <button
             type="button"
             onClick={() => onFixAllAuditIssues(snapshot.auditIssues)}
-            className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+            className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <Wand2 className="h-3 w-3" />
             <span>Fix All ({unfixedAutoIssues.length})</span>
@@ -250,7 +250,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           <button
             type="button"
             onClick={onRunAiDesignReview}
-            className="inline-flex items-center gap-1 rounded-full bg-[#2563EB] px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
+            className="inline-flex items-center gap-1 rounded-full bg-[#2563EB] px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-opacity hover:opacity-90"
           >
             <Sparkles className="h-3 w-3" />
             <span>Run AI Design Review</span>
@@ -303,7 +303,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               onCopyText('{"error":"Failed to build UX JSON"}', 'Could not export JSON');
             }
           }}
-          className="inline-flex items-center gap-1 rounded-full bg-primary-container/55 px-2.5 py-1 text-[10.5px] font-medium text-on-primary-container whitespace-nowrap transition-colors hover:bg-primary-container/80"
+          className="inline-flex items-center gap-1 rounded-full bg-primary-container/55 px-2.5 py-1 text-[11px] font-medium text-on-primary-container whitespace-nowrap transition-colors hover:bg-primary-container/80"
         >
           <FileJson2 className="h-3 w-3" />
           <span>AI JSON</span>
@@ -311,7 +311,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         <button
           type="button"
           onClick={() => onCopyText(buildAuditMarkdown(snapshot), 'Copied Page Audit Report')}
-          className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
+          className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
         >
           <Copy className="h-3 w-3" />
           <span>Report</span>
@@ -336,11 +336,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                 }`}
               />
               <span>{attentionHeatmap.finding.title}</span>
-              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted tabular-nums">
+              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
                 {attentionHeatmap.elapsedMs}ms
               </span>
             </div>
-            <p className="mt-1 text-[10.5px] leading-relaxed text-ink-muted">
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
               {attentionHeatmap.finding.detail}
             </p>
           </div>
@@ -350,7 +350,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               <button
                 type="button"
                 onClick={() => onFixAttentionFocus(attentionHeatmap.finding)}
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#10B981] px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#059669]"
+                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#059669]"
               >
                 <Wand2 className="h-3 w-3" />
                 <span>Fix Focus</span>
@@ -361,14 +361,14 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
     )}
 
     {deepScan && (
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-sc-low p-2.5 text-[10px] ring-1 ring-outline-variant/65">
+      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-sc-low p-2.5 text-[11px] ring-1 ring-outline-variant/65">
         <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
           <div className="text-ink-subtle">Web Vitals</div>
           <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
             {deepScan.vitals.fcpMs !== null ? `FCP ${deepScan.vitals.fcpMs}ms` : 'FCP —'} ·{' '}
             {deepScan.vitals.lcpMs !== null ? `LCP ${deepScan.vitals.lcpMs}ms` : 'LCP —'}
           </div>
-          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
             JS {deepScan.vitals.jsKb}KB · CSS {deepScan.vitals.cssKb}KB
           </div>
         </div>
@@ -383,7 +383,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               {deepScan.images.missingAlt} no alt
             </span>
           </div>
-          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
             {deepScan.images.unsized} unsized
           </div>
         </div>
@@ -394,7 +394,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               lang:{deepScan.seo.lang || 'missing'}
             </span>
           </div>
-          <div className="font-mono text-[9.5px] text-ink-muted">
+          <div className="font-mono text-[11px] text-ink-muted">
             desc:{deepScan.seo.hasDescription ? 'ok' : 'no'} · og:{deepScan.seo.hasOgImage ? 'ok' : 'no'}
           </div>
         </div>
@@ -403,7 +403,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
           <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
             {deepScan.domNodeCount} nodes
           </div>
-          <div className="font-mono text-[9.5px] text-ink-muted tabular-nums">
+          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
             {deepScan.links.deadHash} dead # · {deepScan.duplicateIds.length} dup IDs
           </div>
         </div>
@@ -440,7 +440,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             >
               <div className="flex min-w-0 items-start gap-2.5">
                 <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold text-white ${
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white ${
                     issue.severity === 'high'
                       ? 'bg-rose-500'
                       : issue.severity === 'medium'
@@ -452,9 +452,9 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11.5px] font-semibold leading-snug text-ink">{issue.title}</span>
+                    <span className="text-[11px] font-semibold leading-snug text-ink">{issue.title}</span>
                     {issue.componentName && (
-                      <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+                      <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                         &lt;{issue.componentName} /&gt;
                       </span>
                     )}
@@ -468,7 +468,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onLocateIssue(issue)}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
+                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
                   >
                     <LocateFixed className="h-3 w-3 text-sky-400" />
                     <span>Locate</span>
@@ -479,7 +479,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                     type="button"
                     onClick={() => onApplyAuditFix(issue)}
                     disabled={isFixed}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       isFixed
                         ? 'bg-emerald-500/20 text-emerald-400'
                         : 'bg-primary text-white hover:bg-primary-hover'
@@ -493,7 +493,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditInStudio(issue.vreId!, issue.quickFix, issue.title)}
-                    className="ml-auto inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-1 text-[10.5px] font-medium text-violet-300 whitespace-nowrap transition-colors hover:bg-violet-500/25"
+                    className="ml-auto inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap transition-colors hover:bg-violet-500/25"
                   >
                     <SlidersHorizontal className="h-3 w-3" />
                     <span>Edit</span>

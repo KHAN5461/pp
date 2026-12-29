@@ -49,7 +49,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
     <div
       data-morph-ignore="true"
       style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-      className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/55 px-4 py-6"
+      className="pointer-events-auto fixed inset-0 flex items-center justify-center bg-black/60 px-4 py-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -58,7 +58,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Morph Keyboard Shortcuts"
-        className="morph-surface morph-enter w-full max-w-[740px] overflow-hidden rounded-[24px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant/85"
+        className="morph-surface morph-enter w-full max-w-[740px] overflow-hidden rounded-[20px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant/85"
       >
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
@@ -87,7 +87,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
         <div className="grid max-h-[70vh] grid-cols-1 gap-4 overflow-y-auto p-5 md:grid-cols-3">
           {SHORTCUT_MAP_COLUMNS.map((col) => (
             <section key={col.title} className="space-y-1.5">
-              <h3 className="px-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-subtle">
+              <h3 className="px-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-subtle">
                 {col.title}
               </h3>
               <ul className="space-y-0.5">
@@ -96,10 +96,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
                     <button
                       type="button"
                       onClick={() => handleRowClick(row)}
-                      className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-[11.5px] text-ink transition-colors hover:bg-surface-sc-high"
+                      className="flex w-full items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-left text-[11px] text-ink transition-colors hover:bg-surface-sc-high"
                     >
                       <span className="truncate font-medium">{row.label}</span>
-                      <kbd className="shrink-0 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted ring-1 ring-outline-variant/60">
+                      <kbd className="shrink-0 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted ring-1 ring-outline-variant/60">
                         {row.keys}
                       </kbd>
                     </button>
@@ -110,7 +110,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
           ))}
         </div>
 
-        <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-low px-5 py-2.5 text-[10.5px] text-ink-subtle">
+        <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-low px-5 py-2.5 text-[11px] text-ink-subtle">
           <span>Press ? anytime · Esc to close</span>
           <span>⌘K opens Command Palette</span>
         </div>

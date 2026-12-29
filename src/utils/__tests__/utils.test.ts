@@ -1156,7 +1156,11 @@ describe('uxTaxonomy', () => {
     ]);
 
     expect(result.consistencyNote).toContain('compact target');
-    expect(result.items[2].quickFix).toEqual({ minHeight: '44px' });
+    expect(result.items[2].quickFix).toEqual({
+      minHeight: '44px',
+      display: 'inline-flex',
+      alignItems: 'center',
+    });
     expect(result.items[3].quickFix).toEqual({ borderRadius: '8px' });
   });
 

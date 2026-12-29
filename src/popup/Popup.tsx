@@ -511,7 +511,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
           >
             <MorphLogo size={16} variant={logoVariant} title="Morph" />
           </div>
-          <h1 className="truncate text-[13.5px] font-semibold leading-none tracking-[-0.015em]">
+          <h1 className="truncate text-[13px] font-semibold leading-none tracking-[-0.015em]">
             {view === 'settings' ? 'Settings' : 'Morph'}
           </h1>
         </div>

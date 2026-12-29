@@ -103,7 +103,7 @@ const MenuRow: React.FC<MenuRowProps> = ({
     disabled={disabled}
     onClick={onClick}
     onMouseEnter={onMouseEnter}
-    className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+    className={`flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors disabled:pointer-events-none disabled:opacity-40 ${
       danger
         ? 'text-figma-red hover:bg-figma-red/15'
         : 'text-ink hover:bg-primary-container hover:text-on-primary-container'
@@ -246,7 +246,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             openSubmenu(id, e.currentTarget);
           }
         }}
-        className={`flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors ${
+        className={`flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight transition-colors ${
           isOpen
             ? 'morph-pill-active'
             : 'text-ink hover:bg-primary-container hover:text-on-primary-container'
@@ -279,7 +279,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         {/* Compact Tonal Header */}
         <div
           onMouseEnter={() => setActiveSubmenu(null)}
-          className="mb-1 flex items-center justify-between gap-2 rounded-[10px] bg-surface-sc-low px-2.5 py-1.5"
+          className="mb-1 flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-low px-2.5 py-1.5"
         >
           <div className="flex min-w-0 items-center gap-1.5">
             <Diamond className="h-2.5 w-2.5 shrink-0 fill-primary text-primary" />
@@ -287,7 +287,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               &lt;{node.componentName} /&gt;
             </span>
           </div>
-          <span className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+          <span className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
             {Math.round(node.computedBox.rect.width)}×{Math.round(node.computedBox.rect.height)}
           </span>
         </div>
@@ -416,10 +416,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     key={`${layer.vreId}-${layer.depth}`}
                     type="button"
                     onClick={() => run(() => onSelectLayer(layer.vreId))}
-                    className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-primary-container hover:text-on-primary-container"
+                    className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-primary-container hover:text-on-primary-container"
                   >
                     <span className="truncate font-mono text-[11px]">{layer.componentName}</span>
-                    <span className="shrink-0 font-mono text-[10px] opacity-60">{layer.tagName}</span>
+                    <span className="shrink-0 font-mono text-[11px] opacity-60">{layer.tagName}</span>
                   </button>
                 ))}
             </>

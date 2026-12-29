@@ -112,7 +112,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
             <h3 className="truncate text-[12px] font-semibold text-ink">
               Brand Token Memory · <span className="font-mono text-[11px] text-ink-muted">{hostname}</span>
             </h3>
-            <p className="text-[10.5px] text-ink-muted">
+            <p className="text-[11px] text-ink-muted">
               {drift
                 ? drift.summary
                 : 'Save this page’s colors, fonts, and radii to flag drift on future scans.'}
@@ -124,7 +124,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
             <button
               type="button"
               onClick={handleClearBaseline}
-              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted hover:text-ink"
+              className="inline-flex items-center gap-1 rounded-lg border border-surface-border bg-surface-input px-2 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
               title="Clear saved baseline for this domain"
             >
               <RotateCcw className="h-3 w-3" />
@@ -134,7 +134,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <button
             type="button"
             onClick={handleSaveBaseline}
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
           >
             <BookmarkCheck className="h-3 w-3" />
             <span>{savedFlash ? 'Saved' : baseline ? 'Update Baseline' : 'Save Baseline'}</span>
@@ -146,7 +146,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
         <div className="space-y-2 border-t border-surface-border pt-2.5">
           {drift.newColors.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-amber-400">
                 New colors
               </span>
               {drift.newColors.slice(0, 8).map((hex) => (
@@ -154,7 +154,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
                   key={hex}
                   type="button"
                   onClick={() => onCopyText(hex, `Copied ${hex}`)}
-                  className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink hover:bg-amber-500/20"
+                  className="inline-flex items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-ink hover:bg-amber-500/20"
                 >
                   <span className="h-2.5 w-2.5 rounded-sm border border-black/20" style={{ backgroundColor: hex }} />
                   <span>{hex}</span>
@@ -164,13 +164,13 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           )}
           {drift.newFonts.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-amber-400">
                 New fonts
               </span>
               {drift.newFonts.slice(0, 6).map((font) => (
                 <span
                   key={font}
-                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-ink"
                 >
                   {font}
                 </span>
@@ -179,13 +179,13 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           )}
           {drift.newRadii.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-amber-400">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-amber-400">
                 New radii
               </span>
               {drift.newRadii.slice(0, 6).map((rad) => (
                 <span
                   key={rad}
-                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-ink"
+                  className="rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[11px] text-ink"
                 >
                   {rad}
                 </span>
@@ -196,7 +196,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
       )}
 
       {baseline && !drift?.hasDrift && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-surface-border pt-2 font-mono text-[10px] text-emerald-400 tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 border-t border-surface-border pt-2 font-mono text-[11px] text-emerald-400 tabular-nums">
           <span>{baseline.colors.length} colors locked</span>
           <span>{baseline.fonts.length} fonts locked</span>
           <span>{baseline.radii.length} radii locked</span>
@@ -208,7 +208,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold">Extracted SVG & Image Assets</h3>
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+          <span className="font-mono text-[11px] text-ink-muted tabular-nums">
             {(() => {
               const uniqueSvgs = extractedAssets.filter((a) => a.kind === 'svg').length;
               const totalSvgs = snapshot.assets?.svgCount ?? uniqueSvgs;
@@ -222,7 +222,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <button
             type="button"
             onClick={onDownloadAssetZip}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <Archive className="h-3 w-3" />
             <span>Export .zip</span>
@@ -266,12 +266,12 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-[11px] font-semibold text-ink">{asset.label}</span>
                     {asset.kind === 'img' && asset.alt === undefined && (
-                      <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[9px] text-amber-300">
+                      <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 font-mono text-[11px] text-amber-300">
                         no alt
                       </span>
                     )}
                   </div>
-                  <p className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  <p className="font-mono text-[11px] text-ink-muted tabular-nums">
                     {asset.kind.toUpperCase()} · {asset.width}×{asset.height}
                   </p>
                   <div className="mt-1.5 flex items-center gap-1">
@@ -280,7 +280,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
                       onClick={() =>
                         onCopyText(asset.content, `Copied ${asset.kind === 'svg' ? 'SVG markup' : 'image URL'}`)
                       }
-                      className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-blue-500"
+                      className="inline-flex items-center gap-1 rounded bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-blue-500"
                     >
                       <Copy className="h-2.5 w-2.5" />
                       <span>{asset.kind === 'svg' ? 'Copy SVG' : 'Copy URL'}</span>
@@ -295,7 +295,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
                             'image/svg+xml;charset=utf-8'
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 text-[10px] text-ink-muted hover:text-ink"
+                        className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink"
                         title="Download .svg file"
                       >
                         <Download className="h-2.5 w-2.5" />
@@ -305,7 +305,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onLocateElement(asset.vreId)}
-                      className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 text-[10px] text-ink-muted hover:text-ink"
+                      className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink"
                       title="Locate on page"
                     >
                       <LocateFixed className="h-2.5 w-2.5 text-sky-400" />
@@ -325,7 +325,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <ListTree className="h-3.5 w-3.5 text-sky-400" />
           <span>Document Heading Outline (H1–H4)</span>
         </h3>
-        <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
           {headingOutline.length} headings
         </span>
       </div>
@@ -343,17 +343,17 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
             return (
               <div key={h.vreId} className={`flex items-center justify-between gap-2 py-2 pr-3 ${indent}`}>
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] font-bold text-sky-400">
+                  <span className="shrink-0 rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-bold text-sky-400">
                     H{h.level}
                   </span>
                   <span className="truncate text-[11px] font-medium text-ink">{h.text}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="font-mono text-[10px] text-ink-subtle tabular-nums">{h.fontSize}</span>
+                  <span className="font-mono text-[11px] text-ink-subtle tabular-nums">{h.fontSize}</span>
                   <button
                     type="button"
                     onClick={() => onLocateElement(h.vreId)}
-                    className="rounded border border-surface-border bg-surface-input px-2 py-0.5 text-[10px] text-ink-muted hover:text-ink"
+                    className="rounded border border-surface-border bg-surface-input px-2 py-0.5 text-[11px] text-ink-muted hover:text-ink"
                   >
                     Locate
                   </button>
@@ -371,7 +371,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
           <Type className="h-3.5 w-3.5 text-emerald-400" />
           <span>Loaded Web Fonts</span>
         </h3>
-        <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
           {loadedFonts.length > 0
             ? `${loadedFonts.length} font faces`
             : `${snapshot.assets?.fonts.length ?? 0} system stack`}
@@ -390,12 +390,12 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({
             >
               <div className="min-w-0">
                 <p className="truncate text-[11px] font-semibold text-ink">{font.family}</p>
-                <p className="font-mono text-[10px] text-ink-muted tabular-nums">
+                <p className="font-mono text-[11px] text-ink-muted tabular-nums">
                   {font.weight} · {font.style}
                 </p>
               </div>
               <span
-                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9.5px] font-medium ${
+                className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-medium ${
                   font.status === 'loaded'
                     ? 'bg-emerald-500/15 text-emerald-300'
                     : 'bg-amber-500/15 text-amber-300'

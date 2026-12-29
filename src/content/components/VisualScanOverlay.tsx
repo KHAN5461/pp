@@ -481,7 +481,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         <>
           <div
             data-morph-ignore="true"
-            className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11.5px] text-ink"
+            className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] text-ink"
           >
             <Target className="h-3.5 w-3.5 shrink-0 text-primary" />
             <span className="font-medium">
@@ -614,7 +614,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="truncate font-mono text-[11.5px] font-semibold text-ink">
+                <div className="truncate font-mono text-[11px] font-semibold text-ink">
                   &lt;{lensActionCard.label} /&gt;
                 </div>
                 {lensActionCard.sourceLabel && (
@@ -747,11 +747,13 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             if (!rect) return null;
             if (rect.bottom < 0 || rect.top > window.innerHeight) return null;
             const isSelected = issue.id === activeAuditIssueId;
-            const badgeTop = rect.top < 26 ? Math.min(window.innerHeight - 28, rect.top + 2) : rect.top - 22;
-            const badgeLeft =
-              rect.top < 26
-                ? Math.min(window.innerWidth - 28, rect.right + 6)
-                : Math.max(8, rect.left - 8);
+            const inTopBand = rect.top < 56;
+            const badgeTop = inTopBand
+              ? Math.min(window.innerHeight - 30, rect.bottom + 6)
+              : rect.top - 26;
+            const badgeLeft = inTopBand
+              ? Math.max(8, Math.min(window.innerWidth - 30, rect.left + rect.width / 2 - 12))
+              : Math.max(8, rect.left - 8);
             return (
               <button
                 key={issue.id}
@@ -762,7 +764,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                   top: badgeTop,
                   left: badgeLeft,
                 }}
-                className={`pointer-events-auto fixed flex h-5 w-5 items-center justify-center rounded-[6px] border border-white/90 font-mono text-[11px] font-semibold tabular-nums text-white shadow-md transition-transform duration-[120ms] hover:scale-105 ${
+                className={`pointer-events-auto fixed flex h-6 min-w-[24px] items-center justify-center rounded-[8px] border border-white/90 px-1 font-mono text-[11px] font-semibold tabular-nums text-white shadow-md transition-transform duration-[120ms] hover:scale-105 ${
                   isSelected
                     ? 'scale-110 bg-blue-600 ring-2 ring-blue-400'
                     : issue.severity === 'high'
@@ -874,14 +876,14 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                     width: node.rect.width + 6,
                     height: node.rect.height + 6,
                   }}
-                  className={`fixed rounded-[10px] border border-dashed ${
+                  className={`fixed rounded-[12px] border border-dashed ${
                     isCompeting
                       ? 'border-rose-400/80 bg-rose-500/[0.06]'
                       : 'border-emerald-400/80 bg-emerald-500/[0.06]'
                   }`}
                 >
                   <span
-                    className={`absolute left-0 -top-6 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold text-white shadow-md tabular-nums ${
+                    className={`absolute left-0 -top-6 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold text-white shadow-md tabular-nums ${
                       isCompeting ? 'bg-rose-600' : 'bg-emerald-600'
                     }`}
                   >
@@ -894,7 +896,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           {/* Compact heatmap legend pill */}
           <div
             data-morph-ignore="true"
-            className="morph-pill-surface fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-3 py-1 text-[10.5px] font-medium text-ink shadow-lg"
+            className="morph-pill-surface fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium text-ink shadow-lg"
           >
             <span>Cool</span>
             <span
@@ -904,7 +906,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
               }}
             />
             <span>Peak</span>
-            <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+            <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
               {attentionHeatmap.elapsedMs}ms
             </span>
           </div>

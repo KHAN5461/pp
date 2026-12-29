@@ -105,7 +105,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
           <MorphLogo size={20} variant="mono" title="Morph Studio" />
         </button>
 
-        <span className="font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+        <span className="font-mono text-[11px] font-medium text-ink-muted tabular-nums">
           {editCount > 0 ? `${editCount}` : 'Morph'}
         </span>
 
@@ -136,7 +136,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
             type="button"
             onClick={onExpand}
             title="Expand Studio"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium text-ink hover:bg-figma-blue hover:text-white"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink hover:bg-figma-blue hover:text-white"
           >
             <Maximize2 className="h-3 w-3" />
             <span>Studio</span>
@@ -146,7 +146,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
             type="button"
             onClick={onQuickExport}
             title="Quick Export JSON (Cmd/Ctrl+E)"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
             <Download className="h-3 w-3 text-figma-blue" />
             <span>Export</span>
@@ -156,7 +156,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
             type="button"
             onClick={onToggleTheme}
             title="Toggle Dark / Light Studio"
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
             {theme === 'dark' ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
             <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
@@ -167,7 +167,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
               type="button"
               onClick={onRevertAll}
               title="Revert All Live Overrides"
-              className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium text-figma-red hover:bg-figma-red/15"
+              className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-figma-red hover:bg-figma-red/15"
             >
               <RotateCcw className="h-3 w-3" />
               <span>Revert</span>
@@ -178,7 +178,7 @@ export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
             type="button"
             onClick={() => onChangeSide(isRight ? 'left' : 'right')}
             title={`Dock to ${isRight ? 'left' : 'right'} edge`}
-            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+            className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
           >
             <ArrowLeftRight className="h-3 w-3" />
             <span>Flip</span>

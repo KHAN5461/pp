@@ -130,7 +130,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
         <div
           role="tablist"
           aria-label="Inspect view mode"
-          className="inline-flex gap-1 rounded-full bg-surface-sc-high/80 p-0.5 text-[10.5px]"
+          className="inline-flex gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]"
         >
           {(
             [
@@ -156,7 +156,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
             );
           })}
         </div>
-        <span className="hidden text-[10.5px] text-ink-subtle sm:inline">
+        <span className="hidden text-[11px] text-ink-subtle sm:inline">
           {inspectView === 'components'
             ? 'Nav, buttons, forms, cards & feedback'
             : 'Target lens & live component editor'}
@@ -192,7 +192,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
       {grabbedNode && grabbedSpec ? (
         <div className="space-y-3 rounded-2xl bg-surface-sc-low p-3.5 ring-1 ring-outline-variant/65">
           {grabbedNode.hierarchy.length > 1 && (
-            <nav aria-label="Component parent breadcrumbs" className="flex flex-wrap items-center gap-1 text-[10px]">
+            <nav aria-label="Component parent breadcrumbs" className="flex flex-wrap items-center gap-1 text-[11px]">
               <span className="mr-1 font-mono text-ink-subtle">Tree:</span>
               {grabbedNode.hierarchy.map((h, i) => {
                 const isCurrent = h.vreId === grabbedNode.vreId;
@@ -222,19 +222,19 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                 <span className="font-mono text-[13px] font-bold text-indigo-400">
                   &lt;{grabbedSpec.componentName} /&gt;
                 </span>
-                <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+                <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
                   {grabbedSpec.dimensions}
                 </span>
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400 tabular-nums">
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
                   {grabbedSpec.contrastLabel}
                 </span>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <p className="font-mono text-[10px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
+                <p className="font-mono text-[11px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
                 {preferredIdeUrl && (
                   <a
                     href={preferredIdeUrl}
-                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-indigo-400 transition-colors hover:border-indigo-500/50 hover:text-ink"
+                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-400 transition-colors hover:border-indigo-500/50 hover:text-ink"
                     title={`Open source file at line in ${formatIdeLabel(preferredIde)}`}
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
@@ -244,7 +244,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                 {secondaryIdeUrl && (
                   <a
                     href={secondaryIdeUrl}
-                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-ink-muted transition-colors hover:border-indigo-500/50 hover:text-ink"
+                    className="inline-flex items-center gap-1 rounded border border-surface-border bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted transition-colors hover:border-indigo-500/50 hover:text-ink"
                     title={`Open source file at line in ${formatIdeLabel(secondaryIde)}`}
                   >
                     <ExternalLink className="h-2.5 w-2.5" />
@@ -300,7 +300,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
               <button
                 type="button"
                 onClick={() => onResetElement(grabbedNode.vreId)}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
                 <span>Reset</span>
@@ -309,7 +309,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
 
             {grabbedNode.textContent !== null && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <label htmlFor="morph-inline-copy" className="text-[10px] font-medium text-ink-muted">
+                <label htmlFor="morph-inline-copy" className="text-[11px] font-medium text-ink-muted">
                   Copy:
                 </label>
                 <input
@@ -325,7 +325,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onApplyElementText(grabbedNode.vreId, draftText)}
-                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[10px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
                 >
                   Apply
                 </button>
@@ -333,8 +333,8 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-2">
-              <span className="text-[10px] font-medium text-ink-muted">State Preview:</span>
-              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]">
+              <span className="text-[11px] font-medium text-ink-muted">State Preview:</span>
+              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[11px]">
                 {(
                   [
                     ['rest', 'Rest', {}],
@@ -363,7 +363,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-[10px]">
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
               <div className="flex items-center gap-1">
                 <span className="text-ink-muted">Radius:</span>
                 <button
@@ -374,7 +374,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                     setRadiusPx(next);
                     onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
                   }}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                 >
                   <Minus className="h-2.5 w-2.5" />
                 </button>
@@ -387,7 +387,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                     setRadiusPx(next);
                     onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
                   }}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                 >
                   <Plus className="h-2.5 w-2.5" />
                 </button>
@@ -403,7 +403,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                     setPadPx(next);
                     onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
                   }}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                 >
                   <Minus className="h-2.5 w-2.5" />
                 </button>
@@ -416,7 +416,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                     setPadPx(next);
                     onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
                   }}
-                  className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                 >
                   <Plus className="h-2.5 w-2.5" />
                 </button>
@@ -434,7 +434,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                       setGapPx(next);
                       onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
                     }}
-                    className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                   >
                     <Minus className="h-2.5 w-2.5" />
                   </button>
@@ -447,7 +447,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                       setGapPx(next);
                       onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
                     }}
-                    className="flex h-5 w-5 items-center justify-center rounded border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
+                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
                   >
                     <Plus className="h-2.5 w-2.5" />
                   </button>
@@ -466,7 +466,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-ink-muted">Snippet</span>
-              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[10px]">
+              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[11px]">
                 {(
                   [
                     ['tsx', 'TSX'],
@@ -508,7 +508,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
                 <span className="truncate font-mono text-[11px] font-semibold text-indigo-400">
                   &lt;{reg.componentName} /&gt;
                 </span>
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                <span className="font-mono text-[11px] text-ink-muted tabular-nums">
                   {reg.role} · {reg.rect.width}×{reg.rect.height}
                 </span>
               </button>

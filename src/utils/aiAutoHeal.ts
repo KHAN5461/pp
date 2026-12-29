@@ -93,22 +93,32 @@ export function autoHealCssOverrides(
   if (targetEl) {
     const tag = targetEl.tagName.toLowerCase();
     const isInteractive =
-      tag === 'button' || tag === 'a' || targetEl.getAttribute('role') === 'button';
-    if (isInteractive) {
-      const minH = parseFloat(next.minHeight || '0') || 0;
+      tag === 'button' ||
+      tag === 'a' ||
+      tag === 'label' ||
+      tag === 'summary' ||
+      targetEl.getAttribute('role') === 'button' ||
+      targetEl.hasAttribute('onclick') ||
+      targetEl.tabIndex >= 0;
+    const minH = parseFloat(next.minHeight || '0') || 0;
+    if (isInteractive || minH >= MIN_TAP_TARGET_PX) {
       const h = parseFloat(next.height || '0') || targetEl.getBoundingClientRect?.().height || 0;
-      if (h > 0 && h < MIN_TAP_TARGET_PX && minH < MIN_TAP_TARGET_PX) {
+      if (isInteractive && h > 0 && h < MIN_TAP_TARGET_PX && minH < MIN_TAP_TARGET_PX) {
         next.minHeight = `${MIN_TAP_TARGET_PX}px`;
         healed.add('tap-target');
       }
-      if (
-        (parseFloat(next.minHeight || '0') >= MIN_TAP_TARGET_PX || healed.has('tap-target')) &&
-        cs?.display === 'inline' &&
-        !next.display
-      ) {
-        next.display = 'inline-flex';
-        if (!next.alignItems) next.alignItems = 'center';
-        healed.add('tap-target');
+      const effectiveMinH = parseFloat(next.minHeight || '0') || 0;
+      if (effectiveMinH >= MIN_TAP_TARGET_PX || healed.has('tap-target')) {
+        if (cs?.display === 'inline' && !next.display) {
+          next.display = 'inline-flex';
+          if (!next.alignItems) next.alignItems = 'center';
+          healed.add('tap-target');
+        }
+        const rawMaxH = cs?.maxHeight;
+        if (rawMaxH && rawMaxH !== 'none' && parseFloat(rawMaxH) < MIN_TAP_TARGET_PX && !next.maxHeight) {
+          next.maxHeight = 'none';
+          healed.add('tap-target');
+        }
       }
     }
 

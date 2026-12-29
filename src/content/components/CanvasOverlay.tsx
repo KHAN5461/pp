@@ -646,7 +646,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           className="fixed border border-emerald-400/50"
           style={{ top: z.rect.top, left: z.rect.left, width: z.rect.width, height: z.rect.height }}
         >
-          <span className="absolute right-0 top-0 rounded-bl bg-emerald-600 px-1 py-0.2 font-mono text-[9px] font-bold text-white">
+          <span className="absolute right-0 top-0 rounded-bl bg-emerald-600 px-1 py-0.2 font-mono text-[11px] font-bold text-white">
             z:{z.zIndex}
           </span>
         </div>
@@ -657,7 +657,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           className="fixed border-2 border-dashed border-figma-red bg-figma-red/10"
           style={{ top: ov.rect.top, left: ov.rect.left, width: ov.rect.width, height: ov.rect.height }}
         >
-          <span className="absolute left-0 top-0 rounded-br bg-figma-red px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+          <span className="absolute left-0 top-0 rounded-br bg-figma-red px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
             +{ov.overflowX}px overflow
           </span>
         </div>
@@ -692,7 +692,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               key={`pin-${pin.vreId}-${pin.pinNumber}`}
               title={pin.text}
               style={{ top: Math.max(4, pin.top - 9), left: clampedLeft }}
-              className="fixed flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-amber-500 px-1 text-[9.5px] font-bold leading-none text-white shadow-lg"
+              className="fixed flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-amber-500 px-1 text-[11px] font-bold leading-none text-white shadow-lg"
             >
               {pin.pinNumber}
             </div>
@@ -723,7 +723,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             >
               {seg.kind !== 'align' && (
                 <span
-                  className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-0.5 font-mono text-[9px] font-semibold text-white shadow"
+                  className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-0.5 font-mono text-[11px] font-semibold text-white shadow"
                   style={{
                     top: isVert ? len / 2 - 8 : -18,
                     left: isVert ? 6 : len / 2 - 20,
@@ -753,12 +753,12 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               }}
             >
               <div
-                className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md ${
+                className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md ${
                   hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
                 }`}
               >
                 <span>{hoveredNode.componentName}</span>
-                <span className="font-mono text-[9px] text-white/85 tabular-nums">
+                <span className="font-mono text-[11px] text-white/85 tabular-nums">
                   {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
                 </span>
               </div>
@@ -798,7 +798,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     }}
                   >
                     <span
-                      className="absolute whitespace-nowrap rounded bg-pink-600 px-1 py-[1px] font-mono text-[9px] font-semibold text-white shadow tabular-nums"
+                      className="absolute whitespace-nowrap rounded bg-pink-600 px-1 py-[1px] font-mono text-[11px] font-semibold text-white shadow tabular-nums"
                       style={
                         isVert
                           ? { top: Math.max(0, len / 2 - 8), left: 6 }
@@ -826,13 +826,13 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           }}
         >
           <div
-            className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md ${
+            className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md ${
               hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
             }`}
           >
             <Diamond className="h-2.5 w-2.5 fill-current" />
             <span>{hoveredNode.componentName}</span>
-            <span className="font-mono text-[9px] text-white/80">
+            <span className="font-mono text-[11px] text-white/80">
               {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
             </span>
           </div>
@@ -879,7 +879,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   }}
                 >
                   <span
-                    className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-[1px] font-mono text-[9px] font-semibold text-white shadow tabular-nums"
+                    className="absolute whitespace-nowrap rounded bg-figma-red px-1 py-[1px] font-mono text-[11px] font-semibold text-white shadow tabular-nums"
                     style={
                       isVert
                         ? { top: Math.max(0, len / 2 - 8), left: 6 }
@@ -907,7 +907,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             {/* Hierarchy Breadcrumb Bar: hidden when SelectionMiniToolbar renders the unified pill */}
             {!isSmallForPath && !hideActionBar && (
               <div
-                className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface-sc px-1.5 py-0.5 text-[10px] text-ink-muted shadow-xl ${
+                className={`pointer-events-auto absolute left-0 flex w-max max-w-[90vw] items-center gap-0.5 overflow-x-auto rounded-md border border-surface-border bg-surface-sc px-1.5 py-0.5 text-[11px] text-ink-muted shadow-xl ${
                   placePathBelow ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
                 }`}
               >
@@ -922,7 +922,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                           e.stopPropagation();
                           onSelectBreadcrumb(node.vreId);
                         }}
-                        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] transition ${
+                        className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[11px] transition ${
                           isCurrent
                             ? 'bg-figma-blue font-semibold text-white'
                             : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -934,7 +934,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     </React.Fragment>
                   );
                 })}
-                <span className="ml-1 shrink-0 whitespace-nowrap border-l border-surface-border pl-1.5 font-mono text-[10px] font-semibold text-sky-300 tabular-nums">
+                <span className="ml-1 shrink-0 whitespace-nowrap border-l border-surface-border pl-1.5 font-mono text-[11px] font-semibold text-sky-300 tabular-nums">
                   {Math.round(rect.width)} × {Math.round(rect.height)}
                 </span>
               </div>
@@ -953,7 +953,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 type="button"
                 onMouseDown={startMove}
                 title={dragMode === 'flex_grid' ? 'Drag to reorder sibling' : 'Drag to offset transform'}
-                className="flex cursor-grab items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
+                className="flex cursor-grab items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-figma-blue hover:bg-surface-hover active:cursor-grabbing"
               >
                 <Move className="h-3 w-3 shrink-0" />
                 <span>{dragMode === 'flex_grid' ? 'Reorder' : 'Move'}</span>
@@ -980,7 +980,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     onStartInlineEdit();
                   }}
                   title="Edit inline text (T or double-click)"
-                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-ink-muted transition hover:bg-surface-hover hover:text-ink"
                 >
                   <Type className="h-3 w-3 shrink-0" />
                   <span>Edit</span>
@@ -994,7 +994,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     onCopyTailwind();
                   }}
                   title="Copy mapped Tailwind classes"
-                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-blue transition hover:bg-figma-blue/15"
+                  className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-figma-blue transition hover:bg-figma-blue/15"
                 >
                   <Copy className="h-3 w-3 shrink-0" />
                   <span>Copy TW</span>
@@ -1007,7 +1007,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   setCommentOpen((v) => !v);
                 }}
                 title="Add comment for AI agent (C)"
-                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium transition ${
+                className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${
                   commentOpen || comments.length > 0
                     ? 'bg-figma-blue/15 text-figma-blue'
                     : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -1023,7 +1023,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   onDeleteSelected();
                 }}
                 title="Delete / Hide element (Del)"
-                className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[10px] font-medium text-figma-red transition hover:bg-figma-red/15"
+                className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium text-figma-red transition hover:bg-figma-red/15"
               >
                 <Trash2 className="h-3 w-3 shrink-0" />
                 <span>Hide</span>
@@ -1042,7 +1042,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   setCommentOpen(true);
                 }}
                 title={`${comments.length} comment(s)`}
-                className="pointer-events-auto absolute -right-2.5 -top-2.5 flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-figma-blue px-1 text-[9.5px] font-bold leading-none text-white shadow-md"
+                className="pointer-events-auto absolute -right-2.5 -top-2.5 flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full border border-white bg-figma-blue px-1 text-[11px] font-bold leading-none text-white shadow-md"
               >
                 {comments.length}
               </button>
@@ -1065,7 +1065,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     type="button"
                     onClick={() => setCommentOpen(false)}
                     aria-label="Close comment popover"
-                    className="flex h-6 w-6 items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-surface-sc-high hover:text-ink"
+                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-full text-ink-subtle transition-colors hover:bg-surface-sc-high hover:text-ink"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -1091,7 +1091,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                               onClick={() => onToggleResolveComment(c.id)}
                               aria-label={c.resolved ? 'Reopen comment' : 'Resolve comment'}
                               title={c.resolved ? 'Reopen' : 'Resolve'}
-                              className={`flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-surface-sc-highest ${
+                              className={`flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-md transition-colors hover:bg-surface-sc-highest ${
                                 c.resolved ? 'text-[#10B981]' : 'text-ink-subtle hover:text-[#10B981]'
                               }`}
                             >
@@ -1107,7 +1107,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                               }}
                               aria-label="Promote comment to @issue"
                               title="Promote to @issue"
-                              className="flex h-5 w-5 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-[#2563EB]"
+                              className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-md text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-[#2563EB]"
                             >
                               <ArrowUpRight className="h-3 w-3" strokeWidth={2} />
                             </button>
@@ -1118,7 +1118,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                               onClick={() => onDeleteComment(c.id)}
                               aria-label="Delete comment"
                               title="Delete"
-                              className="flex h-5 w-5 items-center justify-center rounded text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-figma-red"
+                              className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-md text-ink-subtle transition-colors hover:bg-surface-sc-highest hover:text-figma-red"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -1163,7 +1163,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             )}
 
             {dropPreviewIndex !== null && (
-              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-figma-blue px-2 py-0.5 text-[10px] font-semibold text-white shadow">
+              <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-figma-blue px-2 py-0.5 text-[11px] font-semibold text-white shadow">
                 Index {dropPreviewIndex}
               </div>
             )}
@@ -1395,7 +1395,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               }}
               aria-pressed={Boolean(stagedReviewPill.blinking)}
               title="Toggle before/after preview blink"
-              className={`morph-press inline-flex h-6 items-center rounded-full px-2 text-[10.5px] font-medium ${
+              className={`morph-press inline-flex h-6 items-center rounded-full px-2 text-[11px] font-medium ${
                 stagedReviewPill.blinking
                   ? 'bg-[#2563EB] text-white'
                   : 'bg-surface-sc-high text-ink-muted hover:text-ink'
@@ -1441,7 +1441,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 </div>
               </div>
               <div className="col-span-5 flex items-center justify-center rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.08]">
-                <span className="font-mono text-[9.5px] font-semibold uppercase tracking-wide text-[#2563EB]">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[#2563EB]">
                   Visual Slot
                 </span>
               </div>

@@ -313,7 +313,11 @@ export function summarizeInventoryConsistency(
     for (const item of next) {
       if (!item.issue && item.height > 0 && item.height < MIN_TAP_TARGET_PX) {
         item.issue = `Compact tap target (${item.height}px < ${MIN_TAP_TARGET_PX}px)`;
-        item.quickFix = { minHeight: `${MIN_TAP_TARGET_PX}px` };
+        item.quickFix = {
+          minHeight: `${MIN_TAP_TARGET_PX}px`,
+          display: 'inline-flex',
+          alignItems: 'center',
+        };
       } else if (!item.issue && uniqueRadii.length >= 3 && item.borderRadius !== targetRadius) {
         item.issue = `Radius drift (${item.borderRadius} vs ${targetRadius})`;
         item.quickFix = { borderRadius: targetRadius };

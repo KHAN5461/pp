@@ -145,7 +145,7 @@ class StudioErrorBoundary extends React.Component<
           <MorphLogo size={18} variant="wireframe" title="Morph Studio" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-rose-400">Morph Lens recovered</p>
-            <p className="truncate text-[10px] text-ink-muted" title={msg}>
+            <p className="truncate text-[11px] text-ink-muted" title={msg}>
               {msg}
             </p>
           </div>
@@ -158,14 +158,14 @@ class StudioErrorBoundary extends React.Component<
                 // Ignore clipboard errors in restricted frames
               }
             }}
-            className="shrink-0 rounded-md border border-surface-border bg-surface-input px-2 py-1 text-[10px] font-medium text-ink-muted hover:text-ink"
+            className="shrink-0 rounded-md border border-surface-border bg-surface-input px-2 py-1 text-[11px] font-medium text-ink-muted hover:text-ink"
           >
             Copy
           </button>
           <button
             type="button"
             onClick={() => this.setState((s) => ({ error: null, resetKey: s.resetKey + 1 }))}
-            className="shrink-0 rounded-md bg-blue-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-blue-500"
+            className="shrink-0 rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
           >
             Reset
           </button>
@@ -1302,7 +1302,7 @@ const EditorApp: React.FC = () => {
       }
       if (activeSurfaceRef.current !== 'lens' && workspaceMode !== 'lens') return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && active) {
-        const target = e.target as HTMLElement | null;
+        const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
           return;
         }
@@ -1311,7 +1311,7 @@ const EditorApp: React.FC = () => {
         return;
       }
       if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && active) {
-        const target = e.target as HTMLElement | null;
+        const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
           return;
         }
@@ -2252,7 +2252,7 @@ const EditorApp: React.FC = () => {
                 setToast(null);
                 fn?.();
               }}
-              className="morph-press shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-primary-hover"
+              className="morph-press shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
             >
               {toast.actionLabel}
             </button>

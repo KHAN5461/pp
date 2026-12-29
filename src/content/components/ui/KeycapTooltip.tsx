@@ -97,7 +97,7 @@ export const KeycapTooltip: React.FC<KeycapTooltipProps> = ({
         >
           <span className="truncate">{label}</span>
           {shortcut && (
-            <kbd className="shrink-0 rounded bg-white/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-[#E2E8F0]">
+            <kbd className="shrink-0 rounded bg-white/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-[#E2E8F0]">
               {shortcut}
             </kbd>
           )}

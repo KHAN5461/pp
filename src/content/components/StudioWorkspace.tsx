@@ -457,9 +457,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
       const inInput = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
       if (inInput || target?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.shiftKey && (e.key === 'E' || e.key === 'e')) {
         e.preventDefault();
         onSwitchToLens();
@@ -735,6 +736,32 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const textOnlyRedoRef = useRef<number[]>([]);
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!showCloseConfirm) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowCloseConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [showCloseConfirm]);
+
+  useEffect(() => {
+    if (!hmrPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setHmrPrompt(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [hmrPrompt]);
   const [directorVerificationNotes, setDirectorVerificationNotes] = useState<Record<string, string>>({});
   const [acceptedCodePlans, setAcceptedCodePlans] = useState<AcceptedCodePlan[]>([]);
   const [exportPulse, setExportPulse] = useState(false);
@@ -886,15 +913,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const handleAcceptCodePlan = useCallback(
     (plan: AcceptedCodePlan) => {
-      let nextTotal = 0;
       setAcceptedCodePlans((prev) => {
         if (prev.some((p) => p.id === plan.id)) {
-          nextTotal = prev.length;
           return prev;
         }
         const wasEmpty = prev.length === 0;
         const next = [...prev, plan];
-        nextTotal = next.length;
         if (wasEmpty) {
           setExportPulse(true);
           if (exportPulseTimerRef.current !== null) {
@@ -907,15 +931,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }
         return next;
       });
-      const editCnt = edits.filter((e) => e.enabled).length;
-      const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
-      const totalQueue = editCnt + commentCnt + Math.max(nextTotal, acceptedCodePlans.length + 1);
-      onToast({
-        message: `Added to Export (${totalQueue} item${totalQueue === 1 ? '' : 's'}). Open Export (⌘E) when ready.`,
-        tone: 'success',
-      });
     },
-    [edits, acceptedCodePlans.length, onToast]
+    []
   );
 
   const handleRemoveCodePlan = useCallback((id: string) => {
@@ -1869,7 +1886,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const onArrow = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-      const target = e.target as HTMLElement | null;
+      const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
       const inInput = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
       if (inInput || target?.isContentEditable) return;
       e.preventDefault();
@@ -3384,7 +3401,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 return next;
               });
 
-              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+              await new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+              );
 
               const verdict = targetEl
                 ? verifyAppliedLivePatch(targetEl, patch, baseline)
@@ -3466,7 +3485,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 return next;
               });
 
-              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+              await new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+              );
 
               const passedEntries: typeof resolved = [];
               const rolledBackEntries: Array<{ title: string; reason: string; id: string }> = [];
@@ -4207,9 +4228,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {showCloseConfirm && (
             <div
               role="dialog"
+              aria-modal="true"
               aria-label="Close Morph Studio"
               style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-              className="morph-surface morph-enter pointer-events-auto fixed bottom-20 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-outline-variant bg-surface px-3.5 py-2 text-[11.5px] text-ink shadow-xl"
+              className="morph-surface morph-enter pointer-events-auto fixed top-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[16px] bg-surface px-3.5 py-2 text-[12px] text-ink shadow-xl"
             >
               <span className="whitespace-nowrap font-medium">
                 Keep {edits.filter((e) => e.enabled).length} live edit
@@ -4621,10 +4643,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
       {hmrPrompt && (
         <div
+          role="status"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="pointer-events-auto fixed left-1/2 top-4 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-500/40 bg-surface-sc px-3 py-1.5 text-[11px] text-ink shadow-xl ring-1 ring-outline-variant"
+          className={`pointer-events-auto fixed left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface-sc px-3 py-1.5 text-[11px] text-ink shadow-xl ring-1 ring-[#10B981]/40 ${
+            showCloseConfirm ? 'top-16' : 'top-4'
+          }`}
         >
-          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#10B981]" />
           <span>Agent edits cleared — clear temporary overrides?</span>
           <button
             type="button"
@@ -4636,14 +4661,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               setHmrPrompt(false);
               onToast('Cleared temporary overrides');
             }}
-            className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-emerald-500"
+            className="rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#059669]"
           >
             Clear
           </button>
           <button
             type="button"
             onClick={() => setHmrPrompt(false)}
-            className="text-[10px] text-ink-muted hover:text-ink"
+            className="rounded-full px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
           >
             Keep
           </button>

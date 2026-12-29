@@ -118,7 +118,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
         {recoveryCount > 0 && (
           <div className="space-y-1.5 rounded-lg border border-amber-500/35 bg-amber-500/[0.08] p-2">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-semibold text-amber-400 tabular-nums">
+              <span className="text-[11px] font-semibold text-amber-400 tabular-nums">
                 Locked / Hidden ({recoveryCount})
               </span>
               <div className="flex items-center gap-1">
@@ -126,7 +126,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onUnlockAll}
-                    className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-300 hover:bg-amber-500/30"
+                    className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/30"
                   >
                     Unlock All
                   </button>
@@ -135,7 +135,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                   <button
                     type="button"
                     onClick={onShowAll}
-                    className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-300 hover:bg-amber-500/30"
+                    className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/30"
                   >
                     Show All
                   </button>
@@ -147,7 +147,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
               {lockedNodes.map((item) => (
                 <div
                   key={`locked-${item.vreId}`}
-                  className="flex items-center justify-between gap-1 rounded-md px-1.5 py-1 text-[10px] text-ink-muted hover:bg-surface-hover"
+                  className="flex items-center justify-between gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-muted hover:bg-surface-hover"
                 >
                   <button
                     type="button"
@@ -161,7 +161,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleLockVreId(item.vreId, item.componentName)}
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-amber-300 hover:bg-amber-500/20"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20"
                     >
                       Unlock
                     </button>
@@ -171,7 +171,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
               {hiddenNodes.map((item) => (
                 <div
                   key={`hidden-${item.vreId}`}
-                  className="flex items-center justify-between gap-1 rounded-md px-1.5 py-1 text-[10px] text-ink-muted hover:bg-surface-hover"
+                  className="flex items-center justify-between gap-1 rounded-md px-1.5 py-1 text-[11px] text-ink-muted hover:bg-surface-hover"
                 >
                   <button
                     type="button"
@@ -185,7 +185,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleHideVreId(item.vreId, item.componentName)}
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
                     >
                       Unhide
                     </button>
@@ -198,7 +198,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
 
         {/* Selected Element Ancestor Hierarchy + Direct Children */}
         <div className="space-y-1">
-          <div className="text-[10px] font-semibold text-ink-muted">
+          <div className="text-[11px] font-semibold text-ink-muted">
             Active Hierarchy
           </div>
           {!selectedNode ? (
@@ -226,7 +226,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                   <div
                     key={`${node.vreId}-${idx}`}
                     style={{ paddingLeft: `${6 + idx * 9}px` }}
-                    className={`group flex w-full items-center justify-between rounded-md py-1 pr-1.5 font-mono text-[10px] transition ${
+                    className={`group flex w-full items-center justify-between rounded-md py-1 pr-1.5 font-mono text-[11px] transition ${
                       isCurrent
                         ? 'bg-figma-blue text-white font-semibold'
                         : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -252,7 +252,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                   {children.map((child, idx) => (
                     <div
                       key={`${child.vreId}-${idx}`}
-                      className="group flex w-full items-center justify-between rounded-md px-1.5 py-0.5 font-mono text-[10px] text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                      className="group flex w-full items-center justify-between rounded-md px-1.5 py-0.5 font-mono text-[11px] text-ink-muted transition hover:bg-surface-hover hover:text-ink"
                     >
                       <button
                         type="button"
@@ -274,14 +274,14 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
         {/* Modified Components */}
         {edits.length > 0 && (
           <div className="space-y-1 border-t border-surface-border pt-2">
-            <div className="text-[10px] font-semibold text-ink-muted tabular-nums">
+            <div className="text-[11px] font-semibold text-ink-muted tabular-nums">
               Edited Layers ({edits.length})
             </div>
             <div className="space-y-0.5">
               {edits.map((ed) => (
                 <div
                   key={ed.id}
-                  className={`group flex w-full items-center justify-between rounded-md px-2 py-1 font-mono text-[10px] transition ${
+                  className={`group flex w-full items-center justify-between rounded-md px-2 py-1 font-mono text-[11px] transition ${
                     selectedNode?.vreId === ed.vreId
                       ? 'bg-figma-blue/20 text-figma-blue'
                       : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
@@ -297,7 +297,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
                   </button>
                   <div className="flex shrink-0 items-center gap-1">
                     {ed.comments && ed.comments.length > 0 && (
-                      <span className="flex items-center gap-0.5 text-[9px] text-figma-blue">
+                      <span className="flex items-center gap-0.5 text-[11px] text-figma-blue">
                         <MessageSquare className="h-2.5 w-2.5" />
                         {ed.comments.length}
                       </span>

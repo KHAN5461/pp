@@ -44,13 +44,13 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
     <div className="space-y-2.5 p-3">
       {stackEdits.length > 0 && (
         <div className="flex items-center justify-between gap-2 px-1">
-          <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] text-ink-subtle tabular-nums">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-subtle tabular-nums">
             <span className="font-semibold text-ink">Edits</span>
-            <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+            <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
               {enabledCount}/{stackEdits.length}
             </span>
             {totalStyles > 0 && (
-              <span className="truncate font-mono text-[9.5px]">
+              <span className="truncate font-mono text-[11px]">
                 · {totalStyles} style{totalStyles === 1 ? '' : 's'}
               </span>
             )}
@@ -58,7 +58,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
           <button
             type="button"
             onClick={onClearAllEdits}
-            className="morph-press shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-figma-red/90 transition-colors hover:bg-figma-red/15 hover:text-figma-red"
+            className="morph-press shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-figma-red/90 transition-colors hover:bg-figma-red/15 hover:text-figma-red"
           >
             Clear All
           </button>
@@ -81,8 +81,8 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                 key={ed.id}
                 className={`group flex items-start gap-2.5 rounded-2xl p-2.5 ring-1 transition-all ${
                   ed.enabled
-                    ? 'bg-surface-sc-low ring-outline-variant/65 hover:bg-surface-sc-high/80'
-                    : 'bg-surface-sc-low/45 opacity-55 ring-outline-variant/35'
+                    ? 'bg-surface-sc-low ring-outline-variant/65 hover:bg-surface-sc-high'
+                    : 'bg-surface-sc-low opacity-60 ring-outline-variant/35'
                 }`}
               >
                 <button
@@ -114,7 +114,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       {ed.target.component_name}
                     </span>
                     {idx === 0 && (
-                      <span className="shrink-0 rounded-full bg-primary-container/60 px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-on-primary-container">
+                      <span className="shrink-0 rounded-full bg-primary-container/60 px-1.5 py-0.5 font-mono text-[11px] font-semibold leading-none text-on-primary-container">
                         Latest
                       </span>
                     )}
@@ -125,7 +125,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       {chips.map((chip, cIdx) => (
                         <span
                           key={`${ed.id}-c-${cIdx}`}
-                          className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] leading-none text-ink-muted"
+                          className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] leading-none text-ink-muted"
                         >
                           {chip}
                         </span>
@@ -134,7 +134,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                   )}
 
                   {ed.userIntentNote && (
-                    <p className="mt-1.5 line-clamp-1 text-[10.5px] italic text-ink-subtle">
+                    <p className="mt-1.5 line-clamp-1 text-[11px] italic text-ink-subtle">
                       &ldquo;{ed.userIntentNote}&rdquo;
                     </p>
                   )}

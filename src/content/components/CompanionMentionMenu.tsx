@@ -52,7 +52,7 @@ export const CompanionMentionMenu: React.FC<CompanionMentionMenuProps> = ({
             className={`morph-press flex h-10 w-full items-center gap-2.5 rounded-2xl px-2 text-left ${
               active
                 ? 'bg-surface-sc-high text-ink'
-                : 'text-ink-muted hover:bg-surface-sc-high/60 hover:text-ink'
+                : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
             }`}
           >
             <span

@@ -272,7 +272,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             onClick={onToggleMentionMenu}
             aria-label="Open @ command menu"
             title="Commands (@review, @diff, @issue)"
-            className={`morph-press flex h-8 w-8 items-center justify-center rounded-[10px] ${
+            className={`morph-press flex h-8 w-8 items-center justify-center rounded-[12px] ${
               mentionQuery !== null
                 ? 'bg-[#2563EB]/15 text-[#2563EB]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
@@ -285,7 +285,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             onClick={() => fileInputRef.current?.click()}
             aria-label="Attach reference screenshot"
             title="Attach image"
-            className="morph-press flex h-8 w-8 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+            className="morph-press flex h-8 w-8 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
           >
             <ImageIcon className="h-4 w-4" strokeWidth={1.5} />
           </button>
@@ -294,7 +294,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             <div
               role="group"
               aria-label="Gemini model tier"
-              className="ml-1 inline-flex items-center rounded-[10px] bg-surface-sc p-0.5"
+              className="ml-1 inline-flex items-center rounded-[12px] bg-surface-sc p-0.5"
             >
               <button
                 type="button"
@@ -336,7 +336,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
           disabled={!isBusy && !canSend}
           aria-label={isBusy ? 'Stop generating' : 'Send design intent'}
           title={isBusy ? 'Stop' : 'Send'}
-          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-white disabled:opacity-35 ${
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] text-white disabled:opacity-35 ${
             isBusy ? 'bg-surface-sc-highest text-ink' : 'bg-[#2563EB] hover:opacity-90'
           }`}
         >

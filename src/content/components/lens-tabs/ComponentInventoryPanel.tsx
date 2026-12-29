@@ -88,7 +88,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
             <button
               type="button"
               onClick={handleStandardizeAll}
-              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
             >
               <CheckCheck className="h-3 w-3" />
               <span>Standardize ({fixableItems.length})</span>
@@ -97,7 +97,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
           <button
             type="button"
             onClick={handleCopyChecklist}
-            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
           >
             <Copy className="h-3 w-3" />
             <span>Checklist</span>
@@ -119,7 +119,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
         <button
           type="button"
           onClick={() => setActiveCategory('all')}
-          className={`rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+          className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
             activeCategory === 'all'
               ? 'bg-ink text-surface-elevated'
               : 'bg-surface-sc-high text-ink-muted hover:text-ink'
@@ -132,7 +132,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
             key={cat.category}
             type="button"
             onClick={() => setActiveCategory(cat.category)}
-            className={`rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors ${
+            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
               activeCategory === cat.category
                 ? 'bg-ink text-surface-elevated'
                 : 'bg-surface-sc-high text-ink-muted hover:text-ink'
@@ -161,10 +161,10 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 className="text-[12px] font-semibold text-ink">{cat.label}</h4>
-                <p className="text-[10.5px] text-ink-muted">{cat.description}</p>
+                <p className="text-[11px] text-ink-muted">{cat.description}</p>
               </div>
               <span
-                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium ${
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium ${
                   cat.issuesCount > 0
                     ? 'bg-amber-500/15 text-amber-300'
                     : 'bg-emerald-500/15 text-emerald-300'
@@ -201,15 +201,15 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate font-medium text-ink">{item.label}</span>
-                          <span className="shrink-0 rounded bg-surface-input px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+                          <span className="shrink-0 rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                             {item.subtype}
                           </span>
-                          <span className="shrink-0 font-mono text-[9.5px] text-ink-subtle tabular-nums">
+                          <span className="shrink-0 font-mono text-[11px] text-ink-subtle tabular-nums">
                             {item.width}×{item.height}
                           </span>
                         </div>
                         {item.issue && (
-                          <p className="mt-0.5 text-[10px] text-amber-300">{item.issue}</p>
+                          <p className="mt-0.5 text-[11px] text-amber-300">{item.issue}</p>
                         )}
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -226,7 +226,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
                             type="button"
                             onClick={() => handleApplyFix(item)}
                             disabled={isFixed}
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                               isFixed
                                 ? 'bg-emerald-500/20 text-emerald-300'
                                 : 'bg-indigo-600 text-white hover:bg-indigo-500'
@@ -241,7 +241,7 @@ export const ComponentInventoryPanel: React.FC<ComponentInventoryPanelProps> = (
                   );
                 })}
                 {cat.items.length > 6 && (
-                  <div className="px-2.5 py-1.5 text-[10px] text-ink-subtle">
+                  <div className="px-2.5 py-1.5 text-[11px] text-ink-subtle">
                     +{cat.items.length - 6} more mapped in checklist export
                   </div>
                 )}

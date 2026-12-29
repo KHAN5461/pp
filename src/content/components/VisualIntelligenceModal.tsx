@@ -512,16 +512,16 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
       {!collapsed && scanDiff && scanDiff.chips.length > 0 && (
         <div
           aria-label="Changes since previous scan"
-          className="flex flex-wrap items-center gap-1.5 border-b border-surface-border bg-surface-subtle/60 px-3 py-1.5"
+          className="flex flex-wrap items-center gap-1.5 border-b border-surface-border bg-surface-sc-high px-3 py-1.5"
         >
-          <span className="font-mono text-[9.5px] uppercase tracking-wider text-ink-subtle">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-ink-subtle">
             vs prev
           </span>
           {scanDiff.chips.map((chip) => (
             <span
               key={chip.id}
               title={chip.title}
-              className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums ${
+              className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
                 chip.tone === 'good'
                   ? 'bg-emerald-500/15 text-emerald-400'
                   : chip.tone === 'bad'
@@ -540,7 +540,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           {scanError && (
             <div
               role="alert"
-              className="flex items-center justify-between gap-2 border-b border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[10.5px] text-rose-300"
+              className="flex items-center justify-between gap-2 border-b border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-300"
             >
               <span className="truncate">{scanError}</span>
               <button
@@ -556,7 +556,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           {/* CONTEXTUAL LIVE-EDIT ACTION STRIP (only appears when edits exist) */}
           {(canUndo || hasEdits) && (
             <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-surface-border bg-primary/[0.06] px-3 py-1.5">
-              <span className="font-mono text-[10px] font-medium text-primary">
+              <span className="font-mono text-[11px] font-medium text-primary">
                 Live edits active
               </span>
               <div className="flex items-center gap-1">
@@ -565,7 +565,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     type="button"
                     onClick={onUndo}
                     title="Undo (Ctrl/Cmd+Z)"
-                    className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-0.5 text-[10.5px] font-medium text-ink hover:bg-surface-hover"
+                    className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
                   >
                     <Undo2 className="h-3 w-3 text-ink-muted" />
                     <span>Undo</span>
@@ -576,7 +576,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     <button
                       type="button"
                       onClick={onToggleCompare}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
                         compareOriginal
                           ? 'border-amber-500 bg-amber-500/20 text-amber-300'
                           : 'border-surface-border bg-surface text-ink-muted hover:text-ink'
@@ -588,7 +588,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     <button
                       type="button"
                       onClick={() => onCopyText(liveCssDiff, 'Copied all live CSS changes')}
-                      className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[10.5px] font-semibold text-white hover:bg-primary-hover"
+                      className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
                     >
                       <Code2 className="h-3 w-3" />
                       <span>Copy CSS</span>
@@ -612,7 +612,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => onSelectTab(getDefaultActionForPillar(pillar.id))}
-                    className={`inline-flex items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[10.5px] font-medium whitespace-nowrap transition-all ${
+                    className={`inline-flex items-center justify-center gap-1 rounded-full px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-all ${
                       isSelected
                         ? 'bg-ink text-surface-elevated shadow-sm'
                         : 'text-ink-muted hover:text-ink'
@@ -626,7 +626,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                       ).length;
                       return remaining > 0 ? (
                         <span
-                          className={`rounded-full px-1.5 font-mono text-[9px] font-semibold tabular-nums ${
+                          className={`rounded-full px-1.5 font-mono text-[11px] font-semibold tabular-nums ${
                             isSelected ? 'bg-surface-elevated/20 text-surface-elevated' : 'bg-amber-500/20 text-amber-400'
                           }`}
                         >
@@ -640,7 +640,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             </div>
 
             {activePillar === 'system' && (
-              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high p-0.5 text-[10.5px]">
+              <div className="inline-flex w-full gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]">
                 {(
                   [
                     ['design-md', 'Tokens'],
@@ -771,8 +771,8 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
             >
               <div className="morph-card-tonal space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-semibold text-ink">Scanning Live Page</span>
-                  <span className="font-mono text-[10.5px] font-medium text-primary tabular-nums">
+                  <span className="text-[11px] font-semibold text-ink">Scanning Live Page</span>
+                  <span className="font-mono text-[11px] font-medium text-primary tabular-nums">
                     {Math.max(0, Math.min(100, Math.round(scanProgress)))}%
                   </span>
                 </div>
@@ -790,7 +790,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                       return (
                         <li key={label} className="flex items-center gap-2.5 text-[11px]">
                           <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-semibold transition-colors ${
+                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
                               done
                                 ? 'bg-emerald-500 text-white'
                                 : activeStep
@@ -821,7 +821,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
           </div>
 
           {/* CALM STATUS & ACTION FOOTER */}
-          <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-sc-low px-3 py-1.5 text-[10px] text-ink-subtle">
+          <footer className="flex items-center justify-between gap-2 border-t border-surface-border bg-surface-sc-low px-3 py-1.5 text-[11px] text-ink-subtle">
             <span className="truncate font-mono tabular-nums">
               {snapshot?.componentsCount ?? 0} sections · {snapshot?.palette.length ?? 0} colors ·{' '}
               {snapshot?.contrastPassCount ?? 0}/{snapshot?.contrastTotalCount ?? 0} AA
@@ -877,7 +877,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                   }
                 }}
                 title="Copy full UI/UX analysis & checklist as AI-ready JSON prompt"
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-400 hover:bg-blue-500/15 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-400 hover:bg-blue-500/15 disabled:opacity-40"
               >
                 <FileJson2 className="h-2.5 w-2.5" />
                 <span>AI JSON</span>

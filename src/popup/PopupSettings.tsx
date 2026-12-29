@@ -275,7 +275,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
       <div
         role="tablist"
         aria-label="Settings sections"
-        className={`grid shrink-0 grid-cols-2 gap-0.5 rounded-full p-1 text-[11.5px] ${segTrack}`}
+        className={`grid shrink-0 grid-cols-2 gap-0.5 rounded-full p-1 text-[11px] ${segTrack}`}
       >
         {(
           [
@@ -306,7 +306,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
           {/* Theme & Inspector Dock */}
           <section className={`flex shrink-0 flex-col gap-2.5 rounded-[16px] p-3 ${cardBg}`}>
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11.5px] font-medium ${mutedText}`}>Theme</span>
+              <span className={`text-[11px] font-medium ${mutedText}`}>Theme</span>
               <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
                 {(
                   [
@@ -334,7 +334,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className={`text-[11.5px] font-medium ${mutedText}`}>Inspector Dock</span>
+              <span className={`text-[11px] font-medium ${mutedText}`}>Inspector Dock</span>
               <div className={`grid grid-cols-2 gap-0.5 rounded-full p-0.5 text-[11px] ${segTrack}`}>
                 {(
                   [
@@ -373,7 +373,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               <span className="text-[12px] font-semibold tracking-tight">Advanced</span>
               <span className="flex items-center gap-1.5">
                 {settings.mcpEnabled && (
-                  <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${segTrack} ${mutedText}`}>
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-[11px] ${segTrack} ${mutedText}`}>
                     {mcpHealth === 'online' ? 'MCP On' : `:${settings.mcpPort}`}
                   </span>
                 )}
@@ -391,7 +391,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-medium">Auto-stage low-risk fixes</p>
-                    <p className={`truncate text-[10.5px] ${mutedText}`}>
+                    <p className={`truncate text-[11px] ${mutedText}`}>
                       Contrast, 44px tap targets &amp; nowrap only
                     </p>
                   </div>
@@ -412,7 +412,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-[11px] font-medium">MCP Bridge</p>
-                    <p className={`truncate text-[10.5px] ${mutedText}`}>
+                    <p className={`truncate text-[11px] ${mutedText}`}>
                       Optional sync with local coding agents
                     </p>
                   </div>
@@ -586,7 +586,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
 
       {activeTab === 'ai' && (
         <section className={`flex shrink-0 flex-col gap-3 rounded-[16px] p-3 ${cardBg}`}>
-          <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 text-[10.5px] ${segTrack}`}>
+          <div className={`grid grid-cols-5 gap-0.5 rounded-full p-1 text-[11px] ${segTrack}`}>
             {AI_PROVIDER_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -651,7 +651,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                       href="https://aistudio.google.com/apikey"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[10.5px] font-medium text-[#2563EB] hover:underline whitespace-nowrap"
+                      className="text-[11px] font-medium text-[#2563EB] hover:underline whitespace-nowrap"
                     >
                       Get a Gemini API key →
                     </a>
@@ -716,7 +716,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 </div>
                 {aiTestStatus.state === 'ok' && (
                   <div
-                    className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
+                    className={`mt-0.5 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                       isDark ? 'bg-[#10B981]/20 text-[#34D399]' : 'bg-[#10B981]/15 text-[#047857]'
                     }`}
                   >
@@ -726,7 +726,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 )}
                 {aiTestStatus.state === 'error' && (
                   <p
-                    className={`mt-0.5 rounded-[10px] px-2.5 py-1 text-[10.5px] leading-snug ${
+                    className={`mt-0.5 rounded-[12px] px-2.5 py-1 text-[11px] leading-snug ${
                       isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
                     }`}
                   >
@@ -806,7 +806,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                             settings.aiProvider as Exclude<MorphAiProvider, 'none'>
                           )
                         }
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${focusRing} ${
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${focusRing} ${
                           isDark
                             ? 'bg-amber-400/20 text-amber-100 hover:bg-amber-400/30'
                             : 'bg-amber-200 text-amber-950 hover:bg-amber-300'

@@ -385,7 +385,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   onClick={onOpenShortcutSheet}
                   aria-label="Keyboard shortcuts [?]"
                   title="Shortcuts [?] · Command Palette [⌘K]"
-                  className="morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc-high hover:text-ink sm:inline-flex"
+                  className="morph-press hidden h-8 w-8 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-high hover:text-ink sm:inline-flex"
                 >
                   <HelpCircle className="h-4 w-4" strokeWidth={1.5} />
                 </button>
@@ -397,7 +397,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   aria-label={pinned ? 'Unpin Inspector' : 'Pin Inspector open'}
                   aria-pressed={pinned}
                   title={pinned ? 'Unpin (auto-collapse when Ask Morph opens)' : 'Pin open while using Ask Morph'}
-                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] sm:inline-flex ${
+                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[12px] sm:inline-flex ${
                     pinned ? 'bg-[#2563EB]/15 text-[#2563EB]' : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
                   }`}
                 >
@@ -414,7 +414,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   onClick={onToggleWindowMode}
                   aria-label={effectiveWindowMode === 'floating' ? 'Dock to side window' : 'Float window'}
                   title={effectiveWindowMode === 'floating' ? 'Dock to side panel' : 'Detach into floating window'}
-                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
+                  className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[12px] hover:bg-surface-sc-high hover:text-ink sm:inline-flex ${
                     effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[#2563EB]' : 'text-ink-muted'
                   }`}
                 >
@@ -709,7 +709,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         type="button"
                         aria-expanded={codeOpen}
                         onClick={() => setCodeOpen((v) => !v)}
-                        className="flex h-10 w-full items-center justify-between gap-2 px-3 text-left text-[12px] font-semibold text-ink transition-colors hover:bg-surface-sc-high/60"
+                        className="flex h-10 w-full items-center justify-between gap-2 px-3 text-left text-[12px] font-semibold text-ink transition-colors hover:bg-surface-sc-high"
                       >
                         <span className="flex items-center gap-2">
                           <Code2 className="h-4 w-4 text-primary" strokeWidth={1.75} />
@@ -754,7 +754,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                 </>
               )}
               {adaptiveTip && (
-                <div className="flex items-center justify-between gap-2 border-t border-outline-variant/50 bg-surface-sc-low px-3.5 py-2 text-[10.5px] leading-snug text-ink-muted">
+                <div className="flex items-center justify-between gap-2 border-t border-outline-variant/50 bg-surface-sc-low px-3.5 py-2 text-[11px] leading-snug text-ink-muted">
                   <span className="min-w-0 truncate">{adaptiveTip.text}</span>
                   {onDismissTip && (
                     <button

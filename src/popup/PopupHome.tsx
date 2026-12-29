@@ -174,7 +174,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         type="button"
         disabled={primaryAction.disabled}
         onClick={status === 'stale' ? onReloadTab : onOpenStudio}
-        className={`group flex w-full items-center justify-between gap-3 rounded-[18px] px-4 py-3.5 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.98] disabled:opacity-45 ${focusRing} ${
+        className={`group flex w-full items-center justify-between gap-3 rounded-[16px] px-4 py-3.5 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.98] disabled:opacity-45 ${focusRing} ${
           status === 'stale'
             ? 'bg-amber-600 text-white hover:bg-amber-500'
             : 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)] hover:bg-[#1D4ED8]'
@@ -191,7 +191,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[13.5px] font-semibold leading-tight tracking-tight">
+            <div className="truncate text-[13px] font-semibold leading-tight tracking-tight">
               {studioTitle}
             </div>
             <div className="mt-0.5 truncate text-[11px] text-white/85">
@@ -227,7 +227,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
               )}
             </div>
             <span
-              className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none ${
+              className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
                 isDark ? 'bg-[#21242D] text-[#9BA3B3]' : 'bg-[#ECEEF3] text-[#5C6270]'
               }`}
             >
@@ -236,7 +236,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           </div>
 
           <div className="mt-3 min-w-0">
-            <div className="truncate text-[12.5px] font-semibold leading-tight">Morph Lens</div>
+            <div className="truncate text-[12px] font-semibold leading-tight">Morph Lens</div>
             <div className={`mt-1 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
               Tokens, design.md &amp; assets
             </div>
@@ -277,7 +277,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
               )}
             </div>
             <span
-              className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none ${
+              className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
                 isDark ? 'bg-[#21242D] text-[#9BA3B3]' : 'bg-[#ECEEF3] text-[#5C6270]'
               }`}
             >
@@ -286,7 +286,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           </div>
 
           <div className="mt-3 min-w-0">
-            <div className="truncate text-[12.5px] font-semibold leading-tight">AI Review</div>
+            <div className="truncate text-[12px] font-semibold leading-tight">AI Review</div>
             <div className={`mt-1 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
               Top 3 UI &amp; a11y fixes for this tab
             </div>

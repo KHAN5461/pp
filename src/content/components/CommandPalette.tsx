@@ -621,8 +621,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
 
   const placeholder =
     props.mode === 'lens'
-      ? 'Jump to inspect, system, audit, or studio...'
-      : 'Try "hover", "mobile", "color", "ungroup", or "PR"...';
+      ? 'Jump to inspect, system, audit, or studio…'
+      : 'Search actions, viewports, or export…';
 
   let flatIndex = -1;
 
@@ -630,7 +630,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
     <div
       data-morph-ignore="true"
       style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-      className="pointer-events-auto fixed inset-0 flex items-start justify-center bg-black/50 px-3 pt-[14vh] backdrop-blur-[2px]"
+      className="pointer-events-auto fixed inset-0 flex items-start justify-center bg-black/60 px-3 pt-[14vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) props.onClose();
       }}
@@ -640,7 +640,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         aria-modal="true"
         aria-label="Morph Command Palette"
         onKeyDown={handleKeyDown}
-        className="morph-surface morph-enter morph-glass w-full max-w-[488px] overflow-hidden rounded-[24px] text-ink ring-1 ring-outline-variant/75 shadow-2xl"
+        className="morph-surface morph-enter morph-glass w-full max-w-[488px] overflow-hidden rounded-[20px] text-ink ring-1 ring-outline-variant/75 shadow-2xl"
       >
         <div className="flex items-center gap-2.5 border-b border-outline-variant/60 px-4 py-3 transition-colors focus-within:border-primary/65">
           <Search className="h-4 w-4 shrink-0 text-ink-muted" />
@@ -650,7 +650,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={placeholder}
-            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-ink outline-none focus-visible:outline-none placeholder:text-ink-muted"
+            className="min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none focus-visible:outline-none placeholder:text-ink-muted"
           />
           <button
             type="button"
@@ -682,7 +682,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
             <div className="space-y-2.5">
               {groups.map((group) => (
                 <div key={group.name} className="space-y-0.5">
-                  <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-subtle">
+                  <div className="px-3 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-subtle">
                     {group.name}
                   </div>
                   {group.items.map((item) => {
@@ -697,7 +697,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                           item.run();
                           props.onClose();
                         }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11.5px] transition-colors ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[11px] transition-colors ${
                           idx === cursor
                             ? 'bg-primary-container/55 text-ink'
                             : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
@@ -707,13 +707,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                           <span className="shrink-0 text-ink-muted">{item.icon}</span>
                           <span className="truncate font-medium text-ink">{item.label}</span>
                           {item.active && (
-                            <span className="rounded-full bg-primary-container px-2 py-0.5 text-[9px] font-semibold text-on-primary-container">
+                            <span className="rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-semibold text-on-primary-container">
                               ON
                             </span>
                           )}
                         </span>
                         {item.shortcut && (
-                          <kbd className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[9.5px] text-ink-muted">
+                          <kbd className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
                             {item.shortcut}
                           </kbd>
                         )}
@@ -726,11 +726,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-low/80 px-4 py-2 text-[10px] text-ink-subtle">
+        <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-high px-4 py-2 text-[11px] text-ink-subtle">
           <span className="inline-flex items-center gap-1">
-            <Command className="h-3 w-3" />K to toggle · ? for shortcuts · Esc to close
+            <Command className="h-3 w-3" />K to toggle · ? for shortcuts
           </span>
-          <span>Arrow keys + Enter</span>
+          <span>Esc to close · ↑↓ Enter</span>
         </div>
       </div>
     </div>

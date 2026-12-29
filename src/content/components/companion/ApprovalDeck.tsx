@@ -244,11 +244,11 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   onHoverCodePlan?.(null);
                 }
               }}
-              className={`morph-card-rise transition-colors duration-[120ms] ${
+              className={`group morph-card-rise transition-colors duration-[120ms] ${
                 isDeclined
                   ? 'opacity-55'
                   : isAccepted
-                    ? 'bg-surface-sc-low/60'
+                    ? 'bg-surface-sc'
                     : isSpotlight
                       ? 'bg-surface-sc-highest'
                       : 'hover:bg-surface-sc-highest'
@@ -282,6 +282,13 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   >
                     {item.title}
                   </span>
+                  {item.kind === 'code' && !isDeclined && (
+                    <span
+                      title="Hover to preview layout footprint"
+                      aria-hidden="true"
+                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-dashed border-[#2563EB]/60 opacity-45 transition-opacity duration-[120ms] group-hover:opacity-100"
+                    />
+                  )}
                   <ChevronDown
                     className={`h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-[120ms] ${
                       isExpanded ? 'rotate-180' : ''
@@ -298,12 +305,12 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                     {item.blastRadiusLabel || item.deltaSummary || item.targetLabel}
                   </span>
                   {isAccepted ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[10px] bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[12px] bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
                       <Check className="h-3.5 w-3.5" strokeWidth={2} />
                       <span>{item.kind === 'live' ? 'Applied' : 'Queued'}</span>
                     </span>
                   ) : isDeclined ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[10px] px-2 text-[11px] font-medium text-ink-subtle">
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[12px] px-2 text-[11px] font-medium text-ink-subtle">
                       <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                       <span>Declined</span>
                     </span>
@@ -315,7 +322,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           e.stopPropagation();
                           onDeclineItem(item);
                         }}
-                        className="morph-press inline-flex h-7 items-center rounded-[10px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
+                        className="morph-press inline-flex h-7 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
                       >
                         Decline
                       </button>
@@ -325,7 +332,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           e.stopPropagation();
                           onAcceptItem(item);
                         }}
-                        className={`morph-press inline-flex h-7 items-center gap-1 rounded-[10px] px-2.5 text-[12px] font-medium text-white hover:opacity-90 ${
+                        className={`morph-press inline-flex h-7 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-white hover:opacity-90 ${
                           item.kind === 'live' ? 'bg-[#10B981]' : 'bg-[#2563EB]'
                         }`}
                       >
@@ -353,7 +360,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           {Object.entries(item.patch.cssOverrides).map(([k, v]) => (
                             <span
                               key={k}
-                              className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 text-ink"
+                              className="rounded-[8px] bg-surface-sc-high px-1.5 py-0.5 text-ink"
                             >
                               {k}: {v}
                             </span>
@@ -412,7 +419,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
       {pendingItems.length > 0 && (
         <div
           title="Keyboard: ↑/↓ spotlight · A accept · D decline · B blink · Shift+Enter accept all"
-          className="flex items-center justify-between gap-2 rounded-[14px] bg-surface-sc-high px-3 py-1.5"
+          className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-high px-3 py-1.5"
         >
           <span className="text-[11px] tabular-nums text-ink-subtle">
             {pendingItems.length} staged
@@ -421,14 +428,14 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
             <button
               type="button"
               onClick={() => onDeclineAll(pendingItems)}
-              className="morph-press inline-flex h-7 items-center rounded-[10px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+              className="morph-press inline-flex h-7 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
             >
               Decline all
             </button>
             <button
               type="button"
               onClick={() => onAcceptAll(pendingItems)}
-              className="morph-press inline-flex h-7 items-center gap-1 rounded-[10px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white hover:opacity-90"
+              className="morph-press inline-flex h-7 items-center gap-1 rounded-[12px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white hover:opacity-90"
             >
               <Check className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Accept all ({pendingItems.length})</span>
@@ -439,14 +446,14 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
 
       {/* Optional standalone Export handoff */}
       {showExportHandoff && acceptedCountInDeck > 0 && exportQueueCount > 0 && (
-        <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
+        <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
           <span className="whitespace-nowrap font-medium tabular-nums">
             Queued for Export ({exportQueueCount})
           </span>
           <button
             type="button"
             onClick={onOpenExport}
-            className="morph-press shrink-0 whitespace-nowrap rounded-[10px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
+            className="morph-press shrink-0 whitespace-nowrap rounded-[12px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
           >
             Open Export (⌘E)
           </button>

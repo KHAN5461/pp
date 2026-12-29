@@ -40,11 +40,13 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
     if (!streaming || !onSkipStreaming) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         onSkipStreaming();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [streaming, onSkipStreaming]);
 
   const words = text.split(/\s+/).filter(Boolean);
@@ -69,7 +71,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
       {appliedSummary && (
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#10B981]">
           <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          <span className="truncate">{appliedSummary}</span>
+          <span className="truncate" title={appliedSummary}>{appliedSummary}</span>
         </div>
       )}
 
@@ -103,7 +105,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
                 e.stopPropagation();
                 handleCopyTicket();
               }}
-              className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[12px] font-medium ${
+              className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium ${
                 copiedTicket
                   ? 'bg-[#10B981]/15 text-[#10B981]'
                   : 'bg-[#2563EB] text-white hover:opacity-90'
@@ -124,7 +126,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
                 e.stopPropagation();
                 onOpenIssueExport();
               }}
-              className="morph-press inline-flex h-7 items-center gap-1.5 rounded-[10px] bg-surface-sc-high px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+              className="morph-press inline-flex h-7 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
             >
               <Ticket className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Open Issue</span>

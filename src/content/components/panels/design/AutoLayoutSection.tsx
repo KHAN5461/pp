@@ -250,7 +250,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               onReset={onResetProperty ? () => onResetProperty(prop) : undefined}
               twProp={prop}
               onChange={(v) => onBoxSideChange('padding', prop, v, linkPadding)}
-              className="leading-none text-[10px]"
+              className="leading-none text-[11px]"
             />
             <input
               type="text"
@@ -303,7 +303,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               onReset={onResetProperty ? () => onResetProperty(prop) : undefined}
               twProp={prop}
               onChange={(v) => onBoxSideChange('margin', prop, v, linkMargin)}
-              className="leading-none text-[10px]"
+              className="leading-none text-[11px]"
             />
             <input
               type="text"

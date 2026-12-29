@@ -129,7 +129,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65">
-        <div className="flex flex-wrap items-center gap-2 text-[10.5px] tabular-nums text-ink-muted">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums text-ink-muted">
           <span className="rounded-full bg-surface-sc-high/80 px-2 py-0.5">
             <strong className="font-mono text-ink">{structure.landmarkCount}</strong> landmarks
           </span>
@@ -153,7 +153,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           <div
             role="tablist"
             aria-label="IA visualization mode"
-            className="inline-flex rounded-full bg-surface-sc-high/85 p-0.5 text-[10px]"
+            className="inline-flex rounded-full bg-surface-sc-high/85 p-0.5 text-[11px]"
           >
             <button
               type="button"
@@ -184,7 +184,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
           <button
             type="button"
             onClick={handleCopyAiJson}
-            className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10.5px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+            className="ml-auto inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
           >
             <FileJson2 className="h-3 w-3" />
             <span>AI JSON</span>
@@ -204,7 +204,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
             type="button"
             onClick={handleCopyChecklist}
             title="Copy Markdown UX checklist"
-            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[10.5px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
+            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
           >
             <Copy className="h-3 w-3" />
             <span>MD</span>
@@ -261,7 +261,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
               }`}
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10.5px]">
+                <div className="flex items-center gap-1.5 text-[11px]">
                   <span className="font-mono font-bold text-indigo-400">0{step.order}</span>
                   <span className="font-semibold uppercase tracking-wide text-ink-muted">
                     {step.stage}
@@ -272,15 +272,16 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
                     <CheckCircle2 className="h-3 w-3 text-emerald-400" />
                   )}
                 </div>
-                <p className="mt-1 text-[11.5px] font-medium text-ink">{step.title}</p>
-                <p className="mt-0.5 text-[10.5px] text-ink-muted">{step.detail}</p>
+                <p className="mt-1 text-[11px] font-medium text-ink">{step.title}</p>
+                <p className="mt-0.5 text-[11px] text-ink-muted">{step.detail}</p>
               </div>
               {step.vreId && (
                 <button
                   type="button"
                   onClick={() => onLocateElement(step.vreId!)}
                   title="Locate step element"
-                  className="shrink-0 rounded-md border border-surface-border bg-surface-input p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                  aria-label={`Locate step ${step.title}`}
+                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md border border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink"
                 >
                   <LocateFixed className="h-3 w-3 text-sky-400" />
                 </button>
@@ -319,12 +320,12 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[11px]">
-                    <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-400">
+                    <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-indigo-400">
                       &lt;{node.landmark}&gt;
                     </span>
                     <span className="font-medium text-ink">{node.label}</span>
                     {node.linksCount > 0 && (
-                      <span className="font-mono text-[10px] text-ink-subtle">
+                      <span className="font-mono text-[11px] text-ink-subtle">
                         {node.linksCount} link{node.linksCount === 1 ? '' : 's'}
                       </span>
                     )}
@@ -333,7 +334,8 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
                     type="button"
                     onClick={() => onLocateElement(node.vreId)}
                     title="Locate landmark"
-                    className="rounded-md border border-surface-border bg-surface-input p-1 text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    aria-label={`Locate ${node.landmark} ${node.label}`}
+                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md border border-surface-border bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink"
                   >
                     <LocateFixed className="h-3 w-3 text-sky-400" />
                   </button>
@@ -343,7 +345,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
                     {node.children.map((link, idx) => (
                       <span
                         key={`${node.vreId}-${idx}`}
-                        className="rounded bg-surface-input px-1.5 py-0.5 text-[10px] text-ink-muted"
+                        className="rounded bg-surface-input px-1.5 py-0.5 text-[11px] text-ink-muted"
                       >
                         {link.label}
                       </span>
@@ -361,18 +363,18 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-ink">Heading Hierarchy (H1–H6)</span>
           {structure.headingWarnings.length > 0 ? (
-            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+            <span className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
               <AlertTriangle className="h-2.5 w-2.5" />
               <span>{structure.headingWarnings.length} hierarchy warning(s)</span>
             </span>
           ) : (
-            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
               Clean hierarchy
             </span>
           )}
         </div>
         {structure.headingWarnings.map((w) => (
-          <p key={w} className="text-[10.5px] text-amber-300">
+          <p key={w} className="text-[11px] text-amber-300">
             • {w}
           </p>
         ))}
@@ -405,7 +407,7 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   <span
-                    className={`shrink-0 rounded px-1 py-0.5 font-mono text-[9.5px] font-bold ${
+                    className={`shrink-0 rounded px-1 py-0.5 font-mono text-[11px] font-bold ${
                       h.skippedFrom
                         ? 'bg-amber-500/20 text-amber-300'
                         : 'bg-surface-input text-indigo-400'
@@ -419,8 +421,9 @@ export const UxStructurePanel: React.FC<UxStructurePanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onLocateElement(h.vreId!)}
-                    className="shrink-0 rounded p-0.5 text-ink-subtle hover:bg-surface-hover hover:text-ink"
+                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-md text-ink-subtle hover:bg-surface-hover hover:text-ink"
                     title="Locate heading"
+                    aria-label={`Locate H${h.level} ${h.text}`}
                   >
                     <LocateFixed className="h-3 w-3 text-sky-400" />
                   </button>
