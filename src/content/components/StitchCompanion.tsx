@@ -1,24 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, CornerDownRight, Minimize2, Sparkles, Trash2 } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
 import { recordTasteSignal } from '../../utils/tasteMemory';
-import {
-  AtSign,
-  Check,
-  ChevronDown,
-  Copy,
-  CornerDownRight,
-  Eye,
-  Image as ImageIcon,
-  Loader2,
-  Minimize2,
-  ScanSearch,
-  Send,
-  Sparkles,
-  Ticket,
-  Trash2,
-  Undo2,
-  X,
-} from 'lucide-react';
 import type {
   AcceptedCodePlan,
   EditSession,
@@ -30,19 +13,9 @@ import type {
 import type { MorphAiProvider } from '../../utils/settingsStore';
 import type { CopyRewriteCandidate, StyleVariantCandidate } from '../../utils/aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
-import type {
-  SiteSectionItem,
-  WholeSiteBrief,
-} from '../../utils/siteIntelligence';
-import {
-  DirectorPlanCards,
-  buildDirectorReviewItems,
-  toAcceptedCodePlan,
-  type DirectorReviewItem,
-} from './DirectorPlanCards';
+import type { SiteSectionItem, WholeSiteBrief } from '../../utils/siteIntelligence';
 import {
   COMMAND_BY_ID,
-  VIBE_QUICK_CHIPS,
   detectMentionTrigger,
   filterMentionCommands,
   routeCompanionPrompt,
@@ -51,12 +24,21 @@ import {
   type CompanionFollowUpChip,
   type CompanionRouteAction,
 } from '../../utils/companionMentions';
-import {
-  detectReferenceRestyleIntent,
-  type GeminiModelTier,
-} from '../../utils/aiClient';
-import { CompanionMentionMenu } from './CompanionMentionMenu';
+import { detectReferenceRestyleIntent, type GeminiModelTier } from '../../utils/aiClient';
 import type { DesignDiffMode, DesignDiffState } from './DesignDiffOverlay';
+import { MessageScroller } from './companion/MessageScroller';
+import { AssistantMessageRow, UserMessageRow } from './companion/MessageRow';
+import { ThinkingShimmer } from './companion/ThinkingShimmer';
+import { AgentActivity } from './companion/AgentActivity';
+import { StreamingResponse } from './companion/StreamingResponse';
+import {
+  ApprovalDeck,
+  buildDirectorReviewItems,
+  toAcceptedCodePlan,
+  type DirectorReviewItem,
+} from './companion/ApprovalDeck';
+import { TodoChecklist, type TodoChecklistItem } from './companion/TodoChecklist';
+import { PromptComposer } from './companion/PromptComposer';
 
 export interface CompanionSubmission {
   rawPrompt: string;
@@ -90,23 +72,6 @@ export interface CompanionTurnPayload {
   followUpChips?: CompanionFollowUpChip[];
 }
 
-interface CompanionTurn extends CompanionTurnPayload {
-  id: string;
-  prompt: string;
-  analysisMs?: number;
-}
-
-const ANALYZER_STEPS = [
-  'Reading DOM & DESIGN.md',
-  'Matching UX & polish rules',
-  'Verifying safe CSS patches',
-] as const;
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 export interface SavedLiveSnapshot {
   id: 'A' | 'B';
   label: string;
@@ -114,14 +79,30 @@ export interface SavedLiveSnapshot {
   timestamp: number;
 }
 
-const MAX_COMPANION_TURNS = 8;
-const DEFAULT_VISIBLE_FIXES = 3;
-const PILL_POS_KEY = 'morph_companion_pill_pos';
-const PANEL_POS_KEY = 'morph_companion_panel_pos';
+interface CompanionTurn extends CompanionTurnPayload {
+  id: string;
+  prompt: string;
+  analysisMs?: number;
+}
 
 interface FloatingPos {
   x: number;
   y: number;
+}
+
+const THINKING_PHASES = [
+  'Scanning layout…',
+  'Checking contrast & targets…',
+  'Staging fixes…',
+] as const;
+
+const MAX_COMPANION_TURNS = 8;
+const PILL_POS_KEY = 'morph_companion_pill_pos';
+const PANEL_POS_KEY = 'morph_companion_panel_pos';
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 function loadSavedPos(key: string): FloatingPos | null {
@@ -153,8 +134,8 @@ function clampPos(pos: FloatingPos, el: HTMLElement | null): FloatingPos {
   const w = el?.offsetWidth || 160;
   const h = el?.offsetHeight || 44;
   return {
-    x: Math.max(8, Math.min(vw - w - 8, Math.round(pos.x))),
-    y: Math.max(8, Math.min(vh - h - 8, Math.round(pos.y))),
+    x: Math.max(12, Math.min(vw - w - 12, Math.round(pos.x))),
+    y: Math.max(12, Math.min(vh - h - 12, Math.round(pos.y))),
   };
 }
 
@@ -274,14 +255,11 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [draft, setDraft] = useState('');
   const [geminiTier, setGeminiTier] = useState<GeminiModelTier>('fast');
   const [savingDesignMd, setSavingDesignMd] = useState(false);
-  const autoStagedTurnIdsRef = useRef<Set<string>>(new Set());
-  const lastExternalDraftIdRef = useRef(0);
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
   const [pinnedCommand, setPinnedCommand] = useState<CompanionCommandId | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const [previewingFixId, setPreviewingFixId] = useState<string | null>(null);
   const [appliedVariantId, setAppliedVariantId] = useState<string | null>(null);
   const [appliedCopyId, setAppliedCopyId] = useState<string | null>(null);
@@ -290,19 +268,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [appliedDirectorPatchIds, setAppliedDirectorPatchIds] = useState<Set<string>>(() => new Set());
   const [declinedDirectorIds, setDeclinedDirectorIds] = useState<Set<string>>(() => new Set());
   const [activeSpotlightId, setActiveSpotlightId] = useState<string | null>(null);
+  const [blinkOffId, setBlinkOffId] = useState<string | null>(null);
   const [revisedTurnNotices, setRevisedTurnNotices] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [thinkingKind, setThinkingKind] = useState<'review' | 'style'>('style');
-  const [thinkingStep, setThinkingStep] = useState(0);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [streamingTurnId, setStreamingTurnId] = useState<string | null>(null);
   const [streamWordCount, setStreamWordCount] = useState(0);
-  const [liveStatusText, setLiveStatusText] = useState('');
-  const submitStartedAtRef = useRef(0);
-  const pendingBubbleRef = useRef<HTMLDivElement | null>(null);
-  const latestUserBubbleRef = useRef<HTMLDivElement | null>(null);
-  const [expandedFixTurnIds, setExpandedFixTurnIds] = useState<Set<string>>(() => new Set());
-  const [expandedTraceTurnIds, setExpandedTraceTurnIds] = useState<Set<string>>(() => new Set());
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; fileName?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [eyesVerifiedFlash, setEyesVerifiedFlash] = useState(false);
@@ -310,32 +281,29 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [pillPos, setPillPos] = useState<FloatingPos | null>(() => loadSavedPos(PILL_POS_KEY));
   const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
 
-  const pillRef = useRef<HTMLButtonElement | null>(null);
-  const panelRef = useRef<HTMLDivElement | null>(null);
-  const pillDragRef = useRef<{
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-    moved: boolean;
-  } | null>(null);
-  const panelDragRef = useRef<{
-    startX: number;
-    startY: number;
-    originX: number;
-    originY: number;
-    moved: boolean;
-  } | null>(null);
-  const suppressPillClickRef = useRef(false);
-
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const submitStartedAtRef = useRef(0);
+  const requestSeqRef = useRef(0);
+  const autoStagedTurnIdsRef = useRef<Set<string>>(new Set());
+  const lastExternalDraftIdRef = useRef(0);
   const seenVerifiedIdsRef = useRef<Set<string>>(new Set());
   const lastReviewTriggerRef = useRef(0);
   const lastWholeSiteTriggerRef = useRef(0);
+  const pillRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pillDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  const panelDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
+  const suppressPillClickRef = useRef(false);
 
-  // Keep dragged pill / panel inside viewport on resize and drop focus when clicking outside
+  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
+  const isDark = theme === 'dark';
+  const isThinking = isSubmitting || generating;
+  const companionZIndex = isFocused ? Z_LAYERS.FLOATING_WINDOW_FOCUSED : Z_LAYERS.FLOATING_WINDOW;
+  const acceptedCodeSet = useMemo(() => acceptedCodePlanIds ?? new Set<string>(), [acceptedCodePlanIds]);
+  const mentionItems = useMemo(() => (mentionQuery === null ? [] : filterMentionCommands(mentionQuery)), [mentionQuery]);
+  const allFixItems = useMemo(() => turns.flatMap((t) => t.fixItems ?? []), [turns]);
+
   useEffect(() => {
     const onResize = () => {
       setPillPos((prev) => (prev ? clampPos(prev, pillRef.current) : null));
@@ -343,24 +311,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     };
     const onOutsidePointer = (e: PointerEvent) => {
       const path = e.composedPath?.() ?? [];
-      if (
-        (pillRef.current && path.includes(pillRef.current)) ||
-        (panelRef.current && path.includes(panelRef.current))
-      ) {
-        return;
-      }
+      if ((pillRef.current && path.includes(pillRef.current)) || (panelRef.current && path.includes(panelRef.current))) return;
       setIsFocused(false);
     };
-    window.addEventListener('resize', onResize, { passive: true });
-    window.addEventListener('pointerdown', onOutsidePointer, true);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('pointerdown', onOutsidePointer, true);
-    };
-  }, []);
-
-  // Drag handlers for collapsed pill & expanded floating companion
-  useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       if (pillDragRef.current) {
         const d = pillDragRef.current;
@@ -369,171 +322,47 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         if (!d.moved && Math.hypot(dx, dy) < 4) return;
         d.moved = true;
         suppressPillClickRef.current = true;
-        const next = clampPos({ x: d.originX + dx, y: d.originY + dy }, pillRef.current);
-        setPillPos(next);
+        setPillPos(clampPos({ x: d.originX + dx, y: d.originY + dy }, pillRef.current));
       } else if (panelDragRef.current) {
         const d = panelDragRef.current;
         const dx = e.clientX - d.startX;
         const dy = e.clientY - d.startY;
         if (!d.moved && Math.hypot(dx, dy) < 4) return;
         d.moved = true;
-        const next = clampPos({ x: d.originX + dx, y: d.originY + dy }, panelRef.current);
-        setPanelPos(next);
+        setPanelPos(clampPos({ x: d.originX + dx, y: d.originY + dy }, panelRef.current));
       }
     };
     const onPointerUp = () => {
       if (pillDragRef.current) {
         const moved = pillDragRef.current.moved;
         pillDragRef.current = null;
-        if (moved) {
-          setPillPos((cur) => {
-            if (cur) savePos(PILL_POS_KEY, cur);
-            return cur;
-          });
-        }
+        if (moved) setPillPos((cur) => { if (cur) savePos(PILL_POS_KEY, cur); return cur; });
       }
       if (panelDragRef.current) {
         const moved = panelDragRef.current.moved;
         panelDragRef.current = null;
-        if (moved) {
-          setPanelPos((cur) => {
-            if (cur) savePos(PANEL_POS_KEY, cur);
-            return cur;
-          });
-        }
+        if (moved) setPanelPos((cur) => { if (cur) savePos(PANEL_POS_KEY, cur); return cur; });
       }
     };
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('pointerdown', onOutsidePointer, true);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pointerdown', onOutsidePointer, true);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
   }, []);
 
-  const startPillDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || !pillRef.current) return;
-    setIsFocused(true);
-    suppressPillClickRef.current = false;
-    const rect = pillRef.current.getBoundingClientRect();
-    pillDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: rect.left,
-      originY: rect.top,
-      moved: false,
-    };
-  };
-
-  const startPanelDrag = (e: React.PointerEvent) => {
-    if (e.button !== 0 || !panelRef.current) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest('button, input, textarea, select, a, [role="slider"]')) return;
-    setIsFocused(true);
-    const rect = panelRef.current.getBoundingClientRect();
-    panelDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: rect.left,
-      originY: rect.top,
-      moved: false,
-    };
-  };
-
-  const companionZIndex = isFocused
-    ? Z_LAYERS.FLOATING_WINDOW_FOCUSED
-    : Z_LAYERS.FLOATING_WINDOW;
-
-  const isDark = theme === 'dark';
-  const eyePillClass = eyesVerifiedFlash
-    ? 'bg-emerald-500/20 text-emerald-500'
-    : isDark
-      ? 'bg-ink text-surface-sc-lowest'
-      : 'bg-ink text-surface-sc-lowest';
-  const dotClass = 'bg-surface-sc-lowest';
-
-  const mentionItems = useMemo(
-    () => (mentionQuery === null ? [] : filterMentionCommands(mentionQuery)),
-    [mentionQuery]
-  );
-
-  const activePlaceholder = useMemo(() => {
-    if (pinnedCommand) return COMMAND_BY_ID[pinnedCommand].placeholder;
-    return selectedNode
-      ? `Refine <${selectedNode.componentName} /> or type @…`
-      : 'Describe a tweak or type @…';
-  }, [pinnedCommand, selectedNode]);
-
-  const starterChips = useMemo(() => {
-    if (selectedNode) {
-      return [
-        {
-          id: 'refine',
-          label: `Refine <${selectedNode.componentName} />`,
-          run: () => void dispatchPrompt('Refine spacing, radius, and contrast'),
-        },
-        {
-          id: 'review',
-          label: '@review Top 3 fixes',
-          run: () => void dispatchPrompt('@review', 'review'),
-        },
-      ];
-    }
-    return [
-      {
-        id: 'review-page',
-        label: '@review Audit visible page',
-        run: () => void dispatchPrompt('@review', 'review'),
-      },
-      {
-        id: 'diff-mode',
-        label: '@diff Compare a screenshot',
-        run: () => void dispatchPrompt('@diff', 'diff'),
-      },
-    ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNode]);
-
-  const isThinking = isSubmitting || generating;
-  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
-
-  useEffect(() => {
-    if (!isThinking) {
-      setThinkingStep(0);
-      return;
-    }
-    if (reducedMotion) {
-      setThinkingStep(ANALYZER_STEPS.length - 1);
-      setLiveStatusText(ANALYZER_STEPS[ANALYZER_STEPS.length - 1]);
-      return;
-    }
-    setThinkingStep(0);
-    setLiveStatusText(ANALYZER_STEPS[0]);
-    if (thinkingKind === 'review') onHighlightSection?.();
-    const id = window.setInterval(() => {
-      setThinkingStep((prev) => {
-        if (prev >= ANALYZER_STEPS.length - 1) return prev;
-        const next = prev + 1;
-        setLiveStatusText(ANALYZER_STEPS[next]);
-        if (thinkingKind === 'review' && next === 1) onHighlightSection?.();
-        return next;
-      });
-    }, 310);
-    return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isThinking, thinkingKind, reducedMotion]);
-
-  // Layered word-by-word lead sentence reveal (~30ms per chunk) with click/Escape skip
+  // Word-by-word reveal timer for StreamingResponse (~30ms/word)
   useEffect(() => {
     if (!streamingTurnId) return;
     const turn = turns.find((t) => t.id === streamingTurnId);
-    if (!turn) {
-      setStreamingTurnId(null);
-      return;
-    }
-    const words = turn.reply.split(/\s+/).filter(Boolean);
+    const words = turn?.reply.split(/\s+/).filter(Boolean) ?? [];
     if (reducedMotion || words.length <= 1) {
       setStreamingTurnId(null);
       return;
@@ -548,54 +377,43 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         return count + 1;
       });
     }, 30);
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setStreamingTurnId(null);
-      }
-    };
-    window.addEventListener('keydown', onEscape);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('keydown', onEscape);
-    };
+    return () => window.clearInterval(timer);
   }, [streamingTurnId, turns, reducedMotion]);
 
-  // Prompt-pinned smooth scroll: anchor user's prompt near top while stepper/reply unfold
-  useEffect(() => {
-    if (turns.length === 0 && !isThinking) return;
-    const behavior: ScrollBehavior = reducedMotion ? 'auto' : 'smooth';
-    const raf = window.requestAnimationFrame(() => {
-      if (isThinking && pendingBubbleRef.current) {
-        pendingBubbleRef.current.scrollIntoView({ behavior, block: 'start' });
-      } else if (latestUserBubbleRef.current) {
-        latestUserBubbleRef.current.scrollIntoView({ behavior, block: 'start' });
-      } else {
-        threadEndRef.current?.scrollIntoView({ behavior, block: 'end' });
-      }
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [turns.length, isThinking, reducedMotion]);
-
-  const allFixItems = useMemo(
-    () => turns.flatMap((t) => t.fixItems ?? []),
-    [turns]
-  );
-
-  // Brief emerald check flash on Morph Eyes pill when HMR confirms a fix
+  // Brief emerald check flash on Morph Eyes pill when HMR verifies a fix
   useEffect(() => {
     if (!getHmrStatus || allFixItems.length === 0) return;
-    let foundNewVerified = false;
+    let found = false;
     for (const item of allFixItems) {
       if (getHmrStatus(item.id) === 'verified' && !seenVerifiedIdsRef.current.has(item.id)) {
         seenVerifiedIdsRef.current.add(item.id);
-        foundNewVerified = true;
+        found = true;
       }
     }
-    if (!foundNewVerified) return;
+    if (!found) return;
     setEyesVerifiedFlash(true);
     const timer = window.setTimeout(() => setEyesVerifiedFlash(false), 1800);
     return () => window.clearTimeout(timer);
   }, [allFixItems, getHmrStatus]);
+
+  useEffect(() => {
+    if (!open) onHoverCodePlan?.(null);
+  }, [open, onHoverCodePlan]);
+
+  const closeMentionMenu = () => {
+    setMentionQuery(null);
+    setMentionRange(null);
+    setMentionIndex(0);
+  };
+
+  const selectMentionItem = (item: CompanionCommandDef) => {
+    setPinnedCommand(item.id);
+    if (mentionRange) {
+      setDraft(`${draft.slice(0, mentionRange.start)}${draft.slice(mentionRange.end)}`.replace(/^\s+/, ''));
+    }
+    closeMentionMenu();
+    window.setTimeout(() => textareaRef.current?.focus(), 0);
+  };
 
   const handleImageFile = (file: File | null | undefined) => {
     if (!file || !file.type.startsWith('image/')) return;
@@ -623,30 +441,24 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const closeMentionMenu = () => {
-    setMentionQuery(null);
-    setMentionRange(null);
-    setMentionIndex(0);
-  };
-
-  const selectMentionItem = (item: CompanionCommandDef) => {
-    setPinnedCommand(item.id);
-    if (mentionRange) {
-      const next = `${draft.slice(0, mentionRange.start)}${draft.slice(mentionRange.end)}`.replace(/^\s+/, '');
-      setDraft(next);
-    }
-    closeMentionMenu();
-    window.setTimeout(() => textareaRef.current?.focus(), 0);
-  };
+  const commitTurn = useCallback(
+    (prompt: string, result: CompanionTurnPayload, analysisMs: number) => {
+      const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), { id: turnId, prompt, analysisMs, ...result }]);
+      if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
+        setStreamWordCount(1);
+        setStreamingTurnId(turnId);
+      } else {
+        setStreamingTurnId(null);
+      }
+    },
+    []
+  );
 
   const dispatchPrompt = async (
     rawText: string,
     explicitCommand?: CompanionCommandId | null,
-    options?: {
-      forceWholePageReview?: boolean;
-      borrowStyleOnly?: boolean;
-      tierOverride?: GeminiModelTier;
-    }
+    options?: { forceWholePageReview?: boolean; borrowStyleOnly?: boolean; sectionScope?: SiteSectionItem | null }
   ) => {
     const text = rawText.trim();
     const activeCommand = explicitCommand !== undefined ? explicitCommand : pinnedCommand;
@@ -665,87 +477,59 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       hasPastedImage: isRefRestyle ? false : Boolean(pendingImage),
     });
 
-    const effectiveTier: GeminiModelTier =
-      options?.tierOverride ??
-      (routed.action === 'review' && (options?.forceWholePageReview || !selectedNode)
-        ? geminiTier
-        : geminiTier);
-
     const submission: CompanionSubmission = {
       rawPrompt:
         text ||
-        (isRefRestyle
-          ? 'Borrow style tokens from reference screenshot'
-          : pendingImage
-            ? 'Compare reference screenshot'
-            : routed.command
-              ? `@${routed.command}`
-              : 'Refine selection'),
+        (isRefRestyle ? 'Borrow style tokens from reference screenshot' : pendingImage ? 'Compare reference screenshot' : routed.command ? `@${routed.command}` : 'Refine selection'),
       cleanedPrompt: routed.cleanedPrompt,
       action: isRefRestyle ? 'style' : routed.action,
       command: isRefRestyle ? null : routed.command,
       pastedImage: pendingImage ?? undefined,
       referenceRestyle: isRefRestyle || undefined,
       borrowStyleOnly: options?.borrowStyleOnly || undefined,
-      geminiModelTier: aiProvider === 'gemini' ? effectiveTier : undefined,
+      geminiModelTier: aiProvider === 'gemini' ? geminiTier : undefined,
       forceWholePageReview: options?.forceWholePageReview || undefined,
+      sectionScope: options?.sectionScope ?? undefined,
     };
 
-    const isWholeSiteReview =
-      routed.action === 'review' && (submission.forceWholePageReview || !selectedNode);
-    if (isWholeSiteReview) {
+    if (routed.action === 'review' && (submission.forceWholePageReview || !selectedNode)) {
       setAppliedDirectorPatchIds(new Set());
       setDeclinedDirectorIds(new Set());
       setActiveSpotlightId(null);
+      onHighlightSection?.();
     }
 
-    // Natural steering: replying after declining revises the staged Code proposal in place
+    // Natural steering after declining revises the staged Code proposal in place
     const latestTurn = turns[turns.length - 1];
-    const hasExplicitCommand = Boolean(explicitCommand || text.startsWith('@'));
-    if (
-      !hasExplicitCommand &&
-      latestTurn?.directorPlan &&
-      latestTurn.directorBrief &&
-      onRegenerateBlueprint
-    ) {
-      const latestCodeCards = latestTurn.directorPlan.redesignBlueprints;
+    if (!explicitCommand && !text.startsWith('@') && latestTurn?.directorPlan && latestTurn.directorBrief && onRegenerateBlueprint) {
       const targetCard =
-        latestCodeCards.find((c) => declinedDirectorIds.has(c.id)) ??
-        (activeSpotlightId
-          ? latestCodeCards.find((c) => c.id === activeSpotlightId)
-          : undefined);
-      const isSteeringPhrase =
+        latestTurn.directorPlan.redesignBlueprints.find((c) => declinedDirectorIds.has(c.id)) ??
+        (activeSpotlightId ? latestTurn.directorPlan.redesignBlueprints.find((c) => c.id === activeSpotlightId) : undefined);
+      const isSteer =
         declinedDirectorIds.size > 0 ||
-        /\b(minimal|simpler|cleaner|bolder|softer|tighter|spacious|editorial|less clutter|revise|instead|prefer|try again|different)\b/i.test(
-          text
-        );
-      if (targetCard && isSteeringPhrase) {
-        const steerText = text;
-        setThinkingKind('review');
-        setThinkingStep(0);
-        setPendingPrompt(steerText);
+        /\b(minimal|simpler|cleaner|bolder|softer|tighter|spacious|editorial|less clutter|revise|instead|prefer|try again|different)\b/i.test(text);
+      if (targetCard && isSteer) {
+        const seq = ++requestSeqRef.current;
+        setPendingPrompt(text);
         setIsSubmitting(true);
         submitStartedAtRef.current = Date.now();
         try {
-          const revised = await onRegenerateBlueprint(
-            targetCard,
-            latestTurn.directorBrief,
-            steerText
-          );
-          if (revised) {
+          const revised = await onRegenerateBlueprint(targetCard, latestTurn.directorBrief, text);
+          if (seq === requestSeqRef.current && revised) {
             setTurns((prev) =>
-              prev.map((t) => {
-                if (t.id !== latestTurn.id || !t.directorPlan) return t;
-                return {
-                  ...t,
-                  directorPlan: {
-                    ...t.directorPlan,
-                    redesignBlueprints: t.directorPlan.redesignBlueprints.map((c) =>
-                      c.id === targetCard.id ? { ...revised, id: targetCard.id } : c
-                    ),
-                  },
-                };
-              })
+              prev.map((t) =>
+                t.id === latestTurn.id && t.directorPlan
+                  ? {
+                      ...t,
+                      directorPlan: {
+                        ...t.directorPlan,
+                        redesignBlueprints: t.directorPlan.redesignBlueprints.map((c) =>
+                          c.id === targetCard.id ? { ...revised, id: targetCard.id } : c
+                        ),
+                      },
+                    }
+                  : t
+              )
             );
             setDeclinedDirectorIds((prev) => {
               const next = new Set(prev);
@@ -754,27 +538,23 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             });
             setRevisedTurnNotices((prev) => ({ ...prev, [latestTurn.id]: 'Revised in place' }));
             setActiveSpotlightId(targetCard.id);
-            setLiveStatusText(`Revised "${targetCard.title}" to match "${steerText}"`);
             setDraft('');
             setPendingImage(null);
             closeMentionMenu();
             return;
           }
         } finally {
-          setPendingPrompt(null);
-          setIsSubmitting(false);
+          if (seq === requestSeqRef.current) {
+            setPendingPrompt(null);
+            setIsSubmitting(false);
+          }
         }
       }
     }
 
-    const isReasoningTurn =
-      routed.action === 'review' ||
-      routed.action === 'diff' ||
-      (aiProvider !== 'none' && (routed.action === 'style' || routed.action === 'copy'));
-    const minHoldMs = prefersReducedMotion() ? 0 : isReasoningTurn ? 950 : 180;
-
-    setThinkingKind(isReasoningTurn ? 'review' : 'style');
-    setThinkingStep(0);
+    const seq = ++requestSeqRef.current;
+    const isReasoning = routed.action === 'review' || routed.action === 'diff' || aiProvider !== 'none';
+    const minHoldMs = reducedMotion ? 0 : isReasoning ? 700 : 160;
     setPendingPrompt(submission.rawPrompt);
     setIsSubmitting(true);
     submitStartedAtRef.current = Date.now();
@@ -783,35 +563,20 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       const result = await onSubmitPartnerTurn(submission);
       const elapsed = Date.now() - submitStartedAtRef.current;
       if (elapsed < minHoldMs) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, minHoldMs - elapsed));
+        await new Promise<void>((r) => window.setTimeout(r, minHoldMs - elapsed));
       }
-      const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
-      const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const turn: CompanionTurn = {
-        id: turnId,
-        prompt: submission.rawPrompt,
-        analysisMs,
-        ...result,
-      };
-      setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), turn]);
-      if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
-        setStreamWordCount(1);
-        setStreamingTurnId(turnId);
-      } else {
-        setStreamingTurnId(null);
-      }
-      setLiveStatusText(result.reply || 'Response ready');
+      if (seq !== requestSeqRef.current) return;
+      commitTurn(submission.rawPrompt, result, Math.max(0, Date.now() - submitStartedAtRef.current));
       setDraft('');
       setPendingImage(null);
       closeMentionMenu();
-      if (routed.command === 'review') {
-        setPinnedCommand('review');
-      } else if (routed.command === 'issue') {
-        setPinnedCommand(null);
-      }
+      if (routed.command === 'review') setPinnedCommand('review');
+      else if (routed.command === 'issue') setPinnedCommand(null);
     } finally {
-      setPendingPrompt(null);
-      setIsSubmitting(false);
+      if (seq === requestSeqRef.current) {
+        setPendingPrompt(null);
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -834,72 +599,19 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   }, [externalDraftTrigger]);
 
   useEffect(() => {
-    if (
-      wholeSiteReviewTrigger &&
-      wholeSiteReviewTrigger.id > lastWholeSiteTriggerRef.current
-    ) {
+    if (wholeSiteReviewTrigger && wholeSiteReviewTrigger.id > lastWholeSiteTriggerRef.current) {
       lastWholeSiteTriggerRef.current = wholeSiteReviewTrigger.id;
       setPinnedCommand('review');
-      setAppliedDirectorPatchIds(new Set());
       const scope = wholeSiteReviewTrigger.sectionScope ?? null;
-      const promptLabel = scope ? `@review ${scope.label}` : '@review whole page';
-      const minHoldMs = prefersReducedMotion() ? 0 : 950;
-      setThinkingKind('review');
-      setThinkingStep(0);
-      setPendingPrompt(promptLabel);
-      setIsSubmitting(true);
-      submitStartedAtRef.current = Date.now();
-      void (async () => {
-        try {
-          const result = await onSubmitPartnerTurn({
-            rawPrompt: promptLabel,
-            cleanedPrompt: scope ? `Review section: ${scope.label}` : '',
-            action: 'review',
-            command: 'review',
-            forceWholePageReview: true,
-            sectionScope: scope,
-          });
-          const elapsed = Date.now() - submitStartedAtRef.current;
-          if (elapsed < minHoldMs) {
-            await new Promise<void>((resolve) => window.setTimeout(resolve, minHoldMs - elapsed));
-          }
-          const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
-          const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-          const turn: CompanionTurn = {
-            id: turnId,
-            prompt: promptLabel,
-            analysisMs,
-            ...result,
-          };
-          setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), turn]);
-          if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
-            setStreamWordCount(1);
-            setStreamingTurnId(turnId);
-          } else {
-            setStreamingTurnId(null);
-          }
-          setLiveStatusText(result.reply || 'Design review ready');
-        } finally {
-          setPendingPrompt(null);
-          setIsSubmitting(false);
-        }
-      })();
+      void dispatchPrompt(scope ? `@review ${scope.label}` : '@review whole page', 'review', {
+        forceWholePageReview: true,
+        sectionScope: scope,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wholeSiteReviewTrigger]);
 
-  const handleCopyText = (turnId: string, text: string) => {
-    onCopyPrompt?.(text);
-    setCopiedTurnId(turnId);
-    window.setTimeout(() => setCopiedTurnId((cur) => (cur === turnId ? null : cur)), 1400);
-  };
-
-  const acceptedCodeSet = useMemo(
-    () => acceptedCodePlanIds ?? new Set<string>(),
-    [acceptedCodePlanIds]
-  );
-
-  const acceptReviewItem = (item: DirectorReviewItem) => {
+  const acceptReviewItem = useCallback((item: DirectorReviewItem) => {
     setDeclinedDirectorIds((prev) => {
       if (!prev.has(item.id)) return prev;
       const next = new Set(prev);
@@ -923,15 +635,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       onAcceptCodePlan?.(toAcceptedCodePlan(item.card));
     }
     setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
-  };
+    setBlinkOffId(null);
+  }, [onAcceptCodePlan, onApplyDirectorPatch, onPreviewDirectorPatch]);
 
-  const declineReviewItem = (item: DirectorReviewItem) => {
-    if (item.kind === 'live') {
-      onPreviewDirectorPatch?.(null);
-    }
+  const declineReviewItem = useCallback((item: DirectorReviewItem) => {
+    if (item.kind === 'live') onPreviewDirectorPatch?.(null);
     setDeclinedDirectorIds((prev) => new Set(prev).add(item.id));
     setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
-  };
+    setBlinkOffId(null);
+  }, [onPreviewDirectorPatch]);
 
   const acceptAllReviewItems = (items: DirectorReviewItem[]) => {
     const livePatches = items.filter((i) => i.kind === 'live' && i.patch).map((i) => i.patch!);
@@ -948,17 +660,14 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         const keptSet = new Set(keptIds);
         setAppliedDirectorPatchIds((prev) => {
           const next = new Set(prev);
-          for (const id of batchIds) {
-            if (!keptSet.has(id)) next.delete(id);
-          }
+          for (const id of batchIds) if (!keptSet.has(id)) next.delete(id);
           return next;
         });
       });
     }
-    for (const card of codeCards) {
-      onAcceptCodePlan?.(toAcceptedCodePlan(card));
-    }
+    for (const card of codeCards) onAcceptCodePlan?.(toAcceptedCodePlan(card));
     setActiveSpotlightId(null);
+    setBlinkOffId(null);
     onPreviewDirectorPatch?.(null);
   };
 
@@ -970,73 +679,48 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       return next;
     });
     setActiveSpotlightId(null);
+    setBlinkOffId(null);
   };
 
   const activeDirectorTurn = useMemo(() => {
-    for (let i = turns.length - 1; i >= 0; i--) {
-      if (turns[i].directorPlan) return turns[i];
-    }
+    for (let i = turns.length - 1; i >= 0; i--) if (turns[i].directorPlan) return turns[i];
     return null;
   }, [turns]);
 
   const activePendingReviewItems = useMemo(() => {
     if (!activeDirectorTurn?.directorPlan) return [] as DirectorReviewItem[];
     return buildDirectorReviewItems(activeDirectorTurn.directorPlan).filter((item) => {
-      const isAcc =
-        item.kind === 'live'
-          ? appliedDirectorPatchIds.has(item.id)
-          : acceptedCodeSet.has(item.id);
+      const isAcc = item.kind === 'live' ? appliedDirectorPatchIds.has(item.id) : acceptedCodeSet.has(item.id);
       return !isAcc && !declinedDirectorIds.has(item.id);
     });
   }, [activeDirectorTurn, appliedDirectorPatchIds, acceptedCodeSet, declinedDirectorIds]);
 
-  // Optional low-risk auto-stage: strictly contrast, 44px tap targets & whitespace-nowrap only
+  // Auto-stage strictly contrast / 44px tap target / nowrap safe patches when enabled
   useEffect(() => {
     if (!autoStageSafeFixes || !activeDirectorTurn?.directorPlan) return;
     if (autoStagedTurnIdsRef.current.has(activeDirectorTurn.id)) return;
     autoStagedTurnIdsRef.current.add(activeDirectorTurn.id);
-
-    const lowRiskPatches = activeDirectorTurn.directorPlan.livePatches.filter((patch) => {
+    const lowRisk = activeDirectorTurn.directorPlan.livePatches.filter((patch) => {
       if (patch.needsTarget) return false;
       const text = `${patch.id} ${patch.title} ${patch.lawBadge} ${patch.rationale}`.toLowerCase();
       const props = Object.keys(patch.cssOverrides).map((k) => k.toLowerCase());
-      const hasContrast = /contrast|wcag|\baa\b/.test(text);
-      const hasTapTarget =
-        /44px|tap|touch/.test(text) || props.includes('minheight') || props.includes('minwidth');
-      const hasNowrap =
-        props.includes('whitespace') && patch.cssOverrides.whiteSpace === 'nowrap';
-      return hasContrast || hasTapTarget || hasNowrap;
+      return /contrast|wcag|\baa\b/.test(text) || /44px|tap|touch/.test(text) || props.includes('minheight') || props.includes('minwidth') || (props.includes('whitespace') && patch.cssOverrides.whiteSpace === 'nowrap');
     });
-    if (lowRiskPatches.length === 0) return;
-
-    const batchIds = lowRiskPatches.map((p) => p.id);
-    setAppliedDirectorPatchIds((prev) => {
-      const next = new Set(prev);
-      for (const id of batchIds) next.add(id);
-      return next;
-    });
-    void Promise.resolve(onApplyAllDirectorPatches?.(lowRiskPatches)).then((keptIds) => {
+    if (lowRisk.length === 0) return;
+    const ids = lowRisk.map((p) => p.id);
+    setAppliedDirectorPatchIds((prev) => new Set([...prev, ...ids]));
+    void Promise.resolve(onApplyAllDirectorPatches?.(lowRisk)).then((keptIds) => {
       if (!Array.isArray(keptIds)) return;
       const keptSet = new Set(keptIds);
       setAppliedDirectorPatchIds((prev) => {
         const next = new Set(prev);
-        for (const id of batchIds) {
-          if (!keptSet.has(id)) next.delete(id);
-        }
+        for (const id of ids) if (!keptSet.has(id)) next.delete(id);
         return next;
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStageSafeFixes, activeDirectorTurn?.id]);
 
-  // Clear ghost preview slot whenever companion closes
-  useEffect(() => {
-    if (!open) {
-      onHoverCodePlan?.(null);
-    }
-  }, [open, onHoverCodePlan]);
-
-  // Sync spotlighted review item with CanvasOverlay floating pill
   useEffect(() => {
     if (!onStageReviewFocus) return;
     if (!open || activePendingReviewItems.length === 0) {
@@ -1049,9 +733,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       return;
     }
     const targetVreId = target.kind === 'live' ? target.patch?.targetVreId : undefined;
-    if (targetVreId) {
-      onHighlightSection?.(targetVreId);
-    }
+    if (targetVreId) onHighlightSection?.(targetVreId);
     onStageReviewFocus({
       itemId: target.id,
       kind: target.kind,
@@ -1065,77 +747,63 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activeSpotlightId, activePendingReviewItems]);
 
-  // Keyboard review shortcuts when a review turn is open and focus is NOT inside a text input
+  // Keyboard review shortcuts: ↑/↓ spotlight, A/Enter accept, D/Backspace decline, B blink, Shift+Enter accept all
   useEffect(() => {
     if (!open || activePendingReviewItems.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toUpperCase();
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
-        return;
-      }
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const cur = activePendingReviewItems.find((i) => i.id === activeSpotlightId) ?? activePendingReviewItems[0];
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         const curIdx = activePendingReviewItems.findIndex((i) => i.id === activeSpotlightId);
         const delta = e.key === 'ArrowDown' ? 1 : -1;
-        const nextIdx =
-          curIdx === -1
-            ? delta === 1
-              ? 0
-              : activePendingReviewItems.length - 1
-            : (curIdx + delta + activePendingReviewItems.length) % activePendingReviewItems.length;
+        const nextIdx = curIdx === -1 ? (delta === 1 ? 0 : activePendingReviewItems.length - 1) : (curIdx + delta + activePendingReviewItems.length) % activePendingReviewItems.length;
         const nextItem = activePendingReviewItems[nextIdx];
         setActiveSpotlightId(nextItem.id);
-        if (nextItem.kind === 'live' && nextItem.patch) {
-          onPreviewDirectorPatch?.(nextItem.patch);
-        } else {
-          onPreviewDirectorPatch?.(null);
-        }
-        return;
-      }
-      if (e.key === 'Enter' && e.shiftKey) {
+        setBlinkOffId(null);
+        onPreviewDirectorPatch?.(nextItem.kind === 'live' ? nextItem.patch ?? null : null);
+      } else if (e.key === 'Enter' && e.shiftKey) {
         e.preventDefault();
         acceptAllReviewItems(activePendingReviewItems);
-        return;
-      }
-      if (e.key === 'Enter' || e.key === 'Backspace') {
-        const cur =
-          activePendingReviewItems.find((i) => i.id === activeSpotlightId) ??
-          activePendingReviewItems[0];
-        if (!cur) return;
+      } else if (cur && (e.key === 'Enter' || e.key.toLowerCase() === 'a')) {
         e.preventDefault();
-        if (e.key === 'Enter') acceptReviewItem(cur);
-        else declineReviewItem(cur);
+        acceptReviewItem(cur);
+      } else if (cur && (e.key === 'Backspace' || e.key.toLowerCase() === 'd')) {
+        e.preventDefault();
+        declineReviewItem(cur);
+      } else if (cur && cur.kind === 'live' && cur.patch && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        if (blinkOffId === cur.id) {
+          setBlinkOffId(null);
+          onPreviewDirectorPatch?.(cur.patch);
+        } else {
+          setBlinkOffId(cur.id);
+          onPreviewDirectorPatch?.(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, activePendingReviewItems, activeSpotlightId]);
+  }, [open, activePendingReviewItems, activeSpotlightId, blinkOffId]);
 
-  const handleTextareaChange = (val: string, cursor: number) => {
-    setDraft(val);
-    const match = detectMentionTrigger(val, cursor);
-    if (match) {
-      setMentionQuery(match.query);
-      setMentionRange({ start: match.start, end: match.end });
-      setMentionIndex(0);
-    } else {
-      closeMentionMenu();
-    }
+  const startPillDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || !pillRef.current) return;
+    setIsFocused(true);
+    suppressPillClickRef.current = false;
+    const rect = pillRef.current.getBoundingClientRect();
+    pillDragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top, moved: false };
   };
 
-  const toggleMentionButton = () => {
-    if (mentionQuery !== null) {
-      closeMentionMenu();
-      return;
-    }
-    const cursor = textareaRef.current?.selectionStart ?? draft.length;
-    setMentionQuery('');
-    setMentionRange({ start: cursor, end: cursor });
-    setMentionIndex(0);
-    textareaRef.current?.focus();
+  const startPanelDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !panelRef.current) return;
+    if ((e.target as HTMLElement | null)?.closest('button, input, textarea, select, a, [role="slider"]')) return;
+    setIsFocused(true);
+    const rect = panelRef.current.getBoundingClientRect();
+    panelDragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top, moved: false };
   };
 
   const renderDiffControls = () => {
@@ -1143,23 +811,19 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     const modes: Array<{ id: DesignDiffMode; label: string }> = [
       { id: 'opacity', label: 'Opacity' },
       { id: 'split', label: 'Split' },
-      { id: 'difference', label: 'Difference' },
+      { id: 'difference', label: 'Diff' },
     ];
     return (
-      <div className="morph-card-tonal space-y-3 p-3">
+      <div className="space-y-2.5 rounded-[16px] bg-surface-sc-high p-3" style={{ border: '1px solid var(--morph-hairline)' }}>
         <div className="flex items-center justify-between gap-2">
-          <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-full bg-surface-sc-high p-0.5 text-[11px]">
+          <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-[10px] bg-surface-sc p-0.5 text-[11px]">
             {modes.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 aria-pressed={designDiff.mode === m.id}
                 onClick={() => onUpdateDesignDiff({ mode: m.id })}
-                className={`morph-press h-7 rounded-full px-2 font-medium ${
-                  designDiff.mode === m.id
-                    ? 'morph-pill-active font-semibold'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
+                className={`morph-press h-6 rounded-[8px] font-medium ${designDiff.mode === m.id ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'}`}
               >
                 {m.label}
               </button>
@@ -1169,66 +833,30 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             type="button"
             onClick={() => onUpdateDesignDiff(null)}
             aria-label="Clear design diff overlay"
-            title="Clear overlay"
-            className="morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-figma-red"
+            className="morph-press flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc hover:text-figma-red"
           >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
-
         {designDiff.mode === 'opacity' && (
           <label className="flex items-center gap-2 text-[11px] text-ink-muted">
-            <span className="w-10 shrink-0">Alpha</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={designDiff.opacity}
-              onChange={(e) => onUpdateDesignDiff({ opacity: Number(e.target.value) })}
-              className="h-1 flex-1 accent-primary"
-            />
-            <span className="w-8 text-right font-mono text-ink tabular-nums">{designDiff.opacity}%</span>
+            <span className="w-9 shrink-0">Alpha</span>
+            <input type="range" min={0} max={100} value={designDiff.opacity} onChange={(e) => onUpdateDesignDiff({ opacity: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
+            <span className="w-8 text-right font-mono tabular-nums text-ink">{designDiff.opacity}%</span>
           </label>
         )}
-
         <div className="grid grid-cols-2 gap-3 text-[11px] text-ink-muted">
           <label className="flex items-center gap-2">
             <span className="font-mono text-ink">X</span>
-            <input
-              type="range"
-              min={-20}
-              max={20}
-              value={designDiff.offsetX}
-              onChange={(e) => onUpdateDesignDiff({ offsetX: Number(e.target.value) })}
-              className="h-1 flex-1 accent-primary"
-            />
-            <span className="w-6 text-right font-mono text-ink tabular-nums">{designDiff.offsetX}</span>
+            <input type="range" min={-20} max={20} value={designDiff.offsetX} onChange={(e) => onUpdateDesignDiff({ offsetX: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
+            <span className="w-6 text-right font-mono tabular-nums text-ink">{designDiff.offsetX}</span>
           </label>
           <label className="flex items-center gap-2">
             <span className="font-mono text-ink">Y</span>
-            <input
-              type="range"
-              min={-20}
-              max={20}
-              value={designDiff.offsetY}
-              onChange={(e) => onUpdateDesignDiff({ offsetY: Number(e.target.value) })}
-              className="h-1 flex-1 accent-primary"
-            />
-            <span className="w-6 text-right font-mono text-ink tabular-nums">{designDiff.offsetY}</span>
+            <input type="range" min={-20} max={20} value={designDiff.offsetY} onChange={(e) => onUpdateDesignDiff({ offsetY: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
+            <span className="w-6 text-right font-mono tabular-nums text-ink">{designDiff.offsetY}</span>
           </label>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setPinnedCommand(null);
-            void dispatchPrompt('Match the reference screenshot style, spacing, and surface', null);
-          }}
-          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-full bg-surface-sc-high text-[12px] font-medium text-ink transition-colors hover:bg-surface-hover"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-primary" />
-          <span>Match Style</span>
-        </button>
       </div>
     );
   };
@@ -1240,10 +868,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         type="button"
         onPointerDown={startPillDrag}
         onClick={() => {
-          if (suppressPillClickRef.current) {
-            suppressPillClickRef.current = false;
-            return;
-          }
+          if (suppressPillClickRef.current) { suppressPillClickRef.current = false; return; }
           onOpen();
         }}
         onDoubleClick={(e) => {
@@ -1252,23 +877,23 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           savePos(PILL_POS_KEY, null);
         }}
         aria-label="Ask Morph"
-        title="Ask Morph (/) · Drag to move · Double-click to reset"
+        title="Ask Morph (/) · Drag to move"
         data-morph-ignore="true"
         style={{
           zIndex: companionZIndex,
           ...(pillPos ? { left: pillPos.x, top: pillPos.y, right: 'auto', bottom: 'auto' } : {}),
         }}
         className={`pointer-events-auto morph-enter morph-pill-surface fixed flex h-9 select-none items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] ${
-          pillPos ? '' : 'bottom-[64px] left-3 lg:bottom-4 lg:left-4'
-        } ${activeTool === 'move' ? 'cursor-grab active:cursor-grabbing ring-1 ring-primary/50' : 'cursor-pointer'}`}
+          pillPos ? '' : 'bottom-[68px] left-3 lg:bottom-4 lg:left-4'
+        } ${activeTool === 'move' ? 'cursor-grab active:cursor-grabbing ring-1 ring-[#2563EB]/50' : 'cursor-pointer'}`}
       >
-        <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full transition-colors morph-ease ${eyePillClass}`}>
+        <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'}`}>
           {eyesVerifiedFlash ? (
             <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
           ) : (
             <>
-              <span className={`h-1.5 w-1.5 rounded-full ${dotClass} ${generating ? 'morph-eye-generating' : ''}`} />
-              <span className={`h-1.5 w-1.5 rounded-full ${dotClass} ${generating ? 'morph-eye-generating-delay' : ''}`} />
+              <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${generating ? 'morph-eye-generating' : ''}`} />
+              <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${generating ? 'morph-eye-generating-delay' : ''}`} />
             </>
           )}
         </span>
@@ -1277,7 +902,18 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     );
   }
 
-  const hasSingleContextRow = Boolean(selectedNode || pinnedCommand || pendingImage);
+  const starterPills = [
+    { id: 'review', label: '@review', run: () => void dispatchPrompt('@review', 'review') },
+    { id: 'diff', label: '@diff', run: () => void dispatchPrompt('@diff', 'diff') },
+  ];
+
+  const activePlaceholder = pinnedCommand
+    ? COMMAND_BY_ID[pinnedCommand].placeholder
+    : selectedNode
+      ? `Refine <${selectedNode.componentName} /> or type @…`
+      : 'Ask Morph or type @…';
+
+  const scrollFollowKey = `${turns.length}-${isThinking ? 1 : 0}-${streamingTurnId ?? ''}-${streamWordCount}-${streamingPreviewText.length}`;
 
   return (
     <div
@@ -1287,71 +923,56 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         setIsFocused(true);
         if (activeTool === 'move') startPanelDrag(e);
       }}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragOver(true);
-      }}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
-        const file = e.dataTransfer.files?.[0];
-        if (file) handleImageFile(file);
+        handleImageFile(e.dataTransfer.files?.[0]);
       }}
       style={{
         zIndex: companionZIndex,
         backgroundColor: isDark ? '#141519' : '#FFFFFF',
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
-      className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(76vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 p-4 text-ink ${
+      className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(78vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 rounded-[20px] p-4 text-ink ${
         panelPos ? '' : 'bottom-[68px] left-3'
-      } ${dragOver ? 'ring-2 ring-primary' : ''} ${
-        activeTool === 'move' ? 'cursor-grab active:cursor-grabbing select-none' : ''
-      }`}
+      } ${dragOver ? 'ring-2 ring-[#2563EB]' : ''}`}
     >
-      {/* Screen-reader live status announcement */}
-      <span className="sr-only" aria-live="polite" aria-atomic="true">
-        {liveStatusText}
-      </span>
-
-      {/* Hidden image upload input for @diff */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/png,image/jpeg,image/webp"
         className="hidden"
-        onChange={(e) => {
-          handleImageFile(e.target.files?.[0]);
-          e.target.value = '';
-        }}
+        onChange={(e) => { handleImageFile(e.target.files?.[0]); e.target.value = ''; }}
       />
 
-      {/* Calm Header — drag to move, double-click to reset */}
+      {/* Calm Header — zero A/B pills */}
       <div
         onPointerDown={startPanelDrag}
         onDoubleClick={(e) => {
-          const target = e.target as HTMLElement | null;
-          if (target?.closest('button')) return;
+          if ((e.target as HTMLElement | null)?.closest('button')) return;
           setPanelPos(null);
           savePos(PANEL_POS_KEY, null);
         }}
-        title="Drag to move AI Companion · Double-click to reset position"
-        className="flex cursor-grab select-none items-center justify-between gap-2 active:cursor-grabbing"
+        title="Drag to move · Double-click to reset"
+        className="flex shrink-0 cursor-grab select-none items-center justify-between gap-2 active:cursor-grabbing"
       >
         <div className="flex items-center gap-2">
           <span
             aria-label={eyesVerifiedFlash ? 'HMR verified' : isThinking ? 'Generating' : 'Morph ready'}
-            className={`flex h-5 w-8 items-center justify-center gap-1.5 rounded-full transition-colors morph-ease ${eyePillClass}`}
+            className={`flex h-5 w-8 items-center justify-center gap-1.5 rounded-full ${eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'}`}
           >
             {eyesVerifiedFlash ? (
               <Check className="morph-check-pop h-3.5 w-3.5" strokeWidth={2.25} />
             ) : (
               <>
-                <span className={`h-1.5 w-1.5 rounded-full ${dotClass} ${isThinking ? 'morph-eye-generating' : ''}`} />
-                <span className={`h-1.5 w-1.5 rounded-full ${dotClass} ${isThinking ? 'morph-eye-generating-delay' : ''}`} />
+                <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${isThinking ? 'morph-eye-generating' : ''}`} />
+                <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${isThinking ? 'morph-eye-generating-delay' : ''}`} />
               </>
             )}
           </span>
+          <span className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Morph</span>
           {turns.length > 0 && (
             <button
               type="button"
@@ -1360,412 +981,170 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                 setDismissedFixIds(new Set());
                 setAppliedFixIds(new Set());
                 setAppliedDirectorPatchIds(new Set());
-                setExpandedFixTurnIds(new Set());
-                setExpandedTraceTurnIds(new Set());
+                setDeclinedDirectorIds(new Set());
                 setPreviewingFixId(null);
-                setLiveStatusText('Conversation cleared');
               }}
-              className="morph-press rounded-full px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-              title="Clear thread"
+              className="morph-press rounded-[8px] px-1.5 py-0.5 text-[11px] font-medium text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
             >
               Clear
             </button>
           )}
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Minimize design partner"
-            title="Minimize (Esc)"
-            className="morph-press flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-          >
-            <Minimize2 className="h-4 w-4" strokeWidth={1.75} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Minimize design partner"
+          title="Minimize (Esc)"
+          className="morph-press flex h-7 w-7 items-center justify-center rounded-[10px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+        >
+          <Minimize2 className="h-4 w-4" strokeWidth={1.5} />
+        </button>
       </div>
 
-      {/* Multi-turn Conversation Thread or Calm Empty State */}
+      {/* Thread (4-slot turn anatomy) or Calm Empty State */}
       {turns.length > 0 || isThinking ? (
-        <div className="morph-thread-mask min-h-0 flex-1 max-h-[min(54vh,490px)] space-y-3 overflow-y-auto pr-0.5">
+        <MessageScroller followKey={scrollFollowKey} reducedMotion={reducedMotion}>
           {turns.map((turn, idx) => {
             const isLatest = idx === turns.length - 1;
-            const copied = copiedTurnId === turn.id;
-            const allVisibleFixes = (turn.fixItems ?? []).filter((f) => !dismissedFixIds.has(f.id));
-            const isExpanded = expandedFixTurnIds.has(turn.id);
-            const shownFixes = isExpanded
-              ? allVisibleFixes
-              : allVisibleFixes.slice(0, DEFAULT_VISIBLE_FIXES);
-            const hiddenCount = Math.max(0, allVisibleFixes.length - shownFixes.length);
+            const isStreamingThis = streamingTurnId === turn.id;
+            const visibleFixes = (turn.fixItems ?? []).filter((f) => !dismissedFixIds.has(f.id));
+            const todoItems: TodoChecklistItem[] = visibleFixes.map((item) => {
+              const hmr = getHmrStatus?.(item.id);
+              const done = appliedFixIds.has(item.id) || hmr === 'verified';
+              const running = hmr === 'pending-hmr' && !done;
+              return {
+                id: item.id,
+                title: item.title,
+                detail: item.rationale,
+                status: done ? 'done' : running ? 'running' : 'pending',
+                canPreview: Boolean(item.cssOverrides || item.textOverride || item.ariaLabel),
+                previewing: previewingFixId === item.id,
+                onSelectTitle: () => {
+                  setPinnedCommand('review');
+                  setDraft(`About "${item.title}": `);
+                  window.setTimeout(() => textareaRef.current?.focus(), 0);
+                },
+                onPreview: () => {
+                  if (previewingFixId === item.id) {
+                    setPreviewingFixId(null);
+                    onPreviewFixItem?.(null);
+                  } else {
+                    setPreviewingFixId(item.id);
+                    onPreviewFixItem?.(item);
+                  }
+                },
+                onApply: () => {
+                  setPreviewingFixId(null);
+                  setAppliedFixIds((prev) => new Set(prev).add(item.id));
+                  onApplyFixItem?.(item);
+                },
+                onDismiss: () => {
+                  setDismissedFixIds((prev) => new Set(prev).add(item.id));
+                  if (typeof window !== 'undefined') {
+                    void recordTasteSignal(window.location.hostname, { kind: 'dismiss-rule', ruleId: item.id });
+                  }
+                },
+              };
+            });
 
-            const traceItems = turn.agentTrace ?? [];
-            const isTraceOpen = expandedTraceTurnIds.has(turn.id);
-            const followUpChips = turn.followUpChips ?? [];
-            const isStreamingThisTurn = streamingTurnId === turn.id;
-            const replyWords = turn.reply.split(/\s+/).filter(Boolean);
-            const visibleReply = isStreamingThisTurn
-              ? replyWords.slice(0, streamWordCount).join(' ')
-              : turn.reply;
-            const receiptSeconds =
-              typeof turn.analysisMs === 'number' && turn.analysisMs >= 300
-                ? (turn.analysisMs / 1000).toFixed(1)
-                : null;
-            const providerLabel =
-              turn.directorPlan?.source === 'byok'
-                ? aiProvider === 'gemini'
-                  ? 'Gemini'
-                  : aiProvider === 'openai'
-                    ? 'OpenAI'
-                    : aiProvider === 'anthropic'
-                      ? 'Claude'
-                      : 'BYOK'
-                : 'Local';
-            const rulesMatched = turn.directorPlan?.matchedRulesCount ?? 6;
-            const hasCloudVision =
-              turn.directorPlan?.source === 'byok' &&
-              (aiProvider === 'gemini' || aiProvider === 'openai' || aiProvider === 'anthropic');
+            const acceptedInTurnCount = turn.directorPlan
+              ? buildDirectorReviewItems(turn.directorPlan).filter((i) =>
+                  i.kind === 'live' ? appliedDirectorPatchIds.has(i.id) : acceptedCodeSet.has(i.id)
+                ).length
+              : visibleFixes.filter((f) => appliedFixIds.has(f.id) || getHmrStatus?.(f.id) === 'verified').length;
+
+            const showExportHandoff = exportQueueCount > 0 && acceptedInTurnCount > 0;
+            const metaLabel = turn.directorPlan
+              ? turn.directorPlan.source === 'byok'
+                ? `${aiProvider === 'gemini' ? 'Gemini' : aiProvider === 'openai' ? 'OpenAI' : aiProvider === 'anthropic' ? 'Claude' : 'BYOK'} · ${turn.directorPlan.matchedRulesCount ?? 6} rules`
+                : `Local · ${turn.directorPlan.matchedRulesCount ?? 6} rules`
+              : null;
 
             return (
               <div key={turn.id} className="space-y-2.5">
-                <div
-                  ref={isLatest && !isThinking ? latestUserBubbleRef : undefined}
-                  className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-md bg-surface-sc-high px-3 py-1.5 text-[12px] leading-snug text-ink"
-                >
-                  {turn.prompt}
-                </div>
-                <div
-                  onClick={() => {
-                    if (isStreamingThisTurn) setStreamingTurnId(null);
-                  }}
-                  title={isStreamingThisTurn ? 'Click to reveal immediately' : undefined}
-                  className={`morph-card-tonal morph-card-rise mr-auto max-w-[98%] space-y-2.5 rounded-tl-[8px] p-3 text-[12px] leading-relaxed text-ink ${
-                    isStreamingThisTurn ? 'cursor-pointer' : ''
-                  }`}
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {turn.appliedSummary && (
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                          isDark
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                        <span>Applied</span>
-                      </span>
-                    )}
-                    {turn.action !== 'style' && (
-                      <span className="morph-pill-active rounded-full px-2 py-0.5 font-mono text-[11px] font-medium">
-                        @{turn.action}
-                      </span>
-                    )}
-                    {traceItems.length > 0 && (
-                      <button
-                        type="button"
-                        aria-expanded={isTraceOpen}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedTraceTurnIds((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(turn.id)) next.delete(turn.id);
-                            else next.add(turn.id);
-                            return next;
-                          });
-                        }}
-                        className="morph-press inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2 py-0.5 text-[10.5px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-                      >
-                        <span>
-                          {receiptSeconds
-                            ? `Analyzed in ${receiptSeconds}s · ${traceItems.length} step${traceItems.length === 1 ? '' : 's'}`
-                            : `Agent log (${traceItems.length})`}
-                        </span>
-                        <ChevronDown
-                          data-open={isTraceOpen ? 'true' : 'false'}
-                          className="morph-chevron h-3 w-3"
-                          strokeWidth={1.75}
-                        />
-                      </button>
-                    )}
-                  </div>
+                <UserMessageRow>{turn.prompt}</UserMessageRow>
+                <AssistantMessageRow>
+                  {/* Slot 1: AgentActivity */}
+                  <AgentActivity
+                    steps={turn.agentTrace ?? []}
+                    running={false}
+                    durationMs={turn.analysisMs}
+                    metaLabel={metaLabel}
+                  />
 
-                  {traceItems.length > 0 && (
-                    <div
-                      className="morph-collapse"
-                      data-open={isTraceOpen ? 'true' : 'false'}
-                      aria-hidden={!isTraceOpen}
-                    >
-                      <div className="morph-collapse-inner">
-                        <ol className="space-y-1 rounded-[12px] bg-surface-sc-high px-2.5 py-2 text-[10.5px] leading-snug text-ink-muted">
-                          {traceItems.map((line, tIdx) => (
-                            <li key={`${turn.id}-trace-${tIdx}`} className="flex items-baseline gap-1.5">
-                              <span className="w-3.5 shrink-0 font-mono text-[10px] font-semibold text-[#2563EB]">
-                                {tIdx + 1}.
-                              </span>
-                              <span className="text-ink-muted">{line}</span>
-                            </li>
-                          ))}
-                        </ol>
-                      </div>
-                    </div>
-                  )}
+                  {/* Slot 2: StreamingResponse */}
+                  <StreamingResponse
+                    text={turn.reply}
+                    streaming={isStreamingThis}
+                    wordCount={isStreamingThis ? streamWordCount : undefined}
+                    appliedSummary={turn.appliedSummary}
+                    tailwindClasses={turn.tailwindClasses}
+                    canUndo={Boolean(isLatest && turn.canUndo && !turn.directorPlan)}
+                    onSkipStreaming={() => setStreamingTurnId(null)}
+                    onUndo={onUndoLast}
+                    issueMarkdown={turn.issueMarkdown}
+                    onCopyIssue={turn.issueMarkdown ? (md) => onCopyPrompt?.(md) : undefined}
+                    onOpenIssueExport={turn.issueMarkdown && onOpenIssueExport ? () => onOpenIssueExport(allFixItems) : undefined}
+                  />
 
-                  {turn.directorPlan && (
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-ink-subtle">
-                      <span
-                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                          turn.directorPlan.source === 'byok' ? 'bg-[#2563EB]' : 'bg-[#10B981]'
-                        }`}
-                      />
-                      <span>
-                        {providerLabel} ·{' '}
-                        {hasCloudVision
-                          ? `Vision + ${rulesMatched} rules`
-                          : `${rulesMatched} rule${rulesMatched === 1 ? '' : 's'} matched`}
-                      </span>
-                    </div>
-                  )}
-
-                  {turn.appliedSummary && (
-                    <p className="text-[11px] leading-snug text-ink-muted">{turn.appliedSummary}</p>
-                  )}
-
-                  <p className="text-[12px] leading-snug text-ink">
-                    {visibleReply}
-                    {isStreamingThisTurn && (
-                      <span
-                        aria-hidden="true"
-                        className="morph-caret-blink ml-0.5 inline-block h-[13px] w-[2px] align-middle bg-[#2563EB]"
-                      />
-                    )}
-                  </p>
-
-                  {turn.tailwindClasses && turn.tailwindClasses.length > 0 && (
-                    <code className="block break-words rounded-[12px] bg-surface-sc-high px-2.5 py-1.5 font-mono text-[11px] leading-snug text-primary">
-                      {turn.tailwindClasses.join(' ')}
-                    </code>
-                  )}
-
-                  {/* Live 3-Variant Strip (Crisp · Editorial · Compact) — Borderless Tonal */}
+                  {/* Inline style variants / copy rewrites / diff controls */}
                   {turn.styleVariants && turn.styleVariants.length > 0 && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                      {turn.styleVariants.map((variant, vIdx) => {
-                        const isApplied = appliedVariantId === variant.id;
-                        return (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {turn.styleVariants.map((variant) => (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onMouseEnter={() => onPreviewStyleVariant?.(variant)}
+                          onFocus={() => onPreviewStyleVariant?.(variant)}
+                          onMouseLeave={() => onPreviewStyleVariant?.(null)}
+                          onBlur={() => onPreviewStyleVariant?.(null)}
+                          onClick={() => { setAppliedVariantId(variant.id); onApplyStyleVariant?.(variant); }}
+                          className={`morph-press flex h-8 items-center justify-center rounded-[10px] px-2 text-[12px] font-medium ${
+                            appliedVariantId === variant.id ? 'bg-[#2563EB] text-white' : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+                          }`}
+                        >
+                          {variant.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {turn.copyRewrites && turn.copyRewrites.length > 0 && (
+                    <div
+                      className="divide-y overflow-hidden rounded-[16px] bg-surface-sc-high"
+                      style={{ border: '1px solid var(--morph-hairline)' }}
+                    >
+                      {turn.copyRewrites.map((rw) => (
+                        <div
+                          key={rw.id}
+                          style={{ borderColor: 'var(--morph-hairline)' }}
+                          onMouseEnter={() => onPreviewCopyRewrite?.(rw.text)}
+                          onMouseLeave={() => onPreviewCopyRewrite?.(null)}
+                          className="flex items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="block text-[11px] text-ink-subtle">{rw.tone}</span>
+                            <span className="block break-words text-[12px] font-medium text-ink">{rw.text}</span>
+                          </div>
                           <button
-                            key={variant.id}
                             type="button"
-                            style={{ '--morph-stagger': Math.min(vIdx, 3) } as React.CSSProperties}
-                            onMouseEnter={() => onPreviewStyleVariant?.(variant)}
-                            onFocus={() => onPreviewStyleVariant?.(variant)}
-                            onMouseLeave={() => onPreviewStyleVariant?.(null)}
-                            onBlur={() => onPreviewStyleVariant?.(null)}
-                            onClick={() => {
-                              setAppliedVariantId(variant.id);
-                              onApplyStyleVariant?.(variant);
-                            }}
-                            title={
-                              variant.healedReasons && variant.healedReasons.length > 0
-                                ? `${variant.summary} · Auto-fixed: ${variant.healedReasons.join(', ')}`
-                                : variant.summary
-                            }
-                            className={`morph-card-rise morph-press flex h-9 flex-col items-center justify-center rounded-[14px] px-2 text-[11px] font-semibold ${
-                              isApplied
-                                ? 'morph-pill-active'
-                                : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+                            onClick={() => { setAppliedCopyId(rw.id); onApplyCopyRewrite?.(rw); }}
+                            className={`morph-press shrink-0 rounded-[8px] px-2 py-1 text-[11px] font-medium ${
+                              appliedCopyId === rw.id ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-[#2563EB] text-white hover:opacity-90'
                             }`}
                           >
-                            <span>{variant.label}</span>
+                            {appliedCopyId === rw.id ? 'Applied' : 'Apply'}
                           </button>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                   )}
 
-                  {/* Microcopy Rewrite Chips — Borderless Tonal */}
-                  {turn.copyRewrites && turn.copyRewrites.length > 0 && (
-                    <div className="space-y-1.5 pt-0.5">
-                      {turn.copyRewrites.map((rw, rIdx) => {
-                        const isApplied = appliedCopyId === rw.id;
-                        return (
-                          <div
-                            key={rw.id}
-                            style={{ '--morph-stagger': Math.min(rIdx, 3) } as React.CSSProperties}
-                            onMouseEnter={() => onPreviewCopyRewrite?.(rw.text)}
-                            onFocus={() => onPreviewCopyRewrite?.(rw.text)}
-                            onMouseLeave={() => onPreviewCopyRewrite?.(null)}
-                            onBlur={() => onPreviewCopyRewrite?.(null)}
-                            className="morph-card-rise flex items-center justify-between gap-2 rounded-[14px] bg-surface-sc-high px-3 py-2"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <span className="block text-[11px] font-medium text-ink-muted">
-                                {rw.tone}
-                              </span>
-                              <span className="block break-words text-[12px] font-medium leading-snug text-ink">
-                                {rw.text}
-                              </span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAppliedCopyId(rw.id);
-                                onApplyCopyRewrite?.(rw);
-                              }}
-                              className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-semibold ${
-                                isApplied
-                                  ? 'bg-[#10B981]/15 text-[#10B981]'
-                                  : 'morph-pill-active hover:opacity-90'
-                              }`}
-                            >
-                              <Check
-                                className={`h-3.5 w-3.5 ${isApplied ? 'morph-check-pop' : ''}`}
-                                strokeWidth={2}
-                              />
-                              <span>{isApplied ? 'Applied' : 'Apply'}</span>
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {turn.showDiffControls && renderDiffControls()}
 
-                  {/* Clean 2-Button Borderless Tonal Fix Cards (@review) */}
-                  {shownFixes.length > 0 && (
-                    <div className="space-y-2 pt-0.5">
-                      {shownFixes.map((item, fIdx) => {
-                        const hmr = getHmrStatus?.(item.id);
-                        const applied =
-                          appliedFixIds.has(item.id) ||
-                          hmr === 'pending-hmr' ||
-                          hmr === 'verified';
-                        const previewing = previewingFixId === item.id;
-                        const canPreviewOrApply = Boolean(
-                          item.cssOverrides || item.textOverride || item.ariaLabel
-                        );
-
-                        return (
-                          <div
-                            key={item.id}
-                            style={{ '--morph-stagger': Math.min(fIdx, 4) } as React.CSSProperties}
-                            className="morph-card-rise group relative space-y-1.5 rounded-[16px] bg-surface-sc-high p-2.5"
-                          >
-                            {/* Subtle hover-only dismiss X */}
-                            <button
-                              type="button"
-                              aria-label="Dismiss fix"
-                              onClick={() => {
-                                setDismissedFixIds((prev) => new Set(prev).add(item.id));
-                                if (typeof window !== 'undefined') {
-                                  void recordTasteSignal(window.location.hostname, {
-                                    kind: 'dismiss-rule',
-                                    ruleId: item.id,
-                                  });
-                                }
-                              }}
-                              className="morph-press absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full text-ink-subtle opacity-0 transition-opacity hover:bg-surface-sc-highest hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
-                            >
-                              <X className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            </button>
-
-                            {/* Clicking title/body pre-fills composer to refine/push back */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPinnedCommand('review');
-                                setDraft(`About "${item.title}": `);
-                                window.setTimeout(() => textareaRef.current?.focus(), 0);
-                              }}
-                              title="Click to refine or push back on this item"
-                              className="block w-full pr-5 text-left"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                {hmr === 'verified' ? (
-                                  <span
-                                    title="Verified live after HMR"
-                                    className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-500"
-                                  >
-                                    <Check className="h-3 w-3" strokeWidth={2} />
-                                  </span>
-                                ) : applied ? (
-                                  <span
-                                    title="Pending HMR"
-                                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
-                                  />
-                                ) : null}
-                                <span className="truncate text-[12px] font-semibold leading-tight text-ink">
-                                  {item.title}
-                                </span>
-                              </div>
-                              <p className="mt-0.5 truncate text-[11px] leading-snug text-ink-muted">
-                                {item.rationale}
-                              </p>
-                            </button>
-
-                            {canPreviewOrApply && (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (previewing) {
-                                      setPreviewingFixId(null);
-                                      onPreviewFixItem?.(null);
-                                    } else {
-                                      setPreviewingFixId(item.id);
-                                      onPreviewFixItem?.(item);
-                                    }
-                                  }}
-                                  className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium ${
-                                    previewing
-                                      ? 'morph-pill-active font-semibold'
-                                      : 'bg-surface-sc-highest text-ink hover:opacity-90'
-                                  }`}
-                                >
-                                  <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
-                                  <span>{previewing ? 'Previewing' : 'Preview'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={applied}
-                                  onClick={() => {
-                                    setPreviewingFixId(null);
-                                    setAppliedFixIds((prev) => new Set(prev).add(item.id));
-                                    onApplyFixItem?.(item);
-                                  }}
-                                  className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold disabled:opacity-60 ${
-                                    applied
-                                      ? 'bg-[#10B981]/15 text-[#10B981]'
-                                      : 'morph-pill-active hover:opacity-90'
-                                  }`}
-                                >
-                                  <Check
-                                    className={`h-3.5 w-3.5 ${applied ? 'morph-check-pop' : ''}`}
-                                    strokeWidth={2}
-                                  />
-                                  <span>{applied ? 'Applied' : 'Apply'}</span>
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      {hiddenCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedFixTurnIds((prev) => new Set(prev).add(turn.id))
-                          }
-                          className="text-[11px] font-medium text-ink-muted transition-colors hover:text-ink"
-                        >
-                          Show all ({allVisibleFixes.length})
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Whole-Site / Section Design Director Plan (Stage → Review → Accept/Decline → Unified Export) */}
-                  {turn.directorPlan && (
-                    <DirectorPlanCards
+                  {/* Slot 3: ApprovalDeck or TodoChecklist */}
+                  {turn.directorPlan ? (
+                    <ApprovalDeck
                       plan={turn.directorPlan}
                       auditScore={turn.directorAuditScore ?? null}
                       acceptedLiveIds={appliedDirectorPatchIds}
@@ -1775,6 +1154,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                       activeSpotlightId={activeSpotlightId}
                       exportQueueCount={exportQueueCount}
                       revisedNotice={revisedTurnNotices[turn.id] ?? null}
+                      showExportHandoff={false}
                       onFocusItem={(item) => setActiveSpotlightId(item?.id ?? null)}
                       onPreviewPatch={onPreviewDirectorPatch}
                       onHoverCodePlan={onHoverCodePlan}
@@ -1785,538 +1165,175 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                       onOpenSourceFile={onOpenSourceFile}
                       onOpenExport={onOpenExport}
                     />
-                  )}
+                  ) : todoItems.length > 0 ? (
+                    <TodoChecklist items={todoItems} />
+                  ) : null}
 
-                  {/* Subtle 1-click switch to Whole-Page Design Director review when viewing an element-scoped @review */}
-                  {turn.action === 'review' && !turn.directorPlan && selectedNode && (
-                    <div className="pt-0.5">
+                  {/* Slot 4: Single quiet Export handoff */}
+                  {showExportHandoff && (
+                    <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
+                      <span className="whitespace-nowrap font-medium tabular-nums">
+                        Queued for Export ({exportQueueCount})
+                      </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setAppliedDirectorPatchIds(new Set());
-                          const minHoldMs = prefersReducedMotion() ? 0 : 950;
-                          setThinkingKind('review');
-                          setThinkingStep(0);
-                          setPendingPrompt('@review whole page');
-                          setIsSubmitting(true);
-                          submitStartedAtRef.current = Date.now();
-                          void (async () => {
-                            try {
-                              const result = await onSubmitPartnerTurn({
-                                rawPrompt: '@review whole page',
-                                cleanedPrompt: '',
-                                action: 'review',
-                                command: 'review',
-                                forceWholePageReview: true,
-                                sectionScope: null,
-                              });
-                              const elapsed = Date.now() - submitStartedAtRef.current;
-                              if (elapsed < minHoldMs) {
-                                await new Promise<void>((resolve) =>
-                                  window.setTimeout(resolve, minHoldMs - elapsed)
-                                );
-                              }
-                              const analysisMs = Math.max(0, Date.now() - submitStartedAtRef.current);
-                              const nextId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-                              const nextTurn: CompanionTurn = {
-                                id: nextId,
-                                prompt: '@review whole page',
-                                analysisMs,
-                                ...result,
-                              };
-                              setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), nextTurn]);
-                              if (
-                                !prefersReducedMotion() &&
-                                (result.reply || '').split(/\s+/).filter(Boolean).length > 1
-                              ) {
-                                setStreamWordCount(1);
-                                setStreamingTurnId(nextId);
-                              } else {
-                                setStreamingTurnId(null);
-                              }
-                              setLiveStatusText(result.reply || 'Whole-site review ready');
-                            } finally {
-                              setPendingPrompt(null);
-                              setIsSubmitting(false);
-                            }
-                          })();
-                        }}
-                        className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[10.5px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-[#2563EB]"
+                        onClick={onOpenExport}
+                        className="morph-press shrink-0 whitespace-nowrap rounded-[10px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
                       >
-                        <ScanSearch className="h-3 w-3" strokeWidth={1.75} />
-                        <span>Review whole page</span>
+                        Open Export (⌘E)
                       </button>
                     </div>
                   )}
 
-                  {/* @diff Inline Controls */}
-                  {turn.showDiffControls && renderDiffControls()}
-
-                  {/* @issue Action Row */}
-                  {turn.issueMarkdown && (
+                  {isLatest && !isThinking && !isStreamingThis && turn.followUpChips && turn.followUpChips.length > 0 && (
                     <div className="flex items-center gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyText(turn.id, turn.issueMarkdown!)}
-                        className={`morph-press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-semibold ${
-                          copied ? 'bg-[#10B981]/15 text-[#10B981]' : 'morph-pill-active'
-                        }`}
-                      >
-                        {copied ? (
-                          <Check className="morph-check-pop h-3.5 w-3.5" strokeWidth={2.25} />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        )}
-                        <span>{copied ? 'Copied' : 'Copy Ticket'}</span>
-                      </button>
-                      {onOpenIssueExport && (
+                      {turn.followUpChips.slice(0, 2).map((chip) => (
                         <button
+                          key={`${turn.id}-${chip.label}`}
                           type="button"
-                          onClick={() => onOpenIssueExport(allFixItems)}
-                          className="morph-press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-sc-high px-3 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
+                          onClick={() => void dispatchPrompt(chip.prompt, chip.command ?? null, { forceWholePageReview: chip.forceWholePageReview })}
+                          className="morph-press inline-flex h-7 min-w-0 items-center rounded-[10px] bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
                         >
-                          <Ticket className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          <span>Open Issue</span>
+                          <span className="truncate">{chip.label}</span>
                         </button>
-                      )}
+                      ))}
                     </div>
                   )}
-
-                  {/* Single Quiet Undo Action on Latest Turn Only (no generic Copy on non-@issue turns) */}
-                  {isLatest && !turn.issueMarkdown && !turn.directorPlan && turn.canUndo && onUndoLast && (
-                    <div className="flex items-center pt-0.5">
-                      <button
-                        type="button"
-                        onClick={onUndoLast}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted transition-colors hover:text-ink"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        <span>Undo</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Contextual 1-Click Next-Step Chips (strictly capped to 2 on one row) */}
-                {isLatest && !isThinking && streamingTurnId !== turn.id && followUpChips.length > 0 && (
-                  <div className="flex items-center gap-1.5 pl-0.5">
-                    {followUpChips.slice(0, 2).map((chip, cIdx) => (
-                      <button
-                        key={`${turn.id}-next-${chip.label}`}
-                        type="button"
-                        style={
-                          {
-                            animationDelay: `${120 + Math.min(cIdx, 1) * 55}ms`,
-                          } as React.CSSProperties
-                        }
-                        onClick={() =>
-                          void dispatchPrompt(chip.prompt, chip.command ?? null, {
-                            forceWholePageReview: chip.forceWholePageReview,
-                          })
-                        }
-                        className="morph-card-rise morph-press inline-flex h-7 min-w-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-                      >
-                        <span className="truncate">{chip.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                </AssistantMessageRow>
               </div>
             );
           })}
 
-          {/* Pending User Prompt + Live 3-Step Analyzer Stepper */}
           {isThinking && (
             <div className="space-y-2.5">
-              {pendingPrompt && (
-                <div
-                  ref={pendingBubbleRef}
-                  className="ml-auto w-fit max-w-[90%] rounded-2xl rounded-tr-md bg-surface-sc-high px-3 py-1.5 text-[12px] leading-snug text-ink"
-                >
-                  {pendingPrompt}
-                </div>
-              )}
-              <div className="morph-card-rise mr-auto w-[92%] space-y-2 rounded-[16px] rounded-tl-[8px] bg-surface-sc-high p-3">
-                <div className="space-y-1.5">
-                  {ANALYZER_STEPS.map((label, sIdx) => {
-                    const done = sIdx < thinkingStep;
-                    const active = sIdx === thinkingStep;
-                    return (
-                      <div key={label} className="flex items-center gap-2 text-[11.5px] leading-snug">
-                        {done ? (
-                          <span className="morph-step-check inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981]/20 text-[#10B981]">
-                            <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
-                          </span>
-                        ) : active ? (
-                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
-                            <span className="morph-preview-dot h-2 w-2 rounded-full bg-[#2563EB]" />
-                          </span>
-                        ) : (
-                          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
-                            <span className="h-1.5 w-1.5 rounded-full bg-ink-subtle/40" />
-                          </span>
-                        )}
-                        <span
-                          className={
-                            done
-                              ? 'font-medium text-[#10B981]'
-                              : active
-                                ? 'font-medium text-ink'
-                                : 'text-ink-subtle'
-                          }
-                        >
-                          {label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                {streamingPreviewText.trim() ? (
-                  <p className="rounded-[12px] bg-surface-sc-lowest px-2.5 py-1.5 text-[11px] leading-snug text-ink-muted">
-                    {streamingPreviewText}
-                    <span
-                      aria-hidden="true"
-                      className="morph-caret-blink ml-0.5 inline-block h-[11px] w-[2px] align-middle bg-[#2563EB]"
-                    />
-                  </p>
-                ) : (
-                  <div className="morph-shimmer-bar h-1.5 w-[72%] rounded-full" />
-                )}
-              </div>
+              {pendingPrompt && <UserMessageRow>{pendingPrompt}</UserMessageRow>}
+              <AssistantMessageRow>
+                <ThinkingShimmer
+                  phases={THINKING_PHASES}
+                  startedAtMs={submitStartedAtRef.current}
+                  streamingPreviewText={streamingPreviewText}
+                  reducedMotion={reducedMotion}
+                />
+              </AssistantMessageRow>
             </div>
           )}
-
-          <div ref={threadEndRef} />
-        </div>
+        </MessageScroller>
       ) : (
-        <div className="space-y-3 py-2">
-          <h3 className="text-center text-[15px] font-semibold leading-snug tracking-tight text-ink">
-            What should we refine?
+        <div className="space-y-3 py-3">
+          <h3 className="text-center text-[13px] font-semibold tracking-[-0.01em] text-ink">
+            Ask Morph or run a review
           </h3>
-          <div className="flex items-center gap-1.5">
-            {starterChips.slice(0, 2).map((chip) => (
+          <div className="flex items-center justify-center gap-2">
+            {starterPills.map((pill) => (
               <button
-                key={chip.id}
+                key={pill.id}
                 type="button"
-                onClick={chip.run}
-                className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-surface-sc-low px-2.5 text-left text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover"
+                onClick={pill.run}
+                className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-3 font-mono text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+                style={{ border: '1px solid var(--morph-hairline)' }}
               >
-                <CornerDownRight className="h-3 w-3 shrink-0 text-ink-subtle" />
-                <span className="truncate">{chip.label}</span>
+                <CornerDownRight className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.5} />
+                <span>{pill.label}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* Active Diff controls when overlay is visible outside the latest turn */}
       {designDiff && !turns[turns.length - 1]?.showDiffControls && renderDiffControls()}
 
-      {/* One-click Mobile Overflow Fix chip (only when responsive viewport finds issues) */}
       {responsiveOverflowCount > 0 && onFixMobileOverflows && (
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={onFixMobileOverflows}
-            className="morph-press inline-flex h-7 items-center gap-1.5 rounded-full bg-primary-container px-3 text-[11px] font-semibold text-on-primary-container hover:opacity-90"
-          >
-            <Sparkles className="h-3 w-3" strokeWidth={1.75} />
-            <span>
-              Fix {responsiveOverflowCount} mobile overflow{responsiveOverflowCount === 1 ? '' : 's'}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onFixMobileOverflows}
+          className="morph-press inline-flex h-7 w-fit items-center gap-1.5 rounded-[10px] bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20"
+        >
+          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span>Fix {responsiveOverflowCount} mobile overflow{responsiveOverflowCount === 1 ? '' : 's'}</span>
+        </button>
       )}
 
-      {/* Quiet Intent-First Vibe Quick Chips (empty composer + element selected + clean state) */}
-      {selectedNode &&
-        turns.length === 0 &&
-        !isThinking &&
-        !draft.trim() &&
-        !pendingImage &&
-        !pinnedCommand && (
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {VIBE_QUICK_CHIPS.map((vibe, vIdx) => (
-              <button
-                key={vibe.id}
-                type="button"
-                style={{ '--morph-stagger': Math.min(vIdx, 3) } as React.CSSProperties}
-                onClick={() => void dispatchPrompt(vibe.prompt, null)}
-                title={vibe.prompt}
-                className="morph-card-rise morph-press h-7 shrink-0 rounded-full bg-surface-sc-low px-3 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-              >
-                {vibe.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-      {/* Calm Composer with AT MOST 1 Context Pill Row Above Textarea */}
-      <div className="morph-composer-pill relative flex flex-col gap-2 rounded-2xl bg-surface-sc-high p-3">
-        {mentionQuery !== null && (
-          <CompanionMentionMenu
-            items={mentionItems}
-            activeIndex={Math.min(mentionIndex, Math.max(0, mentionItems.length - 1))}
-            theme={theme}
-            onHoverIndex={setMentionIndex}
-            onSelect={selectMentionItem}
-          />
-        )}
-
-        {hasSingleContextRow && (
-          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {selectedNode && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 font-mono text-[11px] font-medium text-ink">
-                <ScanSearch className="h-3 w-3 shrink-0 text-primary" />
-                <span className="max-w-[140px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
-                {onClearSelection && (
-                  <button
-                    type="button"
-                    onClick={onClearSelection}
-                    aria-label="Detach selected component"
-                    className="rounded-full text-ink-muted hover:text-ink"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                )}
-              </span>
-            )}
-            {pinnedCommand && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 font-mono text-[11px] font-semibold text-on-primary-container">
-                @{pinnedCommand}
-                <button
-                  type="button"
-                  aria-label={`Remove @${pinnedCommand} command`}
-                  onClick={() => setPinnedCommand(null)}
-                  className="rounded-full hover:opacity-75"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </span>
-            )}
-                {pendingImage && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                    <ImageIcon className="h-3 w-3 shrink-0 text-primary" />
-                    <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
-                    <button
-                      type="button"
-                      aria-label="Remove pasted image"
-                      onClick={() => setPendingImage(null)}
-                      className="rounded-full text-ink-muted hover:text-ink"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                )}
-              </div>
-            )}
-
-        {/* Reference Screenshot Style-vs-Layout Decoupling: thumbnail + 2 explicit intent chips */}
-        {pendingImage && (
-          <div className="space-y-1.5 rounded-[12px] bg-surface-sc-low p-2">
-            <div className="flex items-center gap-2">
-              <img
-                src={pendingImage.dataUrl}
-                alt={pendingImage.fileName || 'Reference screenshot'}
-                className="h-10 w-14 shrink-0 rounded-[8px] border border-outline-variant/50 object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[11px] font-semibold text-ink">
-                  {pendingImage.fileName || 'Reference screenshot'}
-                </p>
-                <p className="text-[10px] leading-snug text-ink-subtle">
-                  Borrow style only — layout structure stays intact.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={generating || savingDesignMd}
-                onClick={() =>
-                  void dispatchPrompt(
-                    draft.trim() ||
-                      'Borrow palette, radius, shadow, and mood only without mutating DOM structure',
-                    null,
-                    { borrowStyleOnly: true }
-                  )
-                }
-                className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-[#2563EB] px-2.5 text-[10.5px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
-              >
-                <Sparkles className="h-3 w-3" strokeWidth={2} />
-                <span>Borrow Style → Apply to selected</span>
-              </button>
-              {onSaveScreenshotAsDesignMd && (
-                <button
-                  type="button"
-                  disabled={savingDesignMd}
-                  onClick={() => {
-                    const img = pendingImage;
-                    setSavingDesignMd(true);
-                    void onSaveScreenshotAsDesignMd(img, geminiTier)
-                      .then((res) => {
-                        if (!res) return;
-                        const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-                        setTurns((prev) => [
-                          ...prev.slice(-(MAX_COMPANION_TURNS - 1)),
-                          {
-                            id: turnId,
-                            prompt: `Save ${img.fileName || 'screenshot'} as DESIGN.md`,
-                            action: 'review',
-                            reply: `Saved ${res.fileName} to Imported System (${res.colorCount} color${res.colorCount === 1 ? '' : 's'} · ${res.fontCount} font${res.fontCount === 1 ? '' : 's'}). Open System → DESIGN.md to preview or export.`,
-                          },
-                        ]);
-                        setPendingImage(null);
-                      })
-                      .finally(() => setSavingDesignMd(false));
-                  }}
-                  className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[10.5px] font-semibold text-ink hover:bg-surface-sc-highest disabled:opacity-50"
-                >
-                  {savingDesignMd ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Check className="h-3 w-3 text-[#10B981]" strokeWidth={2.5} />
-                  )}
-                  <span>Save as DESIGN.md</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <textarea
-          ref={textareaRef}
-          rows={2}
-          value={draft}
-          onChange={(e) =>
-            handleTextareaChange(e.target.value, e.target.selectionStart ?? e.target.value.length)
+      <PromptComposer
+        draft={draft}
+        placeholder={activePlaceholder}
+        theme={theme}
+        textareaRef={textareaRef}
+        fileInputRef={fileInputRef}
+        selectedNode={selectedNode}
+        pinnedCommand={pinnedCommand}
+        pendingImage={pendingImage}
+        mentionQuery={mentionQuery}
+        mentionItems={mentionItems}
+        mentionIndex={mentionIndex}
+        aiProvider={aiProvider}
+        geminiTier={geminiTier}
+        isBusy={isThinking}
+        savingDesignMd={savingDesignMd}
+        canSaveDesignMd={Boolean(onSaveScreenshotAsDesignMd)}
+        onDraftChange={(val, cursor) => {
+          setDraft(val);
+          const match = detectMentionTrigger(val, cursor);
+          if (match) {
+            setMentionQuery(match.query);
+            setMentionRange({ start: match.start, end: match.end });
+            setMentionIndex(0);
+          } else {
+            closeMentionMenu();
           }
-          onPaste={(e) => {
-            const items = e.clipboardData?.items;
-            if (!items) return;
-            for (const item of Array.from(items)) {
-              if (item.type.startsWith('image/')) {
-                e.preventDefault();
-                handleImageFile(item.getAsFile());
-                return;
-              }
-            }
-          }}
-          onKeyDown={(e) => {
-            if (mentionQuery !== null && mentionItems.length > 0) {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setMentionIndex((i) => (i + 1) % mentionItems.length);
-                return;
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setMentionIndex((i) => (i - 1 + mentionItems.length) % mentionItems.length);
-                return;
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                selectMentionItem(mentionItems[mentionIndex] ?? mentionItems[0]);
-                return;
-              }
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                closeMentionMenu();
-                return;
-              }
-            }
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void dispatchPrompt(draft);
-            }
-          }}
-          placeholder={activePlaceholder}
-          className="morph-composer-textarea h-[40px] min-h-[40px] w-full resize-none bg-transparent text-[13px] leading-snug text-ink outline-none placeholder:text-ink-subtle"
-        />
-
-        <div className="flex h-8 shrink-0 items-center justify-between">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Attach reference screenshot"
-              title="Attach image for @diff"
-              className="flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              <ImageIcon className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleMentionButton}
-              aria-label="Open @ command menu"
-              title="Commands (@review, @diff, @issue)"
-              className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
-                mentionQuery !== null
-                  ? 'bg-primary-container text-on-primary-container'
-                  : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-              }`}
-            >
-              <AtSign className="h-4 w-4" />
-            </button>
-            {aiProvider === 'gemini' ? (
-              <div
-                role="group"
-                aria-label="Gemini model tier"
-                className="ml-1 inline-flex items-center rounded-full bg-surface-sc-low p-0.5"
-              >
-                <button
-                  type="button"
-                  aria-pressed={geminiTier === 'fast'}
-                  onClick={() => setGeminiTier('fast')}
-                  title="Fast · gemini-2.5-flash (<1.5s element edits & micro-polish)"
-                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                    geminiTier === 'fast'
-                      ? 'bg-[#2563EB] text-white'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Fast
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={geminiTier === 'deep'}
-                  onClick={() => setGeminiTier('deep')}
-                  title="Deep · gemini-2.5-pro (whole-site @review, Code Plans & DESIGN.md)"
-                  className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                    geminiTier === 'deep'
-                      ? 'bg-[#2563EB] text-white'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  Deep
-                </button>
-              </div>
-            ) : aiProvider !== 'none' ? (
-              <span className="ml-1 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-ink-muted">
-                {aiProvider === 'anthropic' ? 'claude' : aiProvider}
-              </span>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                void dispatchPrompt(draft);
-              }}
-              disabled={(!draft.trim() && !pendingImage && !pinnedCommand) || generating}
-              aria-label="Send design intent"
-              className="morph-press flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white hover:bg-primary-hover disabled:opacity-35"
-            >
-              {generating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
-              ) : (
-                <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
+        }}
+        onSubmit={() => void dispatchPrompt(draft)}
+        onStop={() => {
+          requestSeqRef.current += 1;
+          setIsSubmitting(false);
+          setPendingPrompt(null);
+          setStreamingTurnId(null);
+        }}
+        onClearSelection={onClearSelection}
+        onClearCommand={() => setPinnedCommand(null)}
+        onClearImage={() => setPendingImage(null)}
+        onImageFile={handleImageFile}
+        onBorrowStyleFromImage={() =>
+          void dispatchPrompt(
+            draft.trim() || 'Borrow palette, radius, shadow, and mood only without mutating DOM structure',
+            null,
+            { borrowStyleOnly: true }
+          )
+        }
+        onSaveImageAsDesignMd={() => {
+          if (!pendingImage || !onSaveScreenshotAsDesignMd) return;
+          const img = pendingImage;
+          setSavingDesignMd(true);
+          void onSaveScreenshotAsDesignMd(img, geminiTier)
+            .then((res) => {
+              if (!res) return;
+              commitTurn(
+                `Save ${img.fileName || 'screenshot'} as DESIGN.md`,
+                {
+                  action: 'review',
+                  reply: `Saved ${res.fileName} (${res.colorCount} color${res.colorCount === 1 ? '' : 's'} · ${res.fontCount} font${res.fontCount === 1 ? '' : 's'}). Open System → DESIGN.md to preview or export.`,
+                },
+                0
+              );
+              setPendingImage(null);
+            })
+            .finally(() => setSavingDesignMd(false));
+        }}
+        onToggleMentionMenu={() => {
+          if (mentionQuery !== null) {
+            closeMentionMenu();
+            return;
+          }
+          const cursor = textareaRef.current?.selectionStart ?? draft.length;
+          setMentionQuery('');
+          setMentionRange({ start: cursor, end: cursor });
+          setMentionIndex(0);
+          textareaRef.current?.focus();
+        }}
+        onCloseMentionMenu={closeMentionMenu}
+        onHoverMentionIndex={setMentionIndex}
+        onSelectMentionItem={selectMentionItem}
+        onChangeGeminiTier={setGeminiTier}
+      />
     </div>
   );
 };

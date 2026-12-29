@@ -327,6 +327,46 @@
   animation: morphShimmer 1.4s linear infinite;
 }
 
+@keyframes morphTextShimmer {
+  0% {
+    background-position: 200% 50%;
+  }
+  100% {
+    background-position: -200% 50%;
+  }
+}
+
+.morph-text-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    rgb(var(--morph-subtle)) 0%,
+    rgb(var(--morph-subtle)) 32%,
+    rgb(var(--morph-text)) 50%,
+    rgb(var(--morph-subtle)) 68%,
+    rgb(var(--morph-subtle)) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: morphTextShimmer 2.1s linear infinite;
+}
+
+@keyframes morphCheckDraw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.morph-check-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: morphCheckDraw 200ms var(--morph-ease-expressive) both;
+}
+
 @keyframes morphCheckPop {
   0% {
     transform: scale(0.6);
@@ -461,8 +501,8 @@
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 220ms var(--morph-ease-expressive),
-    opacity 180ms var(--morph-ease-expressive);
+    grid-template-rows 200ms var(--morph-ease-expressive),
+    opacity 200ms var(--morph-ease-expressive);
 }
 
 .morph-collapse[data-open='true'] {
@@ -576,8 +616,14 @@
   .morph-eye-generating,
   .morph-eye-generating-delay,
   .morph-tool-active-pop,
-  .morph-tool-pill-spring {
+  .morph-tool-pill-spring,
+  .morph-text-shimmer,
+  .morph-check-draw {
     animation: none !important;
+  }
+  .morph-text-shimmer {
+    color: rgb(var(--morph-muted));
+    background-image: none;
   }
   * {
     transition-duration: 0.01ms !important;

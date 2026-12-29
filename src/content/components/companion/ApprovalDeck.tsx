@@ -11,7 +11,7 @@ import type {
   LiveDesignPatch,
   SiteDesignDirectorPlan,
   StructuralRedesignCard,
-} from '../../types/editor';
+} from '../../../types/editor';
 
 export interface DirectorReviewItem {
   id: string;
@@ -96,7 +96,7 @@ export function buildDirectorReviewItems(plan: SiteDesignDirectorPlan): Director
   return [...liveItems, ...codeItems];
 }
 
-interface DirectorPlanCardsProps {
+interface ApprovalDeckProps {
   plan: SiteDesignDirectorPlan;
   auditScore?: number | null;
   acceptedLiveIds: ReadonlySet<string>;
@@ -106,6 +106,7 @@ interface DirectorPlanCardsProps {
   activeSpotlightId?: string | null;
   exportQueueCount: number;
   revisedNotice?: string | null;
+  showExportHandoff?: boolean;
   onFocusItem?: (item: DirectorReviewItem | null) => void;
   onPreviewPatch?: (patch: LiveDesignPatch | null) => void;
   onHoverCodePlan?: (card: StructuralRedesignCard | null) => void;
@@ -117,7 +118,11 @@ interface DirectorPlanCardsProps {
   onOpenExport: () => void;
 }
 
-export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
+/**
+ * Single solid matte approval sheet inspired by @beui/approval-card.
+ * Replaces DirectorPlanCards.tsx with zero box-in-box stacking and 2-line rows.
+ */
+export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
   plan,
   auditScore = null,
   acceptedLiveIds,
@@ -127,6 +132,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   activeSpotlightId = null,
   exportQueueCount,
   revisedNotice = null,
+  showExportHandoff = true,
   onFocusItem,
   onPreviewPatch,
   onHoverCodePlan,
@@ -151,9 +157,12 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
     [items, acceptedLiveIds, acceptedCodeIds, declinedIds]
   );
 
-  const acceptedCodeInPlanCount = useMemo(
-    () => items.filter((item) => item.kind === 'code' && acceptedCodeIds.has(item.id)).length,
-    [items, acceptedCodeIds]
+  const acceptedCountInDeck = useMemo(
+    () =>
+      items.filter((item) =>
+        item.kind === 'live' ? acceptedLiveIds.has(item.id) : acceptedCodeIds.has(item.id)
+      ).length,
+    [items, acceptedLiveIds, acceptedCodeIds]
   );
 
   const anyDeclined = useMemo(
@@ -164,7 +173,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
   return (
     <div className="space-y-2 pt-0.5">
       {/* Quiet meta line */}
-      <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[10.5px] font-medium text-ink-subtle">
+      <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[11px] font-medium text-ink-subtle">
         <span className="capitalize">{plan.archetype}</span>
         {typeof auditScore === 'number' && (
           <>
@@ -186,10 +195,10 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         )}
       </div>
 
-      {/* Single matte sheet divided by quiet 1px hairline rules (zero box-in-box nesting) */}
+      {/* Single solid matte sheet divided by 1px hairline rules */}
       <div
-        className="overflow-hidden rounded-[16px] bg-surface-sc-high divide-y"
-        style={{ borderColor: 'var(--morph-hairline)', border: '1px solid var(--morph-hairline)' }}
+        className="divide-y overflow-hidden rounded-[16px] bg-surface-sc-high"
+        style={{ border: '1px solid var(--morph-hairline)' }}
       >
         {items.map((item, idx) => {
           const isAccepted =
@@ -202,11 +211,23 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
           return (
             <div
               key={item.id}
-              style={{
-                '--morph-stagger': Math.min(idx, 6),
-                borderColor: 'var(--morph-hairline)',
-              } as React.CSSProperties}
+              style={
+                {
+                  '--morph-stagger': Math.min(idx, 6),
+                  borderColor: 'var(--morph-hairline)',
+                } as React.CSSProperties
+              }
               onMouseEnter={() => {
+                if (item.kind === 'live' && item.patch && !isAccepted && !isDeclined) {
+                  onPreviewPatch?.(item.patch);
+                } else if (item.kind === 'code' && item.card && !isDeclined) {
+                  onHoverCodePlan?.(item.card);
+                }
+                if (!isAccepted && !isDeclined) {
+                  onFocusItem?.(item);
+                }
+              }}
+              onFocus={() => {
                 if (item.kind === 'live' && item.patch && !isAccepted && !isDeclined) {
                   onPreviewPatch?.(item.patch);
                 } else if (item.kind === 'code' && item.card && !isDeclined) {
@@ -233,7 +254,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                       : 'hover:bg-surface-sc-highest'
               }`}
             >
-              {/* Crisp 2-line proposal row: Line 1 title (13px) + Live/Code pill (11px); Line 2 blast-radius (11px) + Decline/Accept (12px) */}
+              {/* 2-line proposal row */}
               <div className="space-y-1.5 px-3 py-2.5">
                 <button
                   type="button"
@@ -269,7 +290,6 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                   />
                 </button>
 
-                {/* Line 2: blast-radius hint (or target summary) on left + Decline/Accept on right */}
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className="min-w-0 truncate font-mono text-[11px] tabular-nums text-ink-subtle"
@@ -317,7 +337,7 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
                 </div>
               </div>
 
-              {/* Smoothly expandable 1-sentence rationale + Before → Proposed diff */}
+              {/* Smoothly expandable rationale + Before → Proposed details */}
               <div className="morph-collapse" data-open={isExpanded ? 'true' : 'false'}>
                 <div className="morph-collapse-inner">
                   <div
@@ -388,10 +408,10 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         })}
       </div>
 
-      {/* Single quiet footer bar: Decline all · Accept all (N) */}
+      {/* Single quiet Decline all / Accept all (N) footer */}
       {pendingItems.length > 0 && (
         <div
-          title="Keyboard: ↑/↓ spotlight · Enter accept · Backspace decline · Shift+Enter accept all"
+          title="Keyboard: ↑/↓ spotlight · A accept · D decline · B blink · Shift+Enter accept all"
           className="flex items-center justify-between gap-2 rounded-[14px] bg-surface-sc-high px-3 py-1.5"
         >
           <span className="text-[11px] tabular-nums text-ink-subtle">
@@ -417,8 +437,8 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         </div>
       )}
 
-      {/* Confirmation strip once a Code plan is queued in Export */}
-      {acceptedCodeInPlanCount > 0 && (
+      {/* Optional standalone Export handoff */}
+      {showExportHandoff && acceptedCountInDeck > 0 && exportQueueCount > 0 && (
         <div className="flex items-center justify-between gap-2 rounded-[14px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
           <span className="whitespace-nowrap font-medium tabular-nums">
             Queued for Export ({exportQueueCount})
@@ -433,11 +453,9 @@ export const DirectorPlanCards: React.FC<DirectorPlanCardsProps> = ({
         </div>
       )}
 
-      {/* Natural steering hint after declining any proposal */}
       {anyDeclined && (
         <p className="px-1 text-[11px] text-ink-subtle">
-          Want a different direction? Reply below (e.g. &ldquo;keep it minimal&rdquo;) to revise in
-          place.
+          Reply below (e.g. &ldquo;keep it minimal&rdquo;) to revise in place.
         </p>
       )}
     </div>

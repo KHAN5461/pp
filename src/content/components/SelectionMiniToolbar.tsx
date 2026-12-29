@@ -455,14 +455,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full p-1 text-ink ring-1 ring-outline-variant/85"
       >
         {showEditTextButton && (
-          <KeycapTooltip label={`Edit text · ${curSize || 'auto'}`} shortcut="T">
+          <KeycapTooltip label="Edit Text" shortcut="T">
             <button
               type="button"
               onClick={onEditText}
-              aria-label="Edit text [T]"
+              aria-label="Edit Text [T]"
               className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
             >
-              <Type className="h-3.5 w-3.5 text-ink-muted" />
+              <Type className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
             </button>
           </KeycapTooltip>
         )}
@@ -472,14 +472,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             type="button"
             onClick={() => toggleMenu('style')}
             aria-expanded={openMenu === 'style'}
-            aria-label="Quick style"
+            aria-label="Quick Style"
             className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
               openMenu === 'style'
                 ? 'bg-[#2563EB] text-white'
                 : 'text-ink hover:bg-surface-sc-high'
             }`}
           >
-            <Palette className="h-3.5 w-3.5" />
+            <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
@@ -493,22 +493,22 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             aria-label="Ask Morph [/]"
             className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#2563EB] transition-colors hover:bg-surface-sc-high"
           >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
+            <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
-        <KeycapTooltip label="Open Inspector">
+        <KeycapTooltip label="Inspector">
           <button
             type="button"
             onClick={() => {
               setOpenMenu('none');
               onOpenInspector();
             }}
-            aria-label="Open Inspector"
+            aria-label="Inspector"
             aria-pressed={false}
             className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
@@ -516,7 +516,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           label={
             hasCopiedStyle
               ? `More · Paste from <${copiedStyleSource || 'element'} />`
-              : 'More actions'
+              : 'More'
           }
         >
           <button
