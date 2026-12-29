@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Check, Undo2 } from 'lucide-react';
+import { tokenizeCompanionProse } from '../../../utils/companionProse';
 
 interface StreamingResponseProps {
   text: string;
@@ -13,9 +14,8 @@ interface StreamingResponseProps {
 }
 
 /**
- * Lean @beui/streaming-response primitive.
- * Renders calm 13px prose with a 2px Cobalt caret while streaming, Escape/click to skip,
- * and quiet Undo when canUndo is true. Issue/PR output lives inside Export → PR Description.
+ * Renders borderless 13px editorial prose directly on the lite frosted sheet with inline
+ * 10px color swatch dots beside hex codes and quiet monospace chips for <ComponentName />.
  */
 export const StreamingResponse: React.FC<StreamingResponseProps> = ({
   text,
@@ -40,11 +40,13 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [streaming, onSkipStreaming]);
 
-  const words = text.split(/\s+/).filter(Boolean);
+  const words = useMemo(() => text.split(/\s+/).filter(Boolean), [text]);
   const visibleText =
     streaming && typeof wordCount === 'number'
       ? words.slice(0, Math.max(1, wordCount)).join(' ')
       : text;
+
+  const tokens = useMemo(() => tokenizeCompanionProse(visibleText), [visibleText]);
 
   return (
     <div
@@ -54,14 +56,44 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
     >
       {appliedSummary && (
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#10B981]">
-          <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          <span className="truncate" title={appliedSummary}>{appliedSummary}</span>
+          <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          <span className="truncate" title={appliedSummary}>
+            {appliedSummary}
+          </span>
         </div>
       )}
 
       {visibleText && (
-        <p className="text-[13px] leading-relaxed text-ink">
-          {visibleText}
+        <p className="text-[13px] leading-[1.55] text-ink">
+          {tokens.map((tok, i) => {
+            if (tok.kind === 'hex') {
+              return (
+                <span key={`hex-${i}`} className="inline-flex items-baseline gap-1 align-baseline">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block h-[10px] w-[10px] shrink-0 translate-y-[1px] rounded-full"
+                    style={{
+                      backgroundColor: tok.value,
+                      border: '1px solid var(--morph-hairline)',
+                    }}
+                  />
+                  <code className="font-mono text-[12px] tabular-nums text-ink">{tok.value}</code>
+                </span>
+              );
+            }
+            if (tok.kind === 'component') {
+              return (
+                <code
+                  key={`cmp-${i}`}
+                  className="mx-0.5 inline-block rounded-[6px] bg-surface-sc-high px-1.5 py-[1px] font-mono text-[11px] font-medium text-ink-muted"
+                  style={{ border: '1px solid var(--morph-hairline)' }}
+                >
+                  {tok.value}
+                </code>
+              );
+            }
+            return <React.Fragment key={`txt-${i}`}>{tok.value}</React.Fragment>;
+          })}
           {streaming && (
             <span
               aria-hidden="true"
@@ -88,9 +120,9 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
               e.stopPropagation();
               onUndo();
             }}
-            className="morph-press inline-flex items-center gap-1 rounded-[8px] px-1 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+            className="morph-press inline-flex items-center gap-1 rounded-[8px] px-1.5 py-0.5 text-[11px] font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-high hover:text-ink"
           >
-            <Undo2 className="h-3 w-3" strokeWidth={1.5} />
+            <Undo2 className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>Undo</span>
           </button>
         </div>

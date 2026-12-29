@@ -109,9 +109,20 @@ export function autoHealCssOverrides(
       }
       const effectiveMinH = parseFloat(next.minHeight || '0') || 0;
       if (effectiveMinH >= MIN_TAP_TARGET_PX || healed.has('tap-target')) {
-        if (cs?.display === 'inline' && !next.display) {
+        if ((cs?.display === 'inline' || cs?.display === 'inline-block') && !next.display) {
           next.display = 'inline-flex';
           if (!next.alignItems) next.alignItems = 'center';
+          healed.add('tap-target');
+        }
+        const computedH = parseFloat(cs?.height || '0') || 0;
+        const inlineH = parseFloat(next.height || '0') || 0;
+        if (
+          ((Number.isFinite(computedH) && computedH > 0 && computedH < MIN_TAP_TARGET_PX) ||
+            (Number.isFinite(inlineH) && inlineH > 0 && inlineH < MIN_TAP_TARGET_PX) ||
+            (h > 0 && h < MIN_TAP_TARGET_PX)) &&
+          next.height !== 'auto'
+        ) {
+          next.height = 'auto';
           healed.add('tap-target');
         }
         const rawMaxH = cs?.maxHeight;

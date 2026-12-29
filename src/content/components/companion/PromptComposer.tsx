@@ -1,17 +1,16 @@
 import React, { useEffect } from 'react';
 import {
+  ArrowUp,
   AtSign,
   Check,
   Image as ImageIcon,
   Loader2,
   ScanSearch,
-  Send,
   Sparkles,
   Square,
   X,
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
-import type { MorphAiProvider } from '../../../utils/settingsStore';
 import type {
   CompanionCommandDef,
   CompanionCommandId,
@@ -30,7 +29,6 @@ interface PromptComposerProps {
   mentionQuery: string | null;
   mentionItems: CompanionCommandDef[];
   mentionIndex: number;
-  aiProvider: MorphAiProvider;
   isBusy: boolean;
   savingDesignMd: boolean;
   canSaveDesignMd: boolean;
@@ -50,11 +48,10 @@ interface PromptComposerProps {
 }
 
 /**
- * Lean @beui/prompt-input primitive.
- * Fixed-height base with auto-growing textarea (max-h-[120px]), top attachment strip
- * for selected <Component /> chip or pasted screenshot ("Borrow Style" / "Save as DESIGN.md"),
- * bottom-left @ trigger + image attach, bottom-right Send / Stop button.
- * Gemini model tier is auto-routed silently (Flash for micro-edits, Pro for whole-page/DESIGN.md).
+ * Elevated Google Stitch composer:
+ * rounded-[16px] solid recessed container (#1C1D22 / #F1F0EC, 12px 14px padding),
+ * subtle 1px Cobalt focus-within ring, top context strip, auto-growing textarea,
+ * bottom-left @ + Attach image, bottom-right 32x32 circular Send/Stop button.
  */
 export const PromptComposer: React.FC<PromptComposerProps> = ({
   draft,
@@ -68,7 +65,6 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
   mentionQuery,
   mentionItems,
   mentionIndex,
-  aiProvider,
   isBusy,
   savingDesignMd,
   canSaveDesignMd,
@@ -86,22 +82,21 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
   onHoverMentionIndex,
   onSelectMentionItem,
 }) => {
-  const hasContextStrip = Boolean(selectedNode || pinnedCommand || pendingImage);
+  const hasTopStrip = Boolean(selectedNode || pinnedCommand || pendingImage);
   const canSend = Boolean(draft.trim() || pendingImage || pinnedCommand);
 
-  // Auto-grow textarea up to max-h-[120px] while preserving a fixed 40px floor
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = '40px';
+    el.style.height = '38px';
     if (draft) {
-      el.style.height = `${Math.min(120, Math.max(40, el.scrollHeight))}px`;
+      el.style.height = `${Math.min(120, Math.max(38, el.scrollHeight))}px`;
     }
   }, [draft, textareaRef]);
 
   return (
     <div
-      className="morph-composer-pill relative flex shrink-0 flex-col gap-2 rounded-[16px] bg-surface-sc-high p-3"
+      className="morph-composer-pill relative flex shrink-0 flex-col gap-2 rounded-[16px] bg-surface-sc-high px-[14px] py-[12px]"
       style={{ border: '1px solid var(--morph-hairline)' }}
     >
       {mentionQuery !== null && (
@@ -114,100 +109,107 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
         />
       )}
 
-      {hasContextStrip && (
-        <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {selectedNode && (
-            <>
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
-                <ScanSearch className="h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
-                <span className="max-w-[136px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
-              </span>
-              {onClearSelection && (
+      {/* Top context strip: <Component /> + Whole page OR pasted image actions */}
+      {hasTopStrip && (
+        <div className="space-y-2">
+          {(selectedNode || pinnedCommand) && !pendingImage && (
+            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {selectedNode && (
+                <>
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium text-ink"
+                    style={{ border: '1px solid var(--morph-hairline)' }}
+                  >
+                    <ScanSearch className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />
+                    <span className="max-w-[144px] truncate">
+                      &lt;{selectedNode.componentName} /&gt;
+                    </span>
+                  </span>
+                  {onClearSelection && (
+                    <button
+                      type="button"
+                      onClick={onClearSelection}
+                      aria-label="Switch scope to whole page"
+                      className="morph-press inline-flex shrink-0 items-center rounded-[8px] px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc hover:text-ink"
+                    >
+                      Whole page
+                    </button>
+                  )}
+                </>
+              )}
+              {pinnedCommand && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-[#2563EB]">
+                  @{pinnedCommand}
+                  <button
+                    type="button"
+                    aria-label={`Remove @${pinnedCommand} command`}
+                    onClick={onClearCommand}
+                    className="hover:opacity-75"
+                  >
+                    <X className="h-3 w-3" strokeWidth={1.5} />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+
+          {pendingImage && (
+            <div
+              className="space-y-2 rounded-[12px] bg-surface-sc p-2"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              <div className="flex items-center gap-2">
+                <img
+                  src={pendingImage.dataUrl}
+                  alt={pendingImage.fileName || 'Reference screenshot'}
+                  className="h-9 w-12 shrink-0 rounded-[8px] object-cover"
+                  style={{ border: '1px solid var(--morph-hairline)' }}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-medium text-ink">
+                    {pendingImage.fileName || 'Reference screenshot'}
+                  </p>
+                  <p className="text-[11px] leading-snug text-ink-subtle">
+                    Borrow style only — layout stays intact.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={onClearSelection}
-                  aria-label="Switch scope to whole page"
-                  className="morph-press inline-flex shrink-0 items-center rounded-[8px] px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
+                  aria-label="Remove pasted image"
+                  onClick={onClearImage}
+                  className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
                 >
-                  Whole page
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                 </button>
-              )}
-            </>
-          )}
-          {pinnedCommand && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/15 px-2 py-0.5 font-mono text-[11px] font-medium text-[#2563EB]">
-              @{pinnedCommand}
-              <button
-                type="button"
-                aria-label={`Remove @${pinnedCommand} command`}
-                onClick={onClearCommand}
-                className="hover:opacity-75"
-              >
-                <X className="h-3 w-3" strokeWidth={1.5} />
-              </button>
-            </span>
-          )}
-          {pendingImage && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 text-[11px] font-medium text-ink">
-              <ImageIcon className="h-3 w-3 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
-              <span className="max-w-[96px] truncate">{pendingImage.fileName || 'screenshot'}</span>
-              <button
-                type="button"
-                aria-label="Remove pasted image"
-                onClick={onClearImage}
-                className="text-ink-subtle hover:text-ink"
-              >
-                <X className="h-3 w-3" strokeWidth={1.5} />
-              </button>
-            </span>
-          )}
-        </div>
-      )}
-
-      {pendingImage && (
-        <div className="space-y-1.5 rounded-[12px] bg-surface-sc p-2">
-          <div className="flex items-center gap-2">
-            <img
-              src={pendingImage.dataUrl}
-              alt={pendingImage.fileName || 'Reference screenshot'}
-              className="h-9 w-12 shrink-0 rounded-[8px] object-cover"
-              style={{ border: '1px solid var(--morph-hairline)' }}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[12px] font-medium text-ink">
-                {pendingImage.fileName || 'Reference screenshot'}
-              </p>
-              <p className="text-[11px] leading-snug text-ink-subtle">
-                Borrow style only — layout stays intact.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={isBusy || savingDesignMd}
-              onClick={onBorrowStyleFromImage}
-              className="morph-press inline-flex h-6 items-center gap-1 rounded-[8px] bg-[#2563EB] px-2 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-            >
-              <Sparkles className="h-3 w-3" strokeWidth={1.5} />
-              <span>Borrow Style</span>
-            </button>
-            {canSaveDesignMd && (
-              <button
-                type="button"
-                disabled={savingDesignMd}
-                onClick={onSaveImageAsDesignMd}
-                className="morph-press inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-sc-highest disabled:opacity-50"
-              >
-                {savingDesignMd ? (
-                  <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
-                ) : (
-                  <Check className="h-3 w-3 text-[#10B981]" strokeWidth={2} />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy || savingDesignMd}
+                  onClick={onBorrowStyleFromImage}
+                  className="morph-press inline-flex h-6 items-center gap-1 rounded-[8px] bg-[#2563EB] px-2 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>Borrow Style</span>
+                </button>
+                {canSaveDesignMd && (
+                  <button
+                    type="button"
+                    disabled={savingDesignMd}
+                    onClick={onSaveImageAsDesignMd}
+                    className="morph-press inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-sc-highest disabled:opacity-50"
+                  >
+                    {savingDesignMd ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                    ) : (
+                      <Check className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.75} />
+                    )}
+                    <span>Save as DESIGN.md</span>
+                  </button>
                 )}
-                <span>Save as DESIGN.md</span>
-              </button>
-            )}
-          </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -259,7 +261,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
           }
         }}
         placeholder={placeholder}
-        className="morph-composer-textarea h-[40px] max-h-[120px] min-h-[40px] w-full resize-none overflow-y-auto bg-transparent text-[12px] leading-snug text-ink outline-none placeholder:text-ink-subtle"
+        className="morph-composer-textarea h-[38px] max-h-[120px] min-h-[38px] w-full resize-none overflow-y-auto bg-transparent text-[13px] leading-[1.45] text-ink outline-none placeholder:text-ink-subtle"
       />
 
       <div className="flex h-8 shrink-0 items-center justify-between gap-2">
@@ -269,7 +271,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             onClick={onToggleMentionMenu}
             aria-label="Open @ command menu"
             title="Commands (@review, @diff)"
-            className={`morph-press flex h-8 w-8 items-center justify-center rounded-[12px] ${
+            className={`morph-press flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-[120ms] ${
               mentionQuery !== null
                 ? 'bg-[#2563EB]/15 text-[#2563EB]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
@@ -282,16 +284,10 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             onClick={() => fileInputRef.current?.click()}
             aria-label="Attach reference screenshot"
             title="Attach image"
-            className="morph-press flex h-8 w-8 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+            className="morph-press flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
           >
             <ImageIcon className="h-4 w-4" strokeWidth={1.5} />
           </button>
-
-          {aiProvider !== 'none' && aiProvider !== 'gemini' && (
-            <span className="ml-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium uppercase text-ink-muted">
-              {aiProvider === 'anthropic' ? 'claude' : aiProvider}
-            </span>
-          )}
         </div>
 
         <button
@@ -300,14 +296,14 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
           disabled={!isBusy && !canSend}
           aria-label={isBusy ? 'Stop generating' : 'Send design intent'}
           title={isBusy ? 'Stop' : 'Send'}
-          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] text-white disabled:opacity-35 ${
+          className={`morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white transition-colors duration-[120ms] disabled:opacity-35 ${
             isBusy ? 'bg-surface-sc-highest text-ink' : 'bg-[#2563EB] hover:opacity-90'
           }`}
         >
           {isBusy ? (
-            <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.5} />
+            <Square className="h-3 w-3 fill-current" strokeWidth={1.5} />
           ) : (
-            <Send className="h-4 w-4" strokeWidth={1.5} />
+            <ArrowUp className="h-4 w-4" strokeWidth={2} />
           )}
         </button>
       </div>

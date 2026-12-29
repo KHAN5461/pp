@@ -20,9 +20,9 @@ interface MessageScrollerProps {
 }
 
 /**
- * Reader-aware scroll container inspired by @beui/message-scroller.
- * Auto-scrolls smoothly as text streams, pauses immediately when the user scrolls up
- * (> 32px from the bottom), and surfaces a quiet bottom-center jump-to-latest pill.
+ * Reader-aware scroll container with 20px vertical turn rhythm.
+ * Anchors the jump-to-latest pill cleanly at bottom-right in a non-overlapping strip
+ * with pb-10 clearance when scrolled up so ApprovalDeck cards are never covered.
  */
 export const MessageScroller: React.FC<MessageScrollerProps> = ({
   children,
@@ -70,25 +70,25 @@ export const MessageScroller: React.FC<MessageScrollerProps> = ({
   }, [followKey, reducedMotion]);
 
   return (
-    <div className={`relative min-h-0 flex-1 ${className}`}>
+    <div className={`relative flex min-h-0 flex-1 flex-col ${className}`}>
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className={`morph-thread-mask h-full max-h-[min(54vh,490px)] space-y-4 overflow-y-auto pr-0.5 ${
-          showJumpButton ? 'pb-11' : 'pb-1'
+        className={`morph-thread-mask min-h-0 flex-1 max-h-[min(56vh,500px)] space-y-5 overflow-y-auto pr-0.5 ${
+          showJumpButton ? 'pb-10' : 'pb-2'
         }`}
       >
         {children}
       </div>
 
       {showJumpButton && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-gradient-to-t from-surface-sc via-surface-sc/95 to-transparent pt-3 pb-0.5">
+        <div className="pointer-events-none flex shrink-0 justify-end pt-1.5">
           <button
             type="button"
             onClick={() => scrollToLatest()}
             aria-label="Jump to latest message"
             title="Jump to latest"
-            className="pointer-events-auto morph-enter morph-press inline-flex h-7 items-center gap-1 rounded-[12px] bg-surface-sc-highest px-2.5 text-[11px] font-medium text-ink shadow-md"
+            className="pointer-events-auto morph-enter morph-press inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-highest px-2.5 text-[11px] font-medium text-ink shadow-md transition-colors duration-[120ms] hover:opacity-95"
             style={{ border: '1px solid var(--morph-hairline)' }}
           >
             <ArrowDown className="h-3.5 w-3.5" strokeWidth={1.5} />

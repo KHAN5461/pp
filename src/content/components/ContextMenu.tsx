@@ -18,6 +18,7 @@ interface ContextMenuProps {
   x: number;
   y: number;
   node: FiberNodeInfo;
+  theme?: 'dark' | 'light';
   hasEdits: boolean;
   hasDeltas?: boolean;
   hasSavedVibe?: boolean;
@@ -106,6 +107,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   x,
   y,
   node,
+  theme = 'dark',
   hasEdits,
   safeBounds,
   ideProtocol = 'cursor',
@@ -155,18 +157,32 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       <div
         role="menu"
         aria-label="Element actions"
-        style={{ left: clampedMenu.left, top: clampedMenu.top, width: menuW }}
+        style={{
+          left: clampedMenu.left,
+          top: clampedMenu.top,
+          width: menuW,
+          backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+          opacity: 1,
+          isolation: 'isolate',
+          backdropFilter: 'blur(14px) saturate(135%)',
+          WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+          border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+          boxShadow:
+            theme === 'light'
+              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 14px 36px rgba(15, 23, 42, 0.1)'
+              : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.42), 0 18px 44px rgba(0, 0, 0, 0.42)',
+        }}
         className="morph-surface morph-enter pointer-events-auto fixed rounded-[16px] p-1.5 text-ink"
       >
         {/* Compact Tonal Header */}
         <div className="mb-1 flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-low px-2.5 py-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Diamond className="h-2.5 w-2.5 shrink-0 fill-primary text-primary" />
+            <Diamond className="h-3.5 w-3.5 shrink-0 fill-primary text-primary" strokeWidth={1.75} />
             <span className="truncate font-mono text-[11px] font-semibold text-primary">
               &lt;{node.componentName} /&gt;
             </span>
           </div>
-          <span className="shrink-0 rounded-md bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+          <span className="shrink-0 rounded-[8px] bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
             {Math.round(node.computedBox.rect.width)}×{Math.round(node.computedBox.rect.height)}
           </span>
         </div>
@@ -180,19 +196,25 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           onClick={() => run(onEditText)}
         />
         {onAskMorph && (
-          <MenuRow
-            icon={Sparkles}
-            label="Ask Morph"
-            shortcut="/"
-            accentClass="text-[#2563EB]"
+          <button
+            type="button"
+            role="menuitem"
             onClick={() => run(onAskMorph)}
-          />
+            className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight text-ink transition-colors hover:bg-surface-sc-high"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
+              <span className="truncate">Ask Morph</span>
+            </span>
+            <kbd className="shrink-0 font-mono text-[11px] font-normal text-ink-subtle tabular-nums">
+              /
+            </kbd>
+          </button>
         )}
         <MenuRow
           icon={MessageSquarePlus}
           label="Add Note"
           shortcut="C"
-          accentClass="text-amber-400"
           onClick={() => run(onFocusComment)}
         />
 
@@ -214,9 +236,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               onClick={onClose}
               title={`Open in ${ideLabel}`}
               aria-label={`Open in ${ideLabel}`}
-              className="flex h-7 shrink-0 items-center gap-1 rounded-[10px] bg-surface-sc-low px-2 text-[11px] font-medium text-[#2563EB] transition-colors hover:bg-surface-sc-high"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc-low px-2 text-[11px] font-medium text-[#2563EB] transition-colors hover:bg-surface-sc-high"
             >
-              <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>IDE</span>
             </a>
           )}

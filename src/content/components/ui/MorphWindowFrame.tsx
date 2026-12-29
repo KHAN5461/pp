@@ -14,6 +14,7 @@ interface MorphWindowFrameProps {
   defaultWidth?: number;
   defaultHeight?: number;
   ariaLabel?: string;
+  theme?: 'dark' | 'light';
   onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: WindowBounds) => void;
   onBoundsChange?: (bounds: WindowBounds) => void;
@@ -61,6 +62,7 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
   defaultWidth = 288,
   defaultHeight = 620,
   ariaLabel,
+  theme = 'dark',
   onRequestFloat,
   onSaveFloatingBounds,
   onBoundsChange,
@@ -204,8 +206,22 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
   const canDragSurface = isFloating || Boolean(onRequestFloat);
   const moveToolActive = activeTool === 'move' && canDragSurface;
 
+  const isLight = theme === 'light';
+  const frostedShellStyle: React.CSSProperties = {
+    backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+    opacity: 1,
+    isolation: 'isolate',
+    backdropFilter: 'blur(14px) saturate(135%)',
+    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+    border: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+    boxShadow: isLight
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.05), 0 16px 40px rgba(15, 23, 42, 0.1)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.38), 0 20px 48px rgba(0, 0, 0, 0.42)',
+  };
+
   const floatingStyle: React.CSSProperties | undefined = isFloating
     ? {
+        ...frostedShellStyle,
         left: bounds.x,
         top: bounds.y,
         width: bounds.width,
@@ -214,7 +230,7 @@ export const MorphWindowFrame: React.FC<MorphWindowFrameProps> = ({
         bottom: 'auto',
         zIndex: isFocused ? Z_LAYERS.FLOATING_WINDOW_FOCUSED : Z_LAYERS.FLOATING_WINDOW,
       }
-    : { zIndex: Z_LAYERS.DOCKED_CHROME, ...sideStyle };
+    : { ...frostedShellStyle, zIndex: Z_LAYERS.DOCKED_CHROME, ...sideStyle };
 
   return (
     <aside

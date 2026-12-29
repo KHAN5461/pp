@@ -1,21 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Code2, Copy, Download, GitCompare, MoreHorizontal, Type, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Code2,
+  Copy,
+  Download,
+  LocateFixed,
+  MoreHorizontal,
+  RotateCcw,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { ExtractedAssetItem, VisualScanSnapshot } from '../../../types/editor';
-import { FONT_PAIRINGS } from '../../../core/audit/antiSlop';
 import {
   parseDesignMdTokens,
   type ParsedDesignMdTokens,
 } from '../../../core/tokens/designMdParser';
 import { downloadFile } from '../../../utils/download';
-import {
-  DEFAULT_BRAND_BASELINE,
-  analyzeTokenDrift,
-  parseBrandTokensInput,
-} from '../../../core/tokens/tokenDrift';
-import {
-  loadDomainBrandBaseline,
-  saveDomainBrandBaseline,
-} from '../../../core/tokens/tokenMemory';
+import { analyzeTokenDrift } from '../../../core/tokens/tokenDrift';
 import { hexToHslString } from '../../../core/tokens/visualAnalyzer';
 
 interface ImportedDesignMdPayload {
@@ -28,10 +29,10 @@ interface DesignMdTabProps {
   snapshot: VisualScanSnapshot;
   designMdText: string;
   cssVarsText: string;
-  isWide?: boolean;
   importedDesignMd?: { fileName: string; parsed: ParsedDesignMdTokens } | null;
   extractedAssets?: ExtractedAssetItem[];
   loadedFonts?: string[];
+  theme?: 'dark' | 'light';
   onDownloadAssetZip?: () => void;
   onLocateElement?: (vreId: string) => void;
   onImportDesignMd?: (payload: ImportedDesignMdPayload) => void;
@@ -44,10 +45,10 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   snapshot,
   designMdText,
   cssVarsText,
-  isWide = false,
   importedDesignMd = null,
   extractedAssets = [],
   loadedFonts = [],
+  theme = 'dark',
   onDownloadAssetZip,
   onLocateElement,
   onImportDesignMd,
@@ -55,23 +56,19 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
   onTweakElementStyle,
   onCopyText,
 }) => {
-  const hostname = typeof window !== 'undefined' ? window.location.hostname || 'default' : 'default';
   const [colorFormat, setColorFormat] = useState<'hex' | 'rgb' | 'hsl'>('hex');
-  const [showDriftPanel, setShowDriftPanel] = useState(false);
   const [showActionsMenu, setShowActionsMenu] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const actionsMenuRef = useRef<HTMLDivElement | null>(null);
-  const [brandBaselineText, setBrandBaselineText] = useState(() =>
-    loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE)
-  );
-  const [savedNotice, setSavedNotice] = useState(false);
   const [cascadePreview, setCascadePreview] = useState<{
     role: string;
     originalHex: string;
     nextHex: string;
   } | null>(null);
+
+  const isLight = theme === 'light';
 
   const applyTokenCascadePreview = (role: string, originalHex: string, nextHex: string) => {
     setCascadePreview({ role, originalHex, nextHex });
@@ -123,7 +120,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
         parsed.spacingScale.length +
         parsed.radiiScale.length;
       if (total === 0) {
-        setImportError('No hex colors, fonts, or spacing/radius tokens found in that file.');
+        setImportError('No colors, fonts, or spacing tokens found in that file.');
         return;
       }
       onImportDesignMd?.({
@@ -137,10 +134,6 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
     };
     reader.readAsText(file);
   };
-
-  useEffect(() => {
-    setBrandBaselineText(loadDomainBrandBaseline(hostname, DEFAULT_BRAND_BASELINE));
-  }, [hostname]);
 
   useEffect(() => {
     if (!showActionsMenu) return;
@@ -157,14 +150,18 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
     return () => window.removeEventListener('pointerdown', onPointerDown, true);
   }, [showActionsMenu]);
 
-  const parsedBaseline = parseBrandTokensInput(brandBaselineText);
-  const driftFindings = showDriftPanel ? analyzeTokenDrift(snapshot, parsedBaseline) : [];
-
-  const handleSaveBaseline = () => {
-    saveDomainBrandBaseline(hostname, brandBaselineText);
-    setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 1600);
-  };
+  const driftFindings = useMemo(() => {
+    if (!importedDesignMd) return [];
+    return analyzeTokenDrift(snapshot, {
+      colors: importedDesignMd.parsed.colors.map((c) => c.hex.toUpperCase()),
+      radii: importedDesignMd.parsed.radiiScale
+        .map((r) => parseFloat(r))
+        .filter((n) => Number.isFinite(n)),
+      spacing: importedDesignMd.parsed.spacingScale
+        .map((s) => parseFloat(s))
+        .filter((n) => Number.isFinite(n)),
+    });
+  }, [importedDesignMd, snapshot]);
 
   const formatSwatchColor = (hex: string, rgb: string) => {
     if (colorFormat === 'rgb') return rgb;
@@ -172,107 +169,83 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
     return hex;
   };
 
+  const uniqueFamilies = useMemo(() => {
+    const names = new Set<string>();
+    snapshot.typography.forEach((t) => {
+      if (t.fontFamily) names.add(t.fontFamily);
+    });
+    loadedFonts.forEach((f) => {
+      if (f) names.add(f);
+    });
+    return Array.from(names).slice(0, 4);
+  }, [loadedFonts, snapshot.typography]);
+
   return (
     <div className="min-w-0 space-y-4 overflow-x-hidden">
-      <section className="min-w-0 space-y-2 rounded-xl border border-surface-border bg-surface-sc-low p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-[12px] font-semibold">
-            <Type className="h-3.5 w-3.5 text-indigo-400" />
-            <span>Live Font Pairing</span>
-          </h3>
-          <span className="text-[11px] text-ink-subtle">Preview live on page</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {FONT_PAIRINGS.map((pair) => (
-            <button
-              key={pair.id}
-              type="button"
-              onClick={() => {
-                if (!document.getElementById(`morph-font-${pair.id}`)) {
-                  const link = document.createElement('link');
-                  link.id = `morph-font-${pair.id}`;
-                  link.rel = 'stylesheet';
-                  link.href = pair.googleHref;
-                  document.head.appendChild(link);
-                }
-                const styleId = 'morph-live-font-pairing';
-                let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-                if (!styleEl) {
-                  styleEl = document.createElement('style');
-                  styleEl.id = styleId;
-                  document.head.appendChild(styleEl);
-                }
-                styleEl.textContent = `h1,h2,h3{font-family:${pair.heading} !important;}body,p,button,a{font-family:${pair.body} !important;}code,pre,kbd{font-family:${pair.mono} !important;}`;
-                onCopyText(styleEl.textContent, `Previewing ${pair.label} (+ CSS copied)`);
-              }}
-              className="rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] font-medium text-ink transition hover:border-indigo-400/60 hover:bg-surface-hover"
-            >
-              {pair.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => document.getElementById('morph-live-font-pairing')?.remove()}
-            className="rounded-lg border border-surface-border px-2 py-1 text-[11px] text-ink-muted hover:text-ink"
-          >
-            Reset
-          </button>
-        </div>
-      </section>
-
-      <section className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <h3 className="text-[12px] font-semibold">Color Palette</h3>
-          <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 font-mono text-[11px]">
-            {(['hex', 'rgb', 'hsl'] as const).map((fmt) => (
+      {/* 1. Color Palette */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Color Palette</h3>
+          <div className="flex items-center gap-1.5">
+            {cascadePreview && (
               <button
-                key={fmt}
                 type="button"
-                onClick={() => setColorFormat(fmt)}
-                className={`rounded-md px-2 py-0.5 uppercase transition-colors ${
-                  colorFormat === fmt ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
-                }`}
+                onClick={resetTokenCascadePreview}
+                className="inline-flex h-7 items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
               >
-                {fmt}
+                <RotateCcw className="h-3 w-3" strokeWidth={1.5} />
+                <span>Reset</span>
               </button>
-            ))}
+            )}
+            <div
+              role="radiogroup"
+              aria-label="Color format"
+              className="inline-flex rounded-[12px] bg-surface-sc-high p-0.5 text-[11px]"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              {(['hex', 'rgb', 'hsl'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  role="radio"
+                  aria-checked={colorFormat === fmt}
+                  onClick={() => setColorFormat(fmt)}
+                  className={`h-6 rounded-[8px] px-2 font-medium uppercase transition-colors duration-[120ms] morph-ease ${
+                    colorFormat === fmt
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {fmt}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className={`grid min-w-0 gap-2 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
+
+        <div className="grid grid-cols-2 gap-2">
           {snapshot.palette.map((sw) => {
             const isPreviewed = cascadePreview?.role === sw.role;
             const displayHex = isPreviewed ? cascadePreview.nextHex : sw.hex;
             const formatted = formatSwatchColor(displayHex, sw.rgb);
             return (
               <div
-                key={sw.hex}
-                className={`flex min-w-0 items-center justify-between gap-2 rounded-xl border bg-surface-sc-low p-2 text-left transition-colors ${
-                  isPreviewed ? 'border-[#2563EB]' : 'border-surface-border hover:border-indigo-500/50'
-                }`}
+                key={`${sw.role}-${sw.hex}`}
+                style={{
+                  border: isPreviewed
+                    ? '1px solid #2563EB'
+                    : '1px solid var(--morph-hairline)',
+                }}
+                className="group relative flex min-w-0 items-center gap-2 rounded-[12px] bg-surface-sc-high p-2 transition-colors duration-[120ms] hover:bg-surface-sc-highest"
               >
-                <button
-                  type="button"
-                  onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                >
-                  <span
-                    className="h-7 w-7 shrink-0 rounded-lg border border-white/15"
-                    style={{ backgroundColor: displayHex }}
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-[11px] font-semibold">{sw.role}</p>
-                    <p className="truncate font-mono text-[11px] text-ink-muted">{formatted}</p>
-                  </div>
-                </button>
                 <label
                   title={`Live-preview cascading ${sw.role} token across page`}
-                  className="relative flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-[11px] text-ink-muted hover:text-ink"
+                  className="relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-[8px]"
+                  style={{
+                    backgroundColor: displayHex,
+                    border: '1px solid var(--morph-hairline)',
+                  }}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="h-3 w-3 rounded-sm border border-white/20"
-                    style={{ backgroundColor: displayHex }}
-                  />
                   <input
                     type="color"
                     aria-label={`Preview ${sw.role} color cascade`}
@@ -281,92 +254,92 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                     className="absolute inset-0 cursor-pointer opacity-0"
                   />
                 </label>
+
+                <button
+                  type="button"
+                  onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="truncate text-[12px] font-medium leading-tight text-ink">
+                    {sw.role}
+                  </div>
+                  <div className="truncate font-mono text-[11px] leading-tight text-ink-muted tabular-nums">
+                    {formatted}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
+                  aria-label={`Copy ${formatted}`}
+                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-ink-muted opacity-0 transition-opacity duration-[120ms] hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <Copy className="h-3 w-3" strokeWidth={1.5} />
+                </button>
               </div>
             );
           })}
         </div>
-        {cascadePreview && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#2563EB]/40 bg-[#2563EB]/10 px-2.5 py-1.5 text-[11px] text-ink">
-            <span className="truncate font-mono text-[11px]">
-              Live cascade: {cascadePreview.role} {cascadePreview.originalHex} → {cascadePreview.nextHex}
-            </span>
-            <button
-              type="button"
-              onClick={resetTokenCascadePreview}
-              className="shrink-0 rounded-md bg-surface-input px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-surface-hover"
-            >
-              Reset
-            </button>
-          </div>
-        )}
       </section>
 
-      <div className={`grid min-w-0 gap-3 ${isWide ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        <section className="min-w-0 rounded-xl border border-surface-border bg-surface-sc-low p-3">
-          <h3 className="mb-2 text-[12px] font-semibold">Typography Scale</h3>
-          <div className="space-y-1.5">
-            {snapshot.typography.map((t) => (
-              <div key={t.role} className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
-                <span className="shrink-0 font-medium text-ink">{t.role}</span>
-                <span className="truncate font-mono text-[11px] text-ink-muted tabular-nums">
-                  {t.fontFamily} · {t.fontSize} · w{t.fontWeight}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="min-w-0 rounded-xl border border-surface-border bg-surface-sc-low p-3">
-          <h3 className="mb-2 text-[12px] font-semibold">Spacing, Radii & Media</h3>
-          <div className="space-y-2 text-[11px]">
-            <div>
-              <span className="text-ink-muted">Spacing:</span>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {snapshot.spacingScale.map((s) => (
-                  <span key={s} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px]">
-                    {s}
-                  </span>
-                ))}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-ink-muted">Radii:</span>
-                {snapshot.radiiScale.map((r) => (
-                  <span key={r} className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px]">
-                    {r}
-                  </span>
-                ))}
-              </div>
-              {snapshot.assets && (
-                <button
-                  type="button"
-                  onClick={() => setAssetsOpen(true)}
-                  className="font-mono text-[11px] text-[#2563EB] hover:underline tabular-nums"
-                >
-                  {(() => {
-                    const uniqueSvgs = extractedAssets.length > 0
-                      ? extractedAssets.filter((a) => a.kind === 'svg').length
-                      : snapshot.assets.svgCount;
-                    return `${uniqueSvgs} SVG · ${snapshot.assets.imgCount} Img`;
-                  })()}
-                </button>
+      {/* 2. Typography & Spacing Summary */}
+      <section className="space-y-2">
+        <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
+          Typography &amp; Spacing
+        </h3>
+        <div
+          className="grid grid-cols-2 rounded-[12px] bg-surface-sc-high"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          <div className="min-w-0 space-y-2 p-3">
+            <div className="text-[11px] font-medium text-ink-muted">Typefaces</div>
+            <div className="space-y-1">
+              {uniqueFamilies.length > 0 ? (
+                uniqueFamilies.map((fam) => (
+                  <div key={fam} className="truncate text-[12px] font-medium text-ink">
+                    {fam}
+                  </div>
+                ))
+              ) : (
+                <div className="text-[12px] text-ink-muted">System stack</div>
               )}
             </div>
+            <div className="text-[11px] text-ink-muted tabular-nums">
+              H1/Body <span className="font-semibold text-ink">{snapshot.h1BodyRatio}×</span>
+            </div>
           </div>
-        </section>
-      </div>
 
-      <section className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <h3 className="text-[12px] font-semibold">DESIGN.md</h3>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="min-w-0 space-y-2 p-3"
+            style={{ borderLeft: '1px solid var(--morph-hairline)' }}
+          >
+            <div>
+              <div className="text-[11px] font-medium text-ink-muted">Spacing</div>
+              <div className="mt-1 truncate font-mono text-[11px] text-ink tabular-nums">
+                {snapshot.spacingScale.slice(0, 5).join(' · ') || '—'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-ink-muted">Radii</div>
+              <div className="mt-1 truncate font-mono text-[11px] text-ink tabular-nums">
+                {snapshot.radiiScale.slice(0, 5).join(' · ') || '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. DESIGN.md */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">DESIGN.md</h3>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onCopyText(designMdText, 'Copied DESIGN.md')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition hover:bg-indigo-500"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[#2563EB] px-3 text-[12px] font-medium text-white whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Copy DESIGN.md</span>
             </button>
             <input
@@ -382,9 +355,10 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
             <button
               type="button"
               onClick={() => importInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition hover:bg-surface-hover"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-surface-sc-high px-2.5 text-[12px] font-medium text-ink whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+              style={{ border: '1px solid var(--morph-hairline)' }}
             >
-              <Upload className="h-3.5 w-3.5" />
+              <Upload className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Import .md</span>
             </button>
             <div ref={actionsMenuRef} className="relative">
@@ -394,14 +368,21 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                 aria-expanded={showActionsMenu}
                 aria-label="More DESIGN.md actions"
                 onClick={() => setShowActionsMenu((v) => !v)}
-                className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-surface-border bg-surface-input text-ink-muted transition hover:bg-surface-hover hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest hover:text-ink"
               >
-                <MoreHorizontal className="h-3.5 w-3.5" />
+                <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
               </button>
               {showActionsMenu && (
                 <div
                   role="menu"
-                  className="morph-surface absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 shadow-xl"
+                  style={{
+                    backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+                    backdropFilter: 'blur(14px) saturate(135%)',
+                    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+                    border: '1px solid var(--morph-hairline)',
+                    opacity: 1,
+                  }}
+                  className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
                 >
                   <button
                     type="button"
@@ -410,9 +391,9 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       setShowActionsMenu(false);
                       downloadFile('DESIGN.md', designMdText, 'text/markdown;charset=utf-8');
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                    className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
                   >
-                    <Download className="h-3.5 w-3.5 text-ink-muted" />
+                    <Download className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
                     <span>Download .md</span>
                   </button>
                   <button
@@ -422,284 +403,230 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       setShowActionsMenu(false);
                       onCopyText(cssVarsText, 'Copied :root CSS Variables');
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                    className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
                   >
-                    <Code2 className="h-3.5 w-3.5 text-indigo-400" />
+                    <Code2 className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
                     <span>Copy CSS :root</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowActionsMenu(false);
-                      setShowDriftPanel((v) => !v);
-                    }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
-                  >
-                    <GitCompare className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>{showDriftPanel ? 'Hide Drift' : 'Check Drift'}</span>
                   </button>
                 </div>
               )}
             </div>
           </div>
         </div>
+
         {importError && (
-          <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+          <p
+            className="rounded-[12px] bg-amber-500/10 px-3 py-2 text-[11px] text-amber-500"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
             {importError}
           </p>
         )}
+
+        {/* Automatic Drift Findings (only after Import .md) */}
         {importedDesignMd && (
-          <div className="space-y-2 rounded-xl border border-[#10B981]/35 bg-[#10B981]/10 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="inline-flex shrink-0 items-center rounded-full bg-[#10B981] px-2 py-0.5 text-[11px] font-semibold text-white">
-                  Imported System
-                </span>
-                <span className="truncate font-mono text-[11px] text-ink">
-                  {importedDesignMd.fileName}
-                </span>
-                {importedDesignMd.parsed.hasFrontMatter && (
-                  <span className="shrink-0 rounded-full bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
-                    {importedDesignMd.parsed.version || 'alpha'}
-                    {importedDesignMd.parsed.resolvedRefsCount
-                      ? ` · ${importedDesignMd.parsed.resolvedRefsCount} refs`
-                      : ''}
-                  </span>
-                )}
+          <div
+            className="overflow-hidden rounded-[12px] bg-surface-sc-high"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
+            <div className="flex items-center justify-between gap-2 px-3 py-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[#10B981]" aria-hidden="true" />
+                  <span className="truncate font-mono text-[11px]">{importedDesignMd.fileName}</span>
+                </div>
+                <div className="text-[11px] text-ink-muted tabular-nums">
+                  {driftFindings.length === 0
+                    ? 'All tokens align with imported baseline'
+                    : `${driftFindings.length} drift finding${driftFindings.length === 1 ? '' : 's'} detected`}
+                </div>
               </div>
               {onClearImportedDesignMd && (
                 <button
                   type="button"
                   onClick={onClearImportedDesignMd}
                   aria-label="Clear imported DESIGN.md"
-                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-input hover:text-ink"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                 </button>
               )}
             </div>
-            {importedDesignMd.parsed.colors.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {importedDesignMd.parsed.colors.slice(0, 8).map((c) => (
-                  <button
-                    key={`${c.name}-${c.hex}`}
-                    type="button"
-                    onClick={() => onCopyText(c.hex, `Copied ${c.hex}`)}
-                    title={`${c.name}: ${c.hex}`}
-                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink"
-                  >
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-sm border border-white/20"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                    <span>{c.hex}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {importedDesignMd.parsed.fonts.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1">
-                {importedDesignMd.parsed.fonts.map((font) => (
-                  <span
-                    key={font}
-                    className="rounded-md bg-surface-sc-low px-1.5 py-0.5 font-mono text-[11px] text-ink-muted"
-                  >
-                    {font}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <pre className="max-h-52 min-w-0 overflow-auto rounded-xl border border-surface-border bg-surface-sc-low p-3 font-mono text-[11px] leading-relaxed text-ink-muted">
-          {designMdText}
-        </pre>
-      </section>
 
-      {showDriftPanel && (
-      <section className="min-w-0 space-y-2.5 rounded-xl border border-surface-border bg-surface-sc-low p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-[12px] font-semibold text-ink">Token Drift Auditor</h3>
-            <p className="text-[11px] text-ink-muted">
-              Saved baseline per domain (<span className="font-mono">{hostname}</span>) flags off-token colors & radii.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowDriftPanel(false)}
-            aria-label="Hide drift auditor"
-            className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-hover hover:text-ink"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="space-y-2.5 border-t border-surface-border pt-2.5">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="morph-brand-baseline" className="text-[11px] font-medium text-ink-muted">
-                  Brand Baseline (CSS variables, DESIGN.md, or hex palette)
-                </label>
-                <button
-                  type="button"
-                  onClick={handleSaveBaseline}
-                  className="rounded-md border border-surface-border bg-surface-input px-2 py-0.5 text-[11px] font-medium text-ink hover:border-indigo-500/50"
-                >
-                  {savedNotice ? 'Saved for domain' : `Save for ${hostname}`}
-                </button>
-              </div>
-              <textarea
-                id="morph-brand-baseline"
-                rows={4}
-                value={brandBaselineText}
-                onChange={(e) => setBrandBaselineText(e.target.value)}
-                className="w-full rounded-lg border border-surface-border bg-surface-input p-2 font-mono text-[11px] text-ink focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-
-            {driftFindings.length === 0 ? (
-              <p className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-2.5 text-[11px] text-emerald-300">
-                All scanned palette colors and border radii match the baseline tokens.
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {driftFindings.slice(0, 6).map((finding) => (
+            {driftFindings.length > 0 && (
+              <div style={{ borderTop: '1px solid var(--morph-hairline)' }}>
+                {driftFindings.slice(0, 6).map((finding, idx) => (
                   <div
                     key={finding.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-border bg-surface px-2.5 py-2 text-[11px]"
+                    style={idx > 0 ? { borderTop: '1px solid var(--morph-hairline)' } : undefined}
+                    className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5 font-mono tabular-nums">
                       {finding.kind === 'color' && (
                         <span
-                          className="h-3.5 w-3.5 shrink-0 rounded border border-white/25"
-                          style={{ backgroundColor: finding.foundValue }}
+                          className="h-3 w-3 shrink-0 rounded-[4px]"
+                          style={{
+                            backgroundColor: finding.foundValue,
+                            border: '1px solid var(--morph-hairline)',
+                          }}
                         />
                       )}
-                      <span className="font-mono font-medium text-ink">{finding.foundValue}</span>
-                      <span className="text-ink-subtle">→ nearest</span>
-                      <span className="font-mono font-semibold text-emerald-400">{finding.nearestToken}</span>
+                      <span className="truncate text-ink">{finding.foundValue}</span>
+                      <span className="text-ink-subtle">→</span>
+                      <span className="truncate font-medium text-[#10B981]">
+                        {finding.nearestToken}
+                      </span>
                     </div>
                     {finding.vreId && finding.quickFix && (
                       <button
                         type="button"
                         onClick={() => onTweakElementStyle(finding.vreId!, finding.quickFix!)}
-                        className="rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
+                        className="h-6 shrink-0 rounded-[8px] bg-[#2563EB] px-2 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[#1D4ED8]"
                       >
-                        Snap Live
+                        Snap
                       </button>
                     )}
                   </div>
                 ))}
               </div>
             )}
-        </div>
-      </section>
-      )}
+          </div>
+        )}
 
-      {/* Collapsed Assets (Fonts & SVGs) Accordion */}
-      <section className="min-w-0 overflow-hidden rounded-xl border border-surface-border bg-surface-sc-low">
+        <pre
+          className="max-h-44 min-w-0 overflow-auto rounded-[12px] bg-surface-sc-high p-3 font-mono text-[11px] leading-relaxed text-ink-muted"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          {designMdText}
+        </pre>
+      </section>
+
+      {/* 4. Collapsed Assets (N) Accordion */}
+      <section
+        className="overflow-hidden rounded-[12px] bg-surface-sc-high"
+        style={{ border: '1px solid var(--morph-hairline)' }}
+      >
         <button
           type="button"
           aria-expanded={assetsOpen}
           onClick={() => setAssetsOpen((open) => !open)}
-          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-[12px] font-semibold text-ink transition-colors hover:bg-surface-sc-high"
+          className="flex h-10 w-full items-center justify-between gap-2 px-3 text-left text-[12px] font-medium text-ink transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
         >
-          <span className="flex items-center gap-1.5">
-            {assetsOpen ? (
-              <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />
-            )}
-            <span>
+          <span className="flex items-center gap-2">
+            <ChevronDown
+              className="morph-chevron h-4 w-4 text-ink-muted"
+              data-open={assetsOpen ? 'true' : 'false'}
+              strokeWidth={1.5}
+            />
+            <span className="text-[13px] font-semibold tracking-[-0.01em]">
               Assets ({extractedAssets.length + loadedFonts.length})
             </span>
           </span>
-          <span className="font-mono text-[11px] font-normal text-ink-muted tabular-nums">
+          <span className="text-[11px] text-ink-muted tabular-nums">
             {loadedFonts.length} font{loadedFonts.length === 1 ? '' : 's'} · {extractedAssets.length} SVG/img
           </span>
         </button>
 
-        {assetsOpen && (
-          <div className="space-y-3 border-t border-surface-border p-3">
-            {/* Loaded Fonts */}
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-ink-muted">Fonts</div>
-              {loadedFonts.length === 0 ? (
-                <p className="text-[11px] text-ink-subtle">
-                  System stack ({snapshot.assets?.fonts.join(', ') || 'system-ui'}).
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {loadedFonts.map((font) => (
-                    <button
-                      key={font}
-                      type="button"
-                      onClick={() => onCopyText(font, `Copied font "${font}"`)}
-                      className="rounded-lg bg-surface-sc-high px-2 py-1 font-mono text-[11px] text-ink transition-colors hover:bg-surface-sc-highest"
-                    >
-                      {font}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Extracted SVGs & Images */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-ink-muted">
-                  SVGs &amp; Images ({extractedAssets.length})
-                </span>
-                {onDownloadAssetZip && extractedAssets.some((a) => a.kind === 'svg') && (
-                  <button
-                    type="button"
-                    onClick={onDownloadAssetZip}
-                    className="inline-flex items-center gap-1 rounded-md bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-                  >
-                    <Download className="h-3 w-3" />
-                    <span>ZIP</span>
-                  </button>
+        <div className="morph-collapse" data-open={assetsOpen ? 'true' : 'false'}>
+          <div className="morph-collapse-inner">
+            <div
+              className="space-y-3 p-3"
+              style={{ borderTop: '1px solid var(--morph-hairline)' }}
+            >
+              {/* Loaded Fonts */}
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-ink-muted">Fonts</div>
+                {loadedFonts.length === 0 ? (
+                  <p className="text-[11px] text-ink-subtle">
+                    System stack ({snapshot.assets?.fonts.join(', ') || 'system-ui'}).
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {loadedFonts.map((font) => (
+                      <button
+                        key={font}
+                        type="button"
+                        onClick={() => onCopyText(font, `Copied font "${font}"`)}
+                        className="rounded-[8px] bg-surface-sc px-2 py-1 font-mono text-[11px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                      >
+                        {font}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-              {extractedAssets.length === 0 ? (
-                <p className="text-[11px] text-ink-subtle">No extracted SVGs or images on this page.</p>
-              ) : (
-                <div className="max-h-56 space-y-1 overflow-y-auto pr-0.5">
-                  {extractedAssets.map((asset, idx) => (
-                    <div
-                      key={`${asset.kind}-${asset.label}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5 ring-1 ring-outline-variant/50"
+
+              {/* Extracted SVGs & Images */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-ink-muted">
+                    SVGs &amp; Images ({extractedAssets.length})
+                  </span>
+                  {onDownloadAssetZip && extractedAssets.some((a) => a.kind === 'svg') && (
+                    <button
+                      type="button"
+                      onClick={onDownloadAssetZip}
+                      className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface-sc px-2 text-[11px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
                     >
-                      <button
-                        type="button"
-                        onClick={() => asset.vreId && onLocateElement?.(asset.vreId)}
-                        className="min-w-0 flex-1 truncate text-left font-mono text-[11px] text-ink hover:text-[#2563EB]"
-                        title={asset.label}
-                      >
-                        {asset.label}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onCopyText(
-                            asset.content,
-                            asset.kind === 'svg' ? `Copied ${asset.label} SVG` : `Copied ${asset.label} URL`
-                          )
-                        }
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink-muted hover:text-ink"
-                      >
-                        <Copy className="h-3 w-3" />
-                        <span>{asset.kind === 'svg' ? 'SVG' : 'URL'}</span>
-                      </button>
-                    </div>
-                  ))}
+                      <Download className="h-3 w-3" strokeWidth={1.5} />
+                      <span>ZIP</span>
+                    </button>
+                  )}
                 </div>
-              )}
+
+                {extractedAssets.length === 0 ? (
+                  <p className="text-[11px] text-ink-subtle">No extracted SVGs or images.</p>
+                ) : (
+                  <div className="max-h-52 overflow-y-auto rounded-[8px] bg-surface-sc">
+                    {extractedAssets.map((asset, idx) => (
+                      <div
+                        key={`${asset.kind}-${asset.label}-${idx}`}
+                        style={idx > 0 ? { borderTop: '1px solid var(--morph-hairline)' } : undefined}
+                        className="group flex items-center gap-2 px-2.5 py-1.5 transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                      >
+                        <span
+                          className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink"
+                          title={asset.label}
+                        >
+                          {asset.label}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-[120ms] group-hover:opacity-100 focus-within:opacity-100">
+                          {asset.vreId && onLocateElement && (
+                            <button
+                              type="button"
+                              onClick={() => onLocateElement(asset.vreId)}
+                              aria-label={`Locate ${asset.label}`}
+                              title="Locate on page"
+                              className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted hover:text-ink"
+                            >
+                              <LocateFixed className="h-3 w-3" strokeWidth={1.5} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onCopyText(
+                                asset.content,
+                                asset.kind === 'svg'
+                                  ? `Copied ${asset.label} SVG`
+                                  : `Copied ${asset.label} URL`
+                              )
+                            }
+                            aria-label={`Copy ${asset.label}`}
+                            title={asset.kind === 'svg' ? 'Copy SVG' : 'Copy URL'}
+                            className="flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted hover:text-ink"
+                          >
+                            <Copy className="h-3 w-3" strokeWidth={1.5} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        )}
+        </div>
       </section>
     </div>
   );

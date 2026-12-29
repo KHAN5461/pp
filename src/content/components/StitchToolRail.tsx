@@ -59,6 +59,7 @@ interface StitchToolRailProps {
  * Contextual rail morphs appear only when reviewing AI proposals or multi-selecting 2+ elements.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = ({
+  theme,
   activeTool,
   canUndo,
   canRedo,
@@ -78,6 +79,18 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   reviewContext = null,
   multiSelectContext = null,
 }) => {
+  const isLight = theme === 'light';
+  const railSurfaceStyle: React.CSSProperties = {
+    backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+    opacity: 1,
+    isolation: 'isolate',
+    backdropFilter: 'blur(14px) saturate(135%)',
+    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+    border: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+    boxShadow: isLight
+      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 10px 26px rgba(15, 23, 42, 0.1)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.36), 0 12px 32px rgba(0, 0, 0, 0.38)',
+  };
   const activeCircle = 'morph-pill-active';
   const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = 'bg-[var(--morph-hairline)]';
@@ -94,6 +107,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         <div
           role="toolbar"
           aria-label="Review Staged Proposal"
+          style={railSurfaceStyle}
           className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
         >
           <span className="max-w-[240px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
@@ -150,6 +164,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
         <div
           role="toolbar"
           aria-label="Multi-selection actions"
+          style={railSurfaceStyle}
           className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
         >
           <span className="px-2 text-[11px] font-medium tabular-nums text-ink-muted">
@@ -198,6 +213,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       <div
         role="toolbar"
         aria-label="Morph Canvas Controls"
+        style={railSurfaceStyle}
         className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-[16px] p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {/* 1. Select (V) — click selects, drag moves/nudges */}

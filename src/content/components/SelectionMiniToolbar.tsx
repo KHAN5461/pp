@@ -422,7 +422,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
                 aria-label="Tidy sibling spacing"
                 className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.5} />
                 <span>Tidy</span>
               </button>
             </KeycapTooltip>
@@ -458,7 +458,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       <div
         role="toolbar"
         aria-label={`Quick actions for ${selectedNode.componentName}`}
-        className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-full p-1 text-ink ring-1 ring-outline-variant/85"
+        className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-[16px] p-1 text-ink"
       >
         {showEditTextButton && (
           <KeycapTooltip label="Edit Text" shortcut="T">
@@ -466,9 +466,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               type="button"
               onClick={onEditText}
               aria-label="Edit Text [T]"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+              title="Edit Text (T)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-high"
             >
-              <Type className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+              <Type className="h-4 w-4 text-ink-muted" strokeWidth={1.5} />
             </button>
           </KeycapTooltip>
         )}
@@ -479,13 +480,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             onClick={() => toggleMenu('style')}
             aria-expanded={openMenu === 'style'}
             aria-label="Quick Style"
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+            title="Quick Style"
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-[12px] transition-colors duration-[120ms] ${
               openMenu === 'style'
                 ? 'bg-[#2563EB] text-white'
                 : 'text-ink hover:bg-surface-sc-high'
             }`}
           >
-            <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <Palette className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
@@ -497,9 +499,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               onAskAgent();
             }}
             aria-label="Ask Morph [/]"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#2563EB] transition-colors hover:bg-surface-sc-high"
+            title="Ask Morph (/)"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[#2563EB] transition-colors duration-[120ms] hover:bg-surface-sc-high"
           >
-            <MessageSquarePlus className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <MessageSquarePlus className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
@@ -511,10 +514,11 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               onOpenInspector();
             }}
             aria-label="Inspector"
+            title="Inspector"
             aria-pressed={false}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface-sc-high"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-high"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <SlidersHorizontal className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
 
@@ -530,17 +534,18 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             onClick={() => toggleMenu('more')}
             aria-expanded={openMenu === 'more'}
             aria-label="More actions"
-            className={`relative inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+            title="More actions"
+            className={`relative inline-flex h-8 w-8 items-center justify-center rounded-[12px] transition-colors duration-[120ms] ${
               openMenu === 'more'
                 ? 'bg-surface-sc-high text-ink'
                 : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
             }`}
           >
-            <MoreHorizontal className="h-3.5 w-3.5" />
+            <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
             {hasCopiedStyle && (
               <span
                 aria-hidden="true"
-                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#10B981]"
+                className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#10B981]"
               />
             )}
           </button>
@@ -872,7 +877,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
               className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 hover:bg-surface-sc-high"
             >
               <span className="flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.5} />
                 Tidy sibling spacing
               </span>
             </button>
@@ -924,9 +929,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             >
               <span className="flex items-center gap-2">
                 {selectedNode.isHidden ? (
-                  <Eye className="h-3.5 w-3.5 text-sky-400" />
+                  <Eye className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                 ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
+                  <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
                 )}
                 {selectedNode.isHidden ? 'Show' : 'Hide'}
               </span>

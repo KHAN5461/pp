@@ -1,66 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ChevronRight,
-  Copy,
-  ExternalLink,
-  Minus,
-  Plus,
-  RotateCcw,
-  SlidersHorizontal,
-  Target,
-  Wand2,
-} from 'lucide-react';
-import type { FiberNodeInfo, VisualScanSnapshot } from '../../../types/editor';
+import { Copy, Crosshair, ExternalLink, SlidersHorizontal, Target } from 'lucide-react';
+import type { FiberNodeInfo } from '../../../types/editor';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../../utils/ideLinks';
 import { buildGrabbedComponentSpec } from '../../../core/tokens/visualAnalyzer';
-import { ComponentInventoryPanel } from './ComponentInventoryPanel';
-import { INSPECT_SUBTAB_ICONS } from '../../icons';
-import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
 import { loadMorphSettings, subscribeMorphSettings } from '../../../utils/settingsStore';
 
 interface GrabComponentTabProps {
-  snapshot: VisualScanSnapshot;
   grabbedNode: FiberNodeInfo | null;
   onStartPickMode: () => void;
-  onGrabLandmark: (vreId: string) => void;
-  onLocateElement: (vreId: string) => void;
-  onHoverElement?: (target: HoverHighlightTarget | null) => void;
-  onTweakElementStyle: (vreId: string, styles: Record<string, string>) => void;
-  onApplyElementText: (vreId: string, text: string) => void;
-  onResetElement: (vreId: string) => void;
+  onEditInStudio?: (vreId: string) => void;
   onCopyText: (text: string, label: string) => void;
 }
 
+type CodeOutputFormat = 'jsx' | 'tailwind' | 'css';
+
 export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
-  snapshot,
   grabbedNode,
   onStartPickMode,
-  onGrabLandmark,
-  onLocateElement,
-  onHoverElement,
-  onTweakElementStyle,
-  onApplyElementText,
-  onResetElement,
+  onEditInStudio,
   onCopyText,
 }) => {
-  const [inspectView, setInspectView] = useState<'selected' | 'components'>('selected');
-  const [grabFormat, setGrabFormat] = useState<'tsx' | 'html' | 'css' | 'prompt'>('tsx');
-  const [grabState, setGrabState] = useState<'rest' | 'hover' | 'focus'>('rest');
-  const [radiusPx, setRadiusPx] = useState<number>(12);
-  const [padPx, setPadPx] = useState<number>(16);
-  const [gapPx, setGapPx] = useState<number>(12);
-  const [draftText, setDraftText] = useState('');
-
-  useEffect(() => {
-    setDraftText(grabbedNode?.textContent ?? '');
-    setGrabState('rest');
-    if (grabbedNode) {
-      setRadiusPx(Math.round(parseFloat(grabbedNode.computedBox.borderRadius) || 0));
-      setPadPx(Math.round(parseFloat(grabbedNode.computedBox.padding.top) || 0));
-      setGapPx(Math.round(parseFloat(grabbedNode.computedBox.gap) || 0));
-    }
-  }, [grabbedNode?.vreId, grabbedNode?.textContent]);
-
+  const [format, setFormat] = useState<CodeOutputFormat>('jsx');
   const [repoRoot, setRepoRoot] = useState('');
   const [preferredIde, setPreferredIde] = useState<IdeProtocol>('cursor');
 
@@ -82,398 +42,159 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
   }, []);
 
   const grabbedSpec = grabbedNode ? buildGrabbedComponentSpec(grabbedNode) : null;
-
   const sourceFile = grabbedNode?.sourceLocation?.fileName || null;
   const sourceLine = grabbedNode?.sourceLocation?.lineNumber ?? null;
   const preferredIdeUrl = sourceFile
     ? buildIdeOpenUrl(sourceFile, sourceLine, preferredIde, repoRoot)
     : null;
 
-  const stateHintSuffix =
-    grabState === 'hover'
-      ? '\n// State: Hover Preview -> add Tailwind `transition-transform hover:-translate-y-0.5 hover:shadow-lg`'
-      : grabState === 'focus'
-      ? '\n// State: Focus Ring -> add Tailwind `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500`'
-      : '';
-
-  const activeGrabCode = grabbedSpec
-    ? (grabFormat === 'tsx'
-        ? grabbedSpec.jsxSnippet
-        : grabFormat === 'html'
-        ? grabbedSpec.htmlSnippet
-        : grabFormat === 'css'
-        ? grabbedSpec.cssSnippet
-        : grabbedSpec.aiPrompt) + (grabFormat === 'tsx' || grabFormat === 'prompt' ? stateHintSuffix : '')
+  const activeCode = grabbedSpec
+    ? format === 'jsx'
+      ? grabbedSpec.jsxSnippet
+      : format === 'tailwind'
+        ? grabbedSpec.tailwindClasses
+        : grabbedSpec.cssSnippet
     : '';
 
-  const activeGrabLabel =
-    grabFormat === 'tsx'
-      ? 'React TSX'
-      : grabFormat === 'html'
-      ? 'Clean HTML'
-      : grabFormat === 'css'
-      ? 'CSS Styles'
-      : 'AI Prompt';
+  const activeLabel =
+    format === 'jsx' ? 'JSX' : format === 'tailwind' ? 'Tailwind classes' : 'CSS';
 
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div
-          role="tablist"
-          aria-label="Inspect view mode"
-          className="inline-flex gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]"
-        >
-          {(
-            [
-              ['selected', 'Selected'],
-              ['components', 'Components'],
-            ] as const
-          ).map(([id, label]) => {
-            const SubIcon = INSPECT_SUBTAB_ICONS[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={inspectView === id}
-                onClick={() => setInspectView(id)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-colors ${
-                  inspectView === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <SubIcon className="h-3 w-3 shrink-0" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <span className="hidden text-[11px] text-ink-subtle sm:inline">
-          {inspectView === 'components'
-            ? 'Nav, buttons, forms, cards & feedback'
-            : 'Target lens & live component editor'}
-        </span>
-      </div>
-
-      {inspectView === 'components' ? (
-        <ComponentInventoryPanel
-          onLocateElement={onLocateElement}
-          onHoverElement={onHoverElement}
-          onTweakElementStyle={onTweakElementStyle}
-          onCopyText={onCopyText}
-        />
-      ) : (
-      <>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-primary-container/30 p-3.5 ring-1 ring-primary/30">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-[12px] font-semibold text-ink">Target Lens Picker</h3>
-          <p className="mt-0.5 text-[11px] text-ink-muted">
-            Click any element on the page (press ↑ while hovering to select parent).
+  if (!grabbedNode || !grabbedSpec) {
+    return (
+      <div
+        className="flex flex-col items-center justify-center gap-3 rounded-[12px] bg-surface-sc-high px-6 py-10 text-center"
+        style={{ border: '1px solid var(--morph-hairline)' }}
+      >
+        <Crosshair className="h-5 w-5 text-ink-muted" strokeWidth={1.5} />
+        <div className="space-y-1">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
+            Pick an element
+          </h3>
+          <p className="text-[12px] leading-snug text-ink-muted">
+            Click any component on the page to inspect its source and copy clean code.
           </p>
         </div>
         <button
           type="button"
           onClick={onStartPickMode}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
+          className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[#2563EB] px-3.5 text-[12px] font-medium text-white transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
         >
-          <Target className="h-3.5 w-3.5" />
-          <span>{grabbedSpec ? 'Pick Another' : 'Pick Element'}</span>
+          <Target className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span>Pick Element</span>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-4">
+      {/* 1. Primary Pick Element action */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] text-ink-muted">Selected component</span>
+        <button
+          type="button"
+          onClick={onStartPickMode}
+          className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-surface-sc-high px-2.5 text-[12px] font-medium text-ink transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          <Target className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <span>Pick Element</span>
         </button>
       </div>
 
-      {grabbedNode && grabbedSpec ? (
-        <div className="space-y-3 rounded-2xl bg-surface-sc-low p-3.5 ring-1 ring-outline-variant/65">
-          {grabbedNode.hierarchy.length > 1 && (
-            <nav aria-label="Component parent breadcrumbs" className="flex flex-wrap items-center gap-1 text-[11px]">
-              <span className="mr-1 font-mono text-ink-subtle">Tree:</span>
-              {grabbedNode.hierarchy.map((h, i) => {
-                const isCurrent = h.vreId === grabbedNode.vreId;
-                return (
-                  <React.Fragment key={`${h.vreId}-${i}`}>
-                    {i > 0 && <ChevronRight className="h-3 w-3 text-ink-subtle" />}
-                    <button
-                      type="button"
-                      onClick={() => onGrabLandmark(h.vreId)}
-                      className={`rounded px-1.5 py-0.5 font-mono transition-colors ${
-                        isCurrent
-                          ? 'bg-indigo-600 font-semibold text-white'
-                          : 'bg-surface-input text-ink-muted hover:bg-surface-hover hover:text-ink'
-                      }`}
-                    >
-                      {h.componentName}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-            </nav>
-          )}
-
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[13px] font-bold text-indigo-400">
-                  &lt;{grabbedSpec.componentName} /&gt;
-                </span>
-                <span className="rounded bg-surface-input px-1.5 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                  {grabbedSpec.dimensions}
-                </span>
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400 tabular-nums">
-                  {grabbedSpec.contrastLabel}
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                <p className="font-mono text-[11px] text-ink-subtle">{grabbedSpec.sourceLabel}</p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {preferredIdeUrl && (
-                <a
-                  href={preferredIdeUrl}
-                  title={`Open source file at line in ${formatIdeLabel(preferredIde)}`}
-                  className="inline-flex items-center gap-1 rounded-lg bg-surface-sc-high px-2.5 py-1.5 text-[11px] font-medium text-ink whitespace-nowrap ring-1 ring-outline-variant/60 transition-colors hover:bg-surface-sc-highest"
-                >
-                  <ExternalLink className="h-3 w-3 text-[#2563EB]" />
-                  <span>Open in IDE</span>
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => onCopyText(activeGrabCode, `Copied ${activeGrabLabel}`)}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-[#1D4ED8]"
-              >
-                <Copy className="h-3 w-3" />
-                <span>Copy Spec</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2.5 rounded-xl border border-surface-border bg-surface p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-400" />
-                <span>Live Quick Tweaks</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => onResetElement(grabbedNode.vreId)}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-hover hover:text-ink"
-              >
-                <RotateCcw className="h-2.5 w-2.5" />
-                <span>Reset</span>
-              </button>
-            </div>
-
-            {grabbedNode.textContent !== null && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <label htmlFor="morph-inline-copy" className="text-[11px] font-medium text-ink-muted">
-                  Copy:
-                </label>
-                <input
-                  id="morph-inline-copy"
-                  type="text"
-                  value={draftText}
-                  onChange={(e) => setDraftText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') onApplyElementText(grabbedNode.vreId, draftText);
-                  }}
-                  className="min-w-[160px] flex-1 rounded-lg border border-surface-border bg-surface-input px-2.5 py-1 text-[11px] text-ink focus:border-indigo-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => onApplyElementText(grabbedNode.vreId, draftText)}
-                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-indigo-500"
-                >
-                  Apply
-                </button>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-surface-border pb-2">
-              <span className="text-[11px] font-medium text-ink-muted">State Preview:</span>
-              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[11px]">
-                {(
-                  [
-                    ['rest', 'Rest', {}],
-                    ['hover', 'Hover', { transform: 'translateY(-2px)', boxShadow: '0 12px 28px rgba(0, 0, 0, 0.28)' }],
-                    ['focus', 'Focus', { outline: '2px solid #6366f1', outlineOffset: '2px' }],
-                  ] as const
-                ).map(([stateId, stateLabel, stateStyles]) => (
-                  <button
-                    key={stateId}
-                    type="button"
-                    onClick={() => {
-                      setGrabState(stateId);
-                      if (stateId === 'rest') {
-                        onTweakElementStyle(grabbedNode.vreId, { transform: '', boxShadow: '', outline: '', outlineOffset: '' });
-                      } else {
-                        onTweakElementStyle(grabbedNode.vreId, { ...stateStyles });
-                      }
-                    }}
-                    className={`rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                      grabState === stateId ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {stateLabel}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <div className="flex items-center gap-1">
-                <span className="text-ink-muted">Radius:</span>
-                <button
-                  type="button"
-                  aria-label="Decrease radius"
-                  onClick={() => {
-                    const next = Math.max(0, radiusPx - 4);
-                    setRadiusPx(next);
-                    onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
-                  }}
-                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                >
-                  <Minus className="h-2.5 w-2.5" />
-                </button>
-                <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{radiusPx}px</span>
-                <button
-                  type="button"
-                  aria-label="Increase radius"
-                  onClick={() => {
-                    const next = Math.min(48, radiusPx + 4);
-                    setRadiusPx(next);
-                    onTweakElementStyle(grabbedNode.vreId, { borderRadius: `${next}px` });
-                  }}
-                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                >
-                  <Plus className="h-2.5 w-2.5" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1">
-                <span className="text-ink-muted">Pad:</span>
-                <button
-                  type="button"
-                  aria-label="Decrease padding"
-                  onClick={() => {
-                    const next = Math.max(0, padPx - 4);
-                    setPadPx(next);
-                    onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
-                  }}
-                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                >
-                  <Minus className="h-2.5 w-2.5" />
-                </button>
-                <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{padPx}px</span>
-                <button
-                  type="button"
-                  aria-label="Increase padding"
-                  onClick={() => {
-                    const next = Math.min(64, padPx + 4);
-                    setPadPx(next);
-                    onTweakElementStyle(grabbedNode.vreId, { padding: `${next}px` });
-                  }}
-                  className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                >
-                  <Plus className="h-2.5 w-2.5" />
-                </button>
-              </div>
-
-              {(grabbedNode.computedBox.display.includes('flex') ||
-                grabbedNode.computedBox.display.includes('grid')) && (
-                <div className="flex items-center gap-1">
-                  <span className="text-ink-muted">Gap:</span>
-                  <button
-                    type="button"
-                    aria-label="Decrease gap"
-                    onClick={() => {
-                      const next = Math.max(0, gapPx - 4);
-                      setGapPx(next);
-                      onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
-                    }}
-                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                  >
-                    <Minus className="h-2.5 w-2.5" />
-                  </button>
-                  <span className="min-w-[30px] text-center font-mono text-ink tabular-nums">{gapPx}px</span>
-                  <button
-                    type="button"
-                    aria-label="Increase gap"
-                    onClick={() => {
-                      const next = Math.min(64, gapPx + 4);
-                      setGapPx(next);
-                      onTweakElementStyle(grabbedNode.vreId, { gap: `${next}px` });
-                    }}
-                    className="flex h-7 w-7 min-h-[28px] min-w-[28px] items-center justify-center rounded-[8px] border border-surface-border bg-surface-input text-ink-muted hover:border-indigo-500 hover:text-ink"
-                  >
-                    <Plus className="h-2.5 w-2.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-[11px] font-medium text-ink-muted">Computed Tailwind</span>
-            <div className="rounded-lg border border-surface-border bg-surface p-2 font-mono text-[11px] text-indigo-400">
-              {grabbedSpec.tailwindClasses}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-ink-muted">Snippet</span>
-              <div className="inline-flex rounded-lg border border-surface-border bg-surface-input p-0.5 text-[11px]">
-                {(
-                  [
-                    ['tsx', 'TSX'],
-                    ['html', 'HTML'],
-                    ['css', 'CSS'],
-                    ['prompt', 'Prompt'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setGrabFormat(id)}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium whitespace-nowrap transition-colors ${
-                      grabFormat === id ? 'bg-indigo-600 text-white' : 'text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {id === 'prompt' && <Wand2 className="h-2.5 w-2.5" />}
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-            <pre className="max-h-44 overflow-auto rounded-lg border border-surface-border bg-surface p-2.5 font-mono text-[11px] text-ink-muted">
-              {activeGrabCode}
-            </pre>
-          </div>
+      {/* 2. Component Card */}
+      <section
+        className="space-y-1.5 rounded-[12px] bg-surface-sc-high p-3.5"
+        style={{ border: '1px solid var(--morph-hairline)' }}
+      >
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="truncate font-mono text-[13px] font-semibold tracking-[-0.01em] text-ink">
+            &lt;{grabbedSpec.componentName} /&gt;
+          </h3>
+          <span className="shrink-0 font-mono text-[11px] text-ink-muted tabular-nums">
+            {grabbedSpec.dimensions}
+          </span>
         </div>
-      ) : (
-        <div className="space-y-2">
-          <p className="text-[11px] font-medium text-ink-muted">Or select a scanned landmark:</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {snapshot.regions.slice(0, 9).map((reg) => (
+
+        {preferredIdeUrl ? (
+          <a
+            href={preferredIdeUrl}
+            title={`Open in ${formatIdeLabel(preferredIde)}`}
+            className="inline-flex max-w-full items-center gap-1.5 font-mono text-[11px] text-[#2563EB] transition-opacity duration-[120ms] hover:underline"
+          >
+            <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+            <span className="truncate">{grabbedSpec.sourceLabel}</span>
+          </a>
+        ) : (
+          <p className="truncate font-mono text-[11px] text-ink-muted">
+            {grabbedSpec.sourceLabel}
+          </p>
+        )}
+      </section>
+
+      {/* 3. Code Output */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Code Output</h3>
+          <div
+            role="tablist"
+            aria-label="Code output format"
+            className="inline-flex rounded-[12px] bg-surface-sc-high p-0.5 text-[11px]"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
+            {(
+              [
+                ['jsx', 'JSX'],
+                ['tailwind', 'Tailwind'],
+                ['css', 'CSS'],
+              ] as const
+            ).map(([id, label]) => (
               <button
-                key={reg.vreId}
+                key={id}
                 type="button"
-                onClick={() => onGrabLandmark(reg.vreId)}
-                className="flex flex-col gap-0.5 rounded-xl border border-surface-border bg-surface-elevated p-2.5 text-left transition-colors hover:border-indigo-500/50"
+                role="tab"
+                aria-selected={format === id}
+                onClick={() => setFormat(id)}
+                className={`h-6 rounded-[8px] px-2 font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
+                  format === id ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'
+                }`}
               >
-                <span className="truncate font-mono text-[11px] font-semibold text-indigo-400">
-                  &lt;{reg.componentName} /&gt;
-                </span>
-                <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                  {reg.role} · {reg.rect.width}×{reg.rect.height}
-                </span>
+                {label}
               </button>
             ))}
           </div>
         </div>
-      )}
-      </>
-      )}
+
+        <pre
+          className="max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-[12px] bg-surface-sc-high p-3 font-mono text-[11px] leading-relaxed text-ink"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          {activeCode}
+        </pre>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onCopyText(activeCode, `Copied ${activeLabel}`)}
+            className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-[#2563EB] px-3 text-[12px] font-medium text-white transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
+          >
+            <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <span>Copy Spec</span>
+          </button>
+
+          {onEditInStudio && (
+            <button
+              type="button"
+              onClick={() => onEditInStudio(grabbedNode.vreId)}
+              className="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] bg-surface-sc-high px-3 text-[12px] font-medium text-ink transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>Edit in Studio</span>
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 };

@@ -1,3 +1,0 @@
-export { DesignMdTab } from './DesignMdTab';
-export { GrabComponentTab } from './GrabComponentTab';
-export { PageAuditTab } from './PageAuditTab';

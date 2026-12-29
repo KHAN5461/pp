@@ -765,7 +765,10 @@ function buildTrackAPatches(
       (i) => /tap|touch|target|small button/i.test(i.title) && (!i.vreId || !editedVreIds.has(i.vreId))
     );
     const raw: Record<string, string> = {
+      display: 'inline-flex',
+      alignItems: 'center',
       minHeight: `${MIN_TAP_TARGET_PX}px`,
+      height: 'auto',
       paddingTop: '10px',
       paddingBottom: '10px',
       paddingLeft: '20px',
@@ -782,9 +785,12 @@ function buildTrackAPatches(
           ? CSS.escape(targetIssue.vreId)
           : targetIssue.vreId.replace(/["\\]/g, '\\$&');
       targetEl = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
-      if (targetEl && window.getComputedStyle(targetEl).display === 'inline') {
-        raw.display = 'inline-flex';
-        raw.alignItems = 'center';
+      if (targetEl) {
+        const cs = window.getComputedStyle(targetEl);
+        const maxH = parseFloat(cs.maxHeight);
+        if (cs.maxHeight && cs.maxHeight !== 'none' && Number.isFinite(maxH) && maxH < MIN_TAP_TARGET_PX) {
+          raw.maxHeight = 'none';
+        }
       }
     }
     const healed = autoHealCssOverrides(raw, targetEl);

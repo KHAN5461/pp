@@ -1,17 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  FileCode2,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, FileCode2, X } from 'lucide-react';
 import type {
   AcceptedCodePlan,
   LiveDesignPatch,
   SiteDesignDirectorPlan,
   StructuralRedesignCard,
 } from '../../../types/editor';
+import type { CompanionFixItem } from '../../../utils/companionCritique';
+import { extractContrastTransition } from '../../../utils/companionProse';
 
 export interface DirectorReviewItem {
   id: string;
@@ -24,6 +20,7 @@ export interface DirectorReviewItem {
   blastRadiusLabel?: string;
   patch?: LiveDesignPatch;
   card?: StructuralRedesignCard;
+  fixItem?: CompanionFixItem;
 }
 
 export function computeBlastRadiusLabel(targetFiles: string[], sectionLabel?: string): string {
@@ -42,9 +39,7 @@ export function formatLiveDeltaSummary(cssOverrides: Record<string, string>): st
   const entries = Object.entries(cssOverrides);
   if (entries.length === 0) return 'Live style polish';
   const [prop, val] = entries[0];
-  const shortProp = prop
-    .replace(/([a-z])([A-Z])/g, '$1-$2')
-    .toLowerCase();
+  const shortProp = prop.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
   return entries.length > 1
     ? `${shortProp}: ${val} (+${entries.length - 1})`
     : `${shortProp}: ${val}`;
@@ -96,56 +91,90 @@ export function buildDirectorReviewItems(plan: SiteDesignDirectorPlan): Director
   return [...liveItems, ...codeItems];
 }
 
+export function buildElementFixReviewItems(fixItems: CompanionFixItem[]): DirectorReviewItem[] {
+  return fixItems.map((fix) => {
+    const hasLiveCss = Boolean(
+      (fix.cssOverrides && Object.keys(fix.cssOverrides).length > 0) ||
+        fix.textOverride ||
+        fix.ariaLabel
+    );
+    const deltaSummary =
+      fix.cssOverrides && Object.keys(fix.cssOverrides).length > 0
+        ? formatLiveDeltaSummary(fix.cssOverrides)
+        : fix.ariaLabel
+          ? `aria-label: "${fix.ariaLabel}"`
+          : fix.textOverride
+            ? `Copy update`
+            : fix.componentName
+              ? `<${fix.componentName} />`
+              : fix.lens;
+
+    return {
+      id: fix.id,
+      kind: hasLiveCss ? 'live' : 'code',
+      title: fix.title,
+      targetLabel: fix.componentName ? `<${fix.componentName} />` : fix.lens,
+      deltaSummary,
+      lawBadge: fix.lens,
+      rationale: fix.rationale,
+      fixItem: fix,
+    };
+  });
+}
+
 interface ApprovalDeckProps {
-  plan: SiteDesignDirectorPlan;
+  plan?: SiteDesignDirectorPlan;
+  fixItems?: CompanionFixItem[];
   auditScore?: number | null;
   acceptedLiveIds: ReadonlySet<string>;
   acceptedCodeIds: ReadonlySet<string>;
   declinedIds: ReadonlySet<string>;
   verificationNotes?: Readonly<Record<string, string>>;
   activeSpotlightId?: string | null;
-  exportQueueCount: number;
   revisedNotice?: string | null;
-  showExportHandoff?: boolean;
   onFocusItem?: (item: DirectorReviewItem | null) => void;
   onPreviewPatch?: (patch: LiveDesignPatch | null) => void;
+  onPreviewFixItem?: (item: CompanionFixItem | null) => void;
   onHoverCodePlan?: (card: StructuralRedesignCard | null) => void;
   onAcceptItem: (item: DirectorReviewItem) => void;
   onDeclineItem: (item: DirectorReviewItem) => void;
   onAcceptAll: (items: DirectorReviewItem[]) => void;
   onDeclineAll: (items: DirectorReviewItem[]) => void;
   onOpenSourceFile?: (filePath: string) => void;
-  onOpenExport: () => void;
 }
 
 /**
- * Single solid matte approval sheet inspired by @beui/approval-card.
- * Replaces DirectorPlanCards.tsx with zero box-in-box stacking and 2-line rows.
+ * Unified Stitch spec sheet for both whole-page reviews and element-scoped @review fixes.
+ * Matte #1C1D22 / #F1F0EC surface, rounded-[14px], 1px hairline row dividers, Live/Code dots,
+ * ghost Decline text, solid Accept pill -> Emerald ✓ Queued / ✓ Applied, single Decline all | Accept all footer.
  */
 export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
   plan,
+  fixItems,
   auditScore = null,
   acceptedLiveIds,
   acceptedCodeIds,
   declinedIds,
   verificationNotes,
   activeSpotlightId = null,
-  exportQueueCount,
   revisedNotice = null,
-  showExportHandoff = true,
   onFocusItem,
   onPreviewPatch,
+  onPreviewFixItem,
   onHoverCodePlan,
   onAcceptItem,
   onDeclineItem,
   onAcceptAll,
   onDeclineAll,
   onOpenSourceFile,
-  onOpenExport,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const items = useMemo(() => buildDirectorReviewItems(plan), [plan]);
+  const items = useMemo(() => {
+    if (plan) return buildDirectorReviewItems(plan);
+    if (fixItems && fixItems.length > 0) return buildElementFixReviewItems(fixItems);
+    return [] as DirectorReviewItem[];
+  }, [plan, fixItems]);
 
   const pendingItems = useMemo(
     () =>
@@ -157,47 +186,45 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
     [items, acceptedLiveIds, acceptedCodeIds, declinedIds]
   );
 
-  const acceptedCountInDeck = useMemo(
-    () =>
-      items.filter((item) =>
-        item.kind === 'live' ? acceptedLiveIds.has(item.id) : acceptedCodeIds.has(item.id)
-      ).length,
-    [items, acceptedLiveIds, acceptedCodeIds]
-  );
-
   const anyDeclined = useMemo(
     () => items.some((item) => declinedIds.has(item.id)),
     [items, declinedIds]
   );
 
+  if (items.length === 0) return null;
+
   return (
     <div className="space-y-2 pt-0.5">
       {/* Quiet meta line */}
-      <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[11px] font-medium text-ink-subtle">
-        <span className="capitalize">{plan.archetype}</span>
-        {typeof auditScore === 'number' && (
-          <>
-            <span>·</span>
-            <span className="font-mono tabular-nums text-ink-muted">{auditScore}/100</span>
-          </>
-        )}
-        {plan.estimatedScoreLift && (
-          <>
-            <span>·</span>
-            <span className="font-mono tabular-nums text-[#10B981]">{plan.estimatedScoreLift}</span>
-          </>
-        )}
-        {revisedNotice && (
-          <>
-            <span>·</span>
-            <span className="text-[#2563EB]">{revisedNotice}</span>
-          </>
-        )}
-      </div>
+      {plan && (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5 text-[11px] font-medium text-ink-subtle">
+          <span className="capitalize">{plan.archetype}</span>
+          {typeof auditScore === 'number' && (
+            <>
+              <span>·</span>
+              <span className="font-mono tabular-nums text-ink-muted">{auditScore}/100</span>
+            </>
+          )}
+          {plan.estimatedScoreLift && (
+            <>
+              <span>·</span>
+              <span className="font-mono tabular-nums text-[#10B981]">
+                {plan.estimatedScoreLift}
+              </span>
+            </>
+          )}
+          {revisedNotice && (
+            <>
+              <span>·</span>
+              <span className="text-[#2563EB]">{revisedNotice}</span>
+            </>
+          )}
+        </div>
+      )}
 
-      {/* Single solid matte sheet divided by 1px hairline rules */}
+      {/* Single quiet Stitch spec sheet */}
       <div
-        className="divide-y overflow-hidden rounded-[16px] bg-surface-sc-high"
+        className="divide-y overflow-hidden rounded-[14px] bg-surface-sc-high"
         style={{ border: '1px solid var(--morph-hairline)' }}
       >
         {items.map((item, idx) => {
@@ -207,6 +234,31 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
           const isSpotlight = activeSpotlightId === item.id;
           const isExpanded = expandedId === item.id || (isSpotlight && !isAccepted && !isDeclined);
           const verifyNote = item.kind === 'live' ? verificationNotes?.[item.id] : undefined;
+          const contrastTransition = extractContrastTransition(
+            `${item.title} ${item.rationale} ${item.deltaSummary}`
+          );
+
+          const startHoverPreview = () => {
+            if (isDeclined) return;
+            if (item.fixItem && !isAccepted) {
+              onPreviewFixItem?.(item.fixItem);
+            } else if (item.kind === 'live' && item.patch && !isAccepted) {
+              onPreviewPatch?.(item.patch);
+            } else if (item.kind === 'code' && item.card) {
+              onHoverCodePlan?.(item.card);
+            }
+            if (!isAccepted) onFocusItem?.(item);
+          };
+
+          const endHoverPreview = () => {
+            if (item.fixItem) {
+              onPreviewFixItem?.(null);
+            } else if (item.kind === 'live') {
+              onPreviewPatch?.(null);
+            } else if (item.kind === 'code') {
+              onHoverCodePlan?.(null);
+            }
+          };
 
           return (
             <div
@@ -217,36 +269,12 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   borderColor: 'var(--morph-hairline)',
                 } as React.CSSProperties
               }
-              onMouseEnter={() => {
-                if (item.kind === 'live' && item.patch && !isAccepted && !isDeclined) {
-                  onPreviewPatch?.(item.patch);
-                } else if (item.kind === 'code' && item.card && !isDeclined) {
-                  onHoverCodePlan?.(item.card);
-                }
-                if (!isAccepted && !isDeclined) {
-                  onFocusItem?.(item);
-                }
-              }}
-              onFocus={() => {
-                if (item.kind === 'live' && item.patch && !isAccepted && !isDeclined) {
-                  onPreviewPatch?.(item.patch);
-                } else if (item.kind === 'code' && item.card && !isDeclined) {
-                  onHoverCodePlan?.(item.card);
-                }
-                if (!isAccepted && !isDeclined) {
-                  onFocusItem?.(item);
-                }
-              }}
-              onMouseLeave={() => {
-                if (item.kind === 'live') {
-                  onPreviewPatch?.(null);
-                } else if (item.kind === 'code') {
-                  onHoverCodePlan?.(null);
-                }
-              }}
+              onMouseEnter={startHoverPreview}
+              onFocus={startHoverPreview}
+              onMouseLeave={endHoverPreview}
               className={`group morph-card-rise transition-colors duration-[120ms] ${
                 isDeclined
-                  ? 'opacity-55'
+                  ? 'opacity-50'
                   : isAccepted
                     ? 'bg-surface-sc'
                     : isSpotlight
@@ -254,7 +282,6 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                       : 'hover:bg-surface-sc-highest'
               }`}
             >
-              {/* 2-line proposal row */}
               <div className="space-y-1.5 px-3 py-2.5">
                 <button
                   type="button"
@@ -266,14 +293,12 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   className="flex w-full items-center gap-2 text-left"
                 >
                   <span
-                    className={`shrink-0 rounded-[8px] px-1.5 py-0.5 font-mono text-[11px] font-medium leading-none tabular-nums ${
-                      item.kind === 'live'
-                        ? 'bg-[#10B981]/12 text-[#10B981]'
-                        : 'bg-[#2563EB]/12 text-[#2563EB]'
+                    title={item.kind === 'live' ? 'Live CSS polish' : 'Code plan'}
+                    aria-label={item.kind === 'live' ? 'Live' : 'Code'}
+                    className={`h-[6px] w-[6px] shrink-0 rounded-full ${
+                      item.kind === 'live' ? 'bg-[#10B981]' : 'bg-[#2563EB]'
                     }`}
-                  >
-                    {item.kind === 'live' ? 'Live' : 'Code'}
-                  </span>
+                  />
                   <span
                     className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-snug ${
                       isDeclined ? 'text-ink-subtle line-through' : 'text-ink'
@@ -282,47 +307,52 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   >
                     {item.title}
                   </span>
-                  {item.kind === 'code' && !isDeclined && (
+                  {contrastTransition && (
                     <span
-                      title="Hover to preview layout footprint"
-                      aria-hidden="true"
-                      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-dashed border-[#2563EB]/60 opacity-45 transition-opacity duration-[120ms] group-hover:opacity-100"
-                    />
+                      title={`Contrast ratio ${contrastTransition.from} to ${contrastTransition.to}`}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-surface-sc px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-muted"
+                      style={{ border: '1px solid var(--morph-hairline)' }}
+                    >
+                      <span>{contrastTransition.from}</span>
+                      <span aria-hidden="true" className="text-ink-subtle">→</span>
+                      <span className="text-[#10B981]">{contrastTransition.to}</span>
+                    </span>
                   )}
                   <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-[120ms] ${
+                    className={`h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform duration-[120ms] ${
                       isExpanded ? 'rotate-180' : ''
                     }`}
                     strokeWidth={1.5}
                   />
                 </button>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 pl-[14px]">
                   <span
                     className="min-w-0 truncate font-mono text-[11px] tabular-nums text-ink-subtle"
                     title={item.blastRadiusLabel || item.deltaSummary || item.targetLabel}
                   >
                     {item.blastRadiusLabel || item.deltaSummary || item.targetLabel}
                   </span>
+
                   {isAccepted ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[12px] bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
-                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
+                      <Check className="h-3 w-3" strokeWidth={2.25} />
                       <span>{item.kind === 'live' ? 'Applied' : 'Queued'}</span>
                     </span>
                   ) : isDeclined ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[12px] px-2 text-[11px] font-medium text-ink-subtle">
-                      <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 px-1.5 text-[11px] font-medium text-ink-subtle">
+                      <X className="h-3 w-3" strokeWidth={1.5} />
                       <span>Declined</span>
                     </span>
                   ) : (
-                    <div className="flex shrink-0 items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeclineItem(item);
                         }}
-                        className="morph-press inline-flex h-7 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc hover:text-ink"
+                        className="morph-press inline-flex h-6 items-center rounded-full px-2 text-[12px] font-medium text-ink-subtle transition-colors duration-[120ms] hover:text-ink"
                       >
                         Decline
                       </button>
@@ -332,11 +362,8 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           e.stopPropagation();
                           onAcceptItem(item);
                         }}
-                        className={`morph-press inline-flex h-7 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-white hover:opacity-90 ${
-                          item.kind === 'live' ? 'bg-[#10B981]' : 'bg-[#2563EB]'
-                        }`}
+                        className="morph-press inline-flex h-6 items-center gap-1 rounded-full bg-[#2563EB] px-2.5 text-[12px] font-medium text-white transition-colors duration-[120ms] hover:opacity-90"
                       >
-                        <Check className="h-3.5 w-3.5" strokeWidth={2} />
                         <span>Accept</span>
                       </button>
                     </div>
@@ -344,7 +371,6 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                 </div>
               </div>
 
-              {/* Smoothly expandable rationale + Before → Proposed details */}
               <div className="morph-collapse" data-open={isExpanded ? 'true' : 'false'}>
                 <div className="morph-collapse-inner">
                   <div
@@ -353,14 +379,15 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   >
                     <p className="text-[12px] leading-relaxed text-ink-muted">{item.rationale}</p>
 
-                    {item.kind === 'live' && item.patch && (
-                      <div className="space-y-1.5 rounded-[12px] bg-surface-sc px-2.5 py-2 font-mono text-[11px] tabular-nums text-ink-muted">
+                    {item.kind === 'live' && (item.patch?.cssOverrides || item.fixItem?.cssOverrides) && (
+                      <div className="space-y-1.5 rounded-[10px] bg-surface-sc px-2.5 py-2 font-mono text-[11px] tabular-nums text-ink-muted">
                         <div className="flex flex-wrap items-center gap-1">
-                          <span className="text-ink-subtle">Proposed:</span>
-                          {Object.entries(item.patch.cssOverrides).map(([k, v]) => (
+                          {Object.entries(
+                            item.patch?.cssOverrides ?? item.fixItem?.cssOverrides ?? {}
+                          ).map(([k, v]) => (
                             <span
                               key={k}
-                              className="rounded-[8px] bg-surface-sc-high px-1.5 py-0.5 text-ink"
+                              className="rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 text-ink"
                             >
                               {k}: {v}
                             </span>
@@ -368,7 +395,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                         </div>
                         {verifyNote && (
                           <div className="flex items-center gap-1 text-[11px] font-medium text-[#10B981]">
-                            <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                            <Check className="h-3 w-3" strokeWidth={2} />
                             <span>{verifyNote}</span>
                           </div>
                         )}
@@ -376,7 +403,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                     )}
 
                     {item.kind === 'code' && item.card && (
-                      <div className="space-y-1.5 rounded-[12px] bg-surface-sc px-2.5 py-2 text-[12px] leading-snug">
+                      <div className="space-y-1.5 rounded-[10px] bg-surface-sc px-2.5 py-2 text-[12px] leading-snug">
                         <div className="flex items-start gap-1.5 text-ink-muted">
                           <span className="shrink-0 font-mono text-[11px] font-medium uppercase text-ink-subtle">
                             Before
@@ -384,7 +411,10 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           <span>{item.card.beforeStructure}</span>
                         </div>
                         <div className="flex items-start gap-1.5 text-ink">
-                          <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
+                          <ArrowRight
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]"
+                            strokeWidth={1.5}
+                          />
                           <span>{item.card.afterStructure}</span>
                         </div>
                         {item.card.targetFiles.length > 0 && (
@@ -397,9 +427,9 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                                   e.stopPropagation();
                                   onOpenSourceFile?.(filePath);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-muted hover:text-[#2563EB]"
+                                className="inline-flex items-center gap-1 rounded-[6px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-muted hover:text-[#2563EB]"
                               >
-                                <FileCode2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                                <FileCode2 className="h-3 w-3" strokeWidth={1.5} />
                                 <span>{filePath}</span>
                               </button>
                             ))}
@@ -413,55 +443,35 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
             </div>
           );
         })}
-      </div>
 
-      {/* Single quiet Decline all / Accept all (N) footer */}
-      {pendingItems.length > 0 && (
-        <div
-          title="Keyboard: ↑/↓ spotlight · A accept · D decline · B blink · Shift+Enter accept all"
-          className="flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-high px-3 py-1.5"
-        >
-          <span className="text-[11px] tabular-nums text-ink-subtle">
-            {pendingItems.length} staged
-          </span>
-          <div className="flex items-center gap-1">
+        {/* Single Decline all | Accept all (N) footer inside the spec sheet */}
+        {pendingItems.length > 0 && (
+          <div
+            title="Keyboard: ↑/↓ spotlight · A accept · D decline · B blink · Shift+Enter accept all"
+            className="flex items-center justify-between gap-2 bg-surface-sc-high px-3 py-2"
+            style={{ borderColor: 'var(--morph-hairline)' }}
+          >
             <button
               type="button"
               onClick={() => onDeclineAll(pendingItems)}
-              className="morph-press inline-flex h-7 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+              className="morph-press inline-flex h-7 items-center rounded-full px-2.5 text-[12px] font-medium text-ink-subtle transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
             >
               Decline all
             </button>
             <button
               type="button"
               onClick={() => onAcceptAll(pendingItems)}
-              className="morph-press inline-flex h-7 items-center gap-1 rounded-[12px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white hover:opacity-90"
+              className="morph-press inline-flex h-7 items-center gap-1 rounded-full bg-[#2563EB] px-3 text-[12px] font-medium text-white transition-colors duration-[120ms] hover:opacity-90"
             >
               <Check className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Accept all ({pendingItems.length})</span>
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Optional standalone Export handoff */}
-      {showExportHandoff && acceptedCountInDeck > 0 && exportQueueCount > 0 && (
-        <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
-          <span className="whitespace-nowrap font-medium tabular-nums">
-            Queued for Export ({exportQueueCount})
-          </span>
-          <button
-            type="button"
-            onClick={onOpenExport}
-            className="morph-press shrink-0 whitespace-nowrap rounded-[12px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
-          >
-            Open Export (⌘E)
-          </button>
-        </div>
-      )}
-
-      {anyDeclined && (
-        <p className="px-1 text-[11px] text-ink-subtle">
+      {anyDeclined && plan && (
+        <p className="px-0.5 text-[11px] text-ink-subtle">
           Reply below (e.g. &ldquo;keep it minimal&rdquo;) to revise in place.
         </p>
       )}

@@ -11,27 +11,27 @@ interface AssistantMessageRowProps {
 }
 
 /**
- * Compact right-aligned matte pill for user turns (#262932 dark / #E8EBF0 light).
+ * Right-aligned soft-fill prompt pill for user turns (solid #1C1D22 dark / #F1F0EC light).
  */
 export const UserMessageRow: React.FC<UserMessageRowProps> = ({ children, rowRef }) => (
   <div
     ref={rowRef}
-    className="ml-auto w-fit max-w-[88%] rounded-2xl rounded-tr-md bg-surface-sc-highest px-3 py-1.5 text-[13px] leading-snug text-ink"
+    className="ml-auto w-fit max-w-[88%] rounded-[16px] bg-surface-sc-high px-[14px] py-[10px] text-[13px] leading-[1.45] text-ink"
+    style={{ border: '1px solid var(--morph-hairline)' }}
   >
     {children}
   </div>
 );
 
 /**
- * Borderless calm layout for assistant turns placed directly on the panel base
- * (#141519 dark / #FFFFFF light) with vertical slot spacing (no nested card wrapper).
+ * Borderless calm editorial prose container placed directly on the lite frosted sheet.
  */
 export const AssistantMessageRow: React.FC<AssistantMessageRowProps> = ({
   children,
   className = '',
 }) => (
   <div
-    className={`morph-card-rise mr-auto w-full space-y-2.5 px-0.5 text-[13px] leading-relaxed text-ink ${className}`}
+    className={`morph-card-rise mr-auto w-full space-y-2.5 text-[13px] leading-[1.55] text-ink ${className}`}
   >
     {children}
   </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
+import { formatThoughtDuration } from '../../../utils/companionProse';
 
 interface AgentActivityProps {
   steps: string[];
@@ -11,8 +12,8 @@ interface AgentActivityProps {
 }
 
 /**
- * Streams live tool/analysis steps while running, then smoothly auto-collapses via
- * CSS grid-template-rows into a quiet 1-line disclosure ("Worked for 0.9s · 3 steps ›").
+ * Vertical thinking timeline that smoothly auto-folds via CSS grid-template-rows
+ * into a single quiet disclosure ("Thought for 0.7s · 3 steps ›") on completion.
  */
 export const AgentActivity: React.FC<AgentActivityProps> = ({
   steps,
@@ -25,39 +26,33 @@ export const AgentActivity: React.FC<AgentActivityProps> = ({
   const [open, setOpen] = useState(running || defaultOpen);
 
   useEffect(() => {
-    if (running) {
-      setOpen(true);
-    } else {
-      setOpen(false);
-    }
+    setOpen(running);
   }, [running]);
 
   if (steps.length === 0) return null;
 
   const stepCount = steps.length;
-  const elapsedLabel =
-    typeof durationMs === 'number' && durationMs >= 100
-      ? `${(durationMs / 1000).toFixed(1)}s`
-      : null;
+  const elapsedLabel = formatThoughtDuration(durationMs);
+  const stepWord = stepCount === 1 ? 'step' : 'steps';
 
   const summary = running
-    ? `Working · ${stepCount} step${stepCount === 1 ? '' : 's'}`
+    ? `Thinking · ${stepCount} ${stepWord}`
     : elapsedLabel
-      ? `Worked for ${elapsedLabel} · ${stepCount} step${stepCount === 1 ? '' : 's'}`
-      : `Worked · ${stepCount} step${stepCount === 1 ? '' : 's'}`;
+      ? `Thought for ${elapsedLabel} · ${stepCount} ${stepWord}`
+      : `Thought · ${stepCount} ${stepWord}`;
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="morph-press inline-flex items-center gap-1 rounded-[8px] px-1 py-0.5 text-[11px] font-medium tabular-nums text-ink-subtle transition-colors hover:bg-surface-sc-high hover:text-ink-muted"
+          className="morph-press inline-flex items-center gap-1 rounded-[8px] px-1 py-0.5 text-[11px] font-medium tabular-nums text-ink-subtle transition-colors duration-[120ms] hover:bg-surface-sc-high hover:text-ink-muted"
         >
           <span>{summary}</span>
           <ChevronRight
-            className={`h-3.5 w-3.5 transition-transform duration-[200ms] morph-ease ${
+            className={`h-3 w-3 transition-transform duration-[200ms] morph-ease ${
               open ? 'rotate-90' : ''
             }`}
             strokeWidth={1.5}
@@ -75,8 +70,8 @@ export const AgentActivity: React.FC<AgentActivityProps> = ({
       >
         <div className="morph-collapse-inner">
           <ol
-            className="space-y-1 rounded-[12px] bg-surface-sc-high px-2.5 py-2 text-[11px] leading-snug text-ink-muted"
-            style={{ border: '1px solid var(--morph-hairline)' }}
+            className="ml-1.5 space-y-1.5 border-l pl-3 py-1 text-[11px] leading-snug text-ink-muted"
+            style={{ borderColor: 'var(--morph-hairline)' }}
           >
             {steps.map((line, idx) => {
               const isDone =
@@ -84,19 +79,26 @@ export const AgentActivity: React.FC<AgentActivityProps> = ({
               const isActive =
                 running && typeof activeStepIndex === 'number' && idx === activeStepIndex;
               return (
-                <li key={`${idx}-${line}`} className="flex items-center gap-2">
+                <li key={`${idx}-${line}`} className="relative flex items-center gap-1.5">
                   {isDone ? (
-                    <Check className="h-3 w-3 shrink-0 text-[#10B981]" strokeWidth={2} />
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-[18px] flex h-[11px] w-[11px] items-center justify-center rounded-full bg-surface-sc text-[#10B981]"
+                    >
+                      <Check className="h-2.5 w-2.5" strokeWidth={2.25} />
+                    </span>
                   ) : isActive ? (
-                    <span className="morph-preview-dot ml-0.5 mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />
+                    <span
+                      aria-hidden="true"
+                      className="morph-preview-dot absolute -left-[16px] h-[7px] w-[7px] rounded-full bg-[#2563EB]"
+                    />
                   ) : (
-                    <span className="ml-0.5 mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink-subtle/35" />
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-[16px] h-[7px] w-[7px] rounded-full bg-surface-sc-highest"
+                    />
                   )}
-                  <span
-                    className={
-                      isActive ? 'font-medium text-ink' : 'text-ink-muted'
-                    }
-                  >
+                  <span className={isActive ? 'font-medium text-ink' : 'text-ink-muted'}>
                     {line}
                   </span>
                 </li>

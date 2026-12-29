@@ -1,26 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
   Copy,
-  FileJson2,
   Flame,
   ListOrdered,
   LocateFixed,
-  SlidersHorizontal,
+  MoreHorizontal,
   Sparkles,
   Wand2,
 } from 'lucide-react';
 import type { VisualAuditIssue, VisualScanSnapshot } from '../../../types/editor';
 import { computeScanScore, type DeepScanReport } from '../../../utils/deepScan';
-import {
-  buildAiUxJsonPrompt,
-  scanComponentInventory,
-  scanUxStructure,
-} from '../../../utils/uxTaxonomy';
 import { buildAuditMarkdown } from '../../../core/tokens/visualAnalyzer';
-import { UxStructurePanel } from './UxStructurePanel';
-import { AUDIT_SUBTAB_ICONS } from '../../icons';
 import type { HoverHighlightTarget } from '../../../utils/hoverHighlight';
 import type { AttentionHeatmapResult, VonRestorffFinding } from '../../../core/audit/attentionHeatmap';
 
@@ -29,23 +21,21 @@ interface PageAuditTabProps {
   deepScan?: DeepScanReport | null;
   scanScore?: number | null;
   scanScoreDelta?: number | null;
-  scanSynced?: boolean;
   focusableCount: number;
   unfixedAutoIssues: VisualAuditIssue[];
   appliedFixIds: string[];
   activeAuditIssueId: string | null;
   showTabOrder: boolean;
+  theme?: 'dark' | 'light';
   onToggleTabOrder: () => void;
   showAttentionHeatmap?: boolean;
   attentionHeatmap?: AttentionHeatmapResult | null;
   onToggleAttentionHeatmap?: () => void;
   onFixAttentionFocus?: (finding: VonRestorffFinding) => void;
   onLocateIssue: (issue: VisualAuditIssue) => void;
-  onLocateElement?: (vreId: string) => void;
   onHoverElement?: (target: HoverHighlightTarget | null) => void;
   onApplyAuditFix: (issue: VisualAuditIssue) => void;
   onFixAllAuditIssues: (issues: VisualAuditIssue[]) => void;
-  onEditInStudio?: (vreId: string, quickFix?: Record<string, string>, title?: string) => void;
   onRunAiDesignReview?: () => void;
   onCopyText: (text: string, label: string) => void;
 }
@@ -55,27 +45,42 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   deepScan = null,
   scanScore = null,
   scanScoreDelta = null,
-  scanSynced = false,
   focusableCount,
   unfixedAutoIssues,
   appliedFixIds,
   activeAuditIssueId,
   showTabOrder,
+  theme = 'dark',
   onToggleTabOrder,
   showAttentionHeatmap = false,
   attentionHeatmap = null,
   onToggleAttentionHeatmap,
   onFixAttentionFocus,
   onLocateIssue,
-  onLocateElement,
   onHoverElement,
   onApplyAuditFix,
   onFixAllAuditIssues,
-  onEditInStudio,
   onRunAiDesignReview,
   onCopyText,
 }) => {
-  const [auditView, setAuditView] = useState<'issues' | 'structure'>('issues');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const node = menuRef.current;
+      if (!node) return;
+      const inside =
+        typeof e.composedPath === 'function'
+          ? e.composedPath().includes(node)
+          : e.target instanceof Node && node.contains(e.target);
+      if (!inside) setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [menuOpen]);
+
   const remainingIssues = snapshot.auditIssues.filter((i) => !appliedFixIds.includes(i.id));
   const fixedIssues = snapshot.auditIssues.filter((i) => appliedFixIds.includes(i.id));
   const fixedContrastCount = fixedIssues.filter((i) => i.category === 'contrast').length;
@@ -100,248 +105,181 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
       ? liveScore - scanScore
       : scanScoreDelta;
 
-  return (
-  <div className="min-w-0 space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-1.5">
-      <div
-        role="tablist"
-        aria-label="Audit view mode"
-        className="inline-flex shrink-0 gap-1 rounded-full bg-surface-sc-high p-0.5 text-[11px]"
-      >
-        {(
-          [
-            ['issues', `Issues (${remainingIssues.length})`],
-            ['structure', 'IA & Flow'],
-          ] as const
-        ).map(([id, label]) => {
-          const SubIcon = AUDIT_SUBTAB_ICONS[id];
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={auditView === id}
-              onClick={() => setAuditView(id)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium whitespace-nowrap transition-colors ${
-                auditView === id ? 'bg-surface-sc-lowest text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <SubIcon className="h-3 w-3 shrink-0" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </div>
-      <span className="truncate text-[11px] text-ink-subtle">
-        {auditView === 'structure'
-          ? 'Landmarks, headings & flow'
-          : 'Contrast, layout & a11y'}
-      </span>
-    </div>
+  const aaPass = Math.min(
+    snapshot.contrastTotalCount,
+    snapshot.contrastPassCount + fixedContrastCount
+  );
+  const overflowLeft = Math.max(0, snapshot.overflowCount - fixedOverflowCount);
+  const isLight = theme === 'light';
 
-    {auditView === 'structure' ? (
-      <UxStructurePanel
-        snapshot={snapshot}
-        deepScan={deepScan}
-        scanScore={liveScore}
-        onLocateElement={(vreId) => {
-          if (onLocateElement) onLocateElement(vreId);
-        }}
-        onHoverElement={onHoverElement}
-        onCopyText={onCopyText}
-      />
-    ) : (
-    <>
-    <div className="space-y-2.5 rounded-2xl bg-surface-sc-low p-3 ring-1 ring-outline-variant/65">
-      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] tabular-nums">
-        <div className="flex flex-wrap items-center gap-1.5">
-        {liveScore !== null && (
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold ${
-              typeof displayDelta === 'number' && displayDelta > 0
-                ? 'bg-[#10B981]/15 text-[#10B981]'
-                : 'bg-surface-sc-high'
-            }`}
-          >
-            {scanScore !== null && liveScore !== scanScore && (
-              <>
-                <span className="text-[11px] font-medium text-ink-subtle">{scanScore}</span>
-                <span className="text-[11px] text-ink-subtle">→</span>
-              </>
-            )}
-            <span
-              className={
-                liveScore >= 85
-                  ? 'text-[#10B981]'
-                  : liveScore >= 65
-                  ? 'text-amber-400'
-                  : 'text-rose-400'
-              }
-            >
-              {liveScore}/100
+  const scoreToneClass =
+    liveScore !== null && liveScore >= 85
+      ? 'text-[#10B981]'
+      : liveScore !== null && liveScore >= 65
+        ? 'text-amber-500'
+        : 'text-amber-500';
+
+  return (
+    <div className="min-w-0 space-y-4">
+      {/* Top Summary Strip + Single Action Row */}
+      <section
+        className="rounded-[12px] bg-surface-sc-high"
+        style={{ border: '1px solid var(--morph-hairline)' }}
+      >
+        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex items-baseline gap-1.5 tabular-nums">
+            <span className={`text-[13px] font-semibold tracking-[-0.01em] ${scoreToneClass}`}>
+              {liveScore !== null ? `${liveScore}/100` : '—'}
             </span>
             {typeof displayDelta === 'number' && displayDelta !== 0 && (
-              <span className={displayDelta > 0 ? 'text-[11px] text-[#10B981]' : 'text-[11px] text-rose-300'}>
-                ({displayDelta > 0 ? `+${displayDelta}` : displayDelta})
+              <span
+                className={`text-[11px] font-medium ${
+                  displayDelta > 0 ? 'text-[#10B981]' : 'text-amber-500'
+                }`}
+              >
+                {displayDelta > 0 ? `+${displayDelta}` : displayDelta}
               </span>
             )}
-          </span>
-        )}
-        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
-          <strong className="font-mono text-emerald-400">
-            {Math.min(snapshot.contrastTotalCount, snapshot.contrastPassCount + fixedContrastCount)}/{snapshot.contrastTotalCount}
-          </strong>{' '}
-          AA
-        </span>
-        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
-          <strong className="font-mono text-sky-400">{snapshot.h1BodyRatio}×</strong> H1/Body
-        </span>
-        <span className="rounded-full bg-surface-sc-high px-2 py-0.5">
-          <strong className="font-mono text-amber-400">{Math.max(0, snapshot.overflowCount - fixedOverflowCount)}</strong> Overflow
-        </span>
+          </div>
+          <div className="flex items-center gap-2.5 text-[11px] text-ink-muted tabular-nums">
+            <span>
+              <strong className="font-semibold text-ink">
+                {aaPass}/{snapshot.contrastTotalCount}
+              </strong>{' '}
+              AA
+            </span>
+            <span>
+              <strong className="font-semibold text-ink">{snapshot.h1BodyRatio}×</strong> H1
+            </span>
+            <span>
+              <strong className={`font-semibold ${overflowLeft > 0 ? 'text-amber-500' : 'text-ink'}`}>
+                {overflowLeft}
+              </strong>{' '}
+              Ovf
+            </span>
+          </div>
         </div>
-        {liveScore !== null && (
-          <span className="shrink-0 rounded-full bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-subtle">
-            {scanSynced ? 'MCP' : 'Local'}
-          </span>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/50 pt-2">
-        {focusableCount > 0 && (
-          <button
-            type="button"
-            onClick={onToggleTabOrder}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-              showTabOrder
-                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
-            }`}
-          >
-            <ListOrdered className="h-3 w-3 text-sky-400" />
-            <span>Tab ({focusableCount})</span>
-          </button>
-        )}
-        {onToggleAttentionHeatmap && (
-          <button
-            type="button"
-            aria-pressed={showAttentionHeatmap}
-            onClick={onToggleAttentionHeatmap}
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-              showAttentionHeatmap
-                ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40'
-                : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
-            }`}
-          >
-            <Flame className="h-3 w-3 text-amber-400" />
-            <span>Attention Check</span>
-          </button>
-        )}
-        {unfixedAutoIssues.length > 0 && (
-          <button
-            type="button"
-            onClick={() => onFixAllAuditIssues(snapshot.auditIssues)}
-            className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-primary-hover"
-          >
-            <Wand2 className="h-3 w-3" />
-            <span>Fix All ({unfixedAutoIssues.length})</span>
-          </button>
-        )}
-        {onRunAiDesignReview && (
-          <button
-            type="button"
-            onClick={onRunAiDesignReview}
-            aria-label="Open audit findings in Ask Morph"
-            className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink ring-1 ring-outline-variant/60 whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
-          >
-            <Sparkles className="h-3 w-3 text-[#2563EB]" />
-            <span>Open in Ask Morph</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            try {
-              const inventory = scanComponentInventory(document);
-              const structure = scanUxStructure(document);
-              const payload = buildAiUxJsonPrompt({
-                url: snapshot.url,
-                title: snapshot.title,
-                viewport: { width: window.innerWidth, height: window.innerHeight },
-                healthScore: scanScore,
-                contrastPass: snapshot.contrastPassCount,
-                contrastTotal: snapshot.contrastTotalCount,
-                overflowCount: snapshot.overflowCount,
-                h1BodyRatio: snapshot.h1BodyRatio,
-                auditIssues: snapshot.auditIssues,
-                deepScan: deepScan
-                  ? {
-                      domNodeCount: deepScan.domNodeCount,
-                      fontsLoaded: deepScan.fonts.loaded,
-                      images: deepScan.images,
-                      links: deepScan.links,
-                      duplicateIds: deepScan.duplicateIds,
-                      seo: {
-                        lang: deepScan.seo.lang,
-                        hasDescription: deepScan.seo.hasDescription,
-                        hasCanonical: deepScan.seo.hasCanonical,
-                        hasOgTitle: deepScan.seo.hasOgTitle,
-                        hasOgImage: deepScan.seo.hasOgImage,
-                      },
-                      vitals: {
-                        ttfbMs: deepScan.vitals.ttfbMs,
-                        fcpMs: deepScan.vitals.fcpMs,
-                        lcpMs: deepScan.vitals.lcpMs,
-                        jsKb: deepScan.vitals.jsKb,
-                        cssKb: deepScan.vitals.cssKb,
-                      },
-                    }
-                  : null,
-                inventory,
-                structure,
-              });
-              onCopyText(JSON.stringify(payload, null, 2), 'Copied AI-ready UX JSON prompt');
-            } catch {
-              onCopyText('{"error":"Failed to build UX JSON"}', 'Could not export JSON');
-            }
-          }}
-          className="inline-flex items-center gap-1 rounded-full bg-primary-container/55 px-2.5 py-1 text-[11px] font-medium text-on-primary-container whitespace-nowrap transition-colors hover:bg-primary-container/80"
-        >
-          <FileJson2 className="h-3 w-3" />
-          <span>AI JSON</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onCopyText(buildAuditMarkdown(snapshot), 'Copied Page Audit Report')}
-          className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
-        >
-          <Copy className="h-3 w-3" />
-          <span>Report</span>
-        </button>
-      </div>
-    </div>
 
-    {showAttentionHeatmap && attentionHeatmap && (
-      <div
-        className={`rounded-2xl p-3 text-[11px] ring-1 ${
-          attentionHeatmap.finding.detected
-            ? 'bg-amber-500/10 ring-amber-500/35'
-            : 'bg-emerald-500/10 ring-emerald-500/35'
-        }`}
-      >
-        <div className="flex items-start justify-between gap-2">
+        <div
+          className="flex items-center gap-1.5 px-2.5 py-2"
+          style={{ borderTop: '1px solid var(--morph-hairline)' }}
+        >
+          {onToggleAttentionHeatmap && (
+            <button
+              type="button"
+              aria-pressed={showAttentionHeatmap}
+              onClick={onToggleAttentionHeatmap}
+              className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
+                showAttentionHeatmap
+                  ? 'bg-amber-500/15 text-amber-500'
+                  : 'text-ink hover:bg-surface-sc-highest'
+              }`}
+            >
+              <Flame className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>Attention Check</span>
+            </button>
+          )}
+
+          {unfixedAutoIssues.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onFixAllAuditIssues(snapshot.auditIssues)}
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
+            >
+              <Wand2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>Fix All</span>
+            </button>
+          )}
+
+          {onRunAiDesignReview && (
+            <button
+              type="button"
+              onClick={onRunAiDesignReview}
+              title="Open audit findings in Ask Morph"
+              aria-label="Open in Ask Morph"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] px-2 text-[12px] font-medium text-ink whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+            >
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
+              <span>Ask Morph</span>
+            </button>
+          )}
+
+          <div ref={menuRef} className="relative shrink-0">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label="More audit actions"
+              onClick={() => setMenuOpen((v) => !v)}
+              className="flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest hover:text-ink"
+            >
+              <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                style={{
+                  backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+                  backdropFilter: 'blur(14px) saturate(135%)',
+                  WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+                  border: '1px solid var(--morph-hairline)',
+                  opacity: 1,
+                }}
+                className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onToggleTabOrder();
+                  }}
+                  className="flex h-8 w-full items-center justify-between gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <ListOrdered className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+                    <span>Tab Order</span>
+                  </span>
+                  <span className="text-[11px] tabular-nums text-ink-muted">
+                    {showTabOrder ? 'On' : focusableCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onCopyText(buildAuditMarkdown(snapshot), 'Copied Audit Markdown');
+                  }}
+                  className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                >
+                  <Copy className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+                  <span>Copy Audit MD</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Attention Check Result (only visible when active) */}
+      {showAttentionHeatmap && attentionHeatmap && (
+        <section
+          className="flex items-start justify-between gap-3 rounded-[12px] bg-surface-sc-high px-3 py-2.5"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-semibold text-ink">
+            <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
               <Flame
                 className={`h-3.5 w-3.5 shrink-0 ${
-                  attentionHeatmap.finding.detected ? 'text-amber-400' : 'text-[#10B981]'
+                  attentionHeatmap.finding.detected ? 'text-amber-500' : 'text-[#10B981]'
                 }`}
+                strokeWidth={1.5}
               />
-              <span>{attentionHeatmap.finding.title}</span>
-              <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                {attentionHeatmap.elapsedMs}ms
-              </span>
+              <span className="truncate">{attentionHeatmap.finding.title}</span>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-muted">
+            <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
               {attentionHeatmap.finding.detail}
             </p>
           </div>
@@ -351,163 +289,120 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               <button
                 type="button"
                 onClick={() => onFixAttentionFocus(attentionHeatmap.finding)}
-                className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#059669]"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-[#10B981] px-2.5 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[#059669]"
               >
-                <Wand2 className="h-3 w-3" />
-                <span>Fix Focus</span>
+                <Wand2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span>Fix</span>
               </button>
             )}
-        </div>
-      </div>
-    )}
+        </section>
+      )}
 
-    {deepScan && (
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-surface-sc-low p-2.5 text-[11px] ring-1 ring-outline-variant/65">
-        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
-          <div className="text-ink-subtle">Web Vitals</div>
-          <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
-            {deepScan.vitals.fcpMs !== null ? `FCP ${deepScan.vitals.fcpMs}ms` : 'FCP —'} ·{' '}
-            {deepScan.vitals.lcpMs !== null ? `LCP ${deepScan.vitals.lcpMs}ms` : 'LCP —'}
-          </div>
-          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
-            JS {deepScan.vitals.jsKb}KB · CSS {deepScan.vitals.cssKb}KB
-          </div>
+      {/* Flat Hairline-Separated Issue List */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Issues</h3>
+          <span className="text-[11px] text-ink-muted tabular-nums">
+            {remainingIssues.length} open
+          </span>
         </div>
-        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
-          <div className="text-ink-subtle">Images ({deepScan.images.total})</div>
-          <div className="mt-0.5 font-mono font-semibold tabular-nums">
-            <span className={deepScan.images.broken > 0 ? 'text-rose-400' : 'text-emerald-400'}>
-              {deepScan.images.broken} broken
-            </span>
-            {' · '}
-            <span className={deepScan.images.missingAlt > 0 ? 'text-amber-400' : 'text-ink-muted'}>
-              {deepScan.images.missingAlt} no alt
-            </span>
-          </div>
-          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
-            {deepScan.images.unsized} unsized
-          </div>
-        </div>
-        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
-          <div className="text-ink-subtle">SEO & Meta</div>
-          <div className="mt-0.5 font-mono font-semibold tabular-nums">
-            <span className={deepScan.seo.lang ? 'text-emerald-400' : 'text-amber-400'}>
-              lang:{deepScan.seo.lang || 'missing'}
-            </span>
-          </div>
-          <div className="font-mono text-[11px] text-ink-muted">
-            desc:{deepScan.seo.hasDescription ? 'ok' : 'no'} · og:{deepScan.seo.hasOgImage ? 'ok' : 'no'}
-          </div>
-        </div>
-        <div className="rounded-lg bg-surface-input px-2.5 py-1.5">
-          <div className="text-ink-subtle">DOM & Links</div>
-          <div className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
-            {deepScan.domNodeCount} nodes
-          </div>
-          <div className="font-mono text-[11px] text-ink-muted tabular-nums">
-            {deepScan.links.deadHash} dead # · {deepScan.duplicateIds.length} dup IDs
-          </div>
-        </div>
-      </div>
-    )}
 
-    {snapshot.auditIssues.length === 0 ? (
-      <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-5 text-center">
-        <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-400" />
-        <p className="mt-2 text-[12px] font-semibold">All automated contrast, overflow, and tap-target checks passed.</p>
-      </div>
-    ) : (
-      <div onMouseLeave={() => onHoverElement?.(null)} className="space-y-2">
-        {snapshot.auditIssues.map((issue, idx) => {
-          const isFixed = appliedFixIds.includes(issue.id);
-          const isSelected = activeAuditIssueId === issue.id;
-          return (
-            <div
-              key={issue.id}
-              onMouseEnter={() => {
-                if (issue.vreId) {
-                  onHoverElement?.({
-                    vreId: issue.vreId,
-                    label: issue.title,
-                    meta: issue.severity,
-                  });
-                }
-              }}
-              className={`flex flex-col gap-2.5 rounded-2xl p-3 transition-colors ring-1 ${
-                isSelected
-                  ? 'bg-primary-container/25 ring-primary/60'
-                  : 'bg-surface-sc-low ring-outline-variant/65 hover:ring-primary/40'
-              }`}
-            >
-              <div className="flex min-w-0 items-start gap-2.5">
-                <span
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-bold text-white ${
-                    issue.severity === 'high'
-                      ? 'bg-rose-500'
-                      : issue.severity === 'medium'
-                      ? 'bg-amber-500'
-                      : 'bg-sky-600'
+        {snapshot.auditIssues.length === 0 ? (
+          <div
+            className="flex items-center gap-2.5 rounded-[12px] bg-surface-sc-high px-3.5 py-4 text-[12px] text-ink"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" strokeWidth={1.5} />
+            <span>Contrast, spacing, and tap-target checks all pass.</span>
+          </div>
+        ) : (
+          <div
+            onMouseLeave={() => onHoverElement?.(null)}
+            className="overflow-hidden rounded-[12px] bg-surface-sc-high"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
+            {snapshot.auditIssues.map((issue, idx) => {
+              const isFixed = appliedFixIds.includes(issue.id);
+              const isSelected = activeAuditIssueId === issue.id;
+              return (
+                <div
+                  key={issue.id}
+                  onMouseEnter={() => {
+                    if (issue.vreId) {
+                      onHoverElement?.({
+                        vreId: issue.vreId,
+                        label: issue.title,
+                        meta: issue.severity,
+                      });
+                    }
+                  }}
+                  style={idx > 0 ? { borderTop: '1px solid var(--morph-hairline)' } : undefined}
+                  className={`group flex items-center gap-2.5 px-3 py-2.5 transition-colors duration-[120ms] morph-ease ${
+                    isSelected ? 'bg-surface-sc-highest' : 'hover:bg-surface-sc-highest'
                   }`}
                 >
-                  {idx + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-semibold leading-snug text-ink">{issue.title}</span>
-                    {issue.componentName && (
-                      <span className="rounded-full bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] text-ink-muted">
-                        &lt;{issue.componentName} /&gt;
-                      </span>
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      isFixed
+                        ? 'bg-[#10B981]'
+                        : issue.severity === 'high' || issue.severity === 'medium'
+                          ? 'bg-amber-500'
+                          : 'bg-ink-subtle'
+                    }`}
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12px] font-medium leading-snug text-ink">
+                      {issue.title}
+                    </div>
+                    <div className="truncate text-[11px] leading-snug text-ink-muted">
+                      {issue.componentName ? `<${issue.componentName} /> · ` : ''}
+                      {issue.detail}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {issue.vreId && (
+                      <button
+                        type="button"
+                        onClick={() => onLocateIssue(issue)}
+                        title="Locate on page"
+                        aria-label={`Locate ${issue.title}`}
+                        className="flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted opacity-0 transition-opacity duration-[120ms] hover:bg-surface-sc hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
+                      >
+                        <LocateFixed className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      </button>
+                    )}
+
+                    {issue.quickFix && issue.vreId && (
+                      <button
+                        type="button"
+                        onClick={() => onApplyAuditFix(issue)}
+                        disabled={isFixed}
+                        className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
+                          isFixed
+                            ? 'bg-[#10B981]/15 text-[#10B981]'
+                            : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
+                        }`}
+                      >
+                        {isFixed ? (
+                          <>
+                            <Check className="h-3 w-3" strokeWidth={1.75} />
+                            <span>Fixed</span>
+                          </>
+                        ) : (
+                          <span>Fix</span>
+                        )}
+                      </button>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">{issue.detail}</p>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-outline-variant/50 pt-2">
-                {issue.vreId && (
-                  <button
-                    type="button"
-                    onClick={() => onLocateIssue(issue)}
-                    className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink whitespace-nowrap transition-colors hover:bg-surface-sc-highest"
-                  >
-                    <LocateFixed className="h-3 w-3 text-sky-400" />
-                    <span>Locate</span>
-                  </button>
-                )}
-                {issue.quickFix && issue.vreId && (
-                  <button
-                    type="button"
-                    onClick={() => onApplyAuditFix(issue)}
-                    disabled={isFixed}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                      isFixed
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : 'bg-primary text-white hover:bg-primary-hover'
-                    }`}
-                  >
-                    <Check className="h-3 w-3" />
-                    <span>{isFixed ? 'Fixed Live' : 'Preview Fix'}</span>
-                  </button>
-                )}
-                {issue.vreId && onEditInStudio && (
-                  <button
-                    type="button"
-                    onClick={() => onEditInStudio(issue.vreId!, issue.quickFix, issue.title)}
-                    className="ml-auto inline-flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300 whitespace-nowrap transition-colors hover:bg-violet-500/25"
-                  >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    <span>Edit</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    )}
-    </>
-    )}
-  </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
   );
 };

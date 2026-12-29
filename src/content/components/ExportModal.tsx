@@ -63,6 +63,7 @@ interface ExportModalProps {
   onToggleEditEnabled?: (id: string) => void;
   onImportSession: (edits: EditSession[]) => void;
   onExportComplete?: (count: number) => void;
+  theme?: 'dark' | 'light';
   onRevertAll: () => void;
   onClose: () => void;
 }
@@ -84,6 +85,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onToggleEditEnabled,
   onImportSession,
   onExportComplete,
+  theme = 'dark',
   onRevertAll,
   onClose,
 }) => {
@@ -441,7 +443,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Export Visual Intent"
-        className="morph-surface morph-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] bg-surface text-ink ring-1 ring-outline-variant/85"
+        style={{
+          backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+          opacity: 1,
+          isolation: 'isolate',
+          backdropFilter: 'blur(14px) saturate(135%)',
+          WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+          border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+          boxShadow:
+            theme === 'light'
+              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 16px 40px rgba(15, 23, 42, 0.12)'
+              : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.42), 0 20px 48px rgba(0, 0, 0, 0.44)',
+        }}
+        className="morph-surface morph-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] text-ink"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
@@ -449,7 +463,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
               Export Visual Intent
             </h2>
-            <p className="mt-0.5 text-[11px] text-ink-muted">
+            <p className="mt-0.5 text-[11px] text-ink-muted tabular-nums">
               {manifest.edits.length} live edit{manifest.edits.length === 1 ? '' : 's'}
               {acceptedCodePlans.length > 0
                 ? ` · ${acceptedCodePlans.length} queued code plan${acceptedCodePlans.length === 1 ? '' : 's'}`
@@ -460,9 +474,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
+            title="Close (Esc)"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-sc-high hover:text-ink"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </div>
 
@@ -600,7 +615,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  <FileDiff className="h-3 w-3" />
+                  <FileDiff className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>Visual Diff</span>
                 </button>
                 <button
@@ -613,7 +628,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                       : 'text-ink-muted hover:text-ink'
                   }`}
                 >
-                  <Code2 className="h-3 w-3" />
+                  <Code2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                   <span>CSS Patch</span>
                 </button>
               </div>
@@ -659,7 +674,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onClick={handlePushHttp}
                     className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
                   >
-                    <Send className="h-3 w-3 text-primary" />
+                    <Send className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                     Push HTTP
                   </button>
                   <button
@@ -667,7 +682,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     onClick={handlePushWs}
                     className="inline-flex items-center gap-1 rounded-full bg-surface-sc-high px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
                   >
-                    <Wifi className="h-3 w-3 text-sky-400" />
+                    <Wifi className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                     Push WS
                   </button>
                 </div>
@@ -683,7 +698,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           : 'bg-surface-input text-ink-muted hover:text-ink'
                     }`}
                   >
-                    <Wifi className="h-2.5 w-2.5" />
+                    <Wifi className="h-3.5 w-3.5" strokeWidth={1.75} />
                     <span>
                       {mcpHealth === 'online'
                         ? 'MCP Online'
@@ -825,7 +840,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
             </div>
           ) : (
-            <pre className="whitespace-pre-wrap break-words rounded-2xl bg-surface-sc p-3.5 font-mono text-[11px] leading-relaxed text-ink ring-1 ring-outline-variant/60">
+            <pre
+              className="whitespace-pre-wrap break-words rounded-[12px] bg-surface-sc-high p-3.5 font-mono text-[11px] leading-relaxed text-ink"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
               {displayCode}
             </pre>
           )}
@@ -895,7 +913,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               {showMoreMenu && (
                 <div
                   role="menu"
-                  className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-44 overflow-hidden rounded-xl border border-surface-border bg-surface py-1 shadow-2xl"
+                  style={{
+                    backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
+                    opacity: 1,
+                    isolation: 'isolate',
+                    backdropFilter: 'blur(14px) saturate(135%)',
+                    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
+                    border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
+                  }}
+                  className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-2xl"
                 >
                   <button
                     type="button"

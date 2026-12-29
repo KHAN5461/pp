@@ -343,9 +343,18 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       if (keep !== 'shortcuts') setShowShortcutSheet(false);
       if (keep !== 'export') setShowExport(false);
       if (keep !== 'toolbar') setCloseToolbarPopoverTrigger((n) => n + 1);
+      if (keep === 'export' && leftDrawer === 'companion') {
+        onChangeLeftDrawer?.('none');
+      }
     },
-    []
+    [leftDrawer, onChangeLeftDrawer]
   );
+
+  useEffect(() => {
+    if (showExport && leftDrawer === 'companion') {
+      onChangeLeftDrawer?.('none');
+    }
+  }, [leftDrawer, onChangeLeftDrawer, showExport]);
 
   const retireTip = useCallback((tipId: AdaptiveTipId) => {
     setSeenTips((prev) => (prev.includes(tipId) ? prev : markTipSeen(prev, tipId)));
@@ -2894,6 +2903,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         >
         <InspectorDock
           studioMode={studioMode}
+          theme={theme}
           onChangeStudioMode={setStudioMode}
           onClose={() => onChangeRightDrawer?.('none')}
           pinned={inspectorPinned}
@@ -3189,9 +3199,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 onToast({ message: `Pick an element first for "${patch.title}"`, tone: 'warning' });
                 return false;
               }
+              const isTapTargetPatch =
+                patch.id === 'patch-tap-target' ||
+                /tap-target|tap target|fitts|hit target/i.test(`${patch.id} ${patch.lawBadge} ${patch.title}`);
               const isCtaPatch =
                 patch.id === 'patch-optical-rhythm' ||
-                patch.id === 'patch-tap-target' ||
+                isTapTargetPatch ||
                 /cta|button/i.test(patch.title);
               const targetVreId = patch.targetVreId || (isCtaPatch ? undefined : selectedNode?.vreId);
               const fallbackEl = !targetVreId
@@ -3212,27 +3225,57 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 onToast({ message: `No live DOM target found for "${patch.title}"`, tone: 'warning' });
                 return false;
               }
+              if (targetEl && !targetEl.getAttribute('data-vre-id')) {
+                targetEl.setAttribute('data-vre-id', node.vreId);
+              }
               const healed = targetEl
                 ? autoHealCssOverrides(patch.cssOverrides, targetEl)
-                : { cssOverrides: patch.cssOverrides };
+                : { cssOverrides: { ...patch.cssOverrides } };
               const baseline: DirectorPatchBaseline | undefined = targetEl
                 ? measureDirectorPatchBaseline(targetEl)
                 : undefined;
+              const finalOverrides: Record<string, string> = { ...healed.cssOverrides };
+              if (isTapTargetPatch) {
+                finalOverrides.display = 'inline-flex';
+                finalOverrides.alignItems = 'center';
+                finalOverrides.minHeight = '44px';
+                if (baseline && baseline.heightPx < 44) {
+                  finalOverrides.height = 'auto';
+                }
+                if (targetEl && typeof window !== 'undefined') {
+                  const maxH = parseFloat(window.getComputedStyle(targetEl).maxHeight);
+                  if (Number.isFinite(maxH) && maxH < 44) {
+                    finalOverrides.maxHeight = 'none';
+                  }
+                }
+              }
 
+              let nextEditsSnapshot: EditSession[] = edits;
+              for (const [k, v] of Object.entries(finalOverrides)) {
+                nextEditsSnapshot = upsertSessionStyle(
+                  nextEditsSnapshot,
+                  node,
+                  k,
+                  v,
+                  viewportMode,
+                  snapToScale
+                );
+              }
               commitEdits((prev) => {
                 let next = prev;
-                for (const [k, v] of Object.entries(healed.cssOverrides)) {
+                for (const [k, v] of Object.entries(finalOverrides)) {
                   next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
                 }
                 return next;
               });
+              onSyncOverrideRules(buildOverrideRulesFromSessions(nextEditsSnapshot), { transient: true });
 
               await new Promise<void>((resolve) =>
                 requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
               );
 
               const verdict = targetEl
-                ? verifyAppliedLivePatch(targetEl, patch, baseline)
+                ? verifyAppliedLivePatch(targetEl, { ...patch, cssOverrides: finalOverrides }, baseline)
                 : { ok: true, note: 'Verified · Applied' };
 
               if (!verdict.ok) {
@@ -3271,9 +3314,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               }> = [];
               for (const patch of patches) {
                 if (patch.needsTarget) continue;
+                const isTapTargetPatch =
+                  patch.id === 'patch-tap-target' ||
+                  /tap-target|tap target|fitts|hit target/i.test(`${patch.id} ${patch.lawBadge} ${patch.title}`);
                 const isCtaPatch =
                   patch.id === 'patch-optical-rhythm' ||
-                  patch.id === 'patch-tap-target' ||
+                  isTapTargetPatch ||
                   /cta|button/i.test(patch.title);
                 const targetVreId = patch.targetVreId || (isCtaPatch ? undefined : selectedNode?.vreId);
                 const fallbackEl = !targetVreId
@@ -3291,15 +3337,46 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                       ? inspectElementFallback(targetEl)
                       : selectedNode;
                 if (!node) continue;
+                if (targetEl && !targetEl.getAttribute('data-vre-id')) {
+                  targetEl.setAttribute('data-vre-id', node.vreId);
+                }
                 const healed = targetEl
                   ? autoHealCssOverrides(patch.cssOverrides, targetEl)
-                  : { cssOverrides: patch.cssOverrides };
+                  : { cssOverrides: { ...patch.cssOverrides } };
                 const baseline = targetEl ? measureDirectorPatchBaseline(targetEl) : undefined;
-                resolved.push({ patch, node, targetEl, cssOverrides: healed.cssOverrides, baseline });
+                const finalOverrides: Record<string, string> = { ...healed.cssOverrides };
+                if (isTapTargetPatch) {
+                  finalOverrides.display = 'inline-flex';
+                  finalOverrides.alignItems = 'center';
+                  finalOverrides.minHeight = '44px';
+                  if (baseline && baseline.heightPx < 44) {
+                    finalOverrides.height = 'auto';
+                  }
+                  if (targetEl && typeof window !== 'undefined') {
+                    const maxH = parseFloat(window.getComputedStyle(targetEl).maxHeight);
+                    if (Number.isFinite(maxH) && maxH < 44) {
+                      finalOverrides.maxHeight = 'none';
+                    }
+                  }
+                }
+                resolved.push({ patch, node, targetEl, cssOverrides: finalOverrides, baseline });
               }
               if (resolved.length === 0) {
                 onToast({ message: 'No live DOM targets found for safe fixes', tone: 'warning' });
                 return [];
+              }
+              let nextEditsSnapshot: EditSession[] = edits;
+              for (const entry of resolved) {
+                for (const [k, v] of Object.entries(entry.cssOverrides)) {
+                  nextEditsSnapshot = upsertSessionStyle(
+                    nextEditsSnapshot,
+                    entry.node,
+                    k,
+                    v,
+                    viewportMode,
+                    snapToScale
+                  );
+                }
               }
               commitEdits((prev) => {
                 let next = prev;
@@ -3310,6 +3387,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 }
                 return next;
               });
+              onSyncOverrideRules(buildOverrideRulesFromSessions(nextEditsSnapshot), { transient: true });
 
               await new Promise<void>((resolve) =>
                 requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
@@ -3321,7 +3399,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
               for (const entry of resolved) {
                 const verdict = entry.targetEl
-                  ? verifyAppliedLivePatch(entry.targetEl, entry.patch, entry.baseline)
+                  ? verifyAppliedLivePatch(
+                      entry.targetEl,
+                      { ...entry.patch, cssOverrides: entry.cssOverrides },
+                      entry.baseline
+                    )
                   : { ok: true, note: 'Verified · Applied' };
                 if (verdict.ok) {
                   passedEntries.push(entry);
@@ -4198,6 +4280,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           x={contextMenu.x}
           y={contextMenu.y}
           node={contextMenu.node}
+          theme={theme}
           hasEdits={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId))}
           hasDeltas={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId)?.styleDeltas.length)}
           hasSavedVibe={Boolean(savedVibe)}
@@ -4380,6 +4463,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         >
         <React.Suspense fallback={null}>
         <ExportModal
+          theme={theme}
           edits={edits}
           acceptedCodePlans={acceptedCodePlans}
           onRemoveCodePlan={handleRemoveCodePlan}

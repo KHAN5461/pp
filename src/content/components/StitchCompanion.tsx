@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CornerDownRight, Minimize2, Sparkles, Trash2 } from 'lucide-react';
+import { Check, CornerDownRight, X } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
+import { formatReadyHandoffLabel, formatSettledReviewSummary } from '../../utils/companionProse';
 import { recordTasteSignal } from '../../utils/tasteMemory';
 import type {
   AcceptedCodePlan,
@@ -90,13 +91,12 @@ interface FloatingPos {
 }
 
 const THINKING_PHASES = [
-  'Scanning layout…',
+  'Reading layout…',
   'Checking contrast & targets…',
-  'Staging fixes…',
+  'Staging updates…',
 ] as const;
 
 const MAX_COMPANION_TURNS = 8;
-const PILL_POS_KEY = 'morph_companion_pill_pos';
 const PANEL_POS_KEY = 'morph_companion_panel_pos';
 
 function prefersReducedMotion(): boolean {
@@ -206,7 +206,6 @@ interface StitchCompanionProps {
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   open,
-  onOpen,
   onClose,
   selectedNode,
   activeTool = 'select',
@@ -238,8 +237,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   onAcceptCodePlan,
   onStageReviewFocus,
   onOpenSourceFile,
-  responsiveOverflowCount = 0,
-  onFixMobileOverflows,
   onHighlightSection,
   onSaveScreenshotAsDesignMd,
   onHoverCodePlan,
@@ -254,7 +251,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const [previewingFixId, setPreviewingFixId] = useState<string | null>(null);
   const [appliedVariantId, setAppliedVariantId] = useState<string | null>(null);
   const [appliedCopyId, setAppliedCopyId] = useState<string | null>(null);
   const [dismissedFixIds, setDismissedFixIds] = useState<Set<string>>(() => new Set());
@@ -271,8 +267,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const [pendingImage, setPendingImage] = useState<{ dataUrl: string; fileName?: string } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [eyesVerifiedFlash, setEyesVerifiedFlash] = useState(false);
+  const [scanSweepKey, setScanSweepKey] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
-  const [pillPos, setPillPos] = useState<FloatingPos | null>(() => loadSavedPos(PILL_POS_KEY));
   const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
 
   const submitStartedAtRef = useRef(0);
@@ -282,13 +278,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const seenVerifiedIdsRef = useRef<Set<string>>(new Set());
   const lastReviewTriggerRef = useRef(0);
   const lastWholeSiteTriggerRef = useRef(0);
-  const pillRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const pillDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
   const panelDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
-  const suppressPillClickRef = useRef(false);
 
   const reducedMotion = useMemo(() => prefersReducedMotion(), []);
   const isDark = theme === 'dark';
@@ -300,24 +293,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
   useEffect(() => {
     const onResize = () => {
-      setPillPos((prev) => (prev ? clampPos(prev, pillRef.current) : null));
       setPanelPos((prev) => (prev ? clampPos(prev, panelRef.current) : null));
     };
     const onOutsidePointer = (e: PointerEvent) => {
       const path = e.composedPath?.() ?? [];
-      if ((pillRef.current && path.includes(pillRef.current)) || (panelRef.current && path.includes(panelRef.current))) return;
+      if (panelRef.current && path.includes(panelRef.current)) return;
       setIsFocused(false);
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (pillDragRef.current) {
-        const d = pillDragRef.current;
-        const dx = e.clientX - d.startX;
-        const dy = e.clientY - d.startY;
-        if (!d.moved && Math.hypot(dx, dy) < 4) return;
-        d.moved = true;
-        suppressPillClickRef.current = true;
-        setPillPos(clampPos({ x: d.originX + dx, y: d.originY + dy }, pillRef.current));
-      } else if (panelDragRef.current) {
+      if (panelDragRef.current) {
         const d = panelDragRef.current;
         const dx = e.clientX - d.startX;
         const dy = e.clientY - d.startY;
@@ -327,11 +311,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       }
     };
     const onPointerUp = () => {
-      if (pillDragRef.current) {
-        const moved = pillDragRef.current.moved;
-        pillDragRef.current = null;
-        if (moved) setPillPos((cur) => { if (cur) savePos(PILL_POS_KEY, cur); return cur; });
-      }
       if (panelDragRef.current) {
         const moved = panelDragRef.current.moved;
         panelDragRef.current = null;
@@ -393,6 +372,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   useEffect(() => {
     if (!open) onHoverCodePlan?.(null);
   }, [open, onHoverCodePlan]);
+
+  useEffect(() => {
+    if (scanSweepKey === 0) return;
+    const timer = window.setTimeout(() => setScanSweepKey(0), 650);
+    return () => window.clearTimeout(timer);
+  }, [scanSweepKey]);
 
   const closeMentionMenu = () => {
     setMentionQuery(null);
@@ -494,6 +479,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       setDeclinedDirectorIds(new Set());
       setActiveSpotlightId(null);
       onHighlightSection?.();
+      if (!reducedMotion) {
+        setScanSweepKey((k) => k + 1);
+      }
     }
 
     // Natural steering after declining revises the staged Code proposal in place
@@ -608,6 +596,20 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   }, [wholeSiteReviewTrigger]);
 
   const acceptReviewItem = useCallback((item: DirectorReviewItem) => {
+    if (item.fixItem) {
+      const fix = item.fixItem;
+      onPreviewFixItem?.(null);
+      setDismissedFixIds((prev) => {
+        if (!prev.has(fix.id)) return prev;
+        const next = new Set(prev);
+        next.delete(fix.id);
+        return next;
+      });
+      setAppliedFixIds((prev) => new Set(prev).add(fix.id));
+      onApplyFixItem?.(fix);
+      setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
+      return;
+    }
     setDeclinedDirectorIds((prev) => {
       if (!prev.has(item.id)) return prev;
       const next = new Set(prev);
@@ -632,16 +634,36 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     }
     setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
     setBlinkOffId(null);
-  }, [onAcceptCodePlan, onApplyDirectorPatch, onPreviewDirectorPatch]);
+  }, [onAcceptCodePlan, onApplyDirectorPatch, onApplyFixItem, onPreviewDirectorPatch, onPreviewFixItem]);
 
   const declineReviewItem = useCallback((item: DirectorReviewItem) => {
+    if (item.fixItem) {
+      const fix = item.fixItem;
+      onPreviewFixItem?.(null);
+      setDismissedFixIds((prev) => new Set(prev).add(fix.id));
+      if (typeof window !== 'undefined') {
+        void recordTasteSignal(window.location.hostname, { kind: 'dismiss-rule', ruleId: fix.id });
+      }
+      setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
+      return;
+    }
     if (item.kind === 'live') onPreviewDirectorPatch?.(null);
     setDeclinedDirectorIds((prev) => new Set(prev).add(item.id));
     setActiveSpotlightId((cur) => (cur === item.id ? null : cur));
     setBlinkOffId(null);
-  }, [onPreviewDirectorPatch]);
+  }, [onPreviewDirectorPatch, onPreviewFixItem]);
 
   const acceptAllReviewItems = (items: DirectorReviewItem[]) => {
+    const fixList = items.filter((i) => i.fixItem).map((i) => i.fixItem!);
+    if (fixList.length > 0) {
+      onPreviewFixItem?.(null);
+      setAppliedFixIds((prev) => {
+        const next = new Set(prev);
+        for (const fix of fixList) next.add(fix.id);
+        return next;
+      });
+      for (const fix of fixList) onApplyFixItem?.(fix);
+    }
     const livePatches = items.filter((i) => i.kind === 'live' && i.patch).map((i) => i.patch!);
     const codeCards = items.filter((i) => i.kind === 'code' && i.card).map((i) => i.card!);
     if (livePatches.length > 0) {
@@ -668,10 +690,26 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   };
 
   const declineAllReviewItems = (items: DirectorReviewItem[]) => {
+    const fixList = items.filter((i) => i.fixItem).map((i) => i.fixItem!);
+    if (fixList.length > 0) {
+      onPreviewFixItem?.(null);
+      setDismissedFixIds((prev) => {
+        const next = new Set(prev);
+        for (const fix of fixList) next.add(fix.id);
+        return next;
+      });
+      if (typeof window !== 'undefined') {
+        for (const fix of fixList) {
+          void recordTasteSignal(window.location.hostname, { kind: 'dismiss-rule', ruleId: fix.id });
+        }
+      }
+    }
     onPreviewDirectorPatch?.(null);
     setDeclinedDirectorIds((prev) => {
       const next = new Set(prev);
-      for (const item of items) next.add(item.id);
+      for (const item of items) {
+        if (!item.fixItem) next.add(item.id);
+      }
       return next;
     });
     setActiveSpotlightId(null);
@@ -796,14 +834,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activePendingReviewItems, activeSpotlightId, blinkOffId]);
 
-  const startPillDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0 || !pillRef.current) return;
-    setIsFocused(true);
-    suppressPillClickRef.current = false;
-    const rect = pillRef.current.getBoundingClientRect();
-    pillDragRef.current = { startX: e.clientX, startY: e.clientY, originX: rect.left, originY: rect.top, moved: false };
-  };
-
   const startPanelDrag = (e: React.PointerEvent) => {
     if (e.button !== 0 || !panelRef.current) return;
     if ((e.target as HTMLElement | null)?.closest('button, input, textarea, select, a, [role="slider"]')) return;
@@ -815,97 +845,64 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const renderDiffControls = () => {
     if (!designDiff) return null;
     const modes: Array<{ id: DesignDiffMode; label: string }> = [
-      { id: 'opacity', label: 'Opacity' },
+      { id: 'opacity', label: 'Overlay' },
       { id: 'split', label: 'Split' },
-      { id: 'difference', label: 'Diff' },
     ];
     return (
-      <div className="space-y-2.5 rounded-[16px] bg-surface-sc-high p-3" style={{ border: '1px solid var(--morph-hairline)' }}>
+      <div
+        className="space-y-2 rounded-[14px] bg-surface-sc-high p-3"
+        style={{ border: '1px solid var(--morph-hairline)' }}
+      >
         <div className="flex items-center justify-between gap-2">
-          <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-[12px] bg-surface-sc p-0.5 text-[11px]">
-            {modes.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={designDiff.mode === m.id}
-                onClick={() => onUpdateDesignDiff({ mode: m.id })}
-                className={`morph-press h-6 rounded-[8px] font-medium ${designDiff.mode === m.id ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'}`}
-              >
-                {m.label}
-              </button>
-            ))}
+          <div className="grid flex-1 grid-cols-2 gap-0.5 rounded-[10px] bg-surface-sc p-0.5 text-[11px]">
+            {modes.map((m) => {
+              const active =
+                designDiff.mode === m.id || (m.id === 'opacity' && designDiff.mode === 'difference');
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onUpdateDesignDiff({ mode: m.id })}
+                  className={`morph-press h-6 rounded-[8px] font-medium transition-colors duration-[120ms] ${
+                    active ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
             onClick={() => onUpdateDesignDiff(null)}
-            aria-label="Clear design diff overlay"
-            className="morph-press flex h-7 w-7 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc hover:text-figma-red"
+            aria-label="Close design diff overlay"
+            title="Close diff"
+            className="morph-press flex h-7 w-7 items-center justify-center rounded-full text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc hover:text-ink"
           >
-            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
           </button>
         </div>
-        {designDiff.mode === 'opacity' && (
+        {designDiff.mode !== 'split' && (
           <label className="flex items-center gap-2 text-[11px] text-ink-muted">
-            <span className="w-9 shrink-0">Alpha</span>
-            <input type="range" min={0} max={100} value={designDiff.opacity} onChange={(e) => onUpdateDesignDiff({ opacity: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
+            <span className="shrink-0">Opacity</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={designDiff.opacity}
+              onChange={(e) => onUpdateDesignDiff({ opacity: Number(e.target.value) })}
+              className="h-1 flex-1 accent-[#2563EB]"
+            />
             <span className="w-8 text-right font-mono tabular-nums text-ink">{designDiff.opacity}%</span>
           </label>
         )}
-        <div className="grid grid-cols-2 gap-3 text-[11px] text-ink-muted">
-          <label className="flex items-center gap-2">
-            <span className="font-mono text-ink">X</span>
-            <input type="range" min={-20} max={20} value={designDiff.offsetX} onChange={(e) => onUpdateDesignDiff({ offsetX: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
-            <span className="w-6 text-right font-mono tabular-nums text-ink">{designDiff.offsetX}</span>
-          </label>
-          <label className="flex items-center gap-2">
-            <span className="font-mono text-ink">Y</span>
-            <input type="range" min={-20} max={20} value={designDiff.offsetY} onChange={(e) => onUpdateDesignDiff({ offsetY: Number(e.target.value) })} className="h-1 flex-1 accent-[#2563EB]" />
-            <span className="w-6 text-right font-mono tabular-nums text-ink">{designDiff.offsetY}</span>
-          </label>
-        </div>
       </div>
     );
   };
 
   if (!open) {
-    return (
-      <button
-        ref={pillRef}
-        type="button"
-        onPointerDown={startPillDrag}
-        onClick={() => {
-          if (suppressPillClickRef.current) { suppressPillClickRef.current = false; return; }
-          onOpen();
-        }}
-        onDoubleClick={(e) => {
-          e.preventDefault();
-          setPillPos(null);
-          savePos(PILL_POS_KEY, null);
-        }}
-        aria-label="Ask Morph"
-        title="Ask Morph (/) · Drag to move"
-        data-morph-ignore="true"
-        style={{
-          zIndex: companionZIndex,
-          ...(pillPos ? { left: pillPos.x, top: pillPos.y, right: 'auto', bottom: 'auto' } : {}),
-        }}
-        className={`pointer-events-auto morph-enter morph-pill-surface fixed flex h-9 select-none items-center gap-2 rounded-full pl-2 pr-3 text-[12px] font-medium text-ink transition-transform hover:scale-[1.02] active:scale-[0.98] ${
-          pillPos ? '' : 'bottom-[68px] left-3 lg:bottom-4 lg:left-4'
-        } ${activeTool === 'move' ? 'cursor-grab active:cursor-grabbing ring-1 ring-[#2563EB]/50' : 'cursor-pointer'}`}
-      >
-        <span className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'}`}>
-          {eyesVerifiedFlash ? (
-            <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
-          ) : (
-            <>
-              <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${generating ? 'morph-eye-generating' : ''}`} />
-              <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${generating ? 'morph-eye-generating-delay' : ''}`} />
-            </>
-          )}
-        </span>
-        <span className="tracking-[-0.01em]">Ask Morph</span>
-      </button>
-    );
+    return null;
   }
 
   const starterPills = [
@@ -922,6 +919,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   const scrollFollowKey = `${turns.length}-${isThinking ? 1 : 0}-${streamingTurnId ?? ''}-${streamWordCount}-${streamingPreviewText.length}`;
 
   return (
+    <>
+      {scanSweepKey > 0 && (
+        <div
+          key={scanSweepKey}
+          aria-hidden="true"
+          className="morph-scan-sweep pointer-events-none fixed left-0 right-0 top-0 h-[2px] bg-[#2563EB]"
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+        />
+      )}
     <div
       ref={panelRef}
       data-morph-ignore="true"
@@ -938,13 +944,24 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
       }}
       style={{
         zIndex: companionZIndex,
-        backgroundColor: isDark ? '#141519' : '#FFFFFF',
+        backgroundColor: isDark ? 'rgba(20, 21, 24, 0.92)' : 'rgba(250, 249, 246, 0.92)',
+        border: isDark
+          ? '1px solid rgba(255,255,255,0.08)'
+          : '1px solid rgba(15,23,42,0.08)',
+        boxShadow: isDark
+          ? 'inset 0 1px 0 rgba(255,255,255,0.08), 0 0 0 1px rgba(0,0,0,0.38), 0 20px 48px rgba(0,0,0,0.42)'
+          : 'inset 0 1px 0 rgba(255,255,255,0.75), 0 0 0 1px rgba(15,23,42,0.05), 0 16px 40px rgba(15,23,42,0.1)',
+        opacity: 1,
+        isolation: 'isolate',
+        backdropFilter: 'blur(14px) saturate(135%)',
+        WebkitBackdropFilter: 'blur(14px) saturate(135%)',
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
       className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(78vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 rounded-[20px] p-4 text-ink ${
         panelPos ? '' : 'bottom-[68px] left-3'
       } ${dragOver ? 'ring-2 ring-[#2563EB]' : ''}`}
     >
+      {isThinking && <div aria-hidden="true" className="morph-thinking-rim" />}
       <input
         ref={fileInputRef}
         type="file"
@@ -953,7 +970,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         onChange={(e) => { handleImageFile(e.target.files?.[0]); e.target.value = ''; }}
       />
 
-      {/* Calm Header — zero A/B pills */}
+      {/* Minimal Header: Title · Clear · Close */}
       <div
         onPointerDown={startPanelDrag}
         onDoubleClick={(e) => {
@@ -967,10 +984,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         <div className="flex items-center gap-2">
           <span
             aria-label={eyesVerifiedFlash ? 'HMR verified' : isThinking ? 'Generating' : 'Morph ready'}
-            className={`flex h-5 w-8 items-center justify-center gap-1.5 rounded-full ${eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'}`}
+            className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${
+              eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'
+            }`}
           >
             {eyesVerifiedFlash ? (
-              <Check className="morph-check-pop h-3.5 w-3.5" strokeWidth={2.25} />
+              <Check className="morph-check-pop h-3 w-3" strokeWidth={2.5} />
             ) : (
               <>
                 <span className={`h-1.5 w-1.5 rounded-full bg-surface-sc ${isThinking ? 'morph-eye-generating' : ''}`} />
@@ -979,6 +998,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
             )}
           </span>
           <span className="text-[13px] font-semibold tracking-[-0.01em] text-ink">Morph</span>
+        </div>
+
+        <div className="flex items-center gap-1">
           {turns.length > 0 && (
             <button
               type="button"
@@ -988,78 +1010,59 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                 setAppliedFixIds(new Set());
                 setAppliedDirectorPatchIds(new Set());
                 setDeclinedDirectorIds(new Set());
-                setPreviewingFixId(null);
+                onPreviewFixItem?.(null);
               }}
-              className="morph-press rounded-[8px] px-1.5 py-0.5 text-[11px] font-medium text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
+              className="morph-press h-7 rounded-[8px] px-2 text-[12px] font-medium text-ink-subtle transition-colors duration-[120ms] hover:bg-surface-sc-high hover:text-ink"
             >
               Clear
             </button>
           )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Ask Morph"
+            title="Close (Esc)"
+            className="morph-press flex h-8 w-8 items-center justify-center rounded-[12px] text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-high hover:text-ink"
+          >
+            <X className="h-4 w-4" strokeWidth={1.5} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Minimize design partner"
-          title="Minimize (Esc)"
-          className="morph-press flex h-7 w-7 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-        >
-          <Minimize2 className="h-4 w-4" strokeWidth={1.5} />
-        </button>
       </div>
 
-      {/* Thread (4-slot turn anatomy) or Calm Empty State */}
+      {/* Editorial Thread or Calm Empty State */}
       {turns.length > 0 || isThinking ? (
         <MessageScroller followKey={scrollFollowKey} reducedMotion={reducedMotion}>
           {turns.map((turn, idx) => {
             const isLatest = idx === turns.length - 1;
             const isStreamingThis = streamingTurnId === turn.id;
-            const visibleFixes = (turn.fixItems ?? []).filter((f) => !dismissedFixIds.has(f.id));
-            const todoItems: TodoChecklistItem[] = visibleFixes.map((item) => {
+            const allTurnFixes = turn.fixItems ?? [];
+            const hasPendingDirectorItems = turn.directorPlan
+              ? buildDirectorReviewItems(turn.directorPlan).some((i) => {
+                  const isAcc =
+                    i.kind === 'live'
+                      ? appliedDirectorPatchIds.has(i.id)
+                      : acceptedCodeSet.has(i.id);
+                  return !isAcc && !declinedDirectorIds.has(i.id);
+                })
+              : false;
+            const hasPendingElementFixes = allTurnFixes.some(
+              (f) => !appliedFixIds.has(f.id) && !dismissedFixIds.has(f.id)
+            );
+            const hasPendingApproval = hasPendingDirectorItems || hasPendingElementFixes;
+
+            // Read-only Post-HMR Verification checklist strictly for items verifying or verified
+            const hmrChecklistItems: TodoChecklistItem[] = [];
+            for (const item of allTurnFixes) {
               const hmr = getHmrStatus?.(item.id);
-              const done = appliedFixIds.has(item.id) || hmr === 'verified';
-              const running = hmr === 'pending-hmr' && !done;
-              return {
-                id: item.id,
+              if (hmr !== 'pending-hmr' && hmr !== 'verified') continue;
+              hmrChecklistItems.push({
+                id: `hmr-${item.id}`,
                 title: item.title,
-                detail: item.rationale,
-                status: done ? 'done' : running ? 'running' : 'pending',
-                canPreview: Boolean(item.cssOverrides || item.textOverride || item.ariaLabel),
-                previewing: previewingFixId === item.id,
-                onSelectTitle: () => {
-                  setPinnedCommand('review');
-                  setDraft(`About "${item.title}": `);
-                  window.setTimeout(() => textareaRef.current?.focus(), 0);
-                },
-                onPreview: () => {
-                  if (previewingFixId === item.id) {
-                    setPreviewingFixId(null);
-                    onPreviewFixItem?.(null);
-                  } else {
-                    setPreviewingFixId(item.id);
-                    onPreviewFixItem?.(item);
-                  }
-                },
-                onApply: () => {
-                  setPreviewingFixId(null);
-                  setAppliedFixIds((prev) => new Set(prev).add(item.id));
-                  onApplyFixItem?.(item);
-                },
-                onDismiss: () => {
-                  setDismissedFixIds((prev) => new Set(prev).add(item.id));
-                  if (typeof window !== 'undefined') {
-                    void recordTasteSignal(window.location.hostname, { kind: 'dismiss-rule', ruleId: item.id });
-                  }
-                },
-              };
-            });
+                detail: hmr === 'verified' ? 'Verified after HMR' : 'Checking after HMR…',
+                status: hmr === 'verified' ? 'done' : 'running',
+              });
+            }
 
-            const acceptedInTurnCount = turn.directorPlan
-              ? buildDirectorReviewItems(turn.directorPlan).filter((i) =>
-                  i.kind === 'live' ? appliedDirectorPatchIds.has(i.id) : acceptedCodeSet.has(i.id)
-                ).length
-              : visibleFixes.filter((f) => appliedFixIds.has(f.id) || getHmrStatus?.(f.id) === 'verified').length;
-
-            const showExportHandoff = exportQueueCount > 0 && acceptedInTurnCount > 0;
             const metaLabel = turn.directorPlan
               ? turn.directorPlan.source === 'byok'
                 ? `${aiProvider === 'gemini' ? 'Gemini' : aiProvider === 'openai' ? 'OpenAI' : aiProvider === 'anthropic' ? 'Claude' : 'BYOK'} · ${turn.directorPlan.matchedRulesCount ?? 6} rules`
@@ -1067,10 +1070,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
               : null;
 
             return (
-              <div key={turn.id} className="space-y-2.5">
+              <div key={turn.id} className="space-y-3">
                 <UserMessageRow>{turn.prompt}</UserMessageRow>
                 <AssistantMessageRow>
-                  {/* Slot 1: AgentActivity */}
                   <AgentActivity
                     steps={turn.agentTrace ?? []}
                     running={false}
@@ -1078,7 +1080,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     metaLabel={metaLabel}
                   />
 
-                  {/* Slot 2: StreamingResponse */}
                   <StreamingResponse
                     text={turn.reply}
                     streaming={isStreamingThis}
@@ -1090,10 +1091,10 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                     onUndo={onUndoLast}
                   />
 
-                  {/* Inline style variants / copy rewrites / diff controls */}
+                  {/* Style Variants — capped to 3 on one compact row */}
                   {turn.styleVariants && turn.styleVariants.length > 0 && (
                     <div className="grid grid-cols-3 gap-1.5">
-                      {turn.styleVariants.map((variant) => (
+                      {turn.styleVariants.slice(0, 3).map((variant) => (
                         <button
                           key={variant.id}
                           type="button"
@@ -1101,114 +1102,139 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                           onFocus={() => onPreviewStyleVariant?.(variant)}
                           onMouseLeave={() => onPreviewStyleVariant?.(null)}
                           onBlur={() => onPreviewStyleVariant?.(null)}
-                          onClick={() => { setAppliedVariantId(variant.id); onApplyStyleVariant?.(variant); }}
-                          className={`morph-press flex h-8 items-center justify-center rounded-[12px] px-2 text-[12px] font-medium ${
-                            appliedVariantId === variant.id ? 'bg-[#2563EB] text-white' : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+                          onClick={() => {
+                            setAppliedVariantId(variant.id);
+                            onApplyStyleVariant?.(variant);
+                          }}
+                          className={`morph-press flex h-8 items-center justify-center truncate rounded-[12px] px-2 text-[12px] font-medium transition-colors duration-[120ms] ${
+                            appliedVariantId === variant.id
+                              ? 'bg-[#2563EB] text-white'
+                              : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
                           }`}
                         >
-                          {variant.label}
+                          <span className="truncate">{variant.label}</span>
                         </button>
                       ))}
                     </div>
                   )}
 
+                  {/* Copy Rewrites — capped to 3 on one compact row */}
                   {turn.copyRewrites && turn.copyRewrites.length > 0 && (
-                    <div
-                      className="divide-y overflow-hidden rounded-[16px] bg-surface-sc-high"
-                      style={{ border: '1px solid var(--morph-hairline)' }}
-                    >
-                      {turn.copyRewrites.map((rw) => (
-                        <div
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {turn.copyRewrites.slice(0, 3).map((rw) => (
+                        <button
                           key={rw.id}
-                          style={{ borderColor: 'var(--morph-hairline)' }}
+                          type="button"
+                          title={rw.text}
                           onMouseEnter={() => onPreviewCopyRewrite?.(rw.text)}
+                          onFocus={() => onPreviewCopyRewrite?.(rw.text)}
                           onMouseLeave={() => onPreviewCopyRewrite?.(null)}
-                          className="flex items-center justify-between gap-2 px-3 py-2"
+                          onBlur={() => onPreviewCopyRewrite?.(null)}
+                          onClick={() => {
+                            setAppliedCopyId(rw.id);
+                            onApplyCopyRewrite?.(rw);
+                          }}
+                          className={`morph-press flex min-w-0 flex-col items-start rounded-[12px] px-2.5 py-2 text-left transition-colors duration-[120ms] ${
+                            appliedCopyId === rw.id
+                              ? 'bg-[#10B981]/15 text-[#10B981]'
+                              : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
+                          }`}
+                          style={{ border: '1px solid var(--morph-hairline)' }}
                         >
-                          <div className="min-w-0 flex-1">
-                            <span className="block text-[11px] text-ink-subtle">{rw.tone}</span>
-                            <span className="block break-words text-[12px] font-medium text-ink">{rw.text}</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => { setAppliedCopyId(rw.id); onApplyCopyRewrite?.(rw); }}
-                            className={`morph-press shrink-0 rounded-[8px] px-2 py-1 text-[11px] font-medium ${
-                              appliedCopyId === rw.id ? 'bg-[#10B981]/15 text-[#10B981]' : 'bg-[#2563EB] text-white hover:opacity-90'
-                            }`}
-                          >
-                            {appliedCopyId === rw.id ? 'Applied' : 'Apply'}
-                          </button>
-                        </div>
+                          <span className="w-full truncate text-[11px] text-ink-subtle">
+                            {rw.tone}
+                          </span>
+                          <span className="w-full truncate text-[12px] font-medium">
+                            {rw.text}
+                          </span>
+                        </button>
                       ))}
                     </div>
                   )}
 
                   {turn.showDiffControls && renderDiffControls()}
 
-                  {/* Slot 3: ApprovalDeck or TodoChecklist */}
+                  {/* Unified ApprovalDeck for BOTH whole-page reviews AND element-scoped @review fixes */}
                   {turn.directorPlan ? (
+                    <div className="space-y-1.5">
+                      <p className="px-0.5 text-[12px] leading-snug text-ink-muted">
+                        {formatSettledReviewSummary(
+                          turn.directorPlan.livePatches.length,
+                          turn.directorPlan.redesignBlueprints.length
+                        )}
+                      </p>
+                      <ApprovalDeck
+                        plan={turn.directorPlan}
+                        auditScore={turn.directorAuditScore ?? null}
+                        acceptedLiveIds={appliedDirectorPatchIds}
+                        acceptedCodeIds={acceptedCodeSet}
+                        declinedIds={declinedDirectorIds}
+                        verificationNotes={directorVerificationNotes}
+                        activeSpotlightId={activeSpotlightId}
+                        revisedNotice={revisedTurnNotices[turn.id] ?? null}
+                        onFocusItem={(item) => setActiveSpotlightId(item?.id ?? null)}
+                        onPreviewPatch={onPreviewDirectorPatch}
+                        onHoverCodePlan={onHoverCodePlan}
+                        onAcceptItem={acceptReviewItem}
+                        onDeclineItem={declineReviewItem}
+                        onAcceptAll={acceptAllReviewItems}
+                        onDeclineAll={declineAllReviewItems}
+                        onOpenSourceFile={onOpenSourceFile}
+                      />
+                    </div>
+                  ) : allTurnFixes.length > 0 ? (
                     <ApprovalDeck
-                      plan={turn.directorPlan}
-                      auditScore={turn.directorAuditScore ?? null}
-                      acceptedLiveIds={appliedDirectorPatchIds}
-                      acceptedCodeIds={acceptedCodeSet}
-                      declinedIds={declinedDirectorIds}
-                      verificationNotes={directorVerificationNotes}
+                      fixItems={allTurnFixes}
+                      acceptedLiveIds={appliedFixIds}
+                      acceptedCodeIds={appliedFixIds}
+                      declinedIds={dismissedFixIds}
                       activeSpotlightId={activeSpotlightId}
-                      exportQueueCount={exportQueueCount}
-                      revisedNotice={revisedTurnNotices[turn.id] ?? null}
-                      showExportHandoff={false}
                       onFocusItem={(item) => setActiveSpotlightId(item?.id ?? null)}
-                      onPreviewPatch={onPreviewDirectorPatch}
-                      onHoverCodePlan={onHoverCodePlan}
+                      onPreviewFixItem={onPreviewFixItem}
                       onAcceptItem={acceptReviewItem}
                       onDeclineItem={declineReviewItem}
                       onAcceptAll={acceptAllReviewItems}
                       onDeclineAll={declineAllReviewItems}
-                      onOpenSourceFile={onOpenSourceFile}
-                      onOpenExport={onOpenExport}
                     />
-                  ) : todoItems.length > 0 ? (
-                    <TodoChecklist items={todoItems} />
                   ) : null}
 
-                  {/* Slot 4: Single quiet Export handoff */}
-                  {showExportHandoff && (
-                    <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink">
-                      <span className="whitespace-nowrap font-medium tabular-nums">
-                        Queued for Export ({exportQueueCount})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={onOpenExport}
-                        className="morph-press shrink-0 whitespace-nowrap rounded-[12px] bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#059669]"
-                      >
-                        Open Export (⌘E)
-                      </button>
-                    </div>
-                  )}
+                  {/* Calm read-only Post-HMR Verification checklist */}
+                  {hmrChecklistItems.length > 0 && <TodoChecklist items={hmrChecklistItems} />}
 
-                  {isLatest && !isThinking && !isStreamingThis && turn.followUpChips && turn.followUpChips.length > 0 && (
-                    <div className="flex items-center gap-1.5 pt-0.5">
-                      {turn.followUpChips.slice(0, 2).map((chip) => (
-                        <button
-                          key={`${turn.id}-${chip.label}`}
-                          type="button"
-                          onClick={() => void dispatchPrompt(chip.prompt, chip.command ?? null, { forceWholePageReview: chip.forceWholePageReview })}
-                          className="morph-press inline-flex h-7 min-w-0 items-center rounded-[12px] bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-                        >
-                          <span className="truncate" title={chip.label}>{chip.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {/* Follow-up chips hidden when ApprovalDeck has pending items; capped to 2 */}
+                  {isLatest &&
+                    !isThinking &&
+                    !isStreamingThis &&
+                    !hasPendingApproval &&
+                    turn.followUpChips &&
+                    turn.followUpChips.length > 0 && (
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        {turn.followUpChips.slice(0, 2).map((chip) => (
+                          <button
+                            key={`${turn.id}-${chip.label}`}
+                            type="button"
+                            onClick={() =>
+                              void dispatchPrompt(chip.prompt, chip.command ?? null, {
+                                forceWholePageReview: chip.forceWholePageReview,
+                              })
+                            }
+                            className="morph-press inline-flex h-7 min-w-0 items-center rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
+                            style={{ border: '1px solid var(--morph-hairline)' }}
+                          >
+                            <span className="truncate" title={chip.label}>
+                              {chip.label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                 </AssistantMessageRow>
               </div>
             );
           })}
 
           {isThinking && (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {pendingPrompt && <UserMessageRow>{pendingPrompt}</UserMessageRow>}
               <AssistantMessageRow>
                 <ThinkingShimmer
@@ -1222,9 +1248,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
           )}
         </MessageScroller>
       ) : (
-        <div className="space-y-3 py-3">
-          <h3 className="text-center text-[13px] font-semibold tracking-[-0.01em] text-ink">
-            Ask Morph or run a review
+        <div className="space-y-3 py-5">
+          <h3 className="text-center text-[13px] font-medium tracking-[-0.01em] text-ink">
+            Shape this page or ask Morph
           </h3>
           <div className="flex items-center justify-center gap-2">
             {starterPills.map((pill) => (
@@ -1232,7 +1258,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
                 key={pill.id}
                 type="button"
                 onClick={pill.run}
-                className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-surface-sc-high px-3 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+                className="morph-press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface-sc-high px-3.5 text-[12px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
                 style={{ border: '1px solid var(--morph-hairline)' }}
               >
                 <CornerDownRight className="h-3.5 w-3.5 text-ink-subtle" strokeWidth={1.5} />
@@ -1245,15 +1271,24 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
 
       {designDiff && !turns[turns.length - 1]?.showDiffControls && renderDiffControls()}
 
-      {responsiveOverflowCount > 0 && onFixMobileOverflows && (
-        <button
-          type="button"
-          onClick={onFixMobileOverflows}
-          className="morph-press inline-flex h-7 w-fit items-center gap-1.5 rounded-[12px] bg-amber-500/15 px-2.5 text-[11px] font-medium text-amber-500 hover:bg-amber-500/20"
+      {/* Single quiet Export handoff bar anchored above composer */}
+      {exportQueueCount > 0 && (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 rounded-[12px] bg-[#10B981]/10 px-3 py-2 text-[12px] text-ink"
+          style={{ border: '1px solid rgba(16, 185, 129, 0.18)' }}
         >
-          <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
-          <span>Fix {responsiveOverflowCount} mobile overflow{responsiveOverflowCount === 1 ? '' : 's'}</span>
-        </button>
+          <span className="flex min-w-0 items-center gap-1.5 font-medium tabular-nums">
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" aria-hidden="true" />
+            <span className="truncate">{formatReadyHandoffLabel(exportQueueCount)}</span>
+          </span>
+          <button
+            type="button"
+            onClick={onOpenExport}
+            className="morph-press shrink-0 whitespace-nowrap rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[#059669]"
+          >
+            Export
+          </button>
+        </div>
       )}
 
       <PromptComposer
@@ -1268,7 +1303,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         mentionQuery={mentionQuery}
         mentionItems={mentionItems}
         mentionIndex={mentionIndex}
-        aiProvider={aiProvider}
         isBusy={isThinking}
         savingDesignMd={savingDesignMd}
         canSaveDesignMd={Boolean(onSaveScreenshotAsDesignMd)}
@@ -1336,5 +1370,6 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         onSelectMentionItem={selectMentionItem}
       />
     </div>
+    </>
   );
 };

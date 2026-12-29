@@ -112,6 +112,7 @@ interface InspectorDockProps {
   onOpenShortcutSheet?: () => void;
   adaptiveTip?: AdaptiveTip | null;
   onDismissTip?: (id: AdaptiveTip['id']) => void;
+  theme?: 'dark' | 'light';
   onClose?: () => void;
 }
 
@@ -148,6 +149,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   onToggleRenderFlash,
   onExtractAsset,
   onCopyText,
+  theme = 'dark',
   onAddCategorizedComment,
   onRemoveAnyComment,
   onCopyMarkdownBundle,
@@ -359,6 +361,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       activeTool={activeTool}
       collapsed={false}
       ariaLabel="Morph Inspector Drawer"
+      theme={theme}
       floatingBounds={floatingBounds}
       onRequestFloat={!isMobileViewport ? onRequestFloat : undefined}
       onBoundsChange={(next) => onSaveFloatingBounds?.(next)}
@@ -443,9 +446,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                   onClick={onClose}
                   aria-label="Close Inspector"
                   title="Close Inspector [Esc]"
-                  className="morph-press flex h-7 w-7 items-center justify-center rounded-full text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+                  className="morph-press flex h-8 w-8 items-center justify-center rounded-[12px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
                 >
-                  <X className="h-4 w-4" strokeWidth={1.75} />
+                  <X className="h-4 w-4" strokeWidth={1.5} />
                 </button>
               )}
             </div>
@@ -536,9 +539,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                         <div className="grid grid-cols-3 gap-0.5 rounded-[8px] bg-surface-sc-high p-0.5">
                           {(
                             [
-                              { id: 'default', label: 'Default' },
-                              { id: 'hover', label: ':hover' },
-                              { id: 'focus', label: ':focus' },
+                              { id: 'default', label: 'Default', hasDot: false },
+                              { id: 'hover', label: ':hover', hasDot: hasHoverEdits },
+                              { id: 'focus', label: ':focus', hasDot: hasFocusEdits },
                             ] as const
                           ).map((opt) => {
                             const active = pseudoState === opt.id;
@@ -548,13 +551,21 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                                 type="button"
                                 aria-pressed={active}
                                 onClick={() => onChangePseudoState(opt.id)}
-                                className={`morph-press h-6 rounded-[6px] px-2 font-mono text-[11px] font-medium whitespace-nowrap transition-colors ${
+                                className={`morph-press inline-flex h-6 items-center justify-center gap-1 rounded-[6px] px-2 font-mono text-[11px] font-medium whitespace-nowrap transition-colors ${
                                   active
                                     ? 'bg-[#2563EB] text-white'
                                     : 'text-ink-muted hover:text-ink'
                                 }`}
                               >
-                                {opt.label}
+                                <span>{opt.label}</span>
+                                {opt.hasDot && (
+                                  <span
+                                    aria-hidden="true"
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      active ? 'bg-white' : 'bg-[#2563EB]'
+                                    }`}
+                                  />
+                                )}
                               </button>
                             );
                           })}
@@ -566,7 +577,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
               </div>
 
               {tab === 'changes' ? (
-                <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
+                <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-10">
                   <EditsQueueSection
                     stackEdits={stackEdits}
                     acceptedCodePlans={acceptedCodePlans}
@@ -624,60 +635,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                             title="Reset overrides"
                             className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] font-medium text-ink-muted hover:bg-surface-sc-high hover:text-ink"
                           >
-                            <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
                             <span>Reset</span>
                           </button>
                         )}
                     </div>
                   )}
 
-                  {/* Interactive State Pinning: Default | :hover | :focus */}
-                  {selectedNode && onChangePseudoState && (
-                    <div className="mx-3 mb-2">
-                      <div
-                        role="radiogroup"
-                        aria-label="Interactive pseudo-state"
-                        className="grid grid-cols-3 gap-0.5 rounded-full bg-surface-sc-low p-0.5"
-                      >
-                        {(
-                          [
-                            ['default', 'Default', false],
-                            ['hover', ':hover', hasHoverEdits],
-                            ['focus', ':focus', hasFocusEdits],
-                          ] as const
-                        ).map(([id, label, hasDot]) => {
-                          const activeState = pseudoState === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              role="radio"
-                              aria-checked={activeState}
-                              onClick={() => onChangePseudoState(id)}
-                              className={`morph-press inline-flex h-6 items-center justify-center gap-1 rounded-full font-mono text-[11px] font-medium whitespace-nowrap ${
-                                activeState
-                                  ? 'bg-[#2563EB] text-white'
-                                  : 'text-ink-muted hover:text-ink'
-                              }`}
-                            >
-                              <span>{label}</span>
-                              {hasDot && (
-                                <span
-                                  aria-hidden="true"
-                                  className={`h-1.5 w-1.5 rounded-full ${
-                                    activeState ? 'bg-white' : 'bg-[#2563EB]'
-                                  }`}
-                                />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Design Inspector Body — Tonal Card Ladder */}
-                  <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-3">
+                  <div className="flex-1 space-y-2.5 overflow-y-auto px-3 pb-10">
                     {!selectedNode ? (
                       <div className="morph-card-tonal p-4">
                         <MorphEmptyState
@@ -853,9 +819,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                       type="button"
                       onClick={() => onDismissTip(adaptiveTip.id)}
                       aria-label="Dismiss tip"
-                      className="morph-press flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
+                      className="morph-press flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-subtle hover:bg-surface-sc-high hover:text-ink"
                     >
-                      <X className="h-3 w-3" strokeWidth={1.75} />
+                      <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
                   )}
                 </div>

@@ -131,7 +131,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                     : 'border-rose-600/30 bg-white text-rose-800 hover:bg-rose-100'
                 }`}
               >
-                <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Retry
               </button>
             )}
@@ -147,7 +147,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 }`}
               >
                 <RefreshCw
-                  className={`h-3 w-3 ${pendingAction === 'reload' ? 'animate-spin' : ''}`}
+                  className={`h-3.5 w-3.5 ${pendingAction === 'reload' ? 'animate-spin' : ''}`}
                   strokeWidth={1.75}
                 />
                 Reload
@@ -267,7 +267,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           <div className="flex w-full items-center justify-between gap-2">
             <div
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-violet-100 text-violet-700'
+                isDark ? 'bg-[#2563EB]/18 text-[#60A5FA]' : 'bg-[#2563EB]/12 text-[#2563EB]'
               }`}
             >
               {pendingAction === 'review' ? (

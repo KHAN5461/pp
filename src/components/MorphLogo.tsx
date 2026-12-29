@@ -3,6 +3,7 @@ import React, { useId } from 'react';
 export interface MorphLogoProps {
   size?: number;
   variant?: 'dual' | 'mono' | 'wireframe';
+  state?: 'idle' | 'thinking' | 'verified';
   className?: string;
   title?: string;
 }
@@ -10,13 +11,22 @@ export interface MorphLogoProps {
 /**
  * Exact interlocking split-diamond mark from the Morph Brand Book (/Morph Logo.svg).
  * Uses React.useId() so gradient IDs never collide inside Shadow DOM or repeated renders.
+ * Supports living states: idle (static), thinking (1.2s opacity pulse), verified (400ms Emerald flash).
  */
 export const MorphLogo: React.FC<MorphLogoProps> = ({
   size = 20,
   variant = 'dual',
+  state = 'idle',
   className = '',
   title = 'Morph Studio',
 }) => {
+  const stateClass =
+    state === 'thinking'
+      ? 'morph-logo-thinking'
+      : state === 'verified'
+        ? 'morph-logo-verified'
+        : '';
+  const combinedClass = [stateClass, className].filter(Boolean).join(' ');
   const uid = useId().replace(/:/g, '');
   const idLeftOuter = `ml-lo-${uid}`;
   const idLeftInner = `ml-li-${uid}`;
@@ -38,12 +48,22 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
         fill="none"
         role="img"
         aria-label={title}
-        className={className}
+        className={combinedClass}
       >
-        <path d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z" fill="currentColor" opacity="0.92" />
-        <path d="M64 35 L64 53 L53 64 L64 75 L64 93 L35 64 Z" fill="currentColor" opacity="0.58" />
-        <path d="M73 26 L111 64 L73 102 L64 93 L93 64 L64 35 Z" fill="currentColor" opacity="0.92" />
-        <path d="M64 35 L93 64 L64 93 L64 75 L75 64 L64 53 Z" fill="currentColor" opacity="0.42" />
+        <path d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z" fill={state === 'verified' ? '#10B981' : 'currentColor'} opacity="0.92" />
+        <path
+          d="M64 35 L64 53 L53 64 L64 75 L64 93 L35 64 Z"
+          fill={state === 'verified' ? '#10B981' : 'currentColor'}
+          opacity="0.58"
+          className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
+        />
+        <path d="M73 26 L111 64 L73 102 L64 93 L93 64 L64 35 Z" fill={state === 'verified' ? '#10B981' : 'currentColor'} opacity="0.92" />
+        <path
+          d="M64 35 L93 64 L64 93 L64 75 L75 64 L64 53 Z"
+          fill={state === 'verified' ? '#10B981' : 'currentColor'}
+          opacity="0.42"
+          className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
+        />
       </svg>
     );
   }
@@ -58,7 +78,7 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
         fill="none"
         role="img"
         aria-label={title}
-        className={className}
+        className={combinedClass}
       >
         <path
           d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z"
@@ -92,7 +112,7 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
       fill="none"
       role="img"
       aria-label={title}
-      className={className}
+      className={combinedClass}
     >
       <defs>
         <linearGradient id={idLeftOuter} x1="17" y1="26" x2="64" y2="102" gradientUnits="userSpaceOnUse">
@@ -130,8 +150,18 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
       {!isCompact && (
         <>
           <path d="M64 35 L93 64 L64 93 L64 75 L75 64 L64 53 Z" fill={`url(#${idRightInner})`} />
-          <path d="M64 35 L73 44 L64 53 L55 44 Z" fill={`url(#${idTopWeave})`} opacity="0.88" />
-          <path d="M64 75 L73 84 L64 93 L55 84 Z" fill={`url(#${idBottomWeave})`} opacity="0.92" />
+          <path
+            d="M64 35 L73 44 L64 53 L55 44 Z"
+            fill={`url(#${idTopWeave})`}
+            opacity="0.88"
+            className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
+          />
+          <path
+            d="M64 75 L73 84 L64 93 L55 84 Z"
+            fill={`url(#${idBottomWeave})`}
+            opacity="0.92"
+            className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
+          />
         </>
       )}
       {isCompact && (
