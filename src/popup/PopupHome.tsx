@@ -91,7 +91,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
       ? 'Reconnect tab to edit'
       : activeEditsCount > 0
         ? 'Pick up your live edits'
-        : 'Visual React Editor';
+        : 'Edit & refine live UI visually';
 
   const showMcpChip = !loading && mcpEnabled && mcpHealth === 'online';
 
@@ -238,7 +238,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           <div className="mt-3 min-w-0">
             <div className="truncate text-[12px] font-semibold leading-tight">Morph Lens</div>
             <div className={`mt-1 line-clamp-2 text-[11px] leading-snug ${mutedText}`}>
-              Tokens, design.md &amp; assets
+              Audit contrast &amp; extract DESIGN.md
             </div>
           </div>
 

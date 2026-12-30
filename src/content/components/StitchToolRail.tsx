@@ -2,6 +2,8 @@ import React from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   Check,
+  ChevronUp,
+  Copy,
   Download,
   Hand,
   Layers,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 import { classifyEnvironmentHost } from '../../utils/hardening';
+import { formatShortcut } from '../../utils/shortcuts';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 
 interface StitchToolRailProps {
@@ -23,6 +26,8 @@ interface StitchToolRailProps {
   activeTool: 'select' | 'move' | 'text' | 'comment';
   canUndo: boolean;
   canRedo: boolean;
+  lastUndoLabel?: string;
+  lastRedoLabel?: string;
   systemActive?: boolean;
   companionOpen?: boolean;
   activeCount?: number;
@@ -37,6 +42,7 @@ interface StitchToolRailProps {
   onToggleCompanion?: () => void;
   onToggleSystem?: () => void;
   onOpenExport: () => void;
+  onQuickCopyPrompt?: () => void;
   onCloseStudio?: () => void;
   /** Contextual AI review bar rendered in-place inside the single bottom rail */
   reviewContext?: {
@@ -69,6 +75,8 @@ interface StitchToolRailProps {
   agentSummaryContext?: {
     appliedCount: number;
     queuedCount?: number;
+    blinking?: boolean;
+    onToggleBlink?: () => void;
     onKeepAll: () => void;
     onUndoAll: () => void;
     onExport: () => void;
@@ -81,7 +89,7 @@ interface StitchToolRailProps {
  * 2. Ask Morph (/)
  * 3. Lens (Audit | System | Grab)
  * 4. Undo / Redo
- * 5. Export (⌘E) — quiet neutral at 0 items; Agent Emerald (#10B981) at ≥ 1 queued item
+ * 5. Export (Mod+E) — quiet neutral at 0 items; Agent Emerald (#10B981) at ≥ 1 queued item
  *
  * Contextual rail morphs appear only when reviewing AI proposals or multi-selecting 2+ elements.
  */
@@ -90,6 +98,8 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   activeTool,
   canUndo,
   canRedo,
+  lastUndoLabel,
+  lastRedoLabel,
   systemActive = false,
   companionOpen = false,
   activeCount = 0,
@@ -104,6 +114,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   onToggleCompanion,
   onToggleSystem,
   onOpenExport,
+  onQuickCopyPrompt,
   onCloseStudio,
   reviewContext = null,
   multiSelectContext = null,
@@ -219,6 +230,22 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
           >
             Keep all
           </button>
+          {agentSummaryContext.onToggleBlink && (
+            <button
+              type="button"
+              onClick={agentSummaryContext.onToggleBlink}
+              aria-pressed={Boolean(agentSummaryContext.blinking)}
+              title="Toggle original CSS comparison (\)"
+              className={`morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium ${
+                agentSummaryContext.blinking
+                  ? 'bg-[#2563EB]/15 text-[#2563EB]'
+                  : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+              }`}
+            >
+              <span>Blink</span>
+              <span className="font-mono text-[11px] opacity-75">(\)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={agentSummaryContext.onUndoAll}
@@ -233,7 +260,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
           >
             <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
             <span>Export</span>
-            <span className="font-mono text-[11px] opacity-85">⌘E</span>
+            <span className="font-mono text-[11px] opacity-85">{formatShortcut('Mod+E')}</span>
           </button>
         </div>
       </div>
@@ -381,7 +408,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         {onToggleInteractionMode && (
           <KeycapTooltip
             label={interactionMode === 'action' ? 'Action Mode (click through page)' : 'Switch to Action Mode'}
-            shortcut="⇧A"
+            shortcut={formatShortcut('Shift+A')}
           >
             <button
               type="button"
@@ -420,7 +447,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
 
         {/* 3. Lens (Audit | System | Grab) */}
         {onToggleSystem && (
-          <KeycapTooltip label={systemActive ? 'Close Lens' : 'Morph Lens (Audit · System · Grab)'} shortcut="⇧E">
+          <KeycapTooltip label={systemActive ? 'Close Lens' : 'Morph Lens (Audit · System · Grab)'} shortcut={formatShortcut('Shift+E')}>
             <button
               type="button"
               onClick={onToggleSystem}
@@ -440,23 +467,37 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
 
         {/* 4. Undo / Redo */}
         <div className="flex items-center gap-0.5">
-          <KeycapTooltip label="Undo" shortcut="⌘Z">
+          <KeycapTooltip
+            label={lastUndoLabel ? `Undo: ${lastUndoLabel}` : 'Undo'}
+            shortcut={formatShortcut('Mod+Z')}
+          >
             <button
               type="button"
               onClick={onUndo}
               disabled={!canUndo}
-              aria-label="Undo [Cmd+Z]"
+              aria-label={
+                lastUndoLabel
+                  ? `Undo: ${lastUndoLabel} (${formatShortcut('Mod+Z')})`
+                  : `Undo (${formatShortcut('Mod+Z')})`
+              }
               className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] disabled:opacity-30 ${idleBtn}`}
             >
               <Undo2 className="h-4 w-4" strokeWidth={1.5} />
             </button>
           </KeycapTooltip>
-          <KeycapTooltip label="Redo" shortcut="⌘⇧Z">
+          <KeycapTooltip
+            label={lastRedoLabel ? `Redo: ${lastRedoLabel}` : 'Redo'}
+            shortcut={formatShortcut('Mod+Shift+Z')}
+          >
             <button
               type="button"
               onClick={onRedo}
               disabled={!canRedo}
-              aria-label="Redo [Cmd+Shift+Z]"
+              aria-label={
+                lastRedoLabel
+                  ? `Redo: ${lastRedoLabel} (${formatShortcut('Mod+Shift+Z')})`
+                  : `Redo (${formatShortcut('Mod+Shift+Z')})`
+              }
               className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] disabled:opacity-30 ${idleBtn}`}
             >
               <Redo2 className="h-4 w-4" strokeWidth={1.5} />
@@ -466,36 +507,78 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-        {/* 5. Export (⌘E) — quiet neutral at 0; Agent Emerald (#10B981) at ≥ 1 queued item */}
-        <KeycapTooltip label={activeCountTitle || 'Export Prompt & Diff'} shortcut="⌘E">
-          <button
-            type="button"
-            onClick={onOpenExport}
-            aria-label="Export edits [Cmd+E]"
-            className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
-              hasQueuedItems
-                ? 'bg-[#10B981] text-white hover:bg-[#059669]'
-                : 'bg-surface-sc-high text-ink ring-1 ring-outline-variant/60 hover:bg-surface-sc-highest'
-            } ${exportPulse ? 'morph-export-pulse' : ''}`}
+        {/* 5. Export — quiet neutral at 0; 1-click Copy Prompt split pill at ≥ 1 queued item */}
+        {hasQueuedItems && onQuickCopyPrompt ? (
+          <div
+            data-morph-export-split="true"
+            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[12px] bg-[#10B981] text-white ${
+              exportPulse ? 'morph-export-pulse' : ''
+            }`}
           >
-            {mcpConnected && (
-              <span
-                aria-label="MCP bridge connected"
-                title="MCP bridge connected"
-                className={`h-2 w-2 shrink-0 rounded-full bg-[#10B981] ${
-                  hasQueuedItems ? 'ring-1 ring-white/85' : ''
-                }`}
-              />
-            )}
-            <Download className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-            <span>Export</span>
-            {hasQueuedItems && (
-              <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
-                {activeCount}
-              </span>
-            )}
-          </button>
-        </KeycapTooltip>
+            <KeycapTooltip label={activeCountTitle || 'Copy AI Prompt · Paste in Cursor/Claude'}>
+              <button
+                type="button"
+                onClick={onQuickCopyPrompt}
+                aria-label={`Copy prompt for ${activeCount} edit${activeCount === 1 ? '' : 's'}`}
+                className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 pl-3 pr-2 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-[#059669]"
+              >
+                {mcpConnected && (
+                  <span
+                    aria-label="MCP bridge connected"
+                    title="MCP bridge connected"
+                    className="h-2 w-2 shrink-0 rounded-full bg-[#10B981] ring-1 ring-white/85"
+                  />
+                )}
+                <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span>Copy Prompt</span>
+                <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
+                  {activeCount}
+                </span>
+              </button>
+            </KeycapTooltip>
+            <div className="h-4 w-px shrink-0 bg-white/25" />
+            <KeycapTooltip label="Open Export (Prompt / Diff / IDE)" shortcut={formatShortcut('Mod+E')}>
+              <button
+                type="button"
+                onClick={onOpenExport}
+                aria-label={`Open full Export modal (${formatShortcut('Mod+E')})`}
+                className="morph-tool-btn flex h-8 w-7 shrink-0 items-center justify-center transition-colors hover:bg-[#059669]"
+              >
+                <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </KeycapTooltip>
+          </div>
+        ) : (
+          <KeycapTooltip label={activeCountTitle || 'Export Prompt & Diff'} shortcut={formatShortcut('Mod+E')}>
+            <button
+              type="button"
+              onClick={onOpenExport}
+              aria-label="Export edits [Cmd+E]"
+              className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                hasQueuedItems
+                  ? 'bg-[#10B981] text-white hover:bg-[#059669]'
+                  : 'bg-surface-sc-high text-ink ring-1 ring-outline-variant/60 hover:bg-surface-sc-highest'
+              } ${exportPulse ? 'morph-export-pulse' : ''}`}
+            >
+              {mcpConnected && (
+                <span
+                  aria-label="MCP bridge connected"
+                  title="MCP bridge connected"
+                  className={`h-2 w-2 shrink-0 rounded-full bg-[#10B981] ${
+                    hasQueuedItems ? 'ring-1 ring-white/85' : ''
+                  }`}
+                />
+              )}
+              <Download className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <span>Export</span>
+              {hasQueuedItems && (
+                <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
+                  {activeCount}
+                </span>
+              )}
+            </button>
+          </KeycapTooltip>
+        )}
 
         <span
           title={`Environment: ${envInfo.label}`}

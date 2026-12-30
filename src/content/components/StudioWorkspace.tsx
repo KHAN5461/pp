@@ -85,6 +85,7 @@ import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import {
   AgentCanvasWidgets,
+  type AiTouchedCssDelta,
   type AiTouchedElementItem,
   type MicroDeltaBadge,
 } from './AgentCanvasWidgets';
@@ -101,7 +102,12 @@ import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
+import { compileAgentJson } from '../../core/export/jsonCompiler';
+import { buildAgentPrompt, detectFramework } from '../../core/export/promptBuilder';
+import { copyToClipboardSafe } from '../../utils/download';
 import {
+  ADAPTIVE_TIP_COPY,
+  isInteractiveMenuTrigger,
   loadChecklistState,
   loadSeenTips,
   markTipSeen,
@@ -111,6 +117,7 @@ import {
   type FirstRunChecklistState,
   type ShortcutActionKey,
 } from '../../utils/discoveryState';
+import { formatShortcut } from '../../utils/shortcuts';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_CUSTOM_AI_BASE_URL,
@@ -242,6 +249,7 @@ interface StudioWorkspaceProps {
   ideProtocol?: IdeProtocol;
   repoPath?: string;
   peekMode?: boolean;
+  overridePeek?: boolean;
   onPeekChange?: (peeking: boolean) => void;
   onOverridePeekChange?: (peeking: boolean) => void;
   onCloseWorkspace: () => void;
@@ -303,6 +311,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   ideProtocol = 'cursor',
   repoPath = '',
   peekMode = false,
+  overridePeek = false,
   onPeekChange,
   onOverridePeekChange,
   onCloseWorkspace,
@@ -392,7 +401,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     autoSubmit?: boolean;
   } | null>(null);
   const externalDraftSeqRef = useRef(0);
-  const [, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
+  const [seenTips, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
+  const seenTipsRef = useRef(seenTips);
+  seenTipsRef.current = seenTips;
+  const firstEditReassuranceSentRef = useRef(false);
+  const stepBeforeCssRef = useRef<Record<string, Record<string, string>>>({});
   const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
 
   const [directPromptNode, setDirectPromptNode] = useState<FiberNodeInfo | null>(null);
@@ -476,6 +489,22 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     }
     onChangeLeftDrawer?.('companion');
   }, [inspectorPinned, onChangeLeftDrawer, onChangeRightDrawer, rightDrawer]);
+
+  const handleReviewPageWithAi = useCallback(() => {
+    openCompanionFocus();
+    externalDraftSeqRef.current += 1;
+    setExternalDraftTrigger({
+      id: externalDraftSeqRef.current,
+      text: '@review',
+      autoSubmit: true,
+    });
+  }, [openCompanionFocus]);
+
+  const [localAiApiKey, setLocalAiApiKey] = useState(aiApiKey);
+  useEffect(() => {
+    setLocalAiApiKey(aiApiKey);
+  }, [aiApiKey]);
+  const effectiveAiApiKey = localAiApiKey || aiApiKey;
 
   // Dev & Annotate diagnostics
   const zIndexMap = false;
@@ -809,6 +838,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     setEdits,
     canUndo: localCanUndo,
     canRedo: localCanRedo,
+    lastUndoLabel,
+    lastRedoLabel,
     commitEdits: commitLocalEdits,
     pushGestureSnapshot: pushLocalGestureSnapshot,
     popUndo,
@@ -1281,13 +1312,53 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const skipNextSyncRef = useRef(false);
 
   const commitEdits = useCallback(
-    (updater: (prev: EditSession[]) => EditSession[], transient = false) => {
+    (updater: (prev: EditSession[]) => EditSession[], transient = false, label?: string) => {
       skipNextSyncRef.current = false;
       lastCommitTransientRef.current = transient;
-      commitLocalEdits(updater, transient);
+      const shouldCheckReassurance =
+        !transient &&
+        active &&
+        !firstEditReassuranceSentRef.current &&
+        !seenTipsRef.current.includes('first-edit-reassurance');
+      if (!shouldCheckReassurance) {
+        commitLocalEdits(updater, transient, label);
+        return;
+      }
+      let triggered = false;
+      commitLocalEdits((prev) => {
+        const next = updater(prev);
+        if (!triggered && next !== prev && next.length >= prev.length) {
+          triggered = true;
+          firstEditReassuranceSentRef.current = true;
+          queueMicrotask(() => {
+            retireTip('first-edit-reassurance');
+            onToast({ message: ADAPTIVE_TIP_COPY['first-edit-reassurance'], tone: 'info' });
+          });
+        }
+        return next;
+      }, transient, label);
     },
-    [commitLocalEdits]
+    [active, commitLocalEdits, onToast, retireTip]
   );
+
+  useEffect(() => {
+    if (!active || minimized || interactionMode !== 'design') return;
+    const onClickCapture = (e: MouseEvent) => {
+      if (seenTipsRef.current.includes('action-mode-nudge')) return;
+      const target = e.target;
+      if (!(target instanceof Node)) return;
+      const host = document.getElementById('visual-react-editor-root');
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (host && (path.includes(host) || target === host || host.contains(target))) return;
+      const el = target instanceof Element ? target : target.parentElement;
+      if (el?.closest('[data-morph-ignore="true"]')) return;
+      if (!isInteractiveMenuTrigger(target)) return;
+      retireTip('action-mode-nudge');
+      onToast({ message: ADAPTIVE_TIP_COPY['action-mode-nudge'], tone: 'info' });
+    };
+    window.addEventListener('click', onClickCapture, true);
+    return () => window.removeEventListener('click', onClickCapture, true);
+  }, [active, interactionMode, minimized, onToast, retireTip]);
 
   const pushGestureSnapshot = useCallback(() => {
     closeDirectPrompt();
@@ -2394,19 +2465,63 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     [aiTouchedMap, commitEdits, onSyncOverrideRules, recordRejectedTasteFeedback]
   );
 
+  const toKebabProp = (prop: string): string =>
+    prop.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
+
+  const captureBeforeCssMap = (
+    el: HTMLElement | null,
+    cssOverrides: Record<string, string>
+  ): Record<string, string> => {
+    const map: Record<string, string> = {};
+    if (!el || typeof window === 'undefined') return map;
+    const computed = window.getComputedStyle(el);
+    for (const prop of Object.keys(cssOverrides)) {
+      map[prop] = computed.getPropertyValue(toKebabProp(prop)).trim() || 'auto';
+    }
+    return map;
+  };
+
+  const buildCssDeltas = (
+    cssOverrides: Record<string, string>,
+    beforeMap: Record<string, string>
+  ): AiTouchedCssDelta[] =>
+    Object.entries(cssOverrides)
+      .slice(0, 3)
+      .map(([prop, afterVal]) => ({
+        property: toKebabProp(prop),
+        before: beforeMap[prop] || 'auto',
+        after: String(afterVal).trim(),
+      }));
+
+  const mergeCssDeltas = (
+    existing: AiTouchedCssDelta[] | undefined,
+    incoming: AiTouchedCssDelta[]
+  ): AiTouchedCssDelta[] => {
+    const byProp = new Map<string, AiTouchedCssDelta>();
+    for (const d of existing ?? []) byProp.set(d.property, d);
+    for (const d of incoming) byProp.set(d.property, d);
+    return Array.from(byProp.values()).slice(0, 3);
+  };
+
   const agentChoreographer = useAgentChoreographer({
     resolveLiveElement: resolveChoreographerLiveEl,
     resolveCodeSectionElement: resolveChoreographerSectionEl,
-    applyLivePatch: (patch, el) => applyDirectorPatchVerified(patch, el, { silent: true }),
+    applyLivePatch: (patch, el) => {
+      stepBeforeCssRef.current[patch.id] = captureBeforeCssMap(el, patch.cssOverrides);
+      return applyDirectorPatchVerified(patch, el, { silent: true });
+    },
     stageCodePlan: (card) => handleAcceptCodePlan(toAcceptedCodePlan(card)),
     onPreviewCodePlan: setHoveredCodePlan,
     getRuntimeErrors: () => runtimeErrorsRef.current,
     onStepComplete: (step, ok, note) => {
       if (!ok || step.kind !== 'live') return;
+      const beforeMap = stepBeforeCssRef.current[step.patch.id] ?? {};
+      delete stepBeforeCssRef.current[step.patch.id];
       const targetEl = resolveChoreographerLiveEl(step.patch);
       const vreId = step.patch.targetVreId || targetEl?.getAttribute('data-vre-id') || '';
       if (!vreId) return;
       const badgeLabel = formatMicroDeltaBadge(step.patch.cssOverrides, note);
+      const stepDeltas = buildCssDeltas(step.patch.cssOverrides, beforeMap);
       pushMicroDeltaBadge(vreId, badgeLabel);
       setAiTouchedMap((prev) => {
         const existing = prev[vreId];
@@ -2419,6 +2534,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               ...(existing?.cssOverrides ?? {}),
               ...step.patch.cssOverrides,
             },
+            cssDeltas: mergeCssDeltas(existing?.cssDeltas, stepDeltas),
           },
         };
       });
@@ -2487,16 +2603,19 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   }, []);
 
   const handleSubmitDirectPrompt = useCallback(
-    async (node: FiberNodeInfo, prompt: string) => {
+    async (node: FiberNodeInfo, prompt: string, apiKeyOverride?: string) => {
       directPromptAbortRef.current?.abort();
       const controller = new AbortController();
       directPromptAbortRef.current = controller;
       setDirectPromptState({ phase: 'thinking', appliedCount: 0, errorMessage: null });
 
+      const resolvedKey = apiKeyOverride || effectiveAiApiKey;
+      const resolvedProvider =
+        apiKeyOverride && aiProvider === 'none' ? 'gemini' : aiProvider;
       const targetEl = safeQueryVreElement(node.vreId);
       const activeSettings = {
-        aiProvider,
-        aiApiKey,
+        aiProvider: resolvedProvider,
+        aiApiKey: resolvedKey,
         aiModel,
         aiBaseUrl,
       };
@@ -2510,14 +2629,14 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           mergedTaste = mergedTaste ? `${mergedTaste}\n${passiveLine}` : passiveLine;
         }
       }
-      if (targetEl && aiProvider !== 'none') {
+      if (targetEl && resolvedProvider !== 'none') {
         compactCtx = buildCompactDesignContext(targetEl, designTokens);
       }
 
       let cssOverrides: Record<string, string> = {};
       let patchTitle = prompt.length > 42 ? `${prompt.slice(0, 41)}…` : prompt;
 
-      if (aiProvider !== 'none') {
+      if (resolvedProvider !== 'none') {
         try {
           const variantRes = await generateLiveStyleVariants({
             prompt,
@@ -2567,7 +2686,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       }
 
       // Push snapshot right before applying so Undo inside the pill cleanly reverts this edit.
-      pushLocalGestureSnapshot();
+      pushLocalGestureSnapshot(`<${node.componentName} /> AI edit`);
       onPushUndoSnapshotRef.current?.();
 
       const patch: LiveDesignPatch = {
@@ -2579,6 +2698,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         targetLabel: node.componentName,
         cssOverrides,
       };
+      const beforeCssMap = captureBeforeCssMap(targetEl, cssOverrides);
       const result = await applyDirectorPatchVerified(patch, targetEl, { silent: true });
       if (directPromptAbortRef.current === controller) directPromptAbortRef.current = null;
       if (controller.signal.aborted) return;
@@ -2593,6 +2713,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       }
 
       const badgeLabel = formatMicroDeltaBadge(cssOverrides, result.note);
+      const directDeltas = buildCssDeltas(cssOverrides, beforeCssMap);
       pushMicroDeltaBadge(node.vreId, badgeLabel);
       setAiTouchedMap((prev) => {
         const existing = prev[node.vreId];
@@ -2605,6 +2726,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               ...(existing?.cssOverrides ?? {}),
               ...cssOverrides,
             },
+            cssDeltas: mergeCssDeltas(existing?.cssDeltas, directDeltas),
           },
         };
       });
@@ -2615,7 +2737,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       });
     },
     [
-      aiApiKey,
+      effectiveAiApiKey,
       aiBaseUrl,
       aiModel,
       aiProvider,
@@ -2632,6 +2754,56 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     handleUndo();
     setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null });
   }, [handleUndo]);
+
+  const handleQuickCopyPrompt = useCallback(async () => {
+    const manifest = compileAgentJson(
+      edits,
+      window.location.href,
+      { width: window.innerWidth, height: window.innerHeight },
+      'react-tailwind'
+    );
+    const promptText = buildAgentPrompt(
+      manifest,
+      detectFramework(typeof document !== 'undefined' ? document : null),
+      {
+        mode: 'compact',
+        preamble: 'cursor-claude',
+        acceptedCodePlans,
+        designMdSummary: importedDesignMd || undefined,
+        scoreBefore: sessionScoreBefore ?? latestScanScore ?? null,
+        scoreAfter: latestScanScore ?? sessionScoreBefore ?? null,
+      }
+    );
+    const copied = await copyToClipboardSafe(promptText);
+    const count = edits.filter((e) => e.enabled).length || exportQueueCount;
+    if (copied) {
+      markChecklistStep('exportedPrompt');
+      onToast({
+        message: `Copied prompt for ${count} edit${count === 1 ? '' : 's'} · Paste in Cursor/Claude`,
+        tone: 'success',
+      });
+    } else {
+      onToast({
+        message: 'Could not copy prompt — opening Export modal',
+        tone: 'warning',
+      });
+      closeOtherFloatingSurfaces('export');
+      setExportInitialMode('prompt');
+      setShowExport(true);
+    }
+  }, [
+    acceptedCodePlans,
+    closeOtherFloatingSurfaces,
+    edits,
+    exportQueueCount,
+    importedDesignMd,
+    latestScanScore,
+    markChecklistStep,
+    onToast,
+    sessionScoreBefore,
+    setExportInitialMode,
+    setShowExport,
+  ]);
 
   const aiTouchedItems = useMemo(
     () => Object.values(aiTouchedMap),
@@ -2979,7 +3151,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     const styles = extractCopyableStyles(node.computedBox);
     setCopiedStyle(styles);
     setCopiedStyleSource(node.componentName);
-    onToast(`Copied style from <${node.componentName} /> (⌥⌘V to paste)`);
+    onToast(`Copied style from <${node.componentName} /> (${formatShortcut('Alt+Mod+V')} to paste)`);
   }, [onToast]);
 
   const handlePasteStyle = useCallback(() => {
@@ -3248,6 +3420,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     activeTool,
     commentPopoverOpen,
     directPromptOpen: Boolean(directPromptNode),
+    interactionMode,
     hasContextMenu: Boolean(contextMenu),
     selectedNode,
     activeEdit,
@@ -3671,8 +3844,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             editScope,
             instanceRects.length
           )}
-          onSubmitDirectPrompt={(node, prompt) => {
-            void handleSubmitDirectPrompt(node, prompt);
+          hasAiApiKey={Boolean(effectiveAiApiKey.trim()) || aiProvider === 'custom'}
+          onAiApiKeySaved={(key) => setLocalAiApiKey(key)}
+          onSubmitDirectPrompt={(node, prompt, apiKeyOverride) => {
+            void handleSubmitDirectPrompt(node, prompt, apiKeyOverride);
           }}
           onStopDirectPrompt={handleStopDirectPrompt}
           onUndoDirectPrompt={handleUndoDirectPrompt}
@@ -3680,6 +3855,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null })
           }
           onDismissDirectPrompt={closeDirectPrompt}
+          overridePeek={overridePeek}
+          onToggleOverridePeek={() => onOverridePeekChange?.(!overridePeek)}
+          inlineAiRecallNudgeSeen={seenTips.includes('inline-ai-recall-nudge')}
+          onInlineAiRecallNudgeShown={() => retireTip('inline-ai-recall-nudge')}
           onGestureStart={pushGestureSnapshot}
         />
         </SurfaceErrorBoundary>
@@ -3801,13 +3980,23 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onRemoveEdit={(id) => commitEdits((prev) => prev.filter((e) => e.id !== id))}
           onRemoveCodePlan={handleRemoveCodePlan}
           onClearAllEdits={() => {
-            clearStructuralHistory();
-            clearRecoverySession();
-            commitEdits(() => []);
+            const count = editsRef.current.length;
+            if (count === 0) return;
+            onPushUndoSnapshotRef.current?.();
+            commitEdits(() => [], false, `Cleared ${count} edit${count === 1 ? '' : 's'}`);
             onSyncOverrideRules([]);
-            onToast('Cleared all Studio edits');
+            onToast({
+              message: `Cleared ${count} edit${count === 1 ? '' : 's'} · Undo`,
+              tone: 'info',
+              actionLabel: 'Undo',
+              onAction: () => {
+                handleUndo();
+              },
+              durationMs: 5000,
+            });
           }}
           onSelectEdit={handleSelectVreId}
+          onReviewPage={handleReviewPageWithAi}
         />
         </SurfaceErrorBoundary>
       )}
@@ -3855,6 +4044,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             dockSide={dockSide}
             theme={theme}
             aiProvider={aiProvider}
+            aiApiKey={effectiveAiApiKey}
+            onAiApiKeySaved={(key) => setLocalAiApiKey(key)}
             generating={generatingVariants}
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
@@ -4805,7 +4996,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                     if (codeCount > 0) {
                       parts.push(`${codeCount} structural code plan${codeCount === 1 ? '' : 's'}`);
                     }
-                    reply = `I reviewed ${scopePhrase} and staged ${parts.join(' and ') || 'targeted polish notes'}. Click any row to inspect the rationale and diff, then accept what you want or decline to steer a new direction. Accepted code plans queue quietly into Export (⌘E) as a single brief.`;
+                    reply = `I reviewed ${scopePhrase} and staged ${parts.join(' and ') || 'targeted polish notes'}. Click any row to inspect the rationale and diff, then accept what you want or decline to steer a new direction. Accepted code plans queue quietly into Export (${formatShortcut('Mod+E')}) as a single brief.`;
                   } else {
                     const localFixes = runCompanionCritiqueOnDom({
                       rootEl: targetEl,
@@ -5000,6 +5191,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             onToggleInteractionMode={toggleInteractionMode}
             canUndo={canUndo}
             canRedo={canRedo}
+            lastUndoLabel={lastUndoLabel}
+            lastRedoLabel={lastRedoLabel}
             systemActive={rightDrawer === 'system'}
             companionOpen={partnerOpen}
             activeCount={exportQueueCount}
@@ -5037,6 +5230,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               setExportInitialMode('prompt');
               setShowExport(true);
               markChecklistStep('exportedPrompt');
+            }}
+            onQuickCopyPrompt={() => {
+              void handleQuickCopyPrompt();
             }}
             onCloseStudio={handleRequestCloseStudio}
             reviewContext={
@@ -5087,6 +5283,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 ? {
                     appliedCount: agentChoreographer.appliedCount,
                     queuedCount: agentChoreographer.queuedPlanCount,
+                    blinking: overridePeek,
+                    onToggleBlink: () => onOverridePeekChange?.(!overridePeek),
                     onKeepAll: agentChoreographer.keepAll,
                     onUndoAll: agentChoreographer.undoAll,
                     onExport: () => {
@@ -5302,6 +5500,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         <ExportModal
           theme={theme}
           edits={edits}
+          onReviewPage={handleReviewPageWithAi}
           acceptedCodePlans={acceptedCodePlans}
           onRemoveCodePlan={handleRemoveCodePlan}
           onExportComplete={(count) => {

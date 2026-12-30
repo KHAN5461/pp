@@ -83,6 +83,7 @@ interface InspectorDockProps {
   onRemoveCodePlan?: (id: string) => void;
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
+  onReviewPage?: () => void;
   theme?: 'dark' | 'light';
   onClose?: () => void;
 }
@@ -129,6 +130,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   onRemoveCodePlan,
   onClearAllEdits,
   onSelectEdit,
+  onReviewPage,
   onClose,
 }) => {
   const [tab, setTab] = useState<InspectorTab>(() =>
@@ -515,6 +517,22 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
           {/* Body */}
           {tab === 'changes' ? (
             <div className="flex-1 overflow-y-auto px-4 pb-10 pt-3">
+              {edits.length > 0 && (
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-ink-muted tabular-nums">
+                    {edits.length} edited element{edits.length === 1 ? '' : 's'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onClearAllEdits}
+                    aria-label="Reset all edits"
+                    className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-figma-red"
+                  >
+                    <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                    <span>Reset All</span>
+                  </button>
+                </div>
+              )}
               <EditsQueueSection
                 selectedNode={selectedNode}
                 stackEdits={stackEdits}
@@ -527,6 +545,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 onRemoveCodePlan={onRemoveCodePlan}
                 onRemoveComment={onRemoveAnyComment}
                 onClearAllEdits={onClearAllEdits}
+                onReviewPage={onReviewPage}
               />
             </div>
           ) : (

@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   RotateCcw,
   Send,
+  Sparkles,
   Terminal,
   Upload,
   Wifi,
@@ -64,6 +65,7 @@ interface ExportModalProps {
   onImportSession: (edits: EditSession[]) => void;
   onExportComplete?: (count: number) => void;
   theme?: 'dark' | 'light';
+  onReviewPage?: () => void;
   onRevertAll: () => void;
   onClose: () => void;
 }
@@ -86,6 +88,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onImportSession,
   onExportComplete,
   theme = 'dark',
+  onReviewPage,
   onRevertAll,
   onClose,
 }) => {
@@ -117,8 +120,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
+    const prevFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     return () => {
       mountedRef.current = false;
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -781,9 +791,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               {edits.length === 0 ? (
                 <MorphEmptyState
                   icon={FileDiff}
-                  title="No live edits recorded yet"
-                  description="Adjust styles, copy, or layout on any element to preview live diffs and CSS patches."
-                  action={{ label: 'Back to Canvas', onClick: onClose, variant: 'tonal' }}
+                  title="Start editing or review this page"
+                  description="Click any element to refine styles, or let Morph AI surface quick polish wins."
+                  action={
+                    onReviewPage
+                      ? {
+                          label: 'Review Page with Morph AI',
+                          icon: Sparkles,
+                          onClick: () => {
+                            onClose();
+                            onReviewPage();
+                          },
+                        }
+                      : { label: 'Back to Canvas', onClick: onClose, variant: 'tonal' }
+                  }
                 />
               ) : (
                 edits.map((ed) => (
@@ -861,6 +882,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 ))
               )}
             </div>
+          ) : viewMode === 'prompt' && edits.length === 0 && acceptedCodePlans.length === 0 ? (
+            <MorphEmptyState
+              icon={Sparkles}
+              tone="primary"
+              title="Ready to build your IDE prompt"
+              description="Click any element to start editing, or run a page review to queue high-impact fixes."
+              action={
+                onReviewPage
+                  ? {
+                      label: 'Review Page with Morph AI',
+                      icon: Sparkles,
+                      onClick: () => {
+                        onClose();
+                        onReviewPage();
+                      },
+                    }
+                  : { label: 'Back to Canvas', onClick: onClose, variant: 'tonal' }
+              }
+            />
           ) : (
             <pre
               className="whitespace-pre-wrap break-words rounded-[12px] bg-surface-input p-3.5 font-mono text-[11px] leading-relaxed text-ink"

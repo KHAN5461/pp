@@ -22,10 +22,17 @@ export interface MicroDeltaBadge {
   createdAt: number;
 }
 
+export interface AiTouchedCssDelta {
+  property: string;
+  before: string;
+  after: string;
+}
+
 export interface AiTouchedElementItem {
   vreId: string;
   label: string;
   cssOverrides: Record<string, string>;
+  cssDeltas?: AiTouchedCssDelta[];
 }
 
 interface AgentCanvasWidgetsProps {
@@ -205,27 +212,75 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
             style={{ top: dotTop, left: dotLeft }}
             className="pointer-events-auto fixed z-[2]"
           >
-            {isHovered && onRevertAiTouched ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setHoveredDotVreId(null);
-                  onRevertAiTouched(item.vreId);
-                }}
-                aria-label={`Revert Morph AI edit on ${item.label}`}
-                title={`Revert Morph AI edit on ${item.label}`}
-                className="morph-agent-badge morph-press inline-flex -translate-x-full -translate-y-1 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
-              >
-                <RotateCcw className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
-                <span>Revert</span>
-              </button>
+            {isHovered && (onRevertAiTouched || (item.cssDeltas && item.cssDeltas.length > 0)) ? (
+              (() => {
+                const deltas =
+                  item.cssDeltas && item.cssDeltas.length > 0
+                    ? item.cssDeltas.slice(0, 3)
+                    : Object.entries(item.cssOverrides)
+                        .slice(0, 3)
+                        .map(([property, after]) => ({
+                          property: property.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`),
+                          before: 'auto',
+                          after,
+                        }));
+                const flipRight = dotLeft < 236;
+                return (
+                  <div
+                    role="tooltip"
+                    data-morph-ai-diff-popover={item.vreId}
+                    onClick={(e) => e.stopPropagation()}
+                    className={`morph-enter morph-glass flex min-w-[184px] max-w-[236px] flex-col gap-1.5 rounded-[12px] p-2 text-ink shadow-xl ${
+                      flipRight ? 'translate-x-1 -translate-y-1' : '-translate-x-full -translate-y-1'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[11px] font-semibold text-ink">
+                        &lt;{item.label} /&gt;
+                      </span>
+                      {onRevertAiTouched && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHoveredDotVreId(null);
+                            onRevertAiTouched(item.vreId);
+                          }}
+                          aria-label={`Revert Morph AI edit on ${item.label}`}
+                          title={`Revert Morph AI edit on ${item.label}`}
+                          className="morph-press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                        >
+                          <RotateCcw className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
+                          <span>Revert</span>
+                        </button>
+                      )}
+                    </div>
+                    {deltas.length > 0 && (
+                      <div className="flex flex-col gap-0.5 border-t border-outline-variant/40 pt-1">
+                        {deltas.map((d) => (
+                          <div
+                            key={`${d.property}-${d.after}`}
+                            className="flex items-center gap-1 truncate font-mono text-[11px] leading-snug tabular-nums"
+                          >
+                            <span className="shrink-0 text-ink-subtle">{d.property}:</span>
+                            <span className="truncate text-ink-muted line-through decoration-rose-400/70">
+                              {d.before}
+                            </span>
+                            <span className="shrink-0 text-ink-subtle">→</span>
+                            <span className="truncate font-medium text-[#10B981]">{d.after}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()
             ) : (
               <button
                 type="button"
                 onFocus={() => setHoveredDotVreId(item.vreId)}
-                aria-label={`AI-edited element ${item.label} — hover to revert`}
-                title={`Morph AI edited ${item.label} · Hover to revert`}
+                aria-label={`AI-edited element ${item.label} — hover to inspect & revert`}
+                title={`Morph AI edited ${item.label} · Hover to inspect & revert`}
                 className="flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
               >
                 <span className="h-[6px] w-[6px] rounded-full bg-[#10B981] ring-2 ring-white/80 dark:ring-[#141518]" />

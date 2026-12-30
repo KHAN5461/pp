@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
 import { MorphLogo } from '../../components/MorphLogo';
+import { formatShortcut } from '../../utils/shortcuts';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 import {
   buildCleanAncestors,
@@ -520,7 +521,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
             {multiSelectedCount} selected
           </span>
           {onGroupInFlex && (
-            <KeycapTooltip label="Group in Flex" shortcut="⇧A">
+            <KeycapTooltip label="Group in Flex" shortcut={formatShortcut('Shift+A')}>
               <button
                 type="button"
                 onClick={() => onGroupInFlex('row')}
@@ -901,7 +902,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 <ClipboardPaste className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">Paste Style</span>
               </span>
-              <kbd className="font-mono text-[11px] opacity-80">⌥⌘V</kbd>
+              <kbd className="font-mono text-[11px] opacity-80">{formatShortcut('Alt+Mod+V')}</kbd>
             </button>
           ) : (
             onCopyStyle && (
@@ -919,7 +920,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                   <Paintbrush className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
                   <span>Copy Style</span>
                 </span>
-                <kbd className="font-mono text-[11px] text-ink-subtle">⌥⌘C</kbd>
+                <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Alt+Mod+C')}</kbd>
               </button>
             )
           )}
@@ -943,7 +944,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 )}
                 <span>{selectedNode.isLocked ? 'Unlock' : 'Lock'}</span>
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘L</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Shift+Mod+L')}</kbd>
             </button>
           )}
 
@@ -966,7 +967,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 )}
                 <span>{selectedNode.isHidden ? 'Show' : 'Hide'}</span>
               </span>
-              <kbd className="font-mono text-[11px] text-ink-subtle">⇧⌘H</kbd>
+              <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Shift+Mod+H')}</kbd>
             </button>
           )}
 

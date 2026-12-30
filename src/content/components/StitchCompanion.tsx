@@ -40,6 +40,7 @@ import {
 } from './companion/ApprovalDeck';
 import { TodoChecklist, type TodoChecklistItem } from './companion/TodoChecklist';
 import { PromptComposer } from './companion/PromptComposer';
+import { QuickGeminiKeySetup } from './ui/QuickGeminiKeySetup';
 
 export interface CompanionSubmission {
   rawPrompt: string;
@@ -222,6 +223,8 @@ interface StitchCompanionProps {
   onOpenApiSettings?: () => void;
   onRevertAiBatch?: () => void;
   onDismissAiState?: () => void;
+  aiApiKey?: string;
+  onAiApiKeySaved?: (apiKey: string) => void;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
@@ -280,8 +283,15 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   onOpenApiSettings,
   onRevertAiBatch,
   onDismissAiState,
+  aiApiKey,
+  onAiApiKeySaved,
 }) => {
   const [retryCountdownSec, setRetryCountdownSec] = useState(0);
+  const [pendingKeyRun, setPendingKeyRun] = useState<{
+    rawText: string;
+    explicitCommand?: CompanionCommandId | null;
+    options?: { forceWholePageReview?: boolean; borrowStyleOnly?: boolean; sectionScope?: SiteSectionItem | null };
+  } | null>(null);
   useEffect(() => {
     if (aiPhase !== 'rate-limited' || !aiRetryAfterMs || aiRetryAfterMs <= 0) {
       setRetryCountdownSec(0);
@@ -489,11 +499,22 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   const dispatchPrompt = async (
     rawText: string,
     explicitCommand?: CompanionCommandId | null,
-    options?: { forceWholePageReview?: boolean; borrowStyleOnly?: boolean; sectionScope?: SiteSectionItem | null }
+    options?: { forceWholePageReview?: boolean; borrowStyleOnly?: boolean; sectionScope?: SiteSectionItem | null },
+    hasKeyOverride?: boolean
   ) => {
     const text = rawText.trim();
     const activeCommand = explicitCommand !== undefined ? explicitCommand : pinnedCommand;
     if (!text && !pendingImage && !activeCommand) return;
+
+    const needsGeminiKey =
+      !hasKeyOverride &&
+      aiApiKey !== undefined &&
+      !aiApiKey.trim() &&
+      aiProvider !== 'custom';
+    if (needsGeminiKey) {
+      setPendingKeyRun({ rawText, explicitCommand, options });
+      return;
+    }
 
     const isRefRestyle =
       Boolean(options?.borrowStyleOnly) ||
@@ -1521,6 +1542,20 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
                 </button>
               )}
           </div>
+        </div>
+      )}
+
+      {pendingKeyRun && (
+        <div className="shrink-0">
+          <QuickGeminiKeySetup
+            onSavedAndRun={(savedKey) => {
+              const queued = pendingKeyRun;
+              setPendingKeyRun(null);
+              onAiApiKeySaved?.(savedKey);
+              void dispatchPrompt(queued.rawText, queued.explicitCommand, queued.options, true);
+            }}
+            onDismiss={() => setPendingKeyRun(null)}
+          />
         </div>
       )}
 

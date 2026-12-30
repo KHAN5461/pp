@@ -272,6 +272,7 @@ export interface ToastActionPayload {
   tone?: 'info' | 'warning' | 'success';
   actionLabel?: string;
   onAction?: () => void;
+  durationMs?: number;
 }
 
 export type ToastInput = string | ToastActionPayload;

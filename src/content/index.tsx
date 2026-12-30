@@ -83,7 +83,7 @@ import {
 import { VisualScanOverlay, type LensActionCardData } from './components/VisualScanOverlay';
 import { CommandPalette } from './components/CommandPalette';
 import { SurfaceErrorBoundary } from './components/ui/SurfaceErrorBoundary';
-import { Code2, Eye, GitCompare, RotateCcw } from 'lucide-react';
+import { Code2, Eye, GitCompare, RotateCcw, X } from 'lucide-react';
 import { MorphLogo } from '../components/MorphLogo';
 import { TASTE_PRESETS, loadTasteProfile, saveTasteProfile } from '../core/audit/antiSlop';
 import {
@@ -235,6 +235,7 @@ const EditorApp: React.FC = () => {
   rightDrawerRef.current = rightDrawer;
   const [peekMode, setPeekMode] = useState(false);
   const [overridePeek, setOverridePeek] = useState(false);
+  const [savedEditsBannerCount, setSavedEditsBannerCount] = useState(0);
 
   const spotlightOpen = rightDrawer === 'system';
 
@@ -310,7 +311,7 @@ const EditorApp: React.FC = () => {
       typeof input === 'string' ? { message: input } : input;
     setToast(payload);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    const ms = payload.actionLabel ? 4600 : 2200;
+    const ms = payload.durationMs ?? (payload.actionLabel ? 5000 : 2200);
     toastTimerRef.current = window.setTimeout(() => setToast(null), ms);
   }, []);
 
@@ -759,6 +760,7 @@ const EditorApp: React.FC = () => {
         setOverrideStack(next);
         bumpExternalRev();
         setActivePreviewTitle('Saved Route Edits');
+        setSavedEditsBannerCount(restored.length);
         return true;
       }
       return false;
@@ -837,11 +839,34 @@ const EditorApp: React.FC = () => {
       } else {
         localStorage.removeItem(key);
         chrome.storage?.local?.remove(key);
+        setSavedEditsBannerCount(0);
       }
     } catch {
       // Ignore storage quota errors
     }
   }, [compareOriginal, overridePeek, previewOverrides]);
+
+  const handleResetSavedOverrides = useCallback(() => {
+    const empty = createUndoStack<Array<{ vreId: string; styles: Record<string, string> }>>([]);
+    overrideStackRef.current = empty;
+    previewOverridesRef.current = [];
+    setOverrideStack(empty);
+    bumpExternalRev();
+    setSavedEditsBannerCount(0);
+    setActivePreviewTitle(null);
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_OVERRIDES', rules: [] });
+    if (!bridgeConnectedRef.current) {
+      applyOverridesDirect([]);
+    }
+    try {
+      const key = getRouteStorageKey();
+      localStorage.removeItem(key);
+      chrome.storage?.local?.remove(key);
+    } catch {
+      // Ignore storage errors
+    }
+    showToast('Reset saved route edits');
+  }, [bumpExternalRev, postToBridge, showToast]);
 
   useEffect(() => {
     syncCvdSvgFilter('none');
@@ -1819,6 +1844,7 @@ const EditorApp: React.FC = () => {
             ideProtocol={morphSettings.ideProtocol}
             repoPath={morphSettings.repoPath}
             peekMode={peekMode}
+            overridePeek={overridePeek}
             onPeekChange={setPeekMode}
             onOverridePeekChange={setOverridePeek}
             onCloseWorkspace={() => {
@@ -2184,9 +2210,40 @@ const EditorApp: React.FC = () => {
         </div>
       )}
 
+      {savedEditsBannerCount > 0 && !peekMode && !overridePeek && !toast && (
+        <div
+          role="status"
+          data-morph-saved-edits-pill="true"
+          style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+          className="morph-enter morph-glass fixed inset-x-0 top-3 mx-auto flex w-fit items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium text-ink shadow-lg"
+        >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
+          <span className="whitespace-nowrap tabular-nums">
+            {savedEditsBannerCount} saved edit{savedEditsBannerCount === 1 ? '' : 's'} active
+          </span>
+          <button
+            type="button"
+            onClick={handleResetSavedOverrides}
+            className="morph-press rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+          >
+            Reset
+          </button>
+          <button
+            type="button"
+            onClick={() => setSavedEditsBannerCount(0)}
+            aria-label="Dismiss saved edits indicator"
+            className="morph-press flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+          >
+            <X className="h-3 w-3" strokeWidth={2} />
+          </button>
+        </div>
+      )}
+
       {toast && !peekMode && (
         <div
           role="status"
+          aria-live="polite"
+          aria-atomic="true"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
           className={`morph-enter morph-pill-surface fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-[16px] px-3.5 py-2 text-[12px] font-medium text-ink ${
             toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'

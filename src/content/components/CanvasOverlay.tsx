@@ -30,6 +30,7 @@ import {
 } from '../../utils/directPrompt';
 import { classifyElementKind } from '../../utils/quickStyle';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import { QuickGeminiKeySetup } from './ui/QuickGeminiKeySetup';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../core/dom/canvasMath';
 import {
   computeLiveAlignmentGuides,
@@ -92,11 +93,17 @@ interface CanvasOverlayProps {
   directPromptNode?: FiberNodeInfo | null;
   directPromptState?: DirectPromptState;
   directPromptScopeBadge?: string | null;
-  onSubmitDirectPrompt?: (node: FiberNodeInfo, prompt: string) => void;
+  hasAiApiKey?: boolean;
+  onAiApiKeySaved?: (apiKey: string) => void;
+  onSubmitDirectPrompt?: (node: FiberNodeInfo, prompt: string, apiKeyOverride?: string) => void;
   onStopDirectPrompt?: () => void;
   onUndoDirectPrompt?: () => void;
   onResetDirectPromptState?: () => void;
   onDismissDirectPrompt?: () => void;
+  overridePeek?: boolean;
+  onToggleOverridePeek?: () => void;
+  inlineAiRecallNudgeSeen?: boolean;
+  onInlineAiRecallNudgeShown?: () => void;
   safeBounds?: SafeViewportBounds;
   highlightedInstanceRects?: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
   selectedToolbarBounds?: SimpleRect | null;
@@ -165,11 +172,17 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   directPromptNode = null,
   directPromptState = { phase: 'idle', appliedCount: 0, errorMessage: null },
   directPromptScopeBadge = null,
+  hasAiApiKey = true,
+  onAiApiKeySaved,
   onSubmitDirectPrompt,
   onStopDirectPrompt,
   onUndoDirectPrompt,
   onResetDirectPromptState,
   onDismissDirectPrompt,
+  overridePeek = false,
+  onToggleOverridePeek,
+  inlineAiRecallNudgeSeen = false,
+  onInlineAiRecallNudgeShown,
   safeBounds,
   highlightedInstanceRects = [],
   selectedToolbarBounds = null,
@@ -208,6 +221,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const directHistoryRef = useRef<string[]>([]);
   const directHistoryIndexRef = useRef(-1);
   const directHistorySavedDraftRef = useRef('');
+  const directPromptOpenCountRef = useRef(0);
+  const lastDirectPromptVreIdRef = useRef<string | null>(null);
+  const [showRecallHint, setShowRecallHint] = useState(false);
+  const [pendingKeyPrompt, setPendingKeyPrompt] = useState<string | null>(null);
+  const recallNudgeSeenRef = useRef(inlineAiRecallNudgeSeen);
+  recallNudgeSeenRef.current = inlineAiRecallNudgeSeen;
+  const onRecallNudgeShownRef = useRef(onInlineAiRecallNudgeShown);
+  onRecallNudgeShownRef.current = onInlineAiRecallNudgeShown;
   directDraftRef.current = directPromptDraft;
   const [ghostSlotRect, setGhostSlotRect] = useState<{
     top: number;
@@ -259,6 +280,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
   useEffect(() => {
     if (!directPromptNode) {
+      lastDirectPromptVreIdRef.current = null;
+      setShowRecallHint(false);
+      setPendingKeyPrompt(null);
       setDirectPromptDraft('');
       setDirectPromptRect(null);
       directHistoryIndexRef.current = -1;
@@ -266,6 +290,20 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       return;
     }
     const targetVreId = directPromptNode.vreId;
+    if (lastDirectPromptVreIdRef.current !== targetVreId) {
+      lastDirectPromptVreIdRef.current = targetVreId;
+      directPromptOpenCountRef.current += 1;
+      if (
+        directPromptOpenCountRef.current >= 2 &&
+        directHistoryRef.current.length > 0 &&
+        !recallNudgeSeenRef.current
+      ) {
+        setShowRecallHint(true);
+        onRecallNudgeShownRef.current?.();
+      } else {
+        setShowRecallHint(false);
+      }
+    }
     const restored = getCachedDraft(directDraftCacheRef.current, targetVreId);
     setDirectPromptDraft(restored);
     directHistoryIndexRef.current = -1;
@@ -1711,7 +1749,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           right: Math.max(260, winW - 12),
           bottom: Math.max(180, winH - 72),
         };
-        const pillWidth = 320;
+        const pillWidth = directPromptState.phase === 'applied' && onToggleOverridePeek ? 378 : 320;
         const clampedPos = clampFloatingToolbarRect(
           rectBounds,
           { width: pillWidth, height: directPillSize.height },
@@ -1739,6 +1777,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           directHistorySavedDraftRef.current = '';
           setCachedDraft(directDraftCacheRef.current, directPromptNode.vreId, '');
           setDirectPromptDraft('');
+          if (!hasAiApiKey) {
+            setPendingKeyPrompt(trimmed);
+            return;
+          }
           onSubmitDirectPrompt?.(directPromptNode, trimmed);
         };
 
@@ -1771,7 +1813,21 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               isScrolling ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
             }`}
           >
-            {isThinking ? (
+            {pendingKeyPrompt ? (
+              <QuickGeminiKeySetup
+                compact
+                onSavedAndRun={(savedKey) => {
+                  const nextPrompt = pendingKeyPrompt;
+                  setPendingKeyPrompt(null);
+                  onAiApiKeySaved?.(savedKey);
+                  onSubmitDirectPrompt?.(directPromptNode, nextPrompt, savedKey);
+                }}
+                onDismiss={() => {
+                  setDirectPromptDraft(pendingKeyPrompt);
+                  setPendingKeyPrompt(null);
+                }}
+              />
+            ) : isThinking ? (
               <div className="flex items-center gap-2 px-1 py-0.5">
                 <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] bg-[#10B981]/14 text-[#10B981]">
                   <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -1813,6 +1869,21 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                   <span>Undo</span>
                 </button>
+                {onToggleOverridePeek && (
+                  <button
+                    type="button"
+                    aria-pressed={overridePeek}
+                    title="Compare original CSS (\\)"
+                    onClick={() => onToggleOverridePeek()}
+                    className={`morph-press inline-flex h-6 shrink-0 items-center rounded-[8px] px-2 text-[11px] font-medium ${
+                      overridePeek
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-surface-sc-high text-ink hover:bg-surface-hover'
+                    }`}
+                  >
+                    {overridePeek ? 'Original' : 'Blink (\\)'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1918,7 +1989,11 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                         );
                       }
                     }}
-                    placeholder={`Ask Morph to refine <${directPromptNode.componentName} />…`}
+                    placeholder={
+                      showRecallHint
+                        ? 'Press ↑ to reuse last prompt…'
+                        : `Ask Morph to refine <${directPromptNode.componentName} />…`
+                    }
                     aria-label={`Ask Morph to refine ${directPromptNode.componentName}`}
                     className="min-w-0 flex-1 rounded-[10px] bg-surface-sc-high px-2 py-1.5 text-[12px] text-ink placeholder:text-ink-subtle outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]"
                   />

@@ -49,6 +49,7 @@ interface UseShortcutsOptions {
   onSetTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onToggleDevMode?: () => void;
   onToggleInteractionMode?: () => void;
+  interactionMode?: 'design' | 'action';
   onDetachInstance?: () => void;
   onUngroup?: () => void;
   onGroupInFlex?: () => void;
@@ -58,6 +59,46 @@ interface UseShortcutsOptions {
   onToggleHide?: () => void;
   onDuplicate?: () => void;
   onToast: (msg: string) => void;
+}
+
+/**
+ * Walks the full `composedPath()` (including Shadow DOM boundaries) to detect
+ * typing inside native inputs, textareas, selects, contenteditable editors,
+ * or `[role="textbox"]` surfaces (Monaco, CodeMirror, Notion, TipTap).
+ */
+export function isEventTyping(e: Pick<KeyboardEvent, 'composedPath' | 'target'>): boolean {
+  const path =
+    typeof e.composedPath === 'function' && e.composedPath().length > 0
+      ? e.composedPath()
+      : e.target
+        ? [e.target]
+        : [];
+  for (const node of path) {
+    if (!node || typeof node !== 'object') continue;
+    const el = node as {
+      tagName?: unknown;
+      isContentEditable?: unknown;
+      getAttribute?: (name: string) => string | null;
+    };
+    const tag = typeof el.tagName === 'string' ? el.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      return true;
+    }
+    if (el.isContentEditable === true) {
+      return true;
+    }
+    if (typeof el.getAttribute === 'function') {
+      const ce = el.getAttribute('contenteditable');
+      if (ce === 'true' || ce === '') {
+        return true;
+      }
+      const role = el.getAttribute('role');
+      if (role && role.toLowerCase() === 'textbox') {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function useShortcuts(opts: UseShortcutsOptions): void {
@@ -109,6 +150,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onSetTool,
     onToggleDevMode,
     onToggleInteractionMode,
+    interactionMode = 'design',
     onDetachInstance,
     onUngroup,
     onGroupInFlex,
@@ -122,12 +164,6 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
 
   useEffect(() => {
     if (!active) return;
-
-    const isEventTyping = (e: KeyboardEvent) => {
-      const target = e.composedPath()[0] as HTMLElement | undefined;
-      const tag = target?.tagName?.toLowerCase();
-      return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(target?.isContentEditable);
-    };
 
     const isInteractiveMorphControl = (e: KeyboardEvent) => {
       const path = e.composedPath();
@@ -151,13 +187,39 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isEventTyping(e)) return;
+
+      // In Action Mode, keep only Shift+A (return to Design Mode) and Escape active.
+      if (interactionMode === 'action') {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (showCommandPalette) onCloseCommandPalette();
+          else if (showShortcutSheet && onCloseShortcutSheet) onCloseShortcutSheet();
+          else if (directPromptOpen && onCloseDirectPrompt) onCloseDirectPrompt();
+          else if (commentPopoverOpen && onCloseCommentPopover) onCloseCommentPopover();
+          else if (hasContextMenu) onCloseContextMenu();
+          else if (showExport) onCloseExport();
+          else if (showLayers && onCloseLayers) onCloseLayers();
+          else if (companionOpen && onCloseCompanion) onCloseCompanion();
+          else if (rightDrawerOpen && onCloseRightDrawer) onCloseRightDrawer();
+          else onDeselect();
+          return;
+        }
+        if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a') {
+          if (onToggleInteractionMode) {
+            e.preventDefault();
+            onToggleInteractionMode();
+          }
+        }
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         onToggleCommandPalette();
         return;
       }
-
-      if (isEventTyping(e)) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
         e.preventDefault();
@@ -485,6 +547,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onSetTool,
     onToggleDevMode,
     onToggleInteractionMode,
+    interactionMode,
     onDetachInstance,
     onUngroup,
     onGroupInFlex,

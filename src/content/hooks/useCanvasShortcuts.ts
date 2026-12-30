@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useShortcuts } from './useShortcuts';
+import { isEventTyping, useShortcuts } from './useShortcuts';
 
 interface UseCanvasShortcutsOptions {
   active: boolean;
@@ -11,16 +11,9 @@ interface UseCanvasShortcutsOptions {
   shortcuts: Parameters<typeof useShortcuts>[0];
 }
 
-function isShadowEditableTarget(e: KeyboardEvent): boolean {
-  const target = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
-  if (!target) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
-}
-
 /**
  * Unified canvas shortcut orchestrator wrapping `useShortcuts` (`Space` Clean Peek,
- * `\` Before/After compare, `⌘E`, `⌘K`, `V/M/C`, `Escape` layer stack) plus
+ * `\` Before/After compare, Mod+E, Mod+K, `V/M/C`, `Escape` layer stack) plus
  * Shadow-DOM-safe `Shift+E` Lens switch and top-layer `Escape` guards for
  * `showCloseConfirm` and `hmrPrompt`.
  */
@@ -64,7 +57,8 @@ export function useCanvasShortcuts({
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isShadowEditableTarget(e)) return;
+      if (isEventTyping(e)) return;
+      if (shortcuts.interactionMode === 'action') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.shiftKey && (e.key === 'E' || e.key === 'e')) {
         e.preventDefault();
@@ -73,5 +67,5 @@ export function useCanvasShortcuts({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, onSwitchToLens]);
+  }, [active, onSwitchToLens, shortcuts.interactionMode]);
 }

@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ import type {
   FiberNodeInfo,
 } from '../../../../types/editor';
 import type { HmrVerifyStatus } from '../../../../state/SessionStore';
+import { formatShortcut } from '../../../../utils/shortcuts';
 import { MorphEmptyState } from '../../ui/MorphEmptyState';
 
 export type ChangesFilter = 'all' | 'live' | 'plans' | 'notes';
@@ -37,6 +39,7 @@ interface EditsQueueSectionProps {
   onRemoveCodePlan?: (id: string) => void;
   onRemoveComment?: (vreId: string, commentId: string) => void;
   onClearAllEdits: () => void;
+  onReviewPage?: () => void;
 }
 
 type TimelineItem =
@@ -115,7 +118,8 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
   onRemoveEdit,
   onRemoveCodePlan,
   onRemoveComment,
-  onClearAllEdits,
+  onClearAllEdits: _onClearAllEdits,
+  onReviewPage,
 }) => {
   const [filter, setFilter] = useState<ChangesFilter>('all');
   const [query, setQuery] = useState('');
@@ -318,15 +322,6 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                 );
               })}
             </div>
-            {stackEdits.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearAllEdits}
-                className="morph-press shrink-0 rounded-[8px] px-1.5 py-1 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-figma-red"
-              >
-                Clear all
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -335,8 +330,17 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
         <MorphEmptyState
           compact
           icon={History}
-          title="No changes queued"
-          description="Live edits, accepted code plans, and review notes collect here and ship inside Export (⌘E)."
+          title="Start editing or review this page"
+          description={`Click any element to refine it, or ship queued changes in Export (${formatShortcut('Mod+E')}).`}
+          action={
+            onReviewPage
+              ? {
+                  label: 'Review Page with Morph AI',
+                  icon: Sparkles,
+                  onClick: onReviewPage,
+                }
+              : undefined
+          }
         />
       ) : filteredItems.length === 0 ? (
         <div className="border-t border-[var(--morph-hairline)] py-6 text-center text-[12px] text-ink-muted">

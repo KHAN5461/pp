@@ -6,6 +6,7 @@ import {
   type ShortcutActionKey,
   type ShortcutMapRow,
 } from '../../utils/discoveryState';
+import { formatShortcut } from '../../utils/shortcuts';
 
 interface ShortcutsModalProps {
   onRunAction: (action: ShortcutActionKey) => void;
@@ -23,6 +24,10 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
   onClose,
 }) => {
   useEffect(() => {
+    const prevFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -31,7 +36,12 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      }
+    };
   }, [onClose]);
 
   const handleRowClick = (row: ShortcutMapRow) => {
@@ -112,7 +122,7 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
 
         <div className="flex items-center justify-between border-t border-outline-variant/60 bg-surface-sc-low px-5 py-2.5 text-[11px] text-ink-subtle">
           <span>Press ? anytime · Esc to close</span>
-          <span>⌘K opens Command Palette</span>
+          <span>{formatShortcut('Mod+K')} opens Command Palette</span>
         </div>
       </div>
     </div>

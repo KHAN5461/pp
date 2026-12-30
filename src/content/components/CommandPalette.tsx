@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
+import { formatShortcut } from '../../utils/shortcuts';
 import type { PseudoStateMode, QuickActionKind } from '../../types/editor';
 import {
   COMMAND_GROUP_ORDER,
@@ -113,6 +114,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    const prevFocus =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     const focusInput = () => {
       inputRef.current?.focus({ preventScroll: true });
     };
@@ -121,6 +126,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(timer);
+      if (prevFocus && prevFocus.isConnected) {
+        prevFocus.focus({ preventScroll: true });
+      }
     };
   }, []);
 
@@ -207,7 +215,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                     id: 'duplicate',
                     label: 'Duplicate Selected Element',
                     category: 'Selection',
-                    shortcut: '⌘D',
+                    shortcut: formatShortcut('Mod+D'),
                     keywords: ['duplicate', 'clone', 'copy', 'repeat', 'element'],
                     icon: <Copy className="h-3.5 w-3.5" />,
                     run: props.onDuplicate,
@@ -220,7 +228,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                     id: 'ungroup',
                     label: 'Ungroup Wrapper Element',
                     category: 'Selection',
-                    shortcut: '⇧⌘G',
+                    shortcut: formatShortcut('Shift+Mod+G'),
                     keywords: ['ungroup', 'unwrap', 'remove wrapper', 'flex', 'div', 'layout'],
                     icon: <Ungroup className="h-3.5 w-3.5" />,
                     run: props.onUngroup,
@@ -302,7 +310,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               id: 'system',
               label: props.systemOpen ? 'Hide Morph Lens' : 'Open Morph Lens',
               category: 'AI & Lens',
-              shortcut: '⇧E',
+              shortcut: formatShortcut('Shift+E'),
               active: props.systemOpen,
               keywords: ['lens', 'system', 'tokens', 'audit', 'assets', 'contrast', 'a11y', 'design.md'],
               icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
@@ -321,7 +329,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                   ? 'Switch to Design Mode (Edit Canvas)'
                   : 'Switch to Action Mode (Interact with Page)',
               category: 'Canvas & View',
-              shortcut: '⇧A',
+              shortcut: formatShortcut('Shift+A'),
               active: props.interactionMode === 'action',
               keywords: ['action', 'design', 'play', 'interact', 'click', 'mode', 'dropdown', 'modal'],
               icon: <MousePointerClick className="h-3.5 w-3.5 text-amber-400" />,
@@ -391,7 +399,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               id: 'undo',
               label: 'Undo Last Edit',
               category: 'Canvas & View',
-              shortcut: '⌘Z',
+              shortcut: formatShortcut('Mod+Z'),
               keywords: ['undo', 'revert', 'back', 'history'],
               icon: <Undo2 className="h-3.5 w-3.5" />,
               run: props.onUndo,
@@ -404,7 +412,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               id: 'redo',
               label: 'Redo Edit',
               category: 'Canvas & View',
-              shortcut: '⌘⇧Z',
+              shortcut: formatShortcut('Mod+Shift+Z'),
               keywords: ['redo', 'forward', 'history'],
               icon: <Redo2 className="h-3.5 w-3.5" />,
               run: props.onRedo,
@@ -419,7 +427,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               id: 'export',
               label: 'Export Prompt, Diff & MCP',
               category: 'Export & Workspace',
-              shortcut: '⌘E',
+              shortcut: formatShortcut('Mod+E'),
               keywords: ['export', 'prompt', 'cursor', 'claude', 'json', 'patch', 'diff', 'mcp', 'copy', 'ide'],
               icon: <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />,
               run: props.onOpenExport,
@@ -464,7 +472,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         id: 'minimize',
         label: 'Minimize Studio to Edge Pill',
         category: 'Export & Workspace',
-        shortcut: '⌘\\',
+        shortcut: formatShortcut('Mod+\\'),
         keywords: ['minimize', 'collapse', 'hide', 'pill', 'workspace'],
         icon: <Minimize2 className="h-3.5 w-3.5" />,
         run: props.onMinimize,

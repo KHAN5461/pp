@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADAPTIVE_TIP_COPY,
   CHECKLIST_STORAGE_KEY,
   COMMAND_GROUP_ORDER,
   DEFAULT_CHECKLIST_STATE,
@@ -10,6 +11,7 @@ import {
   getDefaultInspectorSections,
   groupAndFilterCommands,
   isChecklistComplete,
+  isInteractiveMenuTrigger,
   loadChecklistState,
   loadSeenTips,
   markTipSeen,
@@ -17,6 +19,7 @@ import {
   selectAdaptiveMicroTip,
   type SearchableCommand,
 } from '../discoveryState';
+import { formatShortcut } from '../shortcuts';
 
 function createMemoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
   const map = new Map<string, string>();
@@ -109,6 +112,29 @@ describe('adaptive micro-tips', () => {
     store.setItem(SEEN_TIPS_STORAGE_KEY, JSON.stringify(['eyedropper', 'unknown-tip', 'eyedropper']));
     expect(loadSeenTips(store)).toEqual(['eyedropper']);
   });
+
+  it('persists first-edit reassurance and contextual nudge tip IDs', () => {
+    const store = createMemoryStorage();
+    expect(ADAPTIVE_TIP_COPY['first-edit-reassurance']).toBe(
+      'Live preview only · Saved across reloads · Export or Connect IDE to apply to code'
+    );
+    expect(ADAPTIVE_TIP_COPY['action-mode-nudge']).toBe(
+      'Need to open this menu? Press Shift+A for Action Mode'
+    );
+    expect(ADAPTIVE_TIP_COPY['inline-ai-recall-nudge']).toBe('Press ↑ to reuse last prompt…');
+
+    let seen = loadSeenTips(store);
+    seen = markTipSeen(seen, 'first-edit-reassurance', store);
+    seen = markTipSeen(seen, 'action-mode-nudge', store);
+    seen = markTipSeen(seen, 'inline-ai-recall-nudge', store);
+
+    expect(loadSeenTips(store)).toEqual([
+      'first-edit-reassurance',
+      'action-mode-nudge',
+      'inline-ai-recall-nudge',
+    ]);
+    expect(isInteractiveMenuTrigger(null)).toBe(false);
+  });
 });
 
 describe('smart inspector section auto-expand', () => {
@@ -165,6 +191,12 @@ describe('first-run 3-step checklist', () => {
     const persisted = loadChecklistState(store);
     expect(persisted).toEqual(step3);
     expect(JSON.parse(store.getItem(CHECKLIST_STORAGE_KEY) ?? '{}').exportedPrompt).toBe(true);
+  });
+
+  it('replaces the outdated move tip with the unified Shift+A hint', () => {
+    const step = FIRST_RUN_CHECKLIST_STEPS.find((s) => s.key === 'measuredOrMoved');
+    expect(step?.label).toBe('Hold Alt for redlines · Shift+A to interact with menus');
+    expect(step?.label.toLowerCase()).not.toContain('press m');
   });
 });
 
@@ -228,8 +260,15 @@ describe('command palette grouping and keyword search', () => {
     const canvasKeys = SHORTCUT_MAP_COLUMNS[0].rows.map((r) => r.keys);
     expect(canvasKeys).toEqual(['V', 'M', 'C', 'Enter', 'Shift+Enter', 'Tab', 'Alt+Hover', 'Shift+A']);
     const styleKeys = SHORTCUT_MAP_COLUMNS[1].rows.map((r) => r.keys);
-    expect(styleKeys).toEqual(['I', 'Shift+I', 'Space', '\\', '⌘Z', 'Del']);
+    expect(styleKeys).toEqual(['I', 'Shift+I', 'Space', '\\', formatShortcut('Mod+Z'), 'Del']);
     const aiKeys = SHORTCUT_MAP_COLUMNS[2].rows.map((r) => r.keys);
-    expect(aiKeys).toEqual(['/', '@review', '@diff', 'Alt+L', '⌘K', '⌘E']);
+    expect(aiKeys).toEqual([
+      '/',
+      '@review',
+      '@diff',
+      formatShortcut('Alt+L'),
+      formatShortcut('Mod+K'),
+      formatShortcut('Mod+E'),
+    ]);
   });
 });

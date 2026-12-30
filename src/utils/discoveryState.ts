@@ -1,11 +1,15 @@
 import type { QuickElementKind } from './quickStyle';
+import { formatShortcut } from './shortcuts';
 
 export type AdaptiveTipId =
   | 'tree-nav'
   | 'peek-compare'
   | 'eyedropper'
   | 'companion-mentions'
-  | 'shortcuts-default';
+  | 'shortcuts-default'
+  | 'first-edit-reassurance'
+  | 'action-mode-nudge'
+  | 'inline-ai-recall-nudge';
 
 export interface AdaptiveTip {
   id: AdaptiveTipId;
@@ -29,6 +33,9 @@ const ALL_TIP_IDS: ReadonlySet<string> = new Set<AdaptiveTipId>([
   'eyedropper',
   'companion-mentions',
   'shortcuts-default',
+  'first-edit-reassurance',
+  'action-mode-nudge',
+  'inline-ai-recall-nudge',
 ]);
 
 export const ADAPTIVE_TIP_COPY: Record<AdaptiveTipId, string> = {
@@ -36,8 +43,24 @@ export const ADAPTIVE_TIP_COPY: Record<AdaptiveTipId, string> = {
   'peek-compare': 'Hold \\ to compare original CSS · Space peeks clean app',
   eyedropper: 'Press I to sample any pixel with EyeDropper',
   'companion-mentions': 'Try @review or @diff — or paste a screenshot to restyle',
-  'shortcuts-default': 'Press ? for all shortcuts · ⌘K for commands',
+  'shortcuts-default': `Press ? for all shortcuts · ${formatShortcut('Mod+K')} for commands`,
+  'first-edit-reassurance': 'Live preview only · Saved across reloads · Export or Connect IDE to apply to code',
+  'action-mode-nudge': 'Need to open this menu? Press Shift+A for Action Mode',
+  'inline-ai-recall-nudge': 'Press ↑ to reuse last prompt…',
 };
+
+/**
+ * Returns true when the clicked target is an interactive menu/dropdown/tab trigger
+ * that users commonly try to open directly inside Design Mode.
+ */
+export function isInteractiveMenuTrigger(target: EventTarget | null): boolean {
+  if (!target || typeof Element === 'undefined') return false;
+  const el = target instanceof Element ? target : null;
+  if (!el) return false;
+  return Boolean(
+    el.closest('[role="tab"], [role="combobox"], [aria-haspopup], select, summary')
+  );
+}
 
 function getSafeStorage(storage?: Pick<Storage, 'getItem' | 'setItem'> | null): Pick<Storage, 'getItem' | 'setItem'> | null {
   if (storage !== undefined) return storage;
@@ -154,7 +177,7 @@ export interface FirstRunChecklistStep {
 
 export const FIRST_RUN_CHECKLIST_STEPS: readonly FirstRunChecklistStep[] = [
   { key: 'tweakedStyle', label: 'Click any element & tweak a style' },
-  { key: 'measuredOrMoved', label: 'Hold Alt for redlines or press M to move' },
+  { key: 'measuredOrMoved', label: 'Hold Alt for redlines · Shift+A to interact with menus' },
   { key: 'exportedPrompt', label: 'Click Export to copy an AI prompt' },
 ];
 
@@ -341,7 +364,7 @@ export const SHORTCUT_MAP_COLUMNS: readonly ShortcutMapColumn[] = [
       { id: 'eyedropper-text', label: 'Sample Text color', keys: 'Shift+I', action: 'eyedropper-color' },
       { id: 'peek-space', label: 'Peek clean app', keys: 'Space', action: 'space-peek' },
       { id: 'peek-override', label: 'Compare original CSS', keys: '\\', action: 'override-peek' },
-      { id: 'undo', label: 'Undo edit', keys: '⌘Z', action: 'undo' },
+      { id: 'undo', label: 'Undo edit', keys: formatShortcut('Mod+Z'), action: 'undo' },
       { id: 'delete', label: 'Hide / delete element', keys: 'Del', action: 'delete' },
     ],
   },
@@ -351,9 +374,9 @@ export const SHORTCUT_MAP_COLUMNS: readonly ShortcutMapColumn[] = [
       { id: 'companion', label: 'Ask Morph Companion', keys: '/', action: 'companion' },
       { id: 'mention-review', label: 'UX / a11y critique', keys: '@review', hint: 'Type @review inside Ask Morph' },
       { id: 'mention-diff', label: 'Screenshot diff overlay', keys: '@diff', hint: 'Type @diff or paste a screenshot in Ask Morph' },
-      { id: 'lens', label: 'Morph Lens scan', keys: 'Alt+L', action: 'system' },
-      { id: 'palette', label: 'Command Palette', keys: '⌘K', action: 'command-palette' },
-      { id: 'export', label: 'Export prompt / diff', keys: '⌘E', action: 'export' },
+      { id: 'lens', label: 'Morph Lens scan', keys: formatShortcut('Alt+L'), action: 'system' },
+      { id: 'palette', label: 'Command Palette', keys: formatShortcut('Mod+K'), action: 'command-palette' },
+      { id: 'export', label: 'Export prompt / diff', keys: formatShortcut('Mod+E'), action: 'export' },
     ],
   },
 ];
