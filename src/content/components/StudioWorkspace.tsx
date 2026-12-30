@@ -63,6 +63,10 @@ import { useCanvasShortcuts } from '../hooks/useCanvasShortcuts';
 import { useCompanionDirector } from '../hooks/useCompanionDirector';
 import { useAgentChoreographer } from '../hooks/useAgentChoreographer';
 import { formatMicroDeltaBadge } from '../../utils/agentChoreographer';
+import {
+  formatDirectPromptScopeBadge,
+  type DirectPromptState,
+} from '../../utils/directPrompt';
 import { useExportQueue } from '../hooks/useExportQueue';
 import { useTreeNavigation } from '../hooks/useTreeNavigation';
 import { SessionProvider } from '../../state/SessionStore';
@@ -391,14 +395,35 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
   const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
 
+  const [directPromptNode, setDirectPromptNode] = useState<FiberNodeInfo | null>(null);
+  const [directPromptState, setDirectPromptState] = useState<DirectPromptState>({
+    phase: 'idle',
+    appliedCount: 0,
+    errorMessage: null,
+  });
+  const directPromptAbortRef = useRef<AbortController | null>(null);
+  const directPromptAltTargetRef = useRef<string | null>(null);
+  const keepDirectPromptOnNextUndoRef = useRef(false);
+
+  const closeDirectPrompt = useCallback(() => {
+    directPromptAbortRef.current?.abort();
+    directPromptAbortRef.current = null;
+    directPromptAltTargetRef.current = null;
+    setDirectPromptNode(null);
+    setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null });
+  }, []);
+
   const closeOtherFloatingSurfaces = useCallback(
-    (keep: 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'none') => {
+    (keep: 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'directPrompt' | 'none') => {
       closeBaseFloatingSurfaces(keep);
+      if (keep !== 'directPrompt') {
+        closeDirectPrompt();
+      }
       if (keep === 'export' && leftDrawer === 'companion') {
         onChangeLeftDrawer?.('none');
       }
     },
-    [closeBaseFloatingSurfaces, leftDrawer, onChangeLeftDrawer]
+    [closeBaseFloatingSurfaces, closeDirectPrompt, leftDrawer, onChangeLeftDrawer]
   );
 
   useEffect(() => {
@@ -711,7 +736,57 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [agentStatus, setAgentStatus] = useState<AgentStatusState | null>(null);
   const [agentQuestion, setAgentQuestion] = useState<AgentQuestionState | null>(null);
   const [agentVariants, setAgentVariants] = useState<AgentVariantProposal | null>(null);
-  const [directPromptNode, setDirectPromptNode] = useState<FiberNodeInfo | null>(null);
+  const openDirectPrompt = useCallback(
+    (node: FiberNodeInfo, viaAltClick = false) => {
+      directPromptAbortRef.current?.abort();
+      directPromptAbortRef.current = null;
+      directPromptAltTargetRef.current = viaAltClick ? node.vreId : null;
+      setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null });
+      closeOtherFloatingSurfaces('directPrompt');
+      setSelectedNode(node);
+      setDirectPromptNode(node);
+    },
+    [closeOtherFloatingSurfaces]
+  );
+
+  // Auto-dismiss inline AI pill when selection changes (except explicit Alt+Click retargeting)
+  useEffect(() => {
+    if (!directPromptNode) return;
+    if (selectedNode?.vreId === directPromptNode.vreId) {
+      if (directPromptAltTargetRef.current === directPromptNode.vreId) {
+        directPromptAltTargetRef.current = null;
+      }
+      return;
+    }
+    if (directPromptAltTargetRef.current === directPromptNode.vreId) {
+      return;
+    }
+    closeDirectPrompt();
+  }, [closeDirectPrompt, directPromptNode, selectedNode?.vreId]);
+
+  // Auto-dismiss inline AI pill in Action Mode or when minimized
+  useEffect(() => {
+    if (!directPromptNode) return;
+    if (interactionMode === 'action' || minimized) {
+      closeDirectPrompt();
+    }
+  }, [closeDirectPrompt, directPromptNode, interactionMode, minimized]);
+
+  // Auto-dismiss inline AI pill when target DOM element unmounts
+  useEffect(() => {
+    if (!directPromptNode) return;
+    const targetVreId = directPromptNode.vreId;
+    const checkConnected = () => {
+      const el = safeQueryVreElement(targetVreId);
+      if (!el || !el.isConnected) {
+        closeDirectPrompt();
+      }
+    };
+    checkConnected();
+    const timer = window.setInterval(checkConnected, 500);
+    return () => window.clearInterval(timer);
+  }, [closeDirectPrompt, directPromptNode]);
+
   const [microDeltaBadges, setMicroDeltaBadges] = useState<MicroDeltaBadge[]>([]);
   const [aiTouchedMap, setAiTouchedMap] = useState<Record<string, AiTouchedElementItem>>({});
   const lastAiAppliedStylesRef = useRef<Array<{ vreId: string; label: string; styles: Record<string, string> }>>([]);
@@ -1215,9 +1290,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   );
 
   const pushGestureSnapshot = useCallback(() => {
+    closeDirectPrompt();
     pushLocalGestureSnapshot();
     onPushUndoSnapshotRef.current?.();
-  }, [pushLocalGestureSnapshot]);
+  }, [closeDirectPrompt, pushLocalGestureSnapshot]);
 
   const lastBatchScopeRef = useRef(false);
 
@@ -1479,6 +1555,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             : prev
         );
       } else if (msg.type === 'INLINE_EDIT_COMMIT') {
+        closeDirectPrompt();
         const node = selectedNodeRef.current;
         if (node && node.vreId === msg.vreId) {
           const prevText = node.textContent ?? '';
@@ -1568,13 +1645,14 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       setSelectedNode(node);
       setContextMenu(null);
       if (e.altKey) {
-        setDirectPromptNode(node);
+        openDirectPrompt(node, true);
         return;
       }
       if (activeTool === 'comment') {
         setOpenCommentTrigger((t) => t + 1);
         setActiveTool('select');
       } else if (activeTool === 'text' && node.textContent !== null) {
+        closeDirectPrompt();
         inlineEditElRef.current = el;
         el.contentEditable = 'true';
         el.focus();
@@ -1622,12 +1700,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       e.preventDefault();
       e.stopPropagation();
       const node = inspectElementFallback(target);
-      setSelectedNode(node);
-      setDirectPromptNode(node);
+      openDirectPrompt(node, true);
     };
     document.addEventListener('click', onAltClick, true);
     return () => document.removeEventListener('click', onAltClick, true);
-  }, [active, bridgeConnected, inspectElementFallback, minimized]);
+  }, [active, bridgeConnected, inspectElementFallback, minimized, openDirectPrompt]);
 
   const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
 
@@ -1972,6 +2049,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const handleDeleteSelected = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
+    closeDirectPrompt();
     commitEdits((prev) => {
       const idx = prev.findIndex((e) => e.vreId === node.vreId);
       if (idx >= 0) {
@@ -2009,6 +2087,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   }, [commitEdits, onToast, viewportMode]);
 
   const handleUndo = useCallback(() => {
+    if (keepDirectPromptOnNextUndoRef.current) {
+      keepDirectPromptOnNextUndoRef.current = false;
+    } else {
+      closeDirectPrompt();
+    }
     const structTop = structuralUndoRef.current[structuralUndoRef.current.length - 1];
     if (structTop && structTop.overridePastLen === sharedPastLenRef.current) {
       structuralUndoRef.current.pop();
@@ -2397,9 +2480,19 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     },
   });
 
+  const handleStopDirectPrompt = useCallback(() => {
+    directPromptAbortRef.current?.abort();
+    directPromptAbortRef.current = null;
+    setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null });
+  }, []);
+
   const handleSubmitDirectPrompt = useCallback(
     async (node: FiberNodeInfo, prompt: string) => {
-      setDirectPromptNode(null);
+      directPromptAbortRef.current?.abort();
+      const controller = new AbortController();
+      directPromptAbortRef.current = controller;
+      setDirectPromptState({ phase: 'thinking', appliedCount: 0, errorMessage: null });
+
       const targetEl = safeQueryVreElement(node.vreId);
       const activeSettings = {
         aiProvider,
@@ -2411,6 +2504,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
       if (typeof window !== 'undefined') {
         const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
+        if (controller.signal.aborted) return;
         const passiveLine = formatTastePrompt(passiveTaste);
         if (passiveLine) {
           mergedTaste = mergedTaste ? `${mergedTaste}\n${passiveLine}` : passiveLine;
@@ -2431,8 +2525,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             tasteInstruction: mergedTaste,
             designContext: compactCtx?.designContext,
             childSlots: compactCtx?.childSlots,
+            signal: controller.signal,
             settings: activeSettings,
           });
+          if (controller.signal.aborted) return;
           const best = variantRes.variants[0];
           if (best && Object.keys(best.cssOverrides || {}).length > 0) {
             const healed = targetEl
@@ -2441,10 +2537,15 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             cssOverrides = healed.cssOverrides;
             patchTitle = best.label || patchTitle;
           }
-        } catch {
+        } catch (err) {
+          if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            return;
+          }
           // Fall back seamlessly to local intent parser
         }
       }
+
+      if (controller.signal.aborted) return;
 
       if (Object.keys(cssOverrides).length === 0) {
         const localParsed = parseDesignIntentToCss(prompt, node);
@@ -2454,45 +2555,83 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         }
       }
 
-      if (Object.keys(cssOverrides).length === 0) {
-        onToast({
-          message: `Try a more specific style tweak for <${node.componentName} />`,
-          tone: 'info',
+      const overrideKeys = Object.keys(cssOverrides);
+      if (overrideKeys.length === 0) {
+        if (directPromptAbortRef.current === controller) directPromptAbortRef.current = null;
+        setDirectPromptState({
+          phase: 'error',
+          appliedCount: 0,
+          errorMessage: `Try a more specific style tweak for <${node.componentName} />`,
         });
         return;
       }
 
-      const singlePlan: SiteDesignDirectorPlan = {
-        archetype: 'saas',
-        archetypeSummary: patchTitle,
-        source: aiProvider !== 'none' ? 'byok' : 'local',
-        livePatches: [
-          {
-            id: `direct_${Date.now()}`,
-            title: patchTitle,
-            rationale: prompt,
-            lawBadge: 'Direct Edit',
-            targetVreId: node.vreId,
-            targetLabel: node.componentName,
-            cssOverrides,
-          },
-        ],
-        redesignBlueprints: [],
-      };
+      // Push snapshot right before applying so Undo inside the pill cleanly reverts this edit.
+      pushLocalGestureSnapshot();
+      onPushUndoSnapshotRef.current?.();
 
-      agentChoreographer.startPlan(singlePlan, { includeCodePlans: false });
+      const patch: LiveDesignPatch = {
+        id: `direct_${Date.now()}`,
+        title: patchTitle,
+        rationale: prompt,
+        lawBadge: 'Direct Edit',
+        targetVreId: node.vreId,
+        targetLabel: node.componentName,
+        cssOverrides,
+      };
+      const result = await applyDirectorPatchVerified(patch, targetEl, { silent: true });
+      if (directPromptAbortRef.current === controller) directPromptAbortRef.current = null;
+      if (controller.signal.aborted) return;
+
+      if (!result.ok) {
+        setDirectPromptState({
+          phase: 'error',
+          appliedCount: 0,
+          errorMessage: result.reason || `Couldn't apply changes to <${node.componentName} />`,
+        });
+        return;
+      }
+
+      const badgeLabel = formatMicroDeltaBadge(cssOverrides, result.note);
+      pushMicroDeltaBadge(node.vreId, badgeLabel);
+      setAiTouchedMap((prev) => {
+        const existing = prev[node.vreId];
+        return {
+          ...prev,
+          [node.vreId]: {
+            vreId: node.vreId,
+            label: node.componentName,
+            cssOverrides: {
+              ...(existing?.cssOverrides ?? {}),
+              ...cssOverrides,
+            },
+          },
+        };
+      });
+      setDirectPromptState({
+        phase: 'applied',
+        appliedCount: overrideKeys.length,
+        errorMessage: null,
+      });
     },
     [
-      agentChoreographer,
       aiApiKey,
       aiBaseUrl,
       aiModel,
       aiProvider,
+      applyDirectorPatchVerified,
       designTokens,
-      onToast,
+      pushLocalGestureSnapshot,
+      pushMicroDeltaBadge,
       tasteProfile,
     ]
   );
+
+  const handleUndoDirectPrompt = useCallback(() => {
+    keepDirectPromptOnNextUndoRef.current = true;
+    handleUndo();
+    setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null });
+  }, [handleUndo]);
 
   const aiTouchedItems = useMemo(
     () => Object.values(aiTouchedMap),
@@ -3108,6 +3247,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     rightDrawerOpen: rightDrawer !== 'none',
     activeTool,
     commentPopoverOpen,
+    directPromptOpen: Boolean(directPromptNode),
     hasContextMenu: Boolean(contextMenu),
     selectedNode,
     activeEdit,
@@ -3140,6 +3280,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     },
     onCloseContextMenu: () => setContextMenu(null),
     onCloseCommentPopover: () => setCloseCommentTrigger((t) => t + 1),
+    onCloseDirectPrompt: closeDirectPrompt,
     onCloseExport: () => setShowExport(false),
     onCloseLayers: () => onChangeLeftDrawer?.('none'),
     onCloseCompanion: () => onChangeLeftDrawer?.('none'),
@@ -3213,6 +3354,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
   const showMiniToolbar =
     !minimized &&
+    !directPromptNode &&
     Boolean(selectedNode) &&
     rightDrawer !== 'system' &&
     !showExport &&
@@ -3352,6 +3494,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
   const startInlineEditOnSelected = () => {
     if (!selectedNode) return;
+    closeDirectPrompt();
     if (bridgeConnected) {
       postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: selectedNode.vreId, mode: 'cursor' });
     } else {
@@ -3520,11 +3663,23 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 })()
               : null
           }
+          safeBounds={safeBounds}
           directPromptNode={directPromptNode}
+          directPromptState={directPromptState}
+          directPromptScopeBadge={formatDirectPromptScopeBadge(
+            multiSelectedVreIds.length,
+            editScope,
+            instanceRects.length
+          )}
           onSubmitDirectPrompt={(node, prompt) => {
             void handleSubmitDirectPrompt(node, prompt);
           }}
-          onDismissDirectPrompt={() => setDirectPromptNode(null)}
+          onStopDirectPrompt={handleStopDirectPrompt}
+          onUndoDirectPrompt={handleUndoDirectPrompt}
+          onResetDirectPromptState={() =>
+            setDirectPromptState({ phase: 'idle', appliedCount: 0, errorMessage: null })
+          }
+          onDismissDirectPrompt={closeDirectPrompt}
           onGestureStart={pushGestureSnapshot}
         />
         </SurfaceErrorBoundary>
@@ -3570,7 +3725,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onGroupInFlex={handleGroupInFlex}
           onAddNote={() => setOpenCommentTrigger((t) => t + 1)}
           onAskAgent={() => {
-            if (selectedNode) setDirectPromptNode(selectedNode);
+            if (selectedNode) openDirectPrompt(selectedNode, false);
           }}
           onOpenInspector={() => {
             setStudioMode('design');

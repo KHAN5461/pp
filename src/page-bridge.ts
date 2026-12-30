@@ -27,7 +27,6 @@ import {
 import {
   createElementFlasher,
   getSafePostMessageOrigin,
-  shouldBootstrapPageBridge,
 } from './utils/hardening';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
@@ -58,6 +57,23 @@ const WIREFRAME_STYLE_ID = 'vre-wireframe';
 const VIEWPORT_STYLE_ID = 'vre-viewport';
 const PUSH_CANVAS_STYLE_ID = 'vre-push-canvas';
 const BRIDGE_LOADED_FLAG = '__morphPageBridgeLoaded';
+
+// Guard at the top of the file before any window/document listeners can be attached.
+const morphWindow = window as unknown as Record<string, unknown>;
+if (morphWindow.__MORPH_BRIDGE_VERSION__ === 1) {
+  // Already injected; prevent duplicate capture-phase listeners.
+  const hasReact =
+    Boolean(morphWindow.__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
+    Boolean(document.querySelector('[data-reactroot], #root, #__next'));
+  window.postMessage(
+    { source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact } satisfies PageToContentMessage,
+    getSafePostMessageOrigin()
+  );
+} else {
+  morphWindow.__MORPH_BRIDGE_VERSION__ = 1;
+  morphWindow[BRIDGE_LOADED_FLAG] = true;
+  bootstrapMorphPageBridge();
+}
 
 function bootstrapMorphPageBridge(): void {
 let isActive = false;
@@ -1830,20 +1846,4 @@ const hasReact =
 
 postToContent({ source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact });
 }
-
-(() => {
-  const win = window as unknown as Record<string, unknown>;
-  if (!shouldBootstrapPageBridge(win, 1)) {
-    const hasReact =
-      Boolean(win.__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
-      Boolean(document.querySelector('[data-reactroot], #root, #__next'));
-    window.postMessage(
-      { source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact } satisfies PageToContentMessage,
-      getSafePostMessageOrigin()
-    );
-    return;
-  }
-  win[BRIDGE_LOADED_FLAG] = true;
-  bootstrapMorphPageBridge();
-})();
 

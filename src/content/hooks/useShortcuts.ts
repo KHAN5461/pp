@@ -12,6 +12,7 @@ interface UseShortcutsOptions {
   rightDrawerOpen?: boolean;
   activeTool?: 'select' | 'move' | 'text' | 'comment';
   commentPopoverOpen?: boolean;
+  directPromptOpen?: boolean;
   hasContextMenu: boolean;
   selectedNode: FiberNodeInfo | null;
   activeEdit: EditSession | null;
@@ -24,6 +25,7 @@ interface UseShortcutsOptions {
   onDiscoveryEvent?: (event: 'alt-redline' | 'peek-space' | 'peek-override' | 'eyedropper' | 'tree-nav') => void;
   onCloseContextMenu: () => void;
   onCloseCommentPopover?: () => void;
+  onCloseDirectPrompt?: () => void;
   onCloseExport: () => void;
   onCloseLayers?: () => void;
   onCloseCompanion?: () => void;
@@ -70,6 +72,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     rightDrawerOpen = false,
     activeTool = 'select',
     commentPopoverOpen = false,
+    directPromptOpen = false,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -82,6 +85,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onDiscoveryEvent,
     onCloseContextMenu,
     onCloseCommentPopover,
+    onCloseDirectPrompt,
     onCloseExport,
     onCloseLayers,
     onCloseCompanion,
@@ -198,12 +202,13 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       }
 
       // Strict layered Escape dismissal:
-      // Command Palette -> Shortcut Sheet -> Comment/Context Popover -> Export -> Drawers -> Non-select tool -> Deselect
+      // Command Palette -> Shortcut Sheet -> Inline AI Pill -> Comment/Context Popover -> Export -> Drawers -> Non-select tool -> Deselect
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         if (showCommandPalette) onCloseCommandPalette();
         else if (showShortcutSheet && onCloseShortcutSheet) onCloseShortcutSheet();
+        else if (directPromptOpen && onCloseDirectPrompt) onCloseDirectPrompt();
         else if (commentPopoverOpen && onCloseCommentPopover) onCloseCommentPopover();
         else if (hasContextMenu) onCloseContextMenu();
         else if (showExport) onCloseExport();
@@ -443,6 +448,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     rightDrawerOpen,
     activeTool,
     commentPopoverOpen,
+    directPromptOpen,
     hasContextMenu,
     selectedNode,
     activeEdit,
@@ -455,6 +461,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onDiscoveryEvent,
     onCloseContextMenu,
     onCloseCommentPopover,
+    onCloseDirectPrompt,
     onCloseExport,
     onCloseLayers,
     onCloseCompanion,

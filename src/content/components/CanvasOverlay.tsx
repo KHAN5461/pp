@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
-import { Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, Send, X } from 'lucide-react';
+import { Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 import type {
   ElementComment,
@@ -11,13 +11,24 @@ import type {
   ZIndexBadge,
 } from '../../types/editor';
 import {
+  clampFloatingToolbarRect,
   computeAnyToAnyRedlines,
   computeCursorHudPosition,
   getAnchorViewportVisibility,
   isRectInViewport,
   rectIntersects,
+  type SafeViewportBounds,
   type SimpleRect,
 } from '../../core/dom/geometry';
+import {
+  getCachedDraft,
+  getDirectPromptChips,
+  pushPromptHistory,
+  setCachedDraft,
+  type CachedDraftEntry,
+  type DirectPromptState,
+} from '../../utils/directPrompt';
+import { classifyElementKind } from '../../utils/quickStyle';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../core/dom/canvasMath';
 import {
@@ -79,8 +90,14 @@ interface CanvasOverlayProps {
     targetFiles?: string[];
   } | null;
   directPromptNode?: FiberNodeInfo | null;
+  directPromptState?: DirectPromptState;
+  directPromptScopeBadge?: string | null;
   onSubmitDirectPrompt?: (node: FiberNodeInfo, prompt: string) => void;
+  onStopDirectPrompt?: () => void;
+  onUndoDirectPrompt?: () => void;
+  onResetDirectPromptState?: () => void;
   onDismissDirectPrompt?: () => void;
+  safeBounds?: SafeViewportBounds;
   highlightedInstanceRects?: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
   selectedToolbarBounds?: SimpleRect | null;
 }
@@ -146,8 +163,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   stagedReviewPill = null,
   ghostPreviewSlot = null,
   directPromptNode = null,
+  directPromptState = { phase: 'idle', appliedCount: 0, errorMessage: null },
+  directPromptScopeBadge = null,
   onSubmitDirectPrompt,
+  onStopDirectPrompt,
+  onUndoDirectPrompt,
+  onResetDirectPromptState,
   onDismissDirectPrompt,
+  safeBounds,
   highlightedInstanceRects = [],
   selectedToolbarBounds = null,
 }) => {
@@ -174,7 +197,18 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const [stagedPillRect, setStagedPillRect] = useState<DOMRect | null>(null);
   const [directPromptDraft, setDirectPromptDraft] = useState('');
   const [directPromptRect, setDirectPromptRect] = useState<DOMRect | null>(null);
+  const [directPillSize, setDirectPillSize] = useState<{ width: number; height: number }>({
+    width: 320,
+    height: 82,
+  });
   const directInputRef = useRef<HTMLInputElement | null>(null);
+  const directPillRef = useRef<HTMLDivElement | null>(null);
+  const directDraftRef = useRef('');
+  const directDraftCacheRef = useRef<Map<string, CachedDraftEntry>>(new Map());
+  const directHistoryRef = useRef<string[]>([]);
+  const directHistoryIndexRef = useRef(-1);
+  const directHistorySavedDraftRef = useRef('');
+  directDraftRef.current = directPromptDraft;
   const [ghostSlotRect, setGhostSlotRect] = useState<{
     top: number;
     left: number;
@@ -227,24 +261,72 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     if (!directPromptNode) {
       setDirectPromptDraft('');
       setDirectPromptRect(null);
+      directHistoryIndexRef.current = -1;
+      directHistorySavedDraftRef.current = '';
       return;
     }
+    const targetVreId = directPromptNode.vreId;
+    const restored = getCachedDraft(directDraftCacheRef.current, targetVreId);
+    setDirectPromptDraft(restored);
+    directHistoryIndexRef.current = -1;
+    directHistorySavedDraftRef.current = restored;
+
     const updateRect = () => {
-      const el = safeQueryVreElement(directPromptNode.vreId);
+      const el = safeQueryVreElement(targetVreId);
       setDirectPromptRect(el ? el.getBoundingClientRect() : null);
     };
     updateRect();
+
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      const pill = directPillRef.current;
+      if (!pill) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (path.includes(pill) || (e.target instanceof Node && pill.contains(e.target))) {
+        return;
+      }
+      setCachedDraft(directDraftCacheRef.current, targetVreId, directDraftRef.current);
+      onDismissDirectPrompt?.();
+    };
+
+    window.addEventListener('scroll', updateRect, { passive: true, capture: true });
+    window.addEventListener('resize', updateRect, { passive: true });
+    window.addEventListener('pointerdown', onOutsidePointerDown, true);
+    return () => {
+      window.removeEventListener('scroll', updateRect, { capture: true });
+      window.removeEventListener('resize', updateRect);
+      window.removeEventListener('pointerdown', onOutsidePointerDown, true);
+    };
+  }, [directPromptNode, onDismissDirectPrompt]);
+
+  useEffect(() => {
+    if (!directPromptNode || directPromptState.phase !== 'idle') return;
     const focusTimer = window.setTimeout(() => {
       directInputRef.current?.focus();
     }, 10);
-    window.addEventListener('scroll', updateRect, { passive: true, capture: true });
-    window.addEventListener('resize', updateRect, { passive: true });
-    return () => {
-      window.clearTimeout(focusTimer);
-      window.removeEventListener('scroll', updateRect, { capture: true });
-      window.removeEventListener('resize', updateRect);
+    return () => window.clearTimeout(focusTimer);
+  }, [directPromptNode, directPromptState.phase]);
+
+  useEffect(() => {
+    if (!directPromptNode || !directPillRef.current) return;
+    const el = directPillRef.current;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setDirectPillSize((prev) =>
+          Math.abs(prev.width - r.width) < 1 && Math.abs(prev.height - r.height) < 1
+            ? prev
+            : { width: Math.round(r.width), height: Math.round(r.height) }
+        );
+      }
     };
-  }, [directPromptNode]);
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [directPromptNode, directPromptState.phase, directPromptDraft, directPromptScopeBadge]);
 
   useEffect(() => {
     if (!ghostPreviewSlot) {
@@ -1623,72 +1705,248 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           width: rect.width,
           height: rect.height,
         };
-        if (!isRectInViewport(rectBounds, winW, winH)) return null;
-        const pillWidth = 300;
-        const pillHeight = 44;
-        const preferTop = rect.top - pillHeight - 10;
-        const top =
-          preferTop >= 12
-            ? preferTop
-            : Math.min(winH - pillHeight - 72, Math.max(12, rect.bottom + 10));
-        const left = Math.min(winW - pillWidth - 12, Math.max(12, rect.left));
+        const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
+          left: 12,
+          top: 12,
+          right: Math.max(260, winW - 12),
+          bottom: Math.max(180, winH - 72),
+        };
+        const pillWidth = 320;
+        const clampedPos = clampFloatingToolbarRect(
+          rectBounds,
+          { width: pillWidth, height: directPillSize.height },
+          resolvedSafeBounds,
+          {
+            gap: 10,
+            align: 'center',
+            preferPlacement: 'above',
+            viewportWidth: winW,
+            viewportHeight: winH,
+          }
+        );
+        if (clampedPos.visibility !== 'visible') return null;
+
+        const chips = getDirectPromptChips(classifyElementKind(directPromptNode));
+        const submitPromptText = (rawText: string) => {
+          const trimmed = rawText.trim();
+          if (!trimmed) {
+            setCachedDraft(directDraftCacheRef.current, directPromptNode.vreId, '');
+            onDismissDirectPrompt?.();
+            return;
+          }
+          directHistoryRef.current = pushPromptHistory(directHistoryRef.current, trimmed);
+          directHistoryIndexRef.current = -1;
+          directHistorySavedDraftRef.current = '';
+          setCachedDraft(directDraftCacheRef.current, directPromptNode.vreId, '');
+          setDirectPromptDraft('');
+          onSubmitDirectPrompt?.(directPromptNode, trimmed);
+        };
+
+        const isThinking = directPromptState.phase === 'thinking';
+        const isApplied = directPromptState.phase === 'applied';
+        const isError = directPromptState.phase === 'error';
+        const ringClass = isThinking
+          ? 'ring-1 ring-[#10B981]'
+          : isApplied
+            ? 'ring-1 ring-[#10B981]/80'
+            : isError
+              ? 'ring-1 ring-rose-500/80'
+              : 'ring-1 ring-[#2563EB]';
+
         return (
           <div
+            ref={directPillRef}
             role="dialog"
+            data-morph-direct-prompt={directPromptState.phase}
             aria-label={`Direct Morph AI on ${directPromptNode.componentName}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             style={{
-              top: Math.round(top),
-              left: Math.round(left),
+              top: Math.round(clampedPos.top),
+              left: Math.round(clampedPos.left),
               width: pillWidth,
               zIndex: Z_LAYERS.INLINE_DIRECT,
             }}
-            className="morph-enter morph-pill-surface pointer-events-auto fixed rounded-[16px] p-1 text-ink ring-1 ring-[#2563EB]"
+            className={`morph-enter morph-pill-surface fixed rounded-[16px] p-1.5 text-ink transition-opacity duration-[100ms] ${ringClass} ${
+              isScrolling ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
+            }`}
           >
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = directPromptDraft.trim();
-                if (!trimmed) {
-                  onDismissDirectPrompt?.();
-                  return;
-                }
-                const target = directPromptNode;
-                setDirectPromptDraft('');
-                onSubmitDirectPrompt?.(target, trimmed);
-              }}
-              className="flex items-center gap-1.5"
-            >
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] bg-[#2563EB]/14 text-[#2563EB]">
-                <MorphLogo size={14} variant="mono" title="Morph AI" />
-              </span>
-              <input
-                ref={directInputRef}
-                type="text"
-                value={directPromptDraft}
-                onChange={(e) => setDirectPromptDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === 'Escape') {
+            {isThinking ? (
+              <div className="flex items-center gap-2 px-1 py-0.5">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] bg-[#10B981]/14 text-[#10B981]">
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </span>
+                <span className="morph-text-shimmer min-w-0 flex-1 truncate text-[12px] font-medium">
+                  Refining &lt;{directPromptNode.componentName} /&gt;…
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onStopDirectPrompt?.()}
+                  aria-label="Stop inline AI refinement"
+                  className="morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-[10px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                >
+                  <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
+                  <span>Stop</span>
+                </button>
+              </div>
+            ) : isApplied ? (
+              <div className="flex items-center gap-1.5 px-1 py-0.5">
+                <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-[#10B981]">
+                  <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink tabular-nums">
+                  Applied {directPromptState.appliedCount}{' '}
+                  {directPromptState.appliedCount === 1 ? 'edit' : 'edits'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onDismissDirectPrompt?.()}
+                  className="morph-press inline-flex h-6 shrink-0 items-center rounded-[8px] bg-[#10B981] px-2 text-[11px] font-semibold text-white hover:opacity-90"
+                >
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUndoDirectPrompt?.()}
+                  className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                >
+                  <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                  <span>Undo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDirectPromptState?.();
+                    window.setTimeout(() => directInputRef.current?.focus(), 10);
+                  }}
+                  className="morph-press inline-flex h-6 shrink-0 items-center rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                >
+                  Refine
+                </button>
+              </div>
+            ) : isError ? (
+              <div className="flex items-center gap-1.5 px-1 py-0.5">
+                <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                  {directPromptState.errorMessage || 'Try a more specific style tweak'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetDirectPromptState?.();
+                    window.setTimeout(() => directInputRef.current?.focus(), 10);
+                  }}
+                  className="morph-press inline-flex h-6 shrink-0 items-center rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDismissDirectPrompt?.()}
+                  aria-label="Dismiss error"
+                  className="morph-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {directPromptScopeBadge && (
+                  <div className="flex items-center justify-between px-1">
+                    <span className="truncate text-[11px] text-ink-subtle">
+                      &lt;{directPromptNode.componentName} /&gt;
+                    </span>
+                    <span className="inline-flex shrink-0 items-center rounded-[6px] bg-[#2563EB]/14 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-[#2563EB] tabular-nums">
+                      {directPromptScopeBadge}
+                    </span>
+                  </div>
+                )}
+                <form
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    setDirectPromptDraft('');
-                    onDismissDirectPrompt?.();
-                  }
-                }}
-                placeholder={`Ask Morph to refine <${directPromptNode.componentName} />…`}
-                aria-label={`Ask Morph to refine ${directPromptNode.componentName}`}
-                className="min-w-0 flex-1 rounded-[10px] bg-surface-sc-high px-2 py-1.5 text-[12px] text-ink placeholder:text-ink-subtle outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]"
-              />
-              <button
-                type="submit"
-                disabled={!directPromptDraft.trim()}
-                aria-label="Run Morph AI refinement"
-                className="morph-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-[#2563EB] text-white hover:opacity-90 disabled:opacity-35"
-              >
-                <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-            </form>
+                    submitPromptText(directPromptDraft);
+                  }}
+                  className="flex items-center gap-1.5"
+                >
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[11px] bg-[#2563EB]/14 text-[#2563EB]">
+                    <MorphLogo size={14} variant="mono" title="Morph AI" />
+                  </span>
+                  <input
+                    ref={directInputRef}
+                    type="text"
+                    value={directPromptDraft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setDirectPromptDraft(val);
+                      directHistoryIndexRef.current = -1;
+                      setCachedDraft(directDraftCacheRef.current, directPromptNode.vreId, val);
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setCachedDraft(
+                          directDraftCacheRef.current,
+                          directPromptNode.vreId,
+                          directPromptDraft
+                        );
+                        onDismissDirectPrompt?.();
+                        return;
+                      }
+                      const history = directHistoryRef.current;
+                      if (e.key === 'ArrowUp' && history.length > 0) {
+                        if (directHistoryIndexRef.current === -1 && directPromptDraft !== '') {
+                          return;
+                        }
+                        e.preventDefault();
+                        if (directHistoryIndexRef.current === -1) {
+                          directHistorySavedDraftRef.current = directPromptDraft;
+                        }
+                        const nextIdx = Math.min(
+                          history.length - 1,
+                          directHistoryIndexRef.current + 1
+                        );
+                        directHistoryIndexRef.current = nextIdx;
+                        setDirectPromptDraft(history[nextIdx]);
+                        return;
+                      }
+                      if (e.key === 'ArrowDown' && directHistoryIndexRef.current >= 0) {
+                        e.preventDefault();
+                        const nextIdx = directHistoryIndexRef.current - 1;
+                        directHistoryIndexRef.current = nextIdx;
+                        setDirectPromptDraft(
+                          nextIdx < 0 ? directHistorySavedDraftRef.current : history[nextIdx]
+                        );
+                      }
+                    }}
+                    placeholder={`Ask Morph to refine <${directPromptNode.componentName} />…`}
+                    aria-label={`Ask Morph to refine ${directPromptNode.componentName}`}
+                    className="min-w-0 flex-1 rounded-[10px] bg-surface-sc-high px-2 py-1.5 text-[12px] text-ink placeholder:text-ink-subtle outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#2563EB]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!directPromptDraft.trim()}
+                    aria-label="Run Morph AI refinement"
+                    className="morph-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[10px] bg-[#2563EB] text-white hover:opacity-90 disabled:opacity-35"
+                  >
+                    <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </button>
+                </form>
+                {directPromptDraft === '' && (
+                  <div className="flex items-center gap-1 overflow-x-auto px-0.5 pb-0.5">
+                    {chips.map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        onClick={() => submitPromptText(chip.prompt)}
+                        className="morph-press shrink-0 whitespace-nowrap rounded-[8px] bg-surface-sc-high px-2 py-1 text-[11px] font-medium leading-none text-ink-muted hover:bg-surface-hover hover:text-ink"
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })()}

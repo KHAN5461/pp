@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import type { FiberNodeInfo } from '../../types/editor';
 import type { ExportViewMode } from '../components/ExportModal';
 
-export type FloatingSurfaceKey = 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'none';
+export type FloatingSurfaceKey = 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'directPrompt' | 'none';
 
 export interface StudioContextMenuState {
   x: number;

@@ -841,6 +841,7 @@ export async function generateLiveStyleVariants(params: {
   childSlots?: ChildSlotSummary[];
   screenshotDataUrl?: string;
   referenceRestyle?: boolean;
+  signal?: AbortSignal;
   settings: AiClientSettings;
 }): Promise<GenerateVariantsResult> {
   const {
@@ -851,8 +852,12 @@ export async function generateLiveStyleVariants(params: {
     childSlots,
     screenshotDataUrl,
     referenceRestyle,
+    signal,
     settings,
   } = params;
+  if (signal?.aborted) {
+    throw new DOMException('Request aborted', 'AbortError');
+  }
   const localFallback = () => toGeneratedVariants(buildLocalStyleVariants(prompt, node));
 
   if (settings.aiProvider === 'none') {
@@ -877,10 +882,33 @@ export async function generateLiveStyleVariants(params: {
         childSlots,
         settings,
       };
-      const res = (await chrome.runtime.sendMessage(msg)) as
-        | { ok: true; variants?: GeneratedStyleVariant[] }
-        | { ok: false; error?: string }
-        | undefined;
+      const res = await new Promise<
+        { ok: true; variants?: GeneratedStyleVariant[] } | { ok: false; error?: string } | undefined
+      >((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException('Request aborted', 'AbortError'));
+          return;
+        }
+        const onAbort = () => reject(new DOMException('Request aborted', 'AbortError'));
+        signal?.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(chrome.runtime.sendMessage(msg))
+          .then((result) => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(
+              result as
+                | { ok: true; variants?: GeneratedStyleVariant[] }
+                | { ok: false; error?: string }
+                | undefined
+            );
+          })
+          .catch((err) => {
+            signal?.removeEventListener('abort', onAbort);
+            reject(err);
+          });
+      });
+      if (signal?.aborted) {
+        throw new DOMException('Request aborted', 'AbortError');
+      }
       if (res?.ok && Array.isArray(res.variants) && res.variants.length > 0) {
         return {
           source: 'remote',
@@ -894,7 +922,10 @@ export async function generateLiveStyleVariants(params: {
         variants: localFallback(),
         fallbackReason: res && !res.ok ? res.error || 'Used local Crisp / Editorial / Compact variants' : 'Used local variants',
       };
-    } catch {
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        throw err;
+      }
       return {
         source: 'local',
         provider: settings.aiProvider,
