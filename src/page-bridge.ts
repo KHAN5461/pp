@@ -24,6 +24,11 @@ import {
   rgbTupleToHex,
   runUniversalVisualScan,
 } from './core/dom/domScanner';
+import {
+  createElementFlasher,
+  getSafePostMessageOrigin,
+  shouldBootstrapPageBridge,
+} from './utils/hardening';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
 
@@ -57,6 +62,10 @@ const BRIDGE_LOADED_FLAG = '__morphPageBridgeLoaded';
 function bootstrapMorphPageBridge(): void {
 let isActive = false;
 let isPickMode = false;
+let isActionMode = false;
+let isPaused = false;
+let hoverRafId: number | null = null;
+let pendingHoverEl: HTMLElement | null = null;
 let idCounter = 0;
 let lastHoveredEl: HTMLElement | null = null;
 let inlineEditingEl: HTMLElement | null = null;
@@ -109,7 +118,7 @@ window.addEventListener('unhandledrejection', (ev) => {
 });
 
 function postToContent(msg: PageToContentMessage): void {
-  window.postMessage(msg, '*');
+  window.postMessage(msg, getSafePostMessageOrigin());
 }
 
 function getOrAssignVreId(el: HTMLElement): string {
@@ -842,32 +851,75 @@ function isEditorElement(target: EventTarget | null): boolean {
   return Boolean(el?.closest('[data-morph-ignore="true"]'));
 }
 
+function isCrossOriginIframe(el: HTMLElement): boolean {
+  if (el.tagName !== 'IFRAME') return false;
+  const iframe = el as HTMLIFrameElement;
+  try {
+    // Accessing contentDocument throws or returns null for cross-origin frames
+    if (!iframe.contentDocument) return true;
+    void iframe.contentDocument.location.href;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function cancelPendingHover(): void {
+  if (hoverRafId !== null) {
+    window.cancelAnimationFrame(hoverRafId);
+    hoverRafId = null;
+  }
+  pendingHoverEl = null;
+}
+
 function handleMouseOver(e: MouseEvent): void {
-  if (!isActive || !isPickMode) return;
+  if (!isActive || !isPickMode || isActionMode || isPaused) return;
   if (isEditorElement(e.target)) return;
   const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el === document.body || el === document.documentElement) {
+    cancelPendingHover();
     lastHoveredEl = null;
     postToContent({ source: 'morph-page-bridge', type: 'HOVER_NODE', payload: null });
     return;
   }
-  if (el === lastHoveredEl) return;
-  lastHoveredEl = el;
-  postToContent({
-    source: 'morph-page-bridge',
-    type: 'HOVER_NODE',
-    payload: inspectElement(el),
+  if (el === lastHoveredEl && hoverRafId === null) return;
+  pendingHoverEl = el;
+  if (hoverRafId !== null) return;
+  hoverRafId = window.requestAnimationFrame(() => {
+    hoverRafId = null;
+    const nextEl = pendingHoverEl;
+    pendingHoverEl = null;
+    if (!nextEl || !isActive || !isPickMode || isActionMode || isPaused) return;
+    if (nextEl === lastHoveredEl) return;
+    lastHoveredEl = nextEl;
+    postToContent({
+      source: 'morph-page-bridge',
+      type: 'HOVER_NODE',
+      payload: inspectElement(nextEl),
+    });
   });
 }
 
 function handleClick(e: MouseEvent): void {
-  if (!isActive || !isPickMode) return;
+  if (!isActive || !isPickMode || isActionMode || isPaused) return;
   if (isEditorElement(e.target)) return;
   if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
     return;
   }
   const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el === document.body || el === document.documentElement) return;
+  if (isCrossOriginIframe(el)) {
+    e.preventDefault();
+    e.stopPropagation();
+    const src = (el as HTMLIFrameElement).src || 'embedded frame';
+    postToContent({
+      source: 'morph-page-bridge',
+      type: 'CROSS_ORIGIN_IFRAME_CLICK',
+      src,
+      message: 'This iframe is isolated by browser cross-origin security and cannot be edited directly.',
+    });
+    return;
+  }
   e.preventDefault();
   e.stopPropagation();
   postToContent({
@@ -878,7 +930,7 @@ function handleClick(e: MouseEvent): void {
 }
 
 function handleDblClick(e: MouseEvent): void {
-  if (!isActive || !isPickMode) return;
+  if (!isActive || !isPickMode || isActionMode || isPaused) return;
   if (isEditorElement(e.target)) return;
   const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el) return;
@@ -898,7 +950,7 @@ function handleDblClick(e: MouseEvent): void {
 }
 
 function handleContextMenu(e: MouseEvent): void {
-  if (!isActive || !isPickMode) return;
+  if (!isActive || !isPickMode || isActionMode || isPaused) return;
   if (isEditorElement(e.target)) return;
   if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
     return;
@@ -1207,16 +1259,77 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       isActive = msg.active;
       if (!isActive) {
         isPickMode = false;
+        isActionMode = false;
+        isPaused = false;
+        cancelPendingHover();
         lastHoveredEl = null;
+      }
+      break;
+    case 'SET_PAUSED':
+      isPaused = msg.paused;
+      if (isPaused) {
+        cancelPendingHover();
+        lastHoveredEl = null;
+        if (renderFlashObserver) {
+          renderFlashObserver.disconnect();
+        }
+        postToContent({ source: 'morph-page-bridge', type: 'HOVER_NODE', payload: null });
+      }
+      break;
+    case 'SET_INTERACTION_MODE':
+      isActionMode = msg.mode === 'action';
+      if (isActionMode) {
+        cancelPendingHover();
+        lastHoveredEl = null;
+        postToContent({ source: 'morph-page-bridge', type: 'HOVER_NODE', payload: null });
       }
       break;
     case 'SET_PICK_MODE':
       isPickMode = msg.enabled;
       if (!isPickMode) {
+        cancelPendingHover();
         lastHoveredEl = null;
         postToContent({ source: 'morph-page-bridge', type: 'HOVER_NODE', payload: null });
       }
       break;
+    case 'HIGHLIGHT_COMPONENT_INSTANCES': {
+      const targetName = msg.componentName;
+      const matchedRects: Array<{ vreId?: string; top: number; left: number; width: number; height: number }> = [];
+      const seenOwners = new Set<ReactFiberLike>();
+      if (targetName && targetName !== 'AnonymousComponent') {
+        const all = document.querySelectorAll<HTMLElement>('body *');
+        for (let i = 0; i < all.length && matchedRects.length < 60; i++) {
+          const el = all[i];
+          if (isEditorElement(el)) continue;
+          const fiber = findFiberFromElement(el);
+          if (!fiber) continue;
+          let owner: ReactFiberLike | null = fiber;
+          while (owner && isInternalWrapper(owner.type)) {
+            owner = owner.return ?? null;
+          }
+          if (!owner || seenOwners.has(owner)) continue;
+          if (getComponentName(owner) !== targetName) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          seenOwners.add(owner);
+          matchedRects.push({
+            vreId: el.getAttribute('data-vre-id') || elementToVreId.get(el) || undefined,
+            top: r.top,
+            left: r.left,
+            width: r.width,
+            height: r.height,
+          });
+        }
+      }
+      postToContent({
+        source: 'morph-page-bridge',
+        type: 'COMPONENT_INSTANCES_RESULT',
+        componentName: targetName,
+        count: matchedRects.length,
+        rects: matchedRects,
+      });
+      break;
+    }
     case 'RUN_VISUAL_SCAN': {
       postToContent({
         source: 'morph-page-bridge',
@@ -1495,7 +1608,7 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
 });
 
 function handlePickKeyDown(e: KeyboardEvent): void {
-  if (!isActive || !isPickMode || !lastHoveredEl) return;
+  if (!isActive || !isPickMode || isActionMode || isPaused || !lastHoveredEl) return;
   if (e.key === 'ArrowUp') {
     const parent = lastHoveredEl.parentElement;
     if (!parent || parent === document.body || parent === document.documentElement || isEditorElement(parent)) {
@@ -1518,13 +1631,14 @@ document.addEventListener('dblclick', handleDblClick, true);
 document.addEventListener('contextmenu', handleContextMenu, true);
 document.addEventListener('keydown', handlePickKeyDown, true);
 
+const elementFlasher = createElementFlasher({
+  durationMs: 240,
+  outlineValue: '2px solid rgba(16, 185, 129, 0.85)',
+  shouldSkip: (el) => !renderFlashEnabled || el.id === HOST_ELEMENT_ID || Boolean(el.closest(`#${HOST_ELEMENT_ID}`)),
+});
+
 function flashElement(el: HTMLElement): void {
-  if (!renderFlashEnabled || el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) return;
-  const prev = el.style.outline;
-  el.style.outline = '2px solid rgba(16, 185, 129, 0.85)';
-  window.setTimeout(() => {
-    el.style.outline = prev;
-  }, 240);
+  elementFlasher.flash(el);
 }
 
 function setRenderFlash(enabled: boolean): void {
@@ -1717,17 +1831,19 @@ const hasReact =
 postToContent({ source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact });
 }
 
-if (!(window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG]) {
-  (window as unknown as Record<string, unknown>)[BRIDGE_LOADED_FLAG] = true;
-  (window as unknown as Record<string, unknown>).__MORPH_BRIDGE_VERSION__ = 1;
+(() => {
+  const win = window as unknown as Record<string, unknown>;
+  if (!shouldBootstrapPageBridge(win, 1)) {
+    const hasReact =
+      Boolean(win.__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
+      Boolean(document.querySelector('[data-reactroot], #root, #__next'));
+    window.postMessage(
+      { source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact } satisfies PageToContentMessage,
+      getSafePostMessageOrigin()
+    );
+    return;
+  }
+  win[BRIDGE_LOADED_FLAG] = true;
   bootstrapMorphPageBridge();
-} else {
-  const hasReact =
-    Boolean((window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
-    Boolean(document.querySelector('[data-reactroot], #root, #__next'));
-  window.postMessage(
-    { source: 'morph-page-bridge', type: 'BRIDGE_READY', hasReact } satisfies PageToContentMessage,
-    '*'
-  );
-}
+})();
 

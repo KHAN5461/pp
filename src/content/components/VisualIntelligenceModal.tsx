@@ -10,6 +10,7 @@ import type {
   VisualScanSnapshot,
 } from '../../types/editor';
 import { downloadFile } from '../../utils/download';
+import { classifyEnvironmentHost } from '../../utils/hardening';
 import {
   synthesizeCssVariables,
   synthesizeDesignMd,
@@ -230,9 +231,23 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         className="flex shrink-0 items-center justify-between gap-2 px-4 py-3"
         style={{ borderBottom: '1px solid var(--morph-hairline)' }}
       >
-        <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
-          Morph Lens
-        </h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
+            Morph Lens
+          </h2>
+          {(() => {
+            const env = classifyEnvironmentHost();
+            return (
+              <span
+                title={`Environment: ${env.label}`}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium ${env.badgeClass}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${env.dotClass}`} />
+                <span>{env.label}</span>
+              </span>
+            );
+          })()}
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           {!isMobileViewport && (
             <button

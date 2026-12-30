@@ -9,6 +9,11 @@ import type {
 } from '../../types/editor';
 import type { AgentCursorState, AgentHaloState } from '../hooks/useAgentChoreographer';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import {
+  clampFloatingToolbarRect,
+  isRectInViewport,
+  type SafeViewportBounds,
+} from '../../core/dom/geometry';
 
 export interface MicroDeltaBadge {
   id: string;
@@ -37,6 +42,7 @@ interface AgentCanvasWidgetsProps {
   onPreviewVariant: (variant: AgentVariantOption | null) => void;
   onAcceptVariant: (requestId: string, variant: AgentVariantOption) => void;
   onDismissVariants: (requestId: string) => void;
+  safeBounds?: SafeViewportBounds;
 }
 
 function getElementRect(vreId: string): DOMRect | null {
@@ -66,6 +72,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
   onPreviewVariant,
   onAcceptVariant,
   onDismissVariants,
+  safeBounds,
 }) => {
   const [, setTick] = useState(0);
   const [replyDraft, setReplyDraft] = useState('');
@@ -97,6 +104,23 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
   const haloPlaceBelow = haloRect ? haloRect.top < 36 : false;
   const haloIsRollback = agentHalo?.phase === 'rolled-back';
   const haloIsDone = agentHalo?.phase === 'done';
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
+    left: 12,
+    top: 12,
+    right: vw - 12,
+    bottom: vh - 12,
+  };
+  const variantPos =
+    agentVariants && variantRect && agentVariants.variants.length > 0 && isRectInViewport(variantRect, vw, vh)
+      ? clampFloatingToolbarRect(
+          variantRect,
+          { width: 308, height: 34 },
+          resolvedSafeBounds,
+          { gap: 8, align: 'start', preferPlacement: 'above', viewportWidth: vw, viewportHeight: vh }
+        )
+      : null;
 
   return (
     <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
@@ -145,9 +169,9 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
       {/* 0b. Auto-fading (1.4s) Emerald micro-delta badges at top-right corner of edited elements */}
       {microDeltaBadges.map((badge) => {
         const rect = getElementRect(badge.vreId);
-        if (!rect) return null;
+        if (!rect || !isRectInViewport(rect, vw, vh)) return null;
         const top = rect.top > 28 ? rect.top - 24 : rect.top + 4;
-        const left = Math.min(window.innerWidth - 140, Math.max(12, rect.right - 96));
+        const left = Math.min(vw - 140, Math.max(12, rect.right - 96));
         return (
           <div
             key={badge.id}
@@ -168,10 +192,10 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
       {/* 0c. Persistent 6px Emerald dots on AI-touched elements with 1-click Revert on hover */}
       {aiTouchedItems.map((item) => {
         const rect = getElementRect(item.vreId);
-        if (!rect || rect.width === 0 || rect.height === 0) return null;
+        if (!rect || rect.width === 0 || rect.height === 0 || !isRectInViewport(rect, vw, vh)) return null;
         const isHovered = hoveredDotVreId === item.vreId;
-        const dotTop = Math.max(8, Math.min(window.innerHeight - 24, Math.round(rect.top - 3)));
-        const dotLeft = Math.max(8, Math.min(window.innerWidth - 20, Math.round(rect.right - 3)));
+        const dotTop = Math.max(8, Math.min(vh - 24, Math.round(rect.top - 3)));
+        const dotLeft = Math.max(8, Math.min(vw - 20, Math.round(rect.right - 3)));
         return (
           <div
             key={item.vreId}
@@ -277,11 +301,11 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
       )}
 
       {/* 2. Spatial Clarifying Question Bubble */}
-      {agentQuestion && questionRect && (
+      {agentQuestion && questionRect && isRectInViewport(questionRect, vw, vh) && (
         <div
           style={{
-            top: Math.min(window.innerHeight - 190, Math.max(12, questionRect.bottom + 10)),
-            left: Math.min(window.innerWidth - 296, Math.max(12, questionRect.left)),
+            top: Math.min(vh - 190, Math.max(12, questionRect.bottom + 10)),
+            left: Math.min(vw - 296, Math.max(12, questionRect.left)),
           }}
           className="morph-enter pointer-events-auto fixed w-72 rounded-xl border border-figma-violet bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
@@ -343,11 +367,11 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
       )}
 
       {/* 3. Live A/B Variant Switcher */}
-      {agentVariants && variantRect && agentVariants.variants.length > 0 && (
+      {agentVariants && variantRect && variantPos && agentVariants.variants.length > 0 && (
         <div
           style={{
-            top: Math.max(12, variantRect.top - 40),
-            left: Math.min(window.innerWidth - 320, Math.max(12, variantRect.left)),
+            top: variantPos.top,
+            left: variantPos.left,
           }}
           className="morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-xl border border-figma-blue bg-surface-sc p-1 text-ink shadow-2xl ring-1 ring-outline-variant"
         >

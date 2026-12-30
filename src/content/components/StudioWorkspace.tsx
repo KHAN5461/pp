@@ -44,7 +44,7 @@ import {
   upsertSessionStyle,
   type LiveOverrideRule,
 } from '../../core/export/studioBridge';
-import type { SafeViewportBounds } from '../../core/dom/geometry';
+import type { SafeViewportBounds, SimpleRect } from '../../core/dom/geometry';
 import {
   buildIdeOpenUrl,
   formatIdeLabel,
@@ -52,7 +52,11 @@ import {
 } from '../../utils/ideLinks';
 import { classifyElementKind } from '../../utils/quickStyle';
 import { safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelpers';
-import { useEditHistory } from '../hooks/useEditHistory';
+import { useStudioHistory } from '../hooks/useStudioHistory';
+import { useStudioState } from '../hooks/useStudioState';
+import { useStudioDrawers } from '../hooks/useStudioDrawers';
+import { checkNodeStaleness } from '../hooks/useStudioSelection';
+import { isExtensionContextValid } from '../../utils/morphErrors';
 import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
 import { useSessionRecovery } from '../hooks/useSessionRecovery';
 import { useCanvasShortcuts } from '../hooks/useCanvasShortcuts';
@@ -170,7 +174,6 @@ import {
   runCompanionCritiqueOnDom,
   type CompanionFixItem,
 } from '../../utils/companionCritique';
-import type { ExportViewMode } from './ExportModal';
 
 const ExportModal = React.lazy(() =>
   import('./ExportModal').then((m) => ({ default: m.ExportModal }))
@@ -337,33 +340,65 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       document.getElementById(STYLE_ID)?.remove();
     };
   }, [active, freezeAnimations, peekMode]);
-  const [showExport, setShowExport] = useState(false);
-  const [exportInitialMode, setExportInitialMode] = useState<ExportViewMode>('prompt');
+  const {
+    state: studioUiState,
+    toggleInteractionMode,
+    setBridgeStatus,
+    setStaleNodeReason,
+    setContextInvalidated,
+    setCrossOriginIframeNotice,
+  } = useStudioState({
+    initialLeftDrawer: leftDrawer,
+    initialRightDrawer: rightDrawer,
+    initialViewportMode: viewportMode,
+    initialCompactMode: compactMode,
+    initialDockSide: dockSide === 'center' ? 'right' : dockSide,
+  });
+  const interactionMode = studioUiState.interactionMode;
+  const bridgeStatus = studioUiState.bridgeStatus;
+  const staleNodeReason = studioUiState.staleNodeReason;
+  const contextInvalidated = studioUiState.contextInvalidated;
+  const crossOriginIframeNotice = studioUiState.crossOriginIframeNotice;
+
+  const {
+    showExport,
+    setShowExport,
+    exportInitialMode,
+    setExportInitialMode,
+    showCommandPalette,
+    setShowCommandPalette,
+    showShortcutSheet,
+    setShowShortcutSheet,
+    closeToolbarPopoverTrigger,
+    contextMenu,
+    setContextMenu,
+    closeOtherFloatingSurfaces: closeBaseFloatingSurfaces,
+  } = useStudioDrawers();
+
+  const [instanceRects, setInstanceRects] = useState<
+    Array<{ vreId?: string; top: number; left: number; width: number; height: number }>
+  >([]);
+  const [highlightInstances, setHighlightInstances] = useState(false);
+  const [selectedToolbarBounds, setSelectedToolbarBounds] = useState<SimpleRect | null>(null);
+
   const [designDiff, setDesignDiff] = useState<DesignDiffState | null>(null);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
-  const [showShortcutSheet, setShowShortcutSheet] = useState(false);
   const [externalDraftTrigger, setExternalDraftTrigger] = useState<{
     id: number;
     text: string;
     autoSubmit?: boolean;
   } | null>(null);
   const externalDraftSeqRef = useRef(0);
-  const [closeToolbarPopoverTrigger, setCloseToolbarPopoverTrigger] = useState(0);
   const [, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
   const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
 
   const closeOtherFloatingSurfaces = useCallback(
     (keep: 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'none') => {
-      if (keep !== 'context') setContextMenu(null);
-      if (keep !== 'palette') setShowCommandPalette(false);
-      if (keep !== 'shortcuts') setShowShortcutSheet(false);
-      if (keep !== 'export') setShowExport(false);
-      if (keep !== 'toolbar') setCloseToolbarPopoverTrigger((n) => n + 1);
+      closeBaseFloatingSurfaces(keep);
       if (keep === 'export' && leftDrawer === 'companion') {
         onChangeLeftDrawer?.('none');
       }
     },
-    [leftDrawer, onChangeLeftDrawer]
+    [closeBaseFloatingSurfaces, leftDrawer, onChangeLeftDrawer]
   );
 
   useEffect(() => {
@@ -435,7 +470,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   useEffect(() => {
     setPseudoState('default');
   }, [selectedNode?.vreId]);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FiberNodeInfo } | null>(null);
   const [isManipulating, setIsManipulating] = useState(false);
   const manipulatingTimerRef = useRef<number | null>(null);
   const pulseManipulating = useCallback((ms = 150) => {
@@ -704,7 +738,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     pushGestureSnapshot: pushLocalGestureSnapshot,
     popUndo,
     popRedo,
-  } = useEditHistory();
+  } = useStudioHistory();
   const sharedPastLenRef = useRef(sharedPastLen);
   sharedPastLenRef.current = sharedPastLen;
   const [structuralCounts, setStructuralCounts] = useState({ undo: 0, redo: 0 });
@@ -870,18 +904,27 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   runtimeErrorsRef.current = runtimeErrors;
 
   // Connect bidirectional MCP studio channel only when user opts in (mcpEnabled)
+  // Includes exponential-backoff reconnect on port disconnect + focus/online recovery.
   useEffect(() => {
-    if (!active || !mcpEnabled || !chrome.runtime?.id || typeof chrome.runtime.connect !== 'function') {
+    if (!active || !mcpEnabled || typeof chrome === 'undefined' || !isExtensionContextValid() || typeof chrome.runtime.connect !== 'function') {
       setMcpConnected(false);
+      if (!isExtensionContextValid() && typeof chrome !== 'undefined' && Boolean(chrome.runtime)) {
+        setContextInvalidated(true);
+      }
       return;
     }
+
+    let disposed = false;
+    let attempt = 0;
+    let reconnectTimer: number | null = null;
     let port: chrome.runtime.Port | null = null;
-    try {
-      port = chrome.runtime.connect({ name: 'morph-studio-channel' });
-    } catch {
-      return;
-    }
-    studioPortRef.current = port;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
 
     const connectStudio = () => {
       if (!port || studioPortRef.current !== port) return;
@@ -894,130 +937,255 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           token: mcpToken.trim() || undefined,
         } satisfies ExtensionMessage);
       } catch {
-        // Port disconnected
+        setBridgeStatus('reconnecting');
       }
     };
 
-    connectStudio();
-    window.addEventListener('morph-mcp-connected', connectStudio);
-    const unsubSettings = () => {};
+    const openPort = () => {
+      if (disposed) return;
+      if (!isExtensionContextValid()) {
+        setContextInvalidated(true);
+        setBridgeStatus('disconnected');
+        setMcpConnected(false);
+        return;
+      }
+      try {
+        port = chrome.runtime.connect({ name: 'morph-studio-channel' });
+      } catch {
+        setBridgeStatus('reconnecting');
+        scheduleReconnect();
+        return;
+      }
+      studioPortRef.current = port;
+      connectStudio();
 
-    port.onMessage.addListener((msg: ExtensionMessage) => {
-      if (msg.type === 'WS_STUDIO_STATUS') {
-        setMcpConnected(msg.connected);
-      } else if (msg.type === 'AGENT_STATUS') {
-        setAgentStatus(msg.payload);
-        if (msg.payload.state === 'done') {
-          window.setTimeout(() => {
-            setAgentStatus((cur) => (cur?.updatedAt === msg.payload.updatedAt ? null : cur));
-          }, 4000);
-        }
-      } else if (msg.type === 'AGENT_ASK_USER') {
-        setAgentQuestion(msg.payload);
-      } else if (msg.type === 'AGENT_PROPOSE_VARIANTS') {
-        setAgentVariants(msg.payload);
-        setActiveVariantId(null);
-      } else if (msg.type === 'AGENT_HMR_CLEARED') {
-        setHmrPrompt(true);
-      } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
-        onToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
-      } else if (msg.type === 'SYNC_TASTE_PROFILE') {
-        handleChangeTaste(msg.profile);
-        onToast(`Synced Train AI taste (${msg.profile.preset})`);
-      } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
-        try {
-          port?.postMessage({
-            type: 'DESIGN_TOKENS_RESULT',
-            requestId: msg.requestId,
-            tokens: designTokensRef.current,
-          } satisfies ExtensionMessage);
-        } catch {
-          // ignore
-        }
-      } else if (msg.type === 'GET_RUNTIME_ERRORS_REQ') {
-        try {
-          port?.postMessage({
-            type: 'RUNTIME_ERRORS_RESULT',
-            requestId: msg.requestId,
-            errors: runtimeErrorsRef.current,
-          } satisfies ExtensionMessage);
-        } catch {
-          // ignore
-        }
-      } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
-        const existingSkeleton = pageSkeletonRef.current;
-        if (existingSkeleton) {
-          captureHudFreeTab().then((cap) => {
-            try {
-              port?.postMessage({
-                type: 'PAGE_SKELETON_RESULT',
-                requestId: msg.requestId,
-                skeleton: existingSkeleton,
-                screenshot: cap.dataUrl,
-              } satisfies ExtensionMessage);
-            } catch {
-              // ignore
-            }
-          });
-        } else {
-          postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
-        }
-      } else if (msg.type === 'INSPECT_LIVE_ELEMENT_REQ') {
-        postToBridge({
-          source: 'morph-content-script',
-          type: 'REQUEST_LIVE_INSPECT',
-          requestId: msg.requestId,
-          vreId: msg.vreId,
-        });
-      } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
-        const el = safeQueryVreElement(msg.vreId);
-        if (!el) {
-          try {
-            port?.postMessage({
-              type: 'SNAPSHOT_RESULT',
-              requestId: msg.requestId,
-              dataUrl: null,
-              error: 'Element not found',
-            } satisfies ExtensionMessage);
-          } catch {
-            // ignore
-          }
+      port.onDisconnect.addListener(() => {
+        if (disposed) return;
+        studioPortRef.current = null;
+        setMcpConnected(false);
+        if (!isExtensionContextValid()) {
+          setContextInvalidated(true);
+          setBridgeStatus('disconnected');
           return;
         }
-        const rect = el.getBoundingClientRect();
-        captureCleanElementSnapshot({
-          top: rect.top,
-          left: rect.left,
-          width: rect.width,
-          height: rect.height,
-          right: rect.right,
-          bottom: rect.bottom,
-        }).then((res) => {
+        setBridgeStatus('reconnecting');
+        scheduleReconnect();
+      });
+
+      port.onMessage.addListener((msg: ExtensionMessage) => {
+        if (msg.type === 'WS_STUDIO_STATUS') {
+          setMcpConnected(msg.connected);
+          if (msg.connected) {
+            attempt = 0;
+            setBridgeStatus('connected');
+          } else {
+            setBridgeStatus('reconnecting');
+          }
+        } else if (msg.type === 'AGENT_STATUS') {
+          setAgentStatus(msg.payload);
+          if (msg.payload.state === 'done') {
+            window.setTimeout(() => {
+              setAgentStatus((cur) => (cur?.updatedAt === msg.payload.updatedAt ? null : cur));
+            }, 4000);
+          }
+        } else if (msg.type === 'AGENT_ASK_USER') {
+          setAgentQuestion(msg.payload);
+        } else if (msg.type === 'AGENT_PROPOSE_VARIANTS') {
+          setAgentVariants(msg.payload);
+          setActiveVariantId(null);
+        } else if (msg.type === 'AGENT_HMR_CLEARED') {
+          setHmrPrompt(true);
+        } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
+          onToast(`Received ${msg.proposals.length} AI layout proposal(s)`);
+        } else if (msg.type === 'SYNC_TASTE_PROFILE') {
+          handleChangeTaste(msg.profile);
+          onToast(`Synced Train AI taste (${msg.profile.preset})`);
+        } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
           try {
             port?.postMessage({
-              type: 'SNAPSHOT_RESULT',
+              type: 'DESIGN_TOKENS_RESULT',
               requestId: msg.requestId,
-              dataUrl: res.dataUrl,
-              error: res.error,
+              tokens: designTokensRef.current,
             } satisfies ExtensionMessage);
           } catch {
-            // ignore
+            setBridgeStatus('reconnecting');
           }
-        });
+        } else if (msg.type === 'GET_RUNTIME_ERRORS_REQ') {
+          try {
+            port?.postMessage({
+              type: 'RUNTIME_ERRORS_RESULT',
+              requestId: msg.requestId,
+              errors: runtimeErrorsRef.current,
+            } satisfies ExtensionMessage);
+          } catch {
+            setBridgeStatus('reconnecting');
+          }
+        } else if (msg.type === 'GET_PAGE_SKELETON_REQ') {
+          const existingSkeleton = pageSkeletonRef.current;
+          if (existingSkeleton) {
+            captureHudFreeTab().then((cap) => {
+              try {
+                port?.postMessage({
+                  type: 'PAGE_SKELETON_RESULT',
+                  requestId: msg.requestId,
+                  skeleton: existingSkeleton,
+                  screenshot: cap.dataUrl,
+                } satisfies ExtensionMessage);
+              } catch {
+                setBridgeStatus('reconnecting');
+              }
+            });
+          } else {
+            postToBridge({ source: 'morph-content-script', type: 'EXTRACT_PAGE_SKELETON', requestId: msg.requestId });
+          }
+        } else if (msg.type === 'INSPECT_LIVE_ELEMENT_REQ') {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'REQUEST_LIVE_INSPECT',
+            requestId: msg.requestId,
+            vreId: msg.vreId,
+          });
+        } else if (msg.type === 'CAPTURE_ELEMENT_SNAPSHOT_REQ') {
+          const el = safeQueryVreElement(msg.vreId);
+          if (!el) {
+            try {
+              port?.postMessage({
+                type: 'SNAPSHOT_RESULT',
+                requestId: msg.requestId,
+                dataUrl: null,
+                error: 'Element not found',
+              } satisfies ExtensionMessage);
+            } catch {
+              setBridgeStatus('reconnecting');
+            }
+            return;
+          }
+          const rect = el.getBoundingClientRect();
+          captureCleanElementSnapshot({
+            top: rect.top,
+            left: rect.left,
+            width: rect.width,
+            height: rect.height,
+            right: rect.right,
+            bottom: rect.bottom,
+          }).then((res) => {
+            try {
+              port?.postMessage({
+                type: 'SNAPSHOT_RESULT',
+                requestId: msg.requestId,
+                dataUrl: res.dataUrl,
+                error: res.error,
+              } satisfies ExtensionMessage);
+            } catch {
+              setBridgeStatus('reconnecting');
+            }
+          });
+        }
+      });
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || attempt >= 5) return;
+      clearReconnectTimer();
+      const delay = Math.min(16_000, 1_000 * 2 ** attempt);
+      attempt += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        openPort();
+      }, delay);
+    };
+
+    const handleResumeSignal = () => {
+      if (disposed) return;
+      if (!studioPortRef.current) {
+        attempt = 0;
+        openPort();
+      } else {
+        connectStudio();
       }
-    });
+    };
+
+    openPort();
+    window.addEventListener('morph-mcp-connected', connectStudio);
+    window.addEventListener('online', handleResumeSignal);
+    window.addEventListener('focus', handleResumeSignal);
 
     return () => {
+      disposed = true;
+      clearReconnectTimer();
       window.removeEventListener('morph-mcp-connected', connectStudio);
-      unsubSettings();
+      window.removeEventListener('online', handleResumeSignal);
+      window.removeEventListener('focus', handleResumeSignal);
       studioPortRef.current = null;
       try {
         port?.disconnect();
       } catch {
-        // ignore
+        setBridgeStatus('disconnected');
       }
     };
-  }, [active, mcpEnabled, mcpPort, mcpToken, onToast, postToBridge]);
+  }, [active, mcpEnabled, mcpPort, mcpToken, onToast, postToBridge, setBridgeStatus, setContextInvalidated]);
+
+  // Keep page-bridge paused while minimized or in Action Mode, and check extension context validity
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({ source: 'morph-content-script', type: 'SET_PAUSED', paused: minimized });
+  }, [active, minimized, postToBridge]);
+
+  useEffect(() => {
+    if (!active) return;
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'SET_INTERACTION_MODE',
+      mode: interactionMode,
+    });
+  }, [active, interactionMode, postToBridge]);
+
+  useEffect(() => {
+    if (!active || !selectedNode?.componentName) {
+      setInstanceRects([]);
+      setHighlightInstances(false);
+      return;
+    }
+    postToBridge({
+      source: 'morph-content-script',
+      type: 'HIGHLIGHT_COMPONENT_INSTANCES',
+      componentName: selectedNode.componentName,
+    });
+  }, [active, postToBridge, selectedNode?.componentName, selectedNode?.vreId]);
+
+  useEffect(() => {
+    if (!active || !selectedNode?.vreId) {
+      setStaleNodeReason(null);
+      return;
+    }
+    const verify = () => {
+      const check = checkNodeStaleness(selectedNode.vreId, safeQueryVreElement);
+      setStaleNodeReason(check.stale ? check.reason : null);
+    };
+    const timer = window.setInterval(verify, 1500);
+    window.addEventListener('popstate', verify);
+    window.addEventListener('hashchange', verify);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('popstate', verify);
+      window.removeEventListener('hashchange', verify);
+    };
+  }, [active, selectedNode?.vreId, setStaleNodeReason]);
+
+  useEffect(() => {
+    if (!active) return;
+    const checkCtx = () => {
+      if (typeof chrome !== 'undefined' && Boolean(chrome.runtime) && !isExtensionContextValid()) {
+        setContextInvalidated(true);
+      }
+    };
+    window.addEventListener('focus', checkCtx);
+    const id = window.setInterval(checkCtx, 5000);
+    return () => {
+      window.removeEventListener('focus', checkCtx);
+      window.clearInterval(id);
+    };
+  }, [active, setContextInvalidated]);
 
   const editsRef = useRef(edits);
   editsRef.current = edits;
@@ -1361,11 +1529,15 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         setRuntimeErrors(msg.errors);
       } else if (msg.type === 'PAGE_SKELETON') {
         setPageSkeleton(msg.skeleton);
+      } else if (msg.type === 'COMPONENT_INSTANCES_RESULT') {
+        setInstanceRects(msg.rects);
+      } else if (msg.type === 'CROSS_ORIGIN_IFRAME_CLICK') {
+        setCrossOriginIframeNotice(msg.message);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [active, commitEdits, pushTextOnlyHistory, viewportMode]);
+  }, [active, commitEdits, pushTextOnlyHistory, setCrossOriginIframeNotice, viewportMode]);
 
   // Strict-CSP isolated-world fallback interaction listeners inside Studio
   useEffect(() => {
@@ -2145,6 +2317,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     applyLivePatch: (patch, el) => applyDirectorPatchVerified(patch, el, { silent: true }),
     stageCodePlan: (card) => handleAcceptCodePlan(toAcceptedCodePlan(card)),
     onPreviewCodePlan: setHoveredCodePlan,
+    getRuntimeErrors: () => runtimeErrorsRef.current,
     onStepComplete: (step, ok, note) => {
       if (!ok || step.kind !== 'live') return;
       const targetEl = resolveChoreographerLiveEl(step.patch);
@@ -3001,6 +3174,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     onEyedropper: (target) => {
       void handleEyedropper(target);
     },
+    onToggleInteractionMode: toggleInteractionMode,
     onUndo: handleUndo,
     onRedo: handleRedo,
     onDeleteSelected: handleDeleteSelected,
@@ -3196,8 +3370,60 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     >
       {/* Floating top Canvas/System pill removed — integrated directly into StitchToolRail dock */}
 
+      {/* Non-blocking runtime status banners (extension updated / reconnecting / cross-origin iframe) */}
+      {(contextInvalidated || bridgeStatus === 'reconnecting' || crossOriginIframeNotice) && (
+        <div
+          data-morph-ignore="true"
+          className="pointer-events-none fixed left-1/2 top-3 z-[2147483640] flex -translate-x-1/2 flex-col items-center gap-1.5"
+        >
+          {contextInvalidated && (
+            <div
+              role="alert"
+              className="morph-glass pointer-events-auto flex items-center gap-2.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-lg"
+            >
+              <span>Morph was updated — Reload tab to reconnect</span>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="morph-press rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-semibold text-black hover:bg-amber-400"
+              >
+                Reload
+              </button>
+            </div>
+          )}
+          {!contextInvalidated && bridgeStatus === 'reconnecting' && (
+            <div
+              role="status"
+              className="morph-glass pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--morph-hairline)] px-3 py-1 text-[11px] font-medium text-ink-muted shadow"
+            >
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+              <span>Reconnecting…</span>
+            </div>
+          )}
+          {crossOriginIframeNotice && (
+            <div
+              role="status"
+              className="morph-glass pointer-events-auto flex items-center gap-2 rounded-full border border-[var(--morph-hairline)] px-3.5 py-1.5 text-[11px] font-medium text-ink shadow-lg"
+            >
+              <span>{crossOriginIframeNotice}</span>
+              <button
+                type="button"
+                aria-label="Dismiss iframe notice"
+                onClick={() => setCrossOriginIframeNotice(null)}
+                className="rounded-full px-1.5 py-0.5 text-[11px] text-ink-muted hover:text-ink"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {!minimized && (
+        <SurfaceErrorBoundary name="Canvas Overlay">
         <CanvasOverlay
+          highlightedInstanceRects={highlightInstances ? instanceRects : []}
+          selectedToolbarBounds={selectedToolbarBounds}
           studioMode={studioMode}
           viewportMode={viewportMode}
           hoveredNode={hoveredNode}
@@ -3301,11 +3527,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onDismissDirectPrompt={() => setDirectPromptNode(null)}
           onGestureStart={pushGestureSnapshot}
         />
+        </SurfaceErrorBoundary>
       )}
 
       {/* Zone 5: Inline Floating Mini-Toolbar above selected element */}
       {showMiniToolbar && selectedNode && (
         <SelectionMiniToolbar
+          onBoundsChange={setSelectedToolbarBounds}
           selectedNode={selectedNode}
           designTokens={designTokens}
           editCount={activeEdit?.styleDeltas.length ?? 0}
@@ -3322,6 +3550,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           safeBounds={safeBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
+          instanceCount={instanceRects.length}
+          highlightInstances={highlightInstances}
+          onToggleHighlightInstances={() => setHighlightInstances((h) => !h)}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
           onResetQuickStyle={() => {
@@ -3377,6 +3608,15 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           floatingBounds={floatingBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
+          instanceCount={instanceRects.length}
+          highlightInstances={highlightInstances}
+          onToggleHighlightInstances={() => setHighlightInstances((h) => !h)}
+          staleNodeReason={staleNodeReason}
+          onClearSelection={() => {
+            setSelectedNode(null);
+            setStaleNodeReason(null);
+          }}
+          onUndoLastEdit={handleUndo}
           onToggleWindowMode={() => onToggleWindowMode?.()}
           onRequestFloat={() => {
             if (panelWindowMode !== 'floating') onToggleWindowMode?.();
@@ -3457,6 +3697,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             onClose={() => onChangeLeftDrawer?.('none')}
             selectedNode={selectedNode}
             activeTool={activeTool}
+            dockSide={dockSide}
             theme={theme}
             aiProvider={aiProvider}
             generating={generatingVariants}
@@ -3485,6 +3726,25 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             }}
             responsiveOverflowCount={responsiveOverflows.length}
             onFixMobileOverflows={handleFixMobileOverflows}
+            regressionNotice={agentChoreographer.regressionNotice}
+            onDismissRegression={agentChoreographer.dismissRegression}
+            onFixRegression={(prompt) => {
+              agentChoreographer.dismissRegression();
+              openCompanionFocus();
+              externalDraftSeqRef.current += 1;
+              setExternalDraftTrigger({
+                id: externalDraftSeqRef.current,
+                text: prompt,
+                autoSubmit: true,
+              });
+            }}
+            aiPhase={agentChoreographer.aiPhase}
+            aiErrorMessage={agentChoreographer.aiError?.userMessage ?? null}
+            aiRetryAfterMs={agentChoreographer.aiError?.retryAfterMs}
+            partialApplyMessage={agentChoreographer.partialMessage}
+            onStopAiRun={agentChoreographer.abortActiveRun}
+            onRevertAiBatch={agentChoreographer.undoAll}
+            onDismissAiState={agentChoreographer.clearAiExecutionState}
             getHmrStatus={getHmrStatus}
             onSaveScreenshotAsDesignMd={async (image, tier: GeminiModelTier) => {
               const extracted = await extractDesignMdFromScreenshot({
@@ -4581,6 +4841,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           <StitchToolRail
             theme={theme}
             activeTool={activeTool}
+            interactionMode={interactionMode}
+            onToggleInteractionMode={toggleInteractionMode}
             canUndo={canUndo}
             canRedo={canRedo}
             systemActive={rightDrawer === 'system'}
@@ -4801,6 +5063,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           companionOpen={partnerOpen}
           hasSelection={Boolean(selectedNode)}
           pseudoState={pseudoState}
+          interactionMode={interactionMode}
+          onToggleInteractionMode={toggleInteractionMode}
           aiAutonomyMode={aiAutonomyMode}
           onToggleAiAutonomyMode={() =>
             onChangeAiAutonomyMode?.(aiAutonomyMode === 'autopilot' ? 'review-first' : 'autopilot')
@@ -5012,6 +5276,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         agentQuestion={agentQuestion}
         agentVariants={agentVariants}
         activeVariantId={activeVariantId}
+        safeBounds={safeBounds}
         agentCursor={agentChoreographer.cursor}
         agentHalo={agentChoreographer.halo}
         microDeltaBadges={microDeltaBadges}

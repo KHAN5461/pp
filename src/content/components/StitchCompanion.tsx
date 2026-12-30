@@ -144,6 +144,7 @@ interface StitchCompanionProps {
   onClose: () => void;
   selectedNode: FiberNodeInfo | null;
   activeTool?: 'select' | 'move' | 'text' | 'comment';
+  dockSide?: 'left' | 'right' | 'center';
   theme: 'dark' | 'light';
   aiProvider?: MorphAiProvider;
   generating?: boolean;
@@ -209,13 +210,26 @@ interface StitchCompanionProps {
   choreographerAppliedIds?: ReadonlySet<string>;
   externalDraftTrigger?: { id: number; text: string; autoSubmit?: boolean } | null;
   streamingPreviewText?: string;
+  regressionNotice?: { count: number; summary: string; prompt: string; vreId?: string } | null;
+  onFixRegression?: (prompt: string) => void;
+  onDismissRegression?: () => void;
+  aiPhase?: 'idle' | 'thinking' | 'streaming' | 'applying' | 'partial-success' | 'rate-limited' | 'auth-error' | 'offline' | 'aborted' | 'error';
+  aiErrorMessage?: string | null;
+  aiRetryAfterMs?: number;
+  partialApplyMessage?: string;
+  onStopAiRun?: () => void;
+  onRetryLastAi?: () => void;
+  onOpenApiSettings?: () => void;
+  onRevertAiBatch?: () => void;
+  onDismissAiState?: () => void;
 }
 
-export const StitchCompanion: React.FC<StitchCompanionProps> = ({
+export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   open,
   onClose,
   selectedNode,
   activeTool = 'select',
+  dockSide = 'right',
   theme,
   aiProvider = 'none',
   generating = false,
@@ -254,7 +268,34 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
   choreographerAppliedIds,
   externalDraftTrigger = null,
   streamingPreviewText = '',
+  regressionNotice = null,
+  onFixRegression,
+  onDismissRegression,
+  aiPhase = 'idle',
+  aiErrorMessage = null,
+  aiRetryAfterMs,
+  partialApplyMessage = '',
+  onStopAiRun,
+  onRetryLastAi,
+  onOpenApiSettings,
+  onRevertAiBatch,
+  onDismissAiState,
 }) => {
+  const [retryCountdownSec, setRetryCountdownSec] = useState(0);
+  useEffect(() => {
+    if (aiPhase !== 'rate-limited' || !aiRetryAfterMs || aiRetryAfterMs <= 0) {
+      setRetryCountdownSec(0);
+      return;
+    }
+    const targetMs = Date.now() + aiRetryAfterMs;
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setRetryCountdownSec(remaining);
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [aiPhase, aiRetryAfterMs]);
   const [draft, setDraft] = useState('');
   const [savingDesignMd, setSavingDesignMd] = useState(false);
   const [turns, setTurns] = useState<CompanionTurn[]>([]);
@@ -1001,7 +1042,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
       className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(78vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 rounded-[20px] p-4 text-ink ${
-        panelPos ? '' : 'bottom-[68px] left-3'
+        panelPos ? '' : dockSide === 'left' ? 'bottom-[68px] right-3' : 'bottom-[68px] left-3'
       } ${dragOver ? 'ring-2 ring-[#2563EB]' : ''}`}
     >
       {isThinking && <div aria-hidden="true" className="morph-thinking-rim" />}
@@ -1362,6 +1403,127 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
         </div>
       )}
 
+      {/* Stagewise-style post-edit visual micro-check regression chip */}
+      {regressionNotice && onFixRegression && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 rounded-[12px] bg-amber-500/12 px-3 py-2 text-[12px] text-ink"
+          style={{ border: '1px solid rgba(245, 158, 11, 0.3)' }}
+        >
+          <span className="min-w-0 truncate text-[11px] font-medium text-amber-300" title={regressionNotice.summary}>
+            {regressionNotice.summary}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onFixRegression(regressionNotice.prompt)}
+              className="morph-press whitespace-nowrap rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-black hover:bg-amber-400"
+            >
+              Fix {regressionNotice.count} regression{regressionNotice.count === 1 ? '' : 's'}
+            </button>
+            {onDismissRegression && (
+              <button
+                type="button"
+                aria-label="Dismiss regression notice"
+                onClick={onDismissRegression}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-hover hover:text-ink"
+              >
+                <X className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Explicit AI execution state banner (partial-success, rate-limited, auth-error, offline, aborted, active stop) */}
+      {aiPhase !== 'idle' && (
+        <div
+          role={aiPhase === 'error' || aiPhase === 'auth-error' ? 'alert' : 'status'}
+          className={`flex shrink-0 items-center justify-between gap-2 rounded-[12px] border px-3 py-2 text-[11px] text-ink ${
+            aiPhase === 'partial-success' || aiPhase === 'rate-limited'
+              ? 'border-amber-500/30 bg-amber-500/12'
+              : aiPhase === 'auth-error' || aiPhase === 'error' || aiPhase === 'offline'
+                ? 'border-rose-500/30 bg-rose-500/12'
+                : 'border-[var(--morph-hairline)] bg-surface-sc-high'
+          }`}
+        >
+          <span className="min-w-0 truncate font-medium">
+            {aiPhase === 'partial-success'
+              ? partialApplyMessage || 'Some changes could not be applied'
+              : aiPhase === 'rate-limited'
+                ? retryCountdownSec > 0
+                  ? `Rate limited — retry in ${retryCountdownSec}s`
+                  : 'Rate limited — ready to retry'
+                : aiPhase === 'auth-error'
+                  ? aiErrorMessage || 'API key missing or rejected'
+                  : aiPhase === 'offline'
+                    ? aiErrorMessage || 'Offline — check your connection'
+                    : aiPhase === 'aborted'
+                      ? 'AI run stopped'
+                      : aiPhase === 'thinking'
+                        ? 'Thinking…'
+                        : aiPhase === 'streaming'
+                          ? 'Streaming plan…'
+                          : aiPhase === 'applying'
+                            ? 'Applying changes…'
+                            : aiErrorMessage || 'AI request failed'}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            {(aiPhase === 'thinking' || aiPhase === 'streaming' || aiPhase === 'applying') &&
+              onStopAiRun && (
+                <button
+                  type="button"
+                  onClick={onStopAiRun}
+                  className="morph-press whitespace-nowrap rounded-full bg-surface-hover px-2.5 py-1 text-[11px] font-semibold text-ink hover:opacity-90"
+                >
+                  Stop
+                </button>
+              )}
+            {aiPhase === 'partial-success' && onRevertAiBatch && (
+              <button
+                type="button"
+                onClick={onRevertAiBatch}
+                className="morph-press whitespace-nowrap rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-black hover:bg-amber-400"
+              >
+                Revert
+              </button>
+            )}
+            {aiPhase === 'auth-error' && onOpenApiSettings && (
+              <button
+                type="button"
+                onClick={onOpenApiSettings}
+                className="morph-press whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-hover"
+              >
+                Open API Settings
+              </button>
+            )}
+            {(aiPhase === 'rate-limited' || aiPhase === 'offline' || aiPhase === 'error') &&
+              onRetryLastAi && (
+                <button
+                  type="button"
+                  onClick={onRetryLastAi}
+                  className="morph-press whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                >
+                  Retry now
+                </button>
+              )}
+            {onDismissAiState &&
+              aiPhase !== 'thinking' &&
+              aiPhase !== 'streaming' &&
+              aiPhase !== 'applying' && (
+                <button
+                  type="button"
+                  aria-label="Dismiss AI status"
+                  onClick={onDismissAiState}
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted hover:bg-surface-hover hover:text-ink"
+                >
+                  <X className="h-3 w-3" strokeWidth={1.75} />
+                </button>
+              )}
+          </div>
+        </div>
+      )}
+
       <PromptComposer
         draft={draft}
         placeholder={activePlaceholder}
@@ -1443,4 +1605,4 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     </div>
     </>
   );
-};
+});

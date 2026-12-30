@@ -7,9 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { EASE_OUT_CSS } from '../../lib/ease';
-import { focusFirstIn } from '../../lib/focusable';
-import { cn } from '../../lib/utils';
+import { cn, EASE_OUT_CSS, focusFirstIn } from '../../utils/uiHelpers';
 
 export type WaveRevealType = 'vertical' | 'horizontal' | 'center';
 

@@ -20,7 +20,7 @@ import type {
   VisualRegionBox,
 } from '../../types/editor';
 import { buildLayoutBadgeText } from '../../core/dom/domHelpers';
-import { normalizeMarqueeRect, type MarqueeRect } from '../../core/dom/geometry';
+import { isRectInViewport, normalizeMarqueeRect, type MarqueeRect } from '../../core/dom/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
 import type { AttentionHeatmapResult } from '../../core/audit/attentionHeatmap';
 import { WaveReveal } from '../../components/motion/wave-reveal';
@@ -745,7 +745,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             const hasLive = Object.prototype.hasOwnProperty.call(liveAuditRects, issue.id);
             const rect = hasLive ? liveAuditRects[issue.id] : issue.rect;
             if (!rect) return null;
-            if (rect.bottom < 0 || rect.top > window.innerHeight) return null;
+            if (!isRectInViewport(rect, window.innerWidth, window.innerHeight)) return null;
             const isSelected = issue.id === activeAuditIssueId;
             const inTopBand = rect.top < 56;
             const badgeTop = inTopBand
@@ -803,19 +803,22 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
               );
             })}
           </svg>
-          {resolvedFocusNodes.map((node) => (
-            <div
-              key={`tab-pin-${node.vreId}`}
-              title={`Tab #${node.order}: ${node.label}`}
-              style={{
-                top: Math.max(6, node.rect.top - 8),
-                left: Math.max(6, node.rect.right - 14),
-              }}
-              className="fixed flex h-5 min-w-[22px] items-center justify-center rounded-full border border-white bg-sky-600 px-1 font-mono text-[11px] font-bold text-white shadow-md tabular-nums"
-            >
-              T{node.order}
-            </div>
-          ))}
+          {resolvedFocusNodes.map((node) => {
+            if (!isRectInViewport(node.rect, window.innerWidth, window.innerHeight)) return null;
+            return (
+              <div
+                key={`tab-pin-${node.vreId}`}
+                title={`Tab #${node.order}: ${node.label}`}
+                style={{
+                  top: Math.max(6, node.rect.top - 8),
+                  left: Math.max(6, node.rect.right - 14),
+                }}
+                className="fixed flex h-5 min-w-[22px] items-center justify-center rounded-full border border-white bg-sky-600 px-1 font-mono text-[11px] font-bold text-white shadow-md tabular-nums"
+              >
+                T{node.order}
+              </div>
+            );
+          })}
         </>
       )}
 

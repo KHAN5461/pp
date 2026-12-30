@@ -33,7 +33,7 @@ interface LayersDrawerProps {
   onClose: () => void;
 }
 
-export const LayersDrawer: React.FC<LayersDrawerProps> = ({
+export const LayersDrawer: React.FC<LayersDrawerProps> = React.memo(({
   selectedNode,
   edits,
   lockedNodes = [],
@@ -312,4 +312,4 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = ({
       </div>
     </div>
   );
-};
+});

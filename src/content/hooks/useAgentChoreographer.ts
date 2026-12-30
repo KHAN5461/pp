@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   LiveDesignPatch,
+  RuntimeErrorEntry,
   SiteDesignDirectorPlan,
   StructuralRedesignCard,
 } from '../../types/editor';
@@ -13,6 +14,60 @@ import {
   type ChoreographerRunStatus,
   type ChoreographerStep,
 } from '../../utils/agentChoreographer';
+import { classifyMorphError, type MorphError } from '../../utils/morphErrors';
+
+export type AiExecutionPhase =
+  | 'idle'
+  | 'thinking'
+  | 'streaming'
+  | 'applying'
+  | 'partial-success'
+  | 'rate-limited'
+  | 'auth-error'
+  | 'offline'
+  | 'aborted'
+  | 'error';
+
+export function mapErrorCodeToAiPhase(code: MorphError['code']): AiExecutionPhase {
+  switch (code) {
+    case 'AI_RATE_LIMITED':
+      return 'rate-limited';
+    case 'AI_AUTH_INVALID':
+    case 'AI_MISSING_KEY':
+      return 'auth-error';
+    case 'AI_OFFLINE':
+      return 'offline';
+    case 'AI_ABORTED':
+      return 'aborted';
+    default:
+      return 'error';
+  }
+}
+
+export function derivePartialSuccessSummary(
+  appliedCount: number,
+  failedCount: number,
+  queuedPlanCount = 0
+): { phase: AiExecutionPhase; message: string } {
+  const succeeded = appliedCount + queuedPlanCount;
+  const total = succeeded + failedCount;
+  if (succeeded > 0 && failedCount > 0) {
+    return {
+      phase: 'partial-success',
+      message: `Applied ${succeeded} of ${total} changes · ${failedCount} target${failedCount === 1 ? '' : 's'} not found`,
+    };
+  }
+  if (succeeded === 0 && failedCount > 0) {
+    return {
+      phase: 'error',
+      message: `Could not apply ${failedCount} change${failedCount === 1 ? '' : 's'}`,
+    };
+  }
+  return {
+    phase: 'idle',
+    message: '',
+  };
+}
 
 export interface AgentCursorState {
   x: number;
@@ -43,6 +98,13 @@ export interface AgentChoreographerSummary {
   queuedPlanIds: string[];
 }
 
+export interface AgentRegressionNotice {
+  count: number;
+  summary: string;
+  prompt: string;
+  vreId?: string;
+}
+
 export interface UseAgentChoreographerOptions {
   resolveLiveElement: (patch: LiveDesignPatch) => HTMLElement | null;
   resolveCodeSectionElement: (card: StructuralRedesignCard) => HTMLElement | null;
@@ -53,6 +115,7 @@ export interface UseAgentChoreographerOptions {
   stageCodePlan: (card: StructuralRedesignCard) => void;
   onPreviewCodePlan: (card: StructuralRedesignCard | null) => void;
   onUndoBatch: (appliedLiveCount: number, queuedPlanIds: string[]) => void;
+  getRuntimeErrors?: () => RuntimeErrorEntry[];
   onStepComplete?: (step: ChoreographerStep, ok: boolean, note?: string) => void;
   onComplete?: (summary: AgentChoreographerSummary) => void;
 }
@@ -98,6 +161,11 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
   const [queuedPlanIds, setQueuedPlanIds] = useState<string[]>([]);
   const [rolledBackCount, setRolledBackCount] = useState(0);
   const [summaryVisible, setSummaryVisible] = useState(false);
+  const [regressionNotice, setRegressionNotice] = useState<AgentRegressionNotice | null>(null);
+  const [aiPhase, setAiPhase] = useState<AiExecutionPhase>('idle');
+  const [aiError, setAiError] = useState<MorphError | null>(null);
+  const [partialMessage, setPartialMessage] = useState<string>('');
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const runTokenRef = useRef(0);
   const pausedRef = useRef(false);
@@ -251,6 +319,7 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
       setQueuedPlanIds([]);
       setRolledBackCount(0);
       setSummaryVisible(false);
+      setRegressionNotice(null);
       setTotalSteps(steps.length);
       setCurrentIndex(0);
       setStatus('running');
@@ -263,6 +332,8 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
 
       const run = async () => {
         let localRolledBack = 0;
+        const baselineErrorCount = optionsRef.current.getRuntimeErrors?.().length ?? 0;
+        const touchedNodes: Array<{ vreId?: string; label: string; el: HTMLElement }> = [];
 
         for (let i = 0; i < steps.length; i++) {
           if (!(await waitWhilePaused(token))) return;
@@ -405,6 +476,13 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
           if (verdict.ok) {
             appliedIdsRef.current = [...appliedIdsRef.current, step.patch.id];
             setAppliedPatchIds([...appliedIdsRef.current]);
+            if (el) {
+              touchedNodes.push({
+                vreId: step.patch.targetVreId,
+                label: step.label,
+                el,
+              });
+            }
           } else {
             localRolledBack += 1;
             setRolledBackCount(localRolledBack);
@@ -443,6 +521,60 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
         setStatus('completed');
         const hasAny = appliedIdsRef.current.length > 0 || queuedIdsRef.current.length > 0;
         setSummaryVisible(hasAny);
+        const partial = derivePartialSuccessSummary(
+          appliedIdsRef.current.length,
+          localRolledBack,
+          queuedIdsRef.current.length
+        );
+        setAiPhase(partial.phase);
+        setPartialMessage(partial.message);
+        if (partial.phase === 'error') {
+          setAiError({
+            code: 'STALE_DOM_NODE',
+            userMessage: partial.message,
+            recoveryLabel: 'Undo',
+          });
+        } else {
+          setAiError(null);
+        }
+
+        // Post-edit visual micro-check on touched nodes
+        const detectedIssues: Array<{ message: string; vreId?: string }> = [];
+        for (const item of touchedNodes) {
+          if (!item.el.isConnected) continue;
+          const r = item.el.getBoundingClientRect();
+          if (r.height === 0) {
+            detectedIssues.push({
+              message: `${item.label} collapsed to 0px height`,
+              vreId: item.vreId,
+            });
+          } else if (item.el.scrollWidth > item.el.clientWidth + 2) {
+            detectedIssues.push({
+              message: `${item.label} overflows horizontally by ${Math.round(item.el.scrollWidth - item.el.clientWidth)}px`,
+              vreId: item.vreId,
+            });
+          }
+        }
+        const currentErrors = optionsRef.current.getRuntimeErrors?.() ?? [];
+        if (currentErrors.length > baselineErrorCount) {
+          const latest = currentErrors[currentErrors.length - 1];
+          detectedIssues.push({
+            message: `New runtime error: ${latest?.message ?? 'Unknown error'}`,
+          });
+        }
+        if (detectedIssues.length > 0) {
+          const first = detectedIssues[0];
+          const count = detectedIssues.length;
+          setRegressionNotice({
+            count,
+            summary: first.message,
+            prompt: `Fix visual regression after AI edits: ${detectedIssues.map((d) => d.message).join('; ')}`,
+            vreId: first.vreId,
+          });
+        } else {
+          setRegressionNotice(null);
+        }
+
         optionsRef.current.onComplete?.({
           appliedCount: appliedIdsRef.current.length,
           rolledBackCount: localRolledBack,
@@ -456,6 +588,35 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
     },
     [clearTimers, flushResume, sleep, waitWhilePaused]
   );
+
+  const reportAiError = useCallback((err: unknown) => {
+    const classified = classifyMorphError(err);
+    setAiError(classified);
+    setPartialMessage('');
+    setAiPhase(mapErrorCodeToAiPhase(classified.code));
+    return classified;
+  }, []);
+
+  const clearAiExecutionState = useCallback(() => {
+    setAiPhase('idle');
+    setAiError(null);
+    setPartialMessage('');
+  }, []);
+
+  const createAbortSignal = useCallback(() => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    return controller.signal;
+  }, []);
+
+  const abortActiveRun = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    stop();
+    setAiPhase('aborted');
+    setAiError(null);
+  }, [stop]);
 
   return {
     status,
@@ -472,6 +633,16 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
     appliedPatchIds,
     queuedPlanIds,
     summaryVisible,
+    regressionNotice,
+    dismissRegression: () => setRegressionNotice(null),
+    aiPhase,
+    setAiPhase,
+    aiError,
+    partialMessage,
+    reportAiError,
+    clearAiExecutionState,
+    createAbortSignal,
+    abortActiveRun,
     startPlan,
     pause,
     resume,

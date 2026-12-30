@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Ban,
   Check,
   ChevronRight,
@@ -23,7 +27,13 @@ import {
 import type { DesignToken, FiberNodeInfo } from '../../types/editor';
 import { MorphLogo } from '../../components/MorphLogo';
 import { KeycapTooltip } from './ui/KeycapTooltip';
-import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../core/dom/geometry';
+import {
+  buildCleanAncestors,
+  clampFloatingToolbarRect,
+  type SafeViewportBounds,
+  type SimpleRect,
+} from '../../core/dom/geometry';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
   FIT_CYCLE,
@@ -56,6 +66,10 @@ interface SelectionMiniToolbarProps {
   safeBounds?: SafeViewportBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
+  instanceCount?: number;
+  highlightInstances?: boolean;
+  onToggleHighlightInstances?: () => void;
+  onBoundsChange?: (bounds: SimpleRect | null) => void;
   onEditText: () => void;
   onApplyQuickStyle: (property: string, value: string) => void;
   onResetQuickStyle?: () => void;
@@ -72,7 +86,7 @@ interface SelectionMiniToolbarProps {
   onOpenInspector: () => void;
 }
 
-export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
+export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.memo(({
   selectedNode,
   designTokens,
   editCount = 0,
@@ -87,6 +101,10 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   safeBounds,
   ideProtocol = 'cursor',
   repoPath = '',
+  instanceCount: bridgeInstanceCount = 0,
+  highlightInstances = false,
+  onToggleHighlightInstances,
+  onBoundsChange,
   onEditText,
   onApplyQuickStyle,
   onResetQuickStyle,
@@ -104,8 +122,12 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'more'>('none');
   const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
+  const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollTimerRef = useRef<number | null>(null);
   const deltaTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const stackRef = useRef<HTMLDivElement | null>(null);
 
   const flashDelta = (text: string) => {
     setDeltaFlash(text);
@@ -116,6 +138,49 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   useEffect(() => {
     return () => {
       if (deltaTimerRef.current) window.clearTimeout(deltaTimerRef.current);
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      onBoundsChange?.(null);
+    };
+  }, [onBoundsChange]);
+
+  // Measure real toolbar+breadcrumb dimensions so wide crumbs never clip right or overlap Inspector
+  useEffect(() => {
+    const el = stackRef.current ?? rootRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      const w = Math.round(r.width);
+      const h = Math.round(r.height);
+      setMeasuredSize((prev) =>
+        prev && Math.abs(prev.width - w) <= 1 && Math.abs(prev.height - h) <= 1
+          ? prev
+          : { width: w, height: h }
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [selectedNode.vreId, inspectorOpen, multiSelectedCount, editCount]);
+
+  // Scroll-motion anti-jitter fade: hide briefly during scroll, settle smoothly after 140ms
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolling(true);
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = window.setTimeout(() => {
+        scrollTimerRef.current = null;
+        setIsScrolling(false);
+      }, 140);
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (scrollTimerRef.current) {
+        window.clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -168,28 +233,58 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   };
 
   const rect = selectedNode.computedBox.rect;
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
   const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
     left: 12,
     top: 12,
-    right: window.innerWidth - 12,
-    bottom: Math.max(120, window.innerHeight - 72),
+    right: viewportWidth - 12,
+    bottom: Math.max(120, viewportHeight - 72),
   };
-  const toolbarSize = inspectorOpen
-    ? { width: 320, height: 30 }
+  const estimatedSize = inspectorOpen
+    ? { width: 280, height: 28 }
     : multiSelectedCount >= 2
       ? { width: 260, height: 42 }
-      : { width: 220, height: 68 };
+      : { width: 260, height: 74 };
+  const toolbarSize = measuredSize ?? estimatedSize;
   const clampedPos = clampFloatingToolbarRect(rect, toolbarSize, resolvedSafeBounds, {
     gap: 10,
     align: 'center',
     preferPlacement: 'above',
+    viewportWidth,
+    viewportHeight,
   });
   const top = clampedPos.top;
   const clampedLeft = clampedPos.left;
+  const isOffscreen = clampedPos.visibility !== 'visible';
+  const spaceAboveToolbar = top - resolvedSafeBounds.top;
+  const spaceBelowToolbar = resolvedSafeBounds.bottom - (top + toolbarSize.height);
+  const popoverPlacement: 'above' | 'below' =
+    spaceBelowToolbar >= 260 || spaceBelowToolbar >= spaceAboveToolbar ? 'below' : 'above';
+
+  useEffect(() => {
+    if (!onBoundsChange) return;
+    if (isOffscreen || isScrolling) {
+      onBoundsChange(null);
+      return;
+    }
+    onBoundsChange({
+      left: clampedLeft,
+      top,
+      right: clampedLeft + toolbarSize.width,
+      bottom: top + toolbarSize.height,
+      width: toolbarSize.width,
+      height: toolbarSize.height,
+    });
+  }, [clampedLeft, isOffscreen, isScrolling, onBoundsChange, toolbarSize.height, toolbarSize.width, top]);
+
   const elementKind = classifyElementKind(selectedNode);
   const showEditTextButton = elementKind === 'text' || elementKind === 'button';
-  const instanceCount = selectedNode.instanceCount ?? 1;
-  const ancestors = (selectedNode.ancestors ?? []).slice(0, inspectorOpen ? 1 : 2).reverse();
+  const instanceCount = Math.max(selectedNode.instanceCount ?? 1, bridgeInstanceCount);
+  const ancestors = useMemo(
+    () => buildCleanAncestors(selectedNode.ancestors ?? [], selectedNode.componentName, 1),
+    [selectedNode.ancestors, selectedNode.componentName]
+  );
   const sourceFile = selectedNode.sourceLocation?.fileName ?? null;
   const sourceLine = selectedNode.sourceLocation?.lineNumber ?? null;
   const sourceLabel = sourceFile
@@ -277,22 +372,22 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
   const cycleDefs = buildCycleDefs();
 
   const breadcrumbPill = (
-    <div className="flex w-fit max-w-[440px] items-center gap-1">
+    <div className="flex w-fit max-w-[min(440px,calc(100vw-24px))] items-center gap-1.5">
       <nav
         aria-label="Component ancestors"
-        className="morph-glass flex min-w-0 items-center gap-1 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
+        className="morph-glass flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full px-2.5 py-0.5 text-[11px] text-ink-muted ring-1 ring-outline-variant/75"
       >
         {ancestors.map((anc) => (
           <React.Fragment key={anc.vreId}>
             <button
               type="button"
               onClick={() => onSelectAncestor?.(anc.vreId)}
-              title={`Select <${anc.componentName} /> (${anc.tagName})`}
-              className="truncate font-mono hover:text-ink"
+              title={`Select ${anc.displayName}${anc.tagName ? ` (${anc.tagName})` : ''}`}
+              className="shrink-0 truncate font-mono text-[11px] hover:text-ink"
             >
-              {anc.componentName}
+              {anc.displayName}
             </button>
-            <ChevronRight className="h-2.5 w-2.5 shrink-0 text-ink-subtle" />
+            <ChevronRight className="h-3 w-3 shrink-0 text-ink-subtle" strokeWidth={1.75} />
           </React.Fragment>
         ))}
         <span
@@ -344,6 +439,52 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
     </div>
   );
 
+  const fadeClass = isScrolling
+    ? 'pointer-events-none opacity-0 transition-opacity duration-[100ms]'
+    : 'pointer-events-auto opacity-100 transition-opacity duration-[100ms]';
+
+  // Off-screen auto-hide: replace floating toolbar/breadcrumb with a single directional return pill
+  if (isOffscreen) {
+    const dir = clampedPos.visibility;
+    const isBottom = dir === 'offscreen-bottom';
+    const isLeft = dir === 'offscreen-left';
+    const isRight = dir === 'offscreen-right';
+    const ArrowIcon = isBottom
+      ? ArrowDown
+      : isLeft
+        ? ArrowLeft
+        : isRight
+          ? ArrowRight
+          : ArrowUp;
+    const positionStyle: React.CSSProperties = isBottom
+      ? { bottom: 76, left: '50%', transform: 'translateX(-50%)', zIndex: Z_LAYERS.MINI_TOOLBAR }
+      : isLeft
+        ? { top: '50%', left: 12, transform: 'translateY(-50%)', zIndex: Z_LAYERS.MINI_TOOLBAR }
+        : isRight
+          ? { top: '50%', right: 12, transform: 'translateY(-50%)', zIndex: Z_LAYERS.MINI_TOOLBAR }
+          : { top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: Z_LAYERS.MINI_TOOLBAR };
+
+    return (
+      <button
+        type="button"
+        data-morph-ignore="true"
+        style={positionStyle}
+        onClick={(e) => {
+          e.stopPropagation();
+          safeQueryVreElement(selectedNode.vreId)?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'center',
+          });
+        }}
+        title={`Scroll back to <${selectedNode.componentName} />`}
+        className="morph-glass morph-press pointer-events-auto fixed inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-medium text-ink shadow-lg ring-1 ring-primary/40 hover:ring-primary"
+      >
+        <ArrowIcon className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.75} />
+        <span className="max-w-[200px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
+      </button>
+    );
+  }
+
   // When InspectorDock is open: collapse to a single ultra-clean 1-line breadcrumb pill
   if (inspectorOpen) {
     return (
@@ -352,9 +493,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         data-morph-ignore="true"
         style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
         onMouseDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto fixed"
+        className={`fixed ${fadeClass}`}
       >
-        {breadcrumbPill}
+        <div ref={stackRef}>{breadcrumbPill}</div>
       </div>
     );
   }
@@ -367,8 +508,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         data-morph-ignore="true"
         style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
         onMouseDown={(e) => e.stopPropagation()}
-        className="pointer-events-auto fixed flex flex-col gap-1.5"
+        className={`fixed flex flex-col items-center gap-1.5 ${fadeClass}`}
       >
+        <div ref={stackRef}>
         <div
           role="toolbar"
           aria-label={`${multiSelectedCount} elements selected`}
@@ -416,26 +558,23 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             </KeycapTooltip>
           )}
         </div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div
-      ref={rootRef}
-      data-morph-ignore="true"
-      style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
-      onMouseDown={(e) => e.stopPropagation()}
-      className="pointer-events-auto fixed flex flex-col gap-1"
-    >
-      {breadcrumbPill}
+  const stackAbove = clampedPos.placement === 'above';
+  const popoverPositionClass =
+    popoverPlacement === 'above'
+      ? 'absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2'
+      : 'absolute top-full left-1/2 mt-1.5 -translate-x-1/2';
 
-      {/* Strictly 5 primary buttons: Edit Text (T), Quick Style, Ask Morph (/), Inspector, More */}
-      <div
-        role="toolbar"
-        aria-label={`Quick actions for ${selectedNode.componentName}`}
-        className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-[16px] p-1 text-ink"
-      >
+  const actionToolbarPill = (
+    <div
+      role="toolbar"
+      aria-label={`Quick actions for ${selectedNode.componentName}`}
+      className="morph-surface morph-enter morph-glass flex w-fit items-center gap-0.5 rounded-[16px] p-1 text-ink"
+    >
         {showEditTextButton && (
           <KeycapTooltip label="Edit Text" shortcut="T">
             <button
@@ -466,6 +605,36 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
             <Palette className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </KeycapTooltip>
+
+        {ideUrl && (
+          <KeycapTooltip label={`Open in ${ideName}`}>
+            <a
+              href={ideUrl}
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Open in ${ideName}`}
+              title={`Open in ${ideName} (${sourceLabel ?? ''})`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[#2563EB] transition-colors duration-[120ms] hover:bg-surface-sc-high"
+            >
+              <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </a>
+          </KeycapTooltip>
+        )}
+
+        {instanceCount > 1 && onToggleHighlightInstances && (
+          <button
+            type="button"
+            aria-pressed={highlightInstances}
+            onClick={onToggleHighlightInstances}
+            title={`Highlight all ${instanceCount} instances`}
+            className={`inline-flex h-7 items-center rounded-[10px] border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
+              highlightInstances
+                ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[#60A5FA]'
+                : 'border-[var(--morph-hairline)] bg-surface-sc-high text-ink-muted hover:text-ink'
+            }`}
+          >
+            {instanceCount}×
+          </button>
+        )}
 
         <KeycapTooltip label="Ask Morph" shortcut="/">
           <button
@@ -527,10 +696,35 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
           </button>
         </KeycapTooltip>
       </div>
+  );
 
-      {/* Unified Quick Style Popover (Padding / Radius / Gap / Font / Shadow / Site Swatches) */}
+  return (
+    <div
+      ref={rootRef}
+      data-morph-ignore="true"
+      style={{ top, left: clampedLeft, zIndex: Z_LAYERS.MINI_TOOLBAR }}
+      onMouseDown={(e) => e.stopPropagation()}
+      className={`fixed ${fadeClass}`}
+    >
+      <div ref={stackRef} className="relative flex flex-col items-center gap-1.5">
+        {stackAbove ? (
+          <>
+            {actionToolbarPill}
+            {breadcrumbPill}
+          </>
+        ) : (
+          <>
+            {breadcrumbPill}
+            {actionToolbarPill}
+          </>
+        )}
+      </div>
+
+      {/* Unified Quick Style Popover (direction-aware above/below toolbar) */}
       {openMenu === 'style' && (
-        <div className="morph-surface morph-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85">
+        <div
+          className={`morph-surface morph-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
+        >
           <div className="flex items-center justify-between px-0.5">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
               <span>Quick Style</span>
@@ -665,12 +859,12 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
         </div>
       )}
 
-      {/* Lean 6-action More (...) Popover */}
+      {/* Lean 6-action More (...) Popover (direction-aware above/below toolbar) */}
       {openMenu === 'more' && (
         <div
           role="menu"
           aria-label="More element actions"
-          className="morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-[16px] p-1.5 text-[12px] text-ink ring-1 ring-outline-variant/85"
+          className={`morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-[16px] p-1.5 text-[12px] text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
         >
           {/* 1. Add Note (C) */}
           {onAddNote && (
@@ -823,4 +1017,4 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = ({
       )}
     </div>
   );
-};
+});

@@ -3,6 +3,7 @@ import { Z_LAYERS } from '../zLayers';
 import {
   Check,
   Download,
+  Hand,
   Layers,
   MousePointer2,
   Pause,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
+import { classifyEnvironmentHost } from '../../utils/hardening';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 
 interface StitchToolRailProps {
@@ -27,6 +29,8 @@ interface StitchToolRailProps {
   activeCountTitle?: string;
   exportPulse?: boolean;
   mcpConnected?: boolean;
+  interactionMode?: 'design' | 'action';
+  onToggleInteractionMode?: () => void;
   onSelectTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -81,7 +85,7 @@ interface StitchToolRailProps {
  *
  * Contextual rail morphs appear only when reviewing AI proposals or multi-selecting 2+ elements.
  */
-export const StitchToolRail: React.FC<StitchToolRailProps> = ({
+export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   theme,
   activeTool,
   canUndo,
@@ -92,6 +96,8 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   activeCountTitle,
   exportPulse = false,
   mcpConnected = false,
+  interactionMode = 'design',
+  onToggleInteractionMode,
   onSelectTool,
   onUndo,
   onRedo,
@@ -105,6 +111,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
   agentSummaryContext = null,
 }) => {
   const isLight = theme === 'light';
+  const envInfo = React.useMemo(() => classifyEnvironmentHost(), []);
   const railSurfaceStyle: React.CSSProperties = {
     backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
     opacity: 1,
@@ -360,15 +367,38 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
               onSelectTool('select');
             }}
             aria-label="Select and move tool [V]"
-            aria-pressed={selectActive}
+            aria-pressed={selectActive && interactionMode === 'design'}
             className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium ${
-              selectActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
+              selectActive && interactionMode === 'design' ? `${activeCircle} morph-tool-pill-spring` : idleBtn
             }`}
           >
             <MousePointer2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             <span className="hidden sm:inline">Select</span>
           </button>
         </KeycapTooltip>
+
+        {/* Design vs. Action Mode toggle (Onlook-inspired) */}
+        {onToggleInteractionMode && (
+          <KeycapTooltip
+            label={interactionMode === 'action' ? 'Action Mode (click through page)' : 'Switch to Action Mode'}
+            shortcut="⇧A"
+          >
+            <button
+              type="button"
+              onClick={onToggleInteractionMode}
+              aria-label={interactionMode === 'action' ? 'Switch to Design mode [Shift+A]' : 'Switch to Action mode [Shift+A]'}
+              aria-pressed={interactionMode === 'action'}
+              className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1 rounded-[12px] px-2 text-[11px] font-medium whitespace-nowrap ${
+                interactionMode === 'action'
+                  ? 'bg-amber-500/18 text-amber-400 ring-1 ring-amber-500/35'
+                  : idleBtn
+              }`}
+            >
+              <Hand className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span className="hidden sm:inline">{interactionMode === 'action' ? 'Action' : 'Play'}</span>
+            </button>
+          </KeycapTooltip>
+        )}
 
         {/* 2. Ask Morph (/) */}
         {onToggleCompanion && (
@@ -467,6 +497,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
           </button>
         </KeycapTooltip>
 
+        <span
+          title={`Environment: ${envInfo.label}`}
+          aria-label={`Environment ${envInfo.label}`}
+          className={`mx-1 hidden h-2 w-2 shrink-0 rounded-full sm:inline-block ${envInfo.dotClass}`}
+        />
+
         {onCloseStudio && (
           <>
             <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
@@ -485,4 +521,4 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = ({
       </div>
     </div>
   );
-};
+});

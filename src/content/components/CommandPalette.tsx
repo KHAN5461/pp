@@ -65,6 +65,8 @@ interface StudioPaletteProps {
   hasSelection?: boolean;
   pseudoState?: PseudoStateMode;
   aiAutonomyMode?: 'autopilot' | 'review-first';
+  interactionMode?: 'design' | 'action';
+  onToggleInteractionMode?: () => void;
   onToggleAiAutonomyMode?: () => void;
   onAskAiPrompt?: (prompt: string) => void;
   onToggleSystem?: () => void;
@@ -310,6 +312,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         : []),
 
       // ── Canvas & View ───────────────────────────────────────
+      ...(props.onToggleInteractionMode
+        ? [
+            {
+              id: 'interaction-mode',
+              label:
+                props.interactionMode === 'action'
+                  ? 'Switch to Design Mode (Edit Canvas)'
+                  : 'Switch to Action Mode (Interact with Page)',
+              category: 'Canvas & View',
+              shortcut: '⇧A',
+              active: props.interactionMode === 'action',
+              keywords: ['action', 'design', 'play', 'interact', 'click', 'mode', 'dropdown', 'modal'],
+              icon: <MousePointerClick className="h-3.5 w-3.5 text-amber-400" />,
+              run: props.onToggleInteractionMode,
+            },
+          ]
+        : []),
       {
         id: 'wireframe',
         label: props.wireframe ? 'Hide Layout Outlines' : 'Show Layout Outlines',

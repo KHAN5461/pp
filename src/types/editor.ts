@@ -572,11 +572,22 @@ export type PageToContentMessage =
   | { source: 'morph-page-bridge'; type: 'ASSET_EXTRACT_RESULT'; kind: 'svg' | 'img'; content: string | null }
   | { source: 'morph-page-bridge'; type: 'PAGE_SKELETON'; requestId?: string; skeleton: PageSkeleton }
   | { source: 'morph-page-bridge'; type: 'LAYERS_AT_POINT_RESULT'; layers: StackedLayerItem[]; x: number; y: number }
-  | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot };
+  | { source: 'morph-page-bridge'; type: 'VISUAL_SCAN_RESULT'; snapshot: VisualScanSnapshot }
+  | {
+      source: 'morph-page-bridge';
+      type: 'COMPONENT_INSTANCES_RESULT';
+      componentName: string;
+      count: number;
+      rects: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
+    }
+  | { source: 'morph-page-bridge'; type: 'CROSS_ORIGIN_IFRAME_CLICK'; src: string; message: string };
 
 export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
+  | { source: 'morph-content-script'; type: 'SET_PAUSED'; paused: boolean }
+  | { source: 'morph-content-script'; type: 'SET_INTERACTION_MODE'; mode: 'design' | 'action' }
   | { source: 'morph-content-script'; type: 'SET_PICK_MODE'; enabled: boolean }
+  | { source: 'morph-content-script'; type: 'HIGHLIGHT_COMPONENT_INSTANCES'; componentName: string }
   | { source: 'morph-content-script'; type: 'RUN_VISUAL_SCAN' }
   | { source: 'morph-content-script'; type: 'SCROLL_TO_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
@@ -642,6 +653,14 @@ export type ExtensionMessage =
   | { type: 'PUSH_TO_MCP'; endpoint: string; payload: AgentJsonManifest; token?: string }
   | { type: 'PUSH_WS_MCP'; wsUrl: string; payload: AgentJsonManifest; token?: string }
   | { type: 'CHECK_MCP_HEALTH'; endpoint?: string }
+  | {
+      type: 'MORPH_AI_REQUEST';
+      url: string;
+      method?: 'POST' | 'GET';
+      headers?: Record<string, string>;
+      body?: string;
+      timeoutMs?: number;
+    }
   | { type: 'WS_CONNECT_STUDIO'; wsUrl: string; pageKey: string; token?: string }
   | { type: 'WS_STUDIO_STATUS'; connected: boolean; error?: string }
   | { type: 'AGENT_STATUS'; payload: AgentStatusState }

@@ -1,5 +1,6 @@
 import type { AgentJsonManifest, ExtensionMessage } from './types/editor';
 import { requestRemoteVariants } from './core/ai/aiClient';
+import { isAllowedGeminiProxyUrl } from './utils/hardening';
 import { buildMcpEndpoints, isHostBlocked, loadMorphSettings } from './utils/settingsStore';
 import {
   SESSION_PREFIX,
@@ -26,19 +27,28 @@ interface StudioChannel {
   port: chrome.runtime.Port;
   ws: WebSocket | null;
   pageKey: string;
+  keepaliveTimer: ReturnType<typeof setInterval> | null;
 }
 const studioChannels = new Map<number, StudioChannel>();
 
+function clearChannelKeepalive(channel: StudioChannel): void {
+  if (channel.keepaliveTimer !== null) {
+    clearInterval(channel.keepaliveTimer);
+    channel.keepaliveTimer = null;
+  }
+}
+
 async function isMcpServerReachable(wsUrl: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 800);
   try {
     const httpUrl = wsUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/$/, '') + '/health';
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 800);
     const res = await fetch(httpUrl, { method: 'GET', signal: controller.signal });
-    clearTimeout(timer);
     return res.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -114,6 +124,14 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
         // Socket closed mid-open
         return;
       }
+      clearChannelKeepalive(channel);
+      channel.keepaliveTimer = setInterval(() => {
+        if (channel.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+          clearChannelKeepalive(channel);
+          return;
+        }
+        safeWsSend(ws, { type: 'PING' });
+      }, 25_000);
       safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: true });
     };
     ws.onmessage = (ev) => {
@@ -154,6 +172,7 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
     };
     ws.onclose = () => {
       if (channel.ws === ws) {
+        clearChannelKeepalive(channel);
         channel.ws = null;
         safePostToStudioChannel(tabId, channel, { type: 'WS_STUDIO_STATUS', connected: false });
       }
@@ -181,7 +200,7 @@ chrome.runtime.onConnect.addListener((port) => {
   const tabId = port.sender?.tab?.id;
   if (!tabId) return;
 
-  const entry: StudioChannel = { port, ws: null, pageKey: 'default' };
+  const entry: StudioChannel = { port, ws: null, pageKey: 'default', keepaliveTimer: null };
   studioChannels.set(tabId, entry);
 
   port.onMessage.addListener((msg: ExtensionMessage) => {
@@ -211,6 +230,7 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 
   port.onDisconnect.addListener(() => {
+    clearChannelKeepalive(entry);
     if (entry.ws) {
       try {
         entry.ws.close();
@@ -409,6 +429,7 @@ async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const channel = studioChannels.get(tabId);
   if (channel) {
+    clearChannelKeepalive(channel);
     if (channel.ws) {
       try {
         channel.ws.close();
@@ -486,6 +507,8 @@ if (chrome.contextMenus?.onClicked) {
   });
 }
 
+// Note: manifest.json retains the "tabs" permission because onUpdated reads tab.url
+// for localhost auto-attach without a user gesture, and GET_TAB_STATE / Popup read tab status & url.
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
   try {
     if (changeInfo.url) {
@@ -826,14 +849,44 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       case 'CHECK_MCP_HEALTH': {
         const settings = await loadMorphSettings();
         const endpoint = message.endpoint || buildMcpEndpoints(settings.mcpPort).healthUrl;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 1000);
         try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 1000);
           const res = await fetch(endpoint, { method: 'GET', signal: controller.signal });
-          clearTimeout(timer);
           sendResponse({ ok: res.ok });
         } catch {
           sendResponse({ ok: false });
+        } finally {
+          clearTimeout(timer);
+        }
+        break;
+      }
+
+      case 'MORPH_AI_REQUEST': {
+        if (!isAllowedGeminiProxyUrl(message.url)) {
+          sendResponse({ ok: false, status: 0, text: '', error: 'Disallowed AI endpoint URL' });
+          break;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), message.timeoutMs ?? 20000);
+        try {
+          const res = await fetch(message.url, {
+            method: message.method ?? 'POST',
+            headers: message.headers,
+            body: message.body,
+            signal: controller.signal,
+          });
+          const text = await res.text();
+          sendResponse({ ok: res.ok, status: res.status, text });
+        } catch (err) {
+          sendResponse({
+            ok: false,
+            status: 0,
+            text: '',
+            error: err instanceof Error ? err.message : 'Proxied AI request failed',
+          });
+        } finally {
+          clearTimeout(timer);
         }
         break;
       }

@@ -10,7 +10,14 @@ import type {
   StudioMode,
   ZIndexBadge,
 } from '../../types/editor';
-import { computeAnyToAnyRedlines } from '../../core/dom/geometry';
+import {
+  computeAnyToAnyRedlines,
+  computeCursorHudPosition,
+  getAnchorViewportVisibility,
+  isRectInViewport,
+  rectIntersects,
+  type SimpleRect,
+} from '../../core/dom/geometry';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../core/dom/canvasMath';
 import {
@@ -74,6 +81,8 @@ interface CanvasOverlayProps {
   directPromptNode?: FiberNodeInfo | null;
   onSubmitDirectPrompt?: (node: FiberNodeInfo, prompt: string) => void;
   onDismissDirectPrompt?: () => void;
+  highlightedInstanceRects?: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
+  selectedToolbarBounds?: SimpleRect | null;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -139,7 +148,29 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   directPromptNode = null,
   onSubmitDirectPrompt,
   onDismissDirectPrompt,
+  highlightedInstanceRects = [],
+  selectedToolbarBounds = null,
 }) => {
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolling(true);
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = window.setTimeout(() => {
+        scrollTimerRef.current = null;
+        setIsScrolling(false);
+      }, 140);
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      if (scrollTimerRef.current) {
+        window.clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
   const [stagedPillRect, setStagedPillRect] = useState<DOMRect | null>(null);
   const [directPromptDraft, setDirectPromptDraft] = useState('');
   const [directPromptRect, setDirectPromptRect] = useState<DOMRect | null>(null);
@@ -614,6 +645,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
   const frameWidth = viewportMode === 'tablet' ? 768 : viewportMode === 'mobile' ? 390 : null;
   const winW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const winH = typeof window !== 'undefined' ? window.innerHeight : 800;
   const frameLeft = frameWidth ? Math.max(0, Math.round((winW - frameWidth) / 2)) : 0;
   const frameRight = frameWidth ? Math.min(winW, frameLeft + frameWidth) : winW;
   const rawRect = selectedNode?.computedBox.rect;
@@ -661,8 +693,53 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   }, [selectedNode?.vreId]);
 
   const isSmallForPath = rect ? rect.width < 110 || rect.height < 28 : false;
+  const isMicroSelected = rect ? rect.width < 64 || rect.height < 40 : false;
+  const isSelectedOffscreen = rect
+    ? getAnchorViewportVisibility(rect, winW, typeof window !== 'undefined' ? window.innerHeight : 800) !== 'visible'
+    : false;
   const placePathBelow = rect ? rect.top < 36 : false;
-  const hoverPlaceBelow = hoveredNode ? hoveredNode.computedBox.rect.top < 28 : false;
+
+  // Hover-vs-Selection tag anti-collision: flip or hide hover tag when it intersects the active toolbar/breadcrumb
+  const hoverTagPlacement: 'above' | 'below' | 'hidden' = (() => {
+    if (!hoveredNode) return 'hidden';
+    const hr = hoveredNode.computedBox.rect;
+    const tagWidth = Math.max(96, Math.min(260, hoveredNode.componentName.length * 7.2 + 76));
+    const tagHeight = 22;
+    const aboveBox: SimpleRect = {
+      left: hr.left,
+      top: hr.top - tagHeight - 4,
+      right: hr.left + tagWidth,
+      bottom: hr.top - 4,
+      width: tagWidth,
+      height: tagHeight,
+    };
+    const belowBox: SimpleRect = {
+      left: hr.left,
+      top: hr.top + hr.height + 4,
+      right: hr.left + tagWidth,
+      bottom: hr.top + hr.height + 4 + tagHeight,
+      width: tagWidth,
+      height: tagHeight,
+    };
+    const prefersBelow = hr.top < 40;
+    const collidesAbove =
+      aboveBox.top < 4 || (selectedToolbarBounds ? rectIntersects(aboveBox, selectedToolbarBounds) : false);
+    const collidesBelow = selectedToolbarBounds ? rectIntersects(belowBox, selectedToolbarBounds) : false;
+
+    if (prefersBelow) {
+      if (!collidesBelow) return 'below';
+      if (!collidesAbove) return 'above';
+      return 'hidden';
+    }
+    if (!collidesAbove) return 'above';
+    if (!collidesBelow) return 'below';
+    return 'hidden';
+  })();
+  const hoverPlaceBelow = hoverTagPlacement === 'below';
+  const hoverTagOffsetX = hoveredNode
+    ? Math.min(Math.max(8, winW - 180), Math.max(8, hoveredNode.computedBox.rect.left)) -
+      hoveredNode.computedBox.rect.left
+    : 0;
 
   return (
     <div
@@ -696,6 +773,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
       {/* On-Canvas Edited Dots (clickable, visible even when inspector is closed) */}
       {editedDots.map((dot) => {
+        if (dot.top < 0 || dot.top > winH || dot.left < frameLeft || dot.left > frameRight) {
+          return null;
+        }
         const meta = editedMeta.find((m) => m.vreId === dot.vreId);
         const label = meta?.label ?? 'Edited in Morph — click to select';
         return (
@@ -717,6 +797,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       {/* Numbered Annotate Mode Pins (single circular badge per node, clamped to viewport frame) */}
       {studioMode === 'annotate' &&
         allPins.map((pin) => {
+          if (pin.top < 0 || pin.top > winH || pin.left < frameLeft || pin.left > frameRight) {
+            return null;
+          }
           const clampedLeft = Math.max(frameLeft + 4, Math.min(frameRight - 22, pin.left - 9));
           return (
             <div
@@ -783,16 +866,19 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 height: hoveredNode.computedBox.rect.height,
               }}
             >
-              <div
-                className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md ${
-                  hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
-                }`}
-              >
-                <span>{hoveredNode.componentName}</span>
-                <span className="font-mono text-[11px] text-white/85 tabular-nums">
-                  {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
-                </span>
-              </div>
+              {hoverTagPlacement !== 'hidden' && (
+                <div
+                  style={{ left: hoverTagOffsetX }}
+                  className={`absolute flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md transition-opacity duration-[100ms] ${
+                    hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
+                  } ${isScrolling ? 'opacity-0' : 'opacity-100'}`}
+                >
+                  <span>{hoveredNode.componentName}</span>
+                  <span className="font-mono text-[11px] text-white/85 tabular-nums">
+                    {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
+                  </span>
+                </div>
+              )}
             </div>
             {computeRectDistanceGuides(selectedNode.computedBox.rect, hoveredNode.computedBox.rect).map((g, i) => {
               const isVert = g.direction === 'top' || g.direction === 'bottom';
@@ -856,22 +942,25 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             height: hoveredNode.computedBox.rect.height,
           }}
         >
-          <div
-            className={`absolute left-0 flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md ${
-              hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
-            }`}
-          >
-            <Diamond className="h-2.5 w-2.5 fill-current" />
-            <span>{hoveredNode.componentName}</span>
-            <span className="font-mono text-[11px] text-white/80">
-              {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
-            </span>
-          </div>
+          {hoverTagPlacement !== 'hidden' && (
+            <div
+              style={{ left: hoverTagOffsetX }}
+              className={`absolute flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md transition-opacity duration-[100ms] ${
+                hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
+              } ${isScrolling ? 'opacity-0' : 'opacity-100'}`}
+            >
+              <Diamond className="h-2.5 w-2.5 fill-current" />
+              <span>{hoveredNode.componentName}</span>
+              <span className="font-mono text-[11px] text-white/80">
+                {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Active Selection Box */}
-      {selectedNode && rect && (
+      {/* Active Selection Box (completely hidden when scrolled off-screen) */}
+      {selectedNode && rect && !isSelectedOffscreen && (
         <>
           {/* Live Smart Spacing & Magenta Alignment Snap Guides (ONLY while dragging, resizing, scrubbing, or nudging) */}
           {isActivelyManipulating &&
@@ -1247,8 +1336,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               />
             )}
 
-            {/* Direct Padding Scrub Handle (horizontal drag on inner top edge) */}
+            {/* Direct Padding Scrub Handle (suppressed on micro-elements < 64×40) */}
             {onAdjustPadding &&
+              !isMicroSelected &&
               rect.width >= 96 &&
               rect.height >= 48 &&
               !['img', 'svg', 'input', 'textarea', 'select'].includes(
@@ -1295,8 +1385,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 </div>
               )}
 
-            {/* Direct Flex/Grid Gap Drag Pill (only on containers >= 120x64 so it never covers button labels or resize squares) */}
+            {/* Direct Flex/Grid Gap Drag Pill (suppressed on micro-elements < 64×40) */}
             {onAdjustGap &&
+              !isMicroSelected &&
               rect.width >= 120 &&
               rect.height >= 64 &&
               !['button', 'a', 'li'].includes(selectedNode.componentName.replace(/Element$/i, '').toLowerCase()) &&
@@ -1351,7 +1442,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       )}
 
       {/* Staged Review Floating Action Pill beside the actively spotlighted canvas element */}
-      {stagedReviewPill && stagedPillRect && (
+      {stagedReviewPill && stagedPillRect && isRectInViewport(stagedPillRect, winW, winH) && (
         <div
           role="group"
           aria-label={`Review ${stagedReviewPill.label}`}
@@ -1504,19 +1595,43 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         </div>
       )}
 
+      {/* Highlighted sibling React component instances (dashed Cobalt outlines) */}
+      {highlightedInstanceRects.length > 0 &&
+        highlightedInstanceRects.map((rect, idx) => (
+          <div
+            key={`${rect.vreId ?? 'inst'}-${idx}`}
+            aria-hidden="true"
+            style={{
+              top: Math.round(rect.top),
+              left: Math.round(rect.left),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height),
+              zIndex: Z_LAYERS.CANVAS_OVERLAY,
+            }}
+            className="pointer-events-none fixed rounded-[6px] border border-dashed border-[#2563EB]/80 bg-[#2563EB]/[0.06]"
+          />
+        ))}
+
       {/* Inline "Point & Direct" Canvas Pill (Alt+Click or Ask Morph on mini toolbar) */}
       {directPromptNode && (() => {
         const rect = directPromptRect ?? directPromptNode.computedBox.rect;
+        const rectBounds: SimpleRect = {
+          left: rect.left,
+          top: rect.top,
+          right: rect.left + rect.width,
+          bottom: rect.top + rect.height,
+          width: rect.width,
+          height: rect.height,
+        };
+        if (!isRectInViewport(rectBounds, winW, winH)) return null;
         const pillWidth = 300;
         const pillHeight = 44;
-        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-        const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
         const preferTop = rect.top - pillHeight - 10;
         const top =
           preferTop >= 12
             ? preferTop
-            : Math.min(vh - pillHeight - 72, Math.max(12, rect.bottom + 10));
-        const left = Math.min(vw - pillWidth - 12, Math.max(12, rect.left));
+            : Math.min(winH - pillHeight - 72, Math.max(12, rect.bottom + 10));
+        const left = Math.min(winW - pillWidth - 12, Math.max(12, rect.left));
         return (
           <div
             role="dialog"
@@ -1527,7 +1642,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               top: Math.round(top),
               left: Math.round(left),
               width: pillWidth,
-              zIndex: Z_LAYERS.OVERLAY_MENUS + 2,
+              zIndex: Z_LAYERS.INLINE_DIRECT,
             }}
             className="morph-enter morph-pill-surface pointer-events-auto fixed rounded-[16px] p-1 text-ink ring-1 ring-[#2563EB]"
           >
@@ -1579,19 +1694,22 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       })()}
 
       {/* Live Cursor HUD Pill during Drag, Resize, Radius & Gap */}
-      {cursorHud && (
-        <div
-          role="status"
-          style={{
-            left: Math.min(window.innerWidth - 140, cursorHud.x + 14),
-            top: Math.min(window.innerHeight - 36, cursorHud.y + 14),
-            zIndex: Z_LAYERS.OVERLAY_MENUS,
-          }}
-          className="morph-pill-surface pointer-events-none fixed inline-flex h-4 items-center whitespace-nowrap rounded-full px-1.5 font-mono text-[11px] leading-none font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
-        >
-          {cursorHud.label}
-        </div>
-      )}
+      {cursorHud && (() => {
+        const hudPos = computeCursorHudPosition(cursorHud.x, cursorHud.y, 132, 28, winW, winH);
+        return (
+          <div
+            role="status"
+            style={{
+              left: hudPos.left,
+              top: hudPos.top,
+              zIndex: Z_LAYERS.OVERLAY_MENUS,
+            }}
+            className="morph-pill-surface pointer-events-none fixed inline-flex h-4 items-center whitespace-nowrap rounded-full px-1.5 font-mono text-[11px] leading-none font-medium text-ink shadow-lg tabular-nums ring-1 ring-outline-variant/80"
+          >
+            {cursorHud.label}
+          </div>
+        );
+      })()}
     </div>
   );
 };

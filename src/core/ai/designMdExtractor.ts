@@ -5,6 +5,7 @@ import {
   type AiClientSettings,
   type GeminiModelTier,
 } from './providers';
+import { fetchGeminiViaBackgroundOrDirect } from './extensionFetch';
 
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -183,35 +184,37 @@ export async function extractDesignMdFromScreenshot(params: {
     try {
       let text = '';
       if (key) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': key,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { text: `Extract a dual-layer DESIGN.md from reference "${cleanName}".` },
-                    ...(imgPart
-                      ? [{ inlineData: { mimeType: imgPart.mimeType, data: imgPart.base64 } }]
-                      : []),
-                  ],
-                },
-              ],
-            }),
-          }
-        );
+        const res = await fetchGeminiViaBackgroundOrDirect({
+          url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { text: `Extract a dual-layer DESIGN.md from reference "${cleanName}".` },
+                  ...(imgPart
+                    ? [{ inlineData: { mimeType: imgPart.mimeType, data: imgPart.base64 } }]
+                    : []),
+                ],
+              },
+            ],
+          }),
+        });
         if (res.ok) {
-          const json = (await res.json().catch(() => null)) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          } | null;
-          text = json?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+          try {
+            const json = JSON.parse(res.text) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            };
+            text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+          } catch {
+            text = '';
+          }
         }
       } else {
         const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {

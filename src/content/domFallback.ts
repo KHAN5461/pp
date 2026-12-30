@@ -10,6 +10,7 @@ import {
   CVD_SVG_MATRICES,
   type VisionFilterOption,
 } from '../core/tokens/visualAnalyzer';
+import { getSafePostMessageOrigin } from '../utils/hardening';
 import { formatOverrideRulesCss, type LiveOverrideRule } from '../core/export/studioBridge';
 import {
   buildDeterministicSelector,
@@ -270,7 +271,7 @@ export function playAnimationDirect(
 }
 
 export function postToBridge(msg: ContentToPageMessage): void {
-  window.postMessage(msg, '*');
+  window.postMessage(msg, getSafePostMessageOrigin());
 }
 
 let contextInvalidatedDispatched = false;

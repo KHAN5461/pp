@@ -46,6 +46,7 @@ interface UseShortcutsOptions {
   onMoveOffset: (x: number, y: number) => void;
   onSetTool: (tool: 'select' | 'move' | 'text' | 'comment') => void;
   onToggleDevMode?: () => void;
+  onToggleInteractionMode?: () => void;
   onDetachInstance?: () => void;
   onUngroup?: () => void;
   onGroupInFlex?: () => void;
@@ -103,6 +104,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onMoveOffset,
     onSetTool,
     onToggleDevMode,
+    onToggleInteractionMode,
     onDetachInstance,
     onUngroup,
     onGroupInFlex,
@@ -236,7 +238,14 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         onUngroup();
         return;
       }
-      if (((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'g') || (e.shiftKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'a')) {
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        if (onToggleInteractionMode) {
+          e.preventDefault();
+          onToggleInteractionMode();
+          return;
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'g') {
         if (onGroupInFlex) {
           e.preventDefault();
           onGroupInFlex();
@@ -468,6 +477,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
     onMoveOffset,
     onSetTool,
     onToggleDevMode,
+    onToggleInteractionMode,
     onDetachInstance,
     onUngroup,
     onGroupInFlex,

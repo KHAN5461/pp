@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Crosshair, ExternalLink, SlidersHorizontal, Target } from 'lucide-react';
+import { Copy, Crosshair, ExternalLink, FileText, SlidersHorizontal, Target } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
+import { safeQueryVreElement } from '../../../core/dom/domHelpers';
+import { buildFallbackNodeMarkdown, elementToCleanMarkdown } from '../../../utils/domToMarkdown';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../../utils/ideLinks';
 import { buildGrabbedComponentSpec } from '../../../core/tokens/visualAnalyzer';
 import { loadMorphSettings, subscribeMorphSettings } from '../../../utils/settingsStore';
@@ -194,6 +196,24 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
             </button>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            const liveEl = safeQueryVreElement(grabbedNode.vreId);
+            const md = liveEl
+              ? elementToCleanMarkdown(liveEl, {
+                  componentName: grabbedSpec.componentName,
+                  sourceLabel: grabbedSpec.sourceLabel,
+                })
+              : buildFallbackNodeMarkdown(grabbedNode);
+            onCopyText(md, 'Copied Markdown');
+          }}
+          className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[8px] bg-surface-sc-high px-3 text-[12px] font-medium text-ink transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          <FileText className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+          <span>Copy Markdown</span>
+        </button>
       </section>
     </div>
   );

@@ -313,50 +313,282 @@ export interface FloatingToolbarSize {
   height: number;
 }
 
+export type FloatingToolbarVisibility =
+  | 'visible'
+  | 'offscreen-top'
+  | 'offscreen-bottom'
+  | 'offscreen-left'
+  | 'offscreen-right';
+
+export type FloatingToolbarPlacement = 'above' | 'below' | 'inside-top';
+
 export interface FloatingToolbarRect {
   left: number;
   top: number;
-  placement: 'above' | 'below';
+  placement: FloatingToolbarPlacement;
+  visibility: FloatingToolbarVisibility;
+  /** Effective gap applied between anchor and floating surface (px). */
+  effectiveGap: number;
+}
+
+export interface ClampFloatingToolbarOptions {
+  gap?: number;
+  align?: 'center' | 'start';
+  preferPlacement?: 'above' | 'below';
+  viewportWidth?: number;
+  viewportHeight?: number;
+}
+
+const MICRO_ELEMENT_WIDTH = 64;
+const MICRO_ELEMENT_HEIGHT = 40;
+const MICRO_ELEMENT_MIN_GAP = 12;
+
+/**
+ * Detects whether an anchor rectangle has zero intersection with the viewport.
+ */
+export function getAnchorViewportVisibility(
+  anchorRect: FloatingToolbarAnchor,
+  viewportWidth: number,
+  viewportHeight: number
+): FloatingToolbarVisibility {
+  const right = anchorRect.left + anchorRect.width;
+  const bottom = anchorRect.top + anchorRect.height;
+
+  if (bottom <= 0) return 'offscreen-top';
+  if (anchorRect.top >= viewportHeight) return 'offscreen-bottom';
+  if (right <= 0) return 'offscreen-left';
+  if (anchorRect.left >= viewportWidth) return 'offscreen-right';
+  return 'visible';
 }
 
 /**
  * Computes a collision-free position for a floating toolbar or popover inside `safeBounds`.
- * Prefers placing above `anchorRect` (when `align === 'center'`), auto-flips below if the top
- * edge would clip, and strictly clamps both axes inside `safeBounds`.
+ * Detects off-screen anchors, anchors to the visible slice when partially clipped,
+ * places tall containers at `'inside-top'`, expands gap on micro-elements (`< 64×40`),
+ * and strictly clamps both axes inside `safeBounds`.
  */
 export function clampFloatingToolbarRect(
   anchorRect: FloatingToolbarAnchor,
   toolbarSize: FloatingToolbarSize,
   safeBounds: SafeViewportBounds,
-  options?: { gap?: number; align?: 'center' | 'start'; preferPlacement?: 'above' | 'below' }
+  options?: ClampFloatingToolbarOptions
 ): FloatingToolbarRect {
-  const gap = options?.gap ?? 8;
   const align = options?.align ?? 'center';
   const preferPlacement = options?.preferPlacement ?? 'above';
+  const viewportWidth =
+    options?.viewportWidth ??
+    (typeof window !== 'undefined' && window.innerWidth > 0
+      ? window.innerWidth
+      : Math.max(safeBounds.right, anchorRect.left + anchorRect.width));
+  const viewportHeight =
+    options?.viewportHeight ??
+    (typeof window !== 'undefined' && window.innerHeight > 0
+      ? window.innerHeight
+      : Math.max(safeBounds.bottom, anchorRect.top + anchorRect.height));
+
+  const isMicro =
+    align === 'center' &&
+    anchorRect.width > 0 &&
+    anchorRect.height > 0 &&
+    (anchorRect.width < MICRO_ELEMENT_WIDTH || anchorRect.height < MICRO_ELEMENT_HEIGHT);
+  const rawGap = options?.gap ?? (align === 'start' ? 0 : 8);
+  const gap = isMicro
+    ? Math.max(rawGap, MICRO_ELEMENT_MIN_GAP)
+    : align === 'center'
+      ? Math.max(rawGap, 8)
+      : rawGap;
+
+  const visibility =
+    align === 'start'
+      ? 'visible'
+      : getAnchorViewportVisibility(anchorRect, viewportWidth, viewportHeight);
+
+  // Anchor vertically to the visible clipped slice when partially scrolled
+  const visibleTop = align === 'start' ? anchorRect.top : Math.max(0, anchorRect.top);
+  const visibleBottom =
+    align === 'start'
+      ? anchorRect.top + anchorRect.height
+      : Math.min(viewportHeight, anchorRect.top + anchorRect.height);
+  const effectiveAnchorLeft =
+    align === 'start' ? anchorRect.left : Math.max(0, anchorRect.left);
+  const effectiveAnchorRight =
+    align === 'start'
+      ? anchorRect.left + anchorRect.width
+      : Math.min(viewportWidth, anchorRect.left + anchorRect.width);
+  const effectiveAnchorWidth = Math.max(0, effectiveAnchorRight - effectiveAnchorLeft);
 
   const maxLeft = Math.max(safeBounds.left, safeBounds.right - toolbarSize.width);
   const rawLeft =
     align === 'start'
       ? anchorRect.left
-      : anchorRect.left + anchorRect.width / 2 - toolbarSize.width / 2;
+      : effectiveAnchorLeft + effectiveAnchorWidth / 2 - toolbarSize.width / 2;
   const left = Math.max(safeBounds.left, Math.min(rawLeft, maxLeft));
 
   const maxTop = Math.max(safeBounds.top, safeBounds.bottom - toolbarSize.height);
-  const aboveTop = anchorRect.top - toolbarSize.height - gap;
-  const belowTop = anchorRect.top + anchorRect.height + gap;
+  const aboveTop = visibleTop - toolbarSize.height - gap;
+  const belowTop = visibleBottom + gap;
 
-  let placement: 'above' | 'below' = preferPlacement;
+  let placement: FloatingToolbarPlacement = preferPlacement;
   let rawTop = preferPlacement === 'above' ? aboveTop : belowTop;
 
-  if (preferPlacement === 'above' && aboveTop < safeBounds.top) {
-    placement = 'below';
-    rawTop = belowTop;
-  } else if (preferPlacement === 'below' && belowTop > maxTop && aboveTop >= safeBounds.top) {
+  if (preferPlacement === 'above') {
+    if (aboveTop < safeBounds.top) {
+      if (belowTop > maxTop) {
+        // Giant container filling most of viewport: dock cleanly inside top-center
+        placement = 'inside-top';
+        rawTop = Math.max(safeBounds.top + 8, visibleTop + 12);
+      } else {
+        placement = 'below';
+        rawTop = belowTop;
+      }
+    }
+  } else if (belowTop > maxTop && aboveTop >= safeBounds.top) {
     placement = 'above';
     rawTop = aboveTop;
   }
 
   const top = Math.max(safeBounds.top, Math.min(rawTop, maxTop));
 
-  return { left, top, placement };
+  return { left, top, placement, visibility, effectiveGap: gap };
 }
+
+const SEMANTIC_LANDMARK_TAGS = new Set([
+  'section',
+  'header',
+  'nav',
+  'main',
+  'article',
+  'aside',
+  'form',
+  'footer',
+]);
+
+const GENERIC_WRAPPER_NAMES = new Set(['div', 'span']);
+
+/**
+ * Normalizes DOM wrapper names such as `DIVElement` → `div` and `SPANElement` → `span`.
+ */
+export function formatAncestorName(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/^[A-Z]+Element$/.test(trimmed)) {
+    return trimmed.slice(0, -'Element'.length).toLowerCase();
+  }
+  if (/^[A-Za-z0-9]+Element$/.test(trimmed)) {
+    const base = trimmed.slice(0, -'Element'.length);
+    if (base.toLowerCase() === 'div' || base.toLowerCase() === 'span' || SEMANTIC_LANDMARK_TAGS.has(base.toLowerCase())) {
+      return base.toLowerCase();
+    }
+    return base;
+  }
+  return trimmed;
+}
+
+export interface RawAncestorCrumb {
+  vreId: string;
+  componentName: string;
+  tagName?: string;
+}
+
+export interface FormattedAncestorCrumb {
+  vreId: string;
+  displayName: string;
+  rawName: string;
+  tagName: string;
+}
+
+/**
+ * Filters generic `div`/`span` wrappers when named React components or semantic landmarks
+ * exist, deduplicates consecutive identical names, and returns at most `maxCount` parent crumbs.
+ */
+export function buildCleanAncestors(
+  ancestors: RawAncestorCrumb[],
+  currentComponentName: string,
+  maxCount = 1
+): FormattedAncestorCrumb[] {
+  if (!ancestors.length || maxCount <= 0) return [];
+  const currentNorm = formatAncestorName(currentComponentName).toLowerCase();
+
+  const normalized: FormattedAncestorCrumb[] = ancestors
+    .map((anc) => ({
+      vreId: anc.vreId,
+      rawName: anc.componentName,
+      tagName: (anc.tagName ?? '').toLowerCase(),
+      displayName: formatAncestorName(anc.componentName),
+    }))
+    .filter((anc) => Boolean(anc.displayName));
+
+  const isMeaningful = (anc: FormattedAncestorCrumb): boolean => {
+    const lower = anc.displayName.toLowerCase();
+    if (SEMANTIC_LANDMARK_TAGS.has(lower) || SEMANTIC_LANDMARK_TAGS.has(anc.tagName)) return true;
+    return !GENERIC_WRAPPER_NAMES.has(lower);
+  };
+
+  const hasMeaningful = normalized.some(isMeaningful);
+  const filtered = hasMeaningful ? normalized.filter(isMeaningful) : normalized;
+
+  const deduped: FormattedAncestorCrumb[] = [];
+  for (const crumb of filtered) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && prev.displayName.toLowerCase() === crumb.displayName.toLowerCase()) continue;
+    deduped.push(crumb);
+  }
+
+  // Drop immediate parent if it duplicates the selected component name
+  while (
+    deduped.length > 0 &&
+    deduped[0].displayName.toLowerCase() === currentNorm
+  ) {
+    deduped.shift();
+  }
+
+  return deduped.slice(0, maxCount).reverse();
+}
+
+/**
+ * Returns true when `rect` intersects the `[0..vw, 0..vh]` viewport expanded by `margin` px.
+ */
+export function isRectInViewport(
+  rect: SimpleRect | DOMRect,
+  vw: number,
+  vh: number,
+  margin = 0
+): boolean {
+  return (
+    rect.bottom > -margin &&
+    rect.top < vh + margin &&
+    rect.right > -margin &&
+    rect.left < vw + margin
+  );
+}
+
+/**
+ * Positions a floating cursor HUD beside `(cursorX, cursorY)`, flipping left or above
+ * when it would overflow the viewport edge, and clamping strictly inside `[8, viewport - size - 8]`.
+ */
+export function computeCursorHudPosition(
+  cursorX: number,
+  cursorY: number,
+  hudW: number,
+  hudH: number,
+  vw: number,
+  vh: number,
+  offset = 14
+): { left: number; top: number } {
+  const margin = 8;
+  let left = cursorX + offset;
+  if (left + hudW > vw - margin) {
+    left = cursorX - hudW - offset;
+  }
+  let top = cursorY + offset;
+  if (top + hudH > vh - margin) {
+    top = cursorY - hudH - offset;
+  }
+  const maxLeft = Math.max(margin, vw - hudW - margin);
+  const maxTop = Math.max(margin, vh - hudH - margin);
+  return {
+    left: Math.min(maxLeft, Math.max(margin, left)),
+    top: Math.min(maxTop, Math.max(margin, top)),
+  };
+}
+

@@ -6,6 +6,7 @@ import type {
   StructuralRedesignCard,
 } from '../../types/editor';
 import { autoHealCssOverrides } from './aiAutoHeal';
+import { fetchGeminiViaBackgroundOrDirect } from './extensionFetch';
 import {
   ALL_DESIGN_RULES,
   SECTION_BLUEPRINTS,
@@ -514,7 +515,8 @@ export async function regenerateBlueprintCard(params: {
     let rawText = '';
     if (key) {
       const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const res = await fetch(directUrl, {
+      const res = await fetchGeminiViaBackgroundOrDirect({
+        url: directUrl,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -536,13 +538,17 @@ export async function regenerateBlueprintCard(params: {
           error: formatAiHttpError('Gemini', res.status),
         };
       }
-      const data = (await res.json().catch(() => null)) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      } | null;
-      rawText =
-        data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('') ?? '';
+      try {
+        const data = JSON.parse(res.text) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        rawText =
+          data.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text ?? '')
+            .join('') ?? '';
+      } catch {
+        rawText = '';
+      }
       if (!rawText) {
         return {
           source: 'local',

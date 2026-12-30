@@ -63,6 +63,12 @@ interface InspectorDockProps {
   floatingBounds?: FloatingBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
+  instanceCount?: number;
+  highlightInstances?: boolean;
+  onToggleHighlightInstances?: () => void;
+  staleNodeReason?: string | null;
+  onClearSelection?: () => void;
+  onUndoLastEdit?: () => void;
   onToggleWindowMode?: () => void;
   onRequestFloat?: () => void;
   onSaveFloatingBounds?: (bounds: FloatingBounds) => void;
@@ -81,7 +87,7 @@ interface InspectorDockProps {
   onClose?: () => void;
 }
 
-export const InspectorDock: React.FC<InspectorDockProps> = ({
+export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   studioMode,
   onChangeStudioMode,
   selectedNode,
@@ -102,6 +108,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
   floatingBounds,
   ideProtocol = 'cursor',
   repoPath = '',
+  instanceCount = 0,
+  highlightInstances = false,
+  onToggleHighlightInstances,
+  staleNodeReason = null,
+  onClearSelection,
+  onUndoLastEdit,
   onToggleWindowMode,
   onRequestFloat,
   onSaveFloatingBounds,
@@ -297,11 +309,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
             }`}
           >
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <Diamond className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.5} />
                 <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
                   {selectedNode ? `<${selectedNode.componentName} />` : 'Inspector'}
                 </span>
+                {selectedNode && instanceCount > 1 && onToggleHighlightInstances && (
+                  <button
+                    type="button"
+                    aria-pressed={highlightInstances}
+                    onClick={onToggleHighlightInstances}
+                    title={`Highlight all ${instanceCount} instances of <${selectedNode.componentName} />`}
+                    className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums transition-colors ${
+                      highlightInstances
+                        ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[#60A5FA]'
+                        : 'border-[var(--morph-hairline)] bg-surface-input text-ink-subtle hover:text-ink'
+                    }`}
+                  >
+                    {instanceCount} instances
+                  </button>
+                )}
               </div>
               {selectedNode && (
                 ideUrl && sourceFile ? (
@@ -513,6 +540,38 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
                     description="Hover to inspect React components, click to edit styles, or double-click text."
                   />
                 </div>
+              ) : staleNodeReason ? (
+                <div
+                  role="alert"
+                  className="my-4 rounded-[16px] border border-amber-500/30 bg-amber-500/10 p-3.5 text-ink"
+                >
+                  <p className="text-[12px] font-semibold text-amber-300">
+                    {staleNodeReason}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    This usually happens after an SPA route change or component unmount.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                    {onClearSelection && (
+                      <button
+                        type="button"
+                        onClick={onClearSelection}
+                        className="morph-press rounded-full bg-surface-sc-high px-3 py-1 text-[11px] font-semibold text-ink hover:bg-surface-sc-highest"
+                      >
+                        Clear selection
+                      </button>
+                    )}
+                    {onUndoLastEdit && (
+                      <button
+                        type="button"
+                        onClick={onUndoLastEdit}
+                        className="morph-press rounded-full bg-amber-500 px-3 py-1 text-[11px] font-semibold text-black hover:bg-amber-400"
+                      >
+                        Undo last edit
+                      </button>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <div className="divide-y divide-[var(--morph-hairline)]">
                   {/* 1. Tailwind Quick Bar */}
@@ -601,4 +660,4 @@ export const InspectorDock: React.FC<InspectorDockProps> = ({
       )}
     </MorphWindowFrame>
   );
-};
+});
