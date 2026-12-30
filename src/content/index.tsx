@@ -4,6 +4,7 @@ import shadowCss from './styles.css?inline';
 import { Z_LAYERS } from './zLayers';
 import type {
   ActiveSurface,
+  ContentToPageMessage,
   DesignToken,
   ExtensionMessage,
   FiberNodeInfo,
@@ -37,6 +38,7 @@ import {
   buildDeterministicSelector,
   createUndoStack,
   pushUndoState,
+  safeQueryVreElement,
   stepRedo,
   stepUndo,
   type PersistedStyleEntry,
@@ -61,10 +63,11 @@ import {
   getRouteStorageKey,
   harvestTokensFallback,
   inspectElementFallback,
-  postToBridge,
+  postToBridge as rawPostToBridge,
   safeSendMessage,
   syncCvdSvgFilter,
 } from './domFallback';
+import { safeChromeStorageSet, safeLocalStorageSet } from '../utils/safeStorage';
 import type { HoverHighlightTarget } from '../utils/hoverHighlight';
 
 import { areOverrideRulesEqual } from '../core/export/overrideDiff';
@@ -109,6 +112,16 @@ const VisualIntelligenceModal = React.lazy(() =>
 );
 
 const MORPH_BOOT_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+function createMorphSessionNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `morph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+const MORPH_SESSION_NONCE = createMorphSessionNonce();
+const POST_SCAN_AUTO_CLEAR_MS = 4200;
 
 let getEditorPingState: (() => { editsCount: number; hasSnapshot: boolean }) | null = null;
 let editorMessageHandler: ((msg: ExtensionMessage) => void) | null = null;
@@ -218,8 +231,22 @@ const EditorApp: React.FC = () => {
         : designTokens,
     [importedDesignMd, designTokens]
   );
+  const postToBridge = useCallback((msg: ContentToPageMessage) => {
+    rawPostToBridge({ ...msg, nonce: msg.nonce ?? MORPH_SESSION_NONCE });
+  }, []);
+  const handshakeConfirmedRef = useRef(false);
+  const handshakeSentRef = useRef(false);
+
   const [scanning, setScanning] = useState(false);
   const [postScanHighlights, setPostScanHighlights] = useState(false);
+  const [postScanHighlightPaused, setPostScanHighlightPaused] = useState(false);
+  useEffect(() => {
+    if (!postScanHighlights || postScanHighlightPaused) return;
+    const timer = window.setTimeout(() => {
+      setPostScanHighlights(false);
+    }, POST_SCAN_AUTO_CLEAR_MS);
+    return () => window.clearTimeout(timer);
+  }, [postScanHighlights, postScanHighlightPaused]);
   const [scanStageIndex, setScanStageIndex] = useState(0);
   const [scanProgress, setScanProgress] = useState(0);
   const [revealedCount, setRevealedCount] = useState(0);
@@ -819,32 +846,35 @@ const EditorApp: React.FC = () => {
       }
     }
 
-    // Persist deterministic selector map for route-reload resilience
-    try {
-      const key = getRouteStorageKey();
-      const persisted: PersistedStyleEntry[] = [];
-      for (const rule of previewOverrides) {
-        if (rule.pseudoState && rule.pseudoState !== 'default') continue;
-        if (!rule.styles || Object.keys(rule.styles).length === 0) continue;
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${rule.vreId}"]`);
-        if (!el) continue;
-        persisted.push({
-          selector: buildDeterministicSelector(el),
-          styles: rule.styles,
-        });
+    // Persist deterministic selector map for route-reload resilience (debounced 300ms)
+    const timer = window.setTimeout(() => {
+      try {
+        const key = getRouteStorageKey();
+        const persisted: PersistedStyleEntry[] = [];
+        for (const rule of previewOverrides) {
+          if (rule.pseudoState && rule.pseudoState !== 'default') continue;
+          if (!rule.styles || Object.keys(rule.styles).length === 0) continue;
+          const el = safeQueryVreElement(rule.vreId);
+          if (!el) continue;
+          persisted.push({
+            selector: buildDeterministicSelector(el),
+            styles: rule.styles,
+          });
+        }
+        if (persisted.length > 0) {
+          safeLocalStorageSet(key, JSON.stringify(persisted));
+          void safeChromeStorageSet({ [key]: persisted });
+        } else {
+          localStorage.removeItem(key);
+          chrome.storage?.local?.remove(key);
+          setSavedEditsBannerCount(0);
+        }
+      } catch {
+        // Ignore storage quota errors
       }
-      if (persisted.length > 0) {
-        localStorage.setItem(key, JSON.stringify(persisted));
-        chrome.storage?.local?.set({ [key]: persisted });
-      } else {
-        localStorage.removeItem(key);
-        chrome.storage?.local?.remove(key);
-        setSavedEditsBannerCount(0);
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [compareOriginal, overridePeek, previewOverrides]);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [compareOriginal, overridePeek, postToBridge, previewOverrides]);
 
   const handleResetSavedOverrides = useCallback(() => {
     const empty = createUndoStack<Array<{ vreId: string; styles: Record<string, string> }>>([]);
@@ -1028,7 +1058,7 @@ const EditorApp: React.FC = () => {
           setStudioReviewTrigger((t) => t + 1);
         }
         if (msg.vreId) {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${msg.vreId}"]`);
+          const el = safeQueryVreElement(msg.vreId);
           if (el) {
             el.scrollIntoView({ behavior: 'smooth', block: 'center' });
             setGrabbedNode(inspectElementFallback(el));
@@ -1167,21 +1197,51 @@ const EditorApp: React.FC = () => {
     };
   }, [clearScanTimers, ensureSnapshotForSystem, setActive, setPreviewOverrides, setSpotlightOpen, showToast, startVisualScan]);
 
-  // Listen to MAIN world page-bridge messages
+  // Listen to MAIN world page-bridge messages (with session nonce handshake)
   useEffect(() => {
+    if (!handshakeSentRef.current) {
+      handshakeSentRef.current = true;
+      rawPostToBridge({
+        source: 'morph-content-script',
+        type: 'MORPH_HANDSHAKE',
+        nonce: MORPH_SESSION_NONCE,
+      });
+    }
+
     const onMessage = (event: MessageEvent<PageToContentMessage>) => {
       if (event.source !== window || !event.data || event.data.source !== 'morph-page-bridge') {
         return;
       }
-      bridgeConnectedRef.current = true;
-      setBridgeConnected(true);
       const msg = event.data;
-      switch (msg.type) {
-        case 'BRIDGE_READY':
+      if (msg.type === 'BRIDGE_READY') {
+        if (typeof msg.nonce === 'string' && msg.nonce.length > 0) {
+          if (msg.nonce !== MORPH_SESSION_NONCE) {
+            return;
+          }
+          handshakeConfirmedRef.current = true;
+          bridgeConnectedRef.current = true;
+          setBridgeConnected(true);
           postToBridge({ source: 'morph-content-script', type: 'SET_ACTIVE', active });
           postToBridge({ source: 'morph-content-script', type: 'SET_PICK_MODE', enabled: active && pickMode });
           postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
-          break;
+          return;
+        }
+        // Un-nonced initial BRIDGE_READY from freshly injected bridge: send handshake once
+        if (handshakeConfirmedRef.current) return;
+        handshakeSentRef.current = true;
+        rawPostToBridge({
+          source: 'morph-content-script',
+          type: 'MORPH_HANDSHAKE',
+          nonce: MORPH_SESSION_NONCE,
+        });
+        return;
+      }
+      if (handshakeConfirmedRef.current && msg.nonce !== MORPH_SESSION_NONCE) {
+        return;
+      }
+      bridgeConnectedRef.current = true;
+      setBridgeConnected(true);
+      switch (msg.type) {
         case 'DESIGN_TOKENS':
           setDesignTokens(msg.tokens);
           break;
@@ -1400,7 +1460,7 @@ const EditorApp: React.FC = () => {
     if (bridgeConnectedRef.current) {
       postToBridge({ source: 'morph-content-script', type: 'SCROLL_TO_VRE_ID', vreId });
     } else {
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      const el = safeQueryVreElement(vreId);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
         const prev = el.style.outline;
@@ -1410,7 +1470,7 @@ const EditorApp: React.FC = () => {
         }, 1600);
       }
     }
-  }, []);
+  }, [postToBridge]);
 
   const handleTweakElementStyle = useCallback(
     (vreId: string, styles: Record<string, string>) => {
@@ -1434,7 +1494,7 @@ const EditorApp: React.FC = () => {
 
   const handleApplyElementText = useCallback(
     (vreId: string, nextText: string) => {
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      const el = safeQueryVreElement(vreId);
       if (el && !textOriginalsRef.current.has(vreId)) {
         textOriginalsRef.current.set(vreId, el.textContent ?? '');
       }
@@ -1446,7 +1506,7 @@ const EditorApp: React.FC = () => {
       setGrabbedNode((prev) => (prev && prev.vreId === vreId ? { ...prev, textContent: nextText } : prev));
       showToast('Updated element copy live');
     },
-    [showToast]
+    [postToBridge, showToast]
   );
 
   const handleResetElement = useCallback(
@@ -1457,7 +1517,7 @@ const EditorApp: React.FC = () => {
         if (bridgeConnectedRef.current) {
           postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: orig });
         } else {
-          const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+          const el = safeQueryVreElement(vreId);
           if (el) el.textContent = orig;
         }
         setGrabbedNode((prev) => (prev && prev.vreId === vreId ? { ...prev, textContent: orig } : prev));
@@ -1465,7 +1525,7 @@ const EditorApp: React.FC = () => {
       }
       showToast('Restored element styles & copy');
     },
-    [showToast]
+    [postToBridge, showToast]
   );
 
   const handleClearPreview = useCallback(() => {
@@ -1493,13 +1553,13 @@ const EditorApp: React.FC = () => {
       if (bridgeConnectedRef.current) {
         postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId, text: orig });
       } else {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+        const el = safeQueryVreElement(vreId);
         if (el) el.textContent = orig;
       }
     }
     textOriginalsRef.current.clear();
     showToast('Restored original page appearance');
-  }, [bumpExternalRev, showToast]);
+  }, [bumpExternalRev, postToBridge, showToast]);
 
   const handleLocateIssue = useCallback(
     (issue: VisualAuditIssue) => {
@@ -1514,7 +1574,7 @@ const EditorApp: React.FC = () => {
   const handleApplyAuditFix = useCallback(
     (issue: VisualAuditIssue) => {
       if (!issue.vreId || !issue.quickFix) return;
-      const targetEl = document.querySelector<HTMLElement>(`[data-vre-id="${issue.vreId}"]`);
+      const targetEl = safeQueryVreElement(issue.vreId);
       const styles = { ...issue.quickFix };
       if (
         targetEl &&
@@ -1553,16 +1613,20 @@ const EditorApp: React.FC = () => {
   const handleMarqueeSelect = useCallback(
     (marquee: MarqueeRect) => {
       const host = document.getElementById(HOST_ID);
-      const allEls = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter((el) => {
-        if (host && (el === host || host.contains(el))) return false;
-        if (el.closest('[data-morph-ignore="true"]')) return false;
+      const measured: Array<{ el: HTMLElement; rect: DOMRect }> = [];
+      const nodes = document.querySelectorAll<HTMLElement>('body *');
+      for (let i = 0; i < nodes.length; i += 1) {
+        const el = nodes[i];
+        if (host && (el === host || host.contains(el))) continue;
+        if (el.closest('[data-morph-ignore="true"]')) continue;
         const r = el.getBoundingClientRect();
-        return r.width >= 4 && r.height >= 4;
-      });
+        if (r.width >= 4 && r.height >= 4) {
+          measured.push({ el, rect: r });
+        }
+      }
       const indexMap = new Map<HTMLElement, number>();
-      allEls.forEach((el, i) => indexMap.set(el, i));
-      const candidates = allEls.map((el) => {
-        const r = el.getBoundingClientRect();
+      measured.forEach((item, i) => indexMap.set(item.el, i));
+      const candidates = measured.map(({ el, rect: r }) => {
         const parentIdx = el.parentElement ? (indexMap.get(el.parentElement) ?? -1) : -1;
         let depth = 0;
         let cur: HTMLElement | null = el.parentElement;
@@ -1584,7 +1648,7 @@ const EditorApp: React.FC = () => {
         };
       });
       const bestIdx = findMarqueeLcaIndex(marquee, candidates);
-      const targetEl = bestIdx >= 0 ? allEls[bestIdx] : null;
+      const targetEl = bestIdx >= 0 ? measured[bestIdx].el : null;
       if (!targetEl) {
         showToast('No visible element inside selection box');
         return;
@@ -1656,7 +1720,7 @@ const EditorApp: React.FC = () => {
           return [...prev, { vreId, styles: quickFix }];
         });
       }
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+      const el = safeQueryVreElement(vreId);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         const node = inspectElementFallback(el);
@@ -1873,12 +1937,13 @@ const EditorApp: React.FC = () => {
           discoveredRegions={snapshot?.regions ?? []}
           revealedCount={revealedCount}
           postScanHighlights={postScanHighlights && rightDrawer === 'none'}
+          onHighlightPauseChange={setPostScanHighlightPaused}
           onGrabRegion={(vreId) => {
             setPostScanHighlights(false);
             if (bridgeConnectedRef.current) {
               postToBridge({ source: 'morph-content-script', type: 'SELECT_BY_VRE_ID', vreId });
             } else {
-              const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+              const el = safeQueryVreElement(vreId);
               if (el) {
                 const node = inspectElementFallback(el);
                 setGrabbedNode(node);
@@ -1955,7 +2020,7 @@ const EditorApp: React.FC = () => {
           onLensAskPrompt={(prompt, data) => {
             const context = data.sourceLabel ? `${data.label} (${data.sourceLabel})` : data.label;
             const targetEl = data.vreId
-              ? document.querySelector<HTMLElement>(`[data-vre-id="${data.vreId}"]`)
+              ? safeQueryVreElement(data.vreId)
               : null;
             const targetNode = targetEl ? inspectElementFallback(targetEl) : grabbedNode;
             const parsed = parseDesignIntentToCss(prompt, targetNode);
@@ -2145,7 +2210,7 @@ const EditorApp: React.FC = () => {
                 showToast('Click any element on the page to grab it');
               }}
               onGrabLandmark={(vreId) => {
-                const el = document.querySelector<HTMLElement>(`[data-vre-id="${vreId}"]`);
+                const el = safeQueryVreElement(vreId);
                 if (el) {
                   const node = inspectElementFallback(el);
                   setGrabbedNode(node);
@@ -2199,69 +2264,75 @@ const EditorApp: React.FC = () => {
         />
       )}
 
-      {overridePeek && !peekMode && (
+      {/* Unified non-overlapping top-center notification rail (overridePeek > toast > savedEdits) */}
+      {!peekMode && (overridePeek || toast || savedEditsBannerCount > 0) && (
         <div
-          role="status"
+          data-morph-notification-rail="true"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="morph-enter morph-pill-surface pointer-events-none fixed inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-medium text-ink shadow-xl ring-1 ring-primary/50"
+          className="pointer-events-none fixed inset-x-3 top-3 flex flex-col items-center gap-2"
         >
-          <span className="h-[5px] w-[5px] rounded-full bg-primary" />
-          <span>Original CSS · release \ to restore</span>
-        </div>
-      )}
-
-      {savedEditsBannerCount > 0 && !peekMode && !overridePeek && !toast && (
-        <div
-          role="status"
-          data-morph-saved-edits-pill="true"
-          style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-          className="morph-enter morph-glass fixed inset-x-0 top-3 mx-auto flex w-fit items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium text-ink shadow-lg"
-        >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
-          <span className="whitespace-nowrap tabular-nums">
-            {savedEditsBannerCount} saved edit{savedEditsBannerCount === 1 ? '' : 's'} active
-          </span>
-          <button
-            type="button"
-            onClick={handleResetSavedOverrides}
-            className="morph-press rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            onClick={() => setSavedEditsBannerCount(0)}
-            aria-label="Dismiss saved edits indicator"
-            className="morph-press flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:text-ink"
-          >
-            <X className="h-3 w-3" strokeWidth={2} />
-          </button>
-        </div>
-      )}
-
-      {toast && !peekMode && (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className={`morph-enter morph-pill-surface fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-[16px] px-3.5 py-2 text-[12px] font-medium text-ink ${
-            toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'
-          } ${toast.tone === 'warning' ? 'ring-1 ring-amber-400/50' : ''}`}
-        >
-          <span className="truncate">{toast.message}</span>
-          {toast.actionLabel && toast.onAction && (
-            <button
-              type="button"
-              onClick={() => {
-                const fn = toast.onAction;
-                setToast(null);
-                fn?.();
-              }}
-              className="morph-press shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
+          {overridePeek && (
+            <div
+              role="status"
+              className="morph-enter morph-pill-surface pointer-events-none flex w-fit items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-medium text-ink shadow-xl ring-1 ring-primary/50"
             >
-              {toast.actionLabel}
-            </button>
+              <span className="h-[5px] w-[5px] rounded-full bg-primary" />
+              <span>Original CSS · release \ to restore</span>
+            </div>
+          )}
+
+          {toast && (
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className={`morph-enter morph-pill-surface flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-[16px] px-3.5 py-2 text-[12px] font-medium text-ink ${
+                toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'
+              } ${toast.tone === 'warning' ? 'ring-1 ring-amber-400/50' : ''}`}
+            >
+              <span className="truncate">{toast.message}</span>
+              {toast.actionLabel && toast.onAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = toast.onAction;
+                    setToast(null);
+                    fn?.();
+                  }}
+                  className="morph-press shrink-0 rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-hover"
+                >
+                  {toast.actionLabel}
+                </button>
+              )}
+            </div>
+          )}
+
+          {savedEditsBannerCount > 0 && (
+            <div
+              role="status"
+              data-morph-saved-edits-pill="true"
+              className="morph-enter morph-glass pointer-events-auto flex w-fit items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium text-ink shadow-lg"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]" />
+              <span className="whitespace-nowrap tabular-nums">
+                {savedEditsBannerCount} saved edit{savedEditsBannerCount === 1 ? '' : 's'} active
+              </span>
+              <button
+                type="button"
+                onClick={handleResetSavedOverrides}
+                className="morph-press rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setSavedEditsBannerCount(0)}
+                aria-label="Dismiss saved edits indicator"
+                className="morph-press flex h-4 w-4 items-center justify-center rounded-full text-ink-muted hover:text-ink"
+              >
+                <X className="h-3 w-3" strokeWidth={2} />
+              </button>
+            </div>
           )}
         </div>
       )}

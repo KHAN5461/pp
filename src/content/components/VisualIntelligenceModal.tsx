@@ -197,22 +197,18 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
     onCopyText(designMdText, `Exported ${files.length} files in morph-design-pack.zip`);
   };
 
+  const activePillarIndex = Math.max(
+    0,
+    LENS_PILLARS.findIndex((p) => p.id === activePillar)
+  );
+
   return (
     <aside
       data-morph-ignore="true"
       aria-label="Morph Lens"
       style={{
         zIndex: Z_LAYERS.DOCKED_CHROME,
-        backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-        opacity: 1,
         isolation: 'isolate',
-        backdropFilter: 'blur(14px) saturate(135%)',
-        WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-        border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-        boxShadow:
-          theme === 'light'
-            ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.05), 0 16px 40px rgba(15, 23, 42, 0.1)'
-            : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.38), 0 20px 48px rgba(0, 0, 0, 0.42)',
         ...(isMobileViewport
           ? { left: 12, right: 12, bottom: 72 }
           : {
@@ -222,7 +218,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
               width: Math.min(380, typeof window !== 'undefined' ? window.innerWidth - 24 : 380),
             }),
       }}
-      className={`morph-enter morph-island pointer-events-auto fixed flex flex-col overflow-hidden rounded-[20px] text-ink ${
+      className={`morph-enter morph-surface morph-island pointer-events-auto fixed flex flex-col overflow-hidden rounded-[20px] text-ink ${
         isMobileViewport ? 'max-h-[60vh]' : ''
       }`}
     >
@@ -280,7 +276,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
       {scanError && (
         <div
           role="alert"
-          className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/10 px-4 py-2 text-[11px] text-amber-500"
+          className="flex shrink-0 items-center justify-between gap-2 bg-amber-500/10 px-4 py-2 text-[11px] text-[var(--morph-warning-fg)]"
           style={{ borderBottom: '1px solid var(--morph-hairline)' }}
         >
           <span className="truncate">{scanError}</span>
@@ -302,8 +298,16 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
         <div
           role="tablist"
           aria-label="Morph Lens views"
-          className="grid grid-cols-3 gap-1 rounded-[12px] bg-surface-sc-high p-1"
+          className="relative grid grid-cols-3 rounded-[12px] bg-surface-sc-high p-1"
         >
+          <span
+            aria-hidden="true"
+            className="morph-segmented-indicator pointer-events-none absolute bottom-1 left-1 top-1 rounded-[8px] bg-[#2563EB]"
+            style={{
+              width: 'calc((100% - 8px) / 3)',
+              transform: `translate3d(${activePillarIndex * 100}%, 0, 0)`,
+            }}
+          />
           {LENS_PILLARS.map((pillar) => {
             const isSelected = activePillar === pillar.id;
             return (
@@ -313,9 +317,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onSelectTab(getDefaultActionForPillar(pillar.id))}
-                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
+                className={`relative z-10 inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
                   isSelected
-                    ? 'bg-[#2563EB] text-white'
+                    ? 'text-white'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -323,7 +327,9 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                 {pillar.id === 'audit' && remainingAuditCount > 0 && (
                   <span
                     className={`rounded-[6px] px-1.5 py-0 font-mono text-[11px] font-medium tabular-nums ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-amber-500/15 text-amber-500'
+                      isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-amber-500/15 text-[var(--morph-warning-fg)]'
                     }`}
                   >
                     {remainingAuditCount}
@@ -367,7 +373,7 @@ export const VisualIntelligenceModal: React.FC<VisualIntelligenceModalProps> = (
                       <span
                         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-medium tabular-nums ${
                           done
-                            ? 'bg-[#10B981] text-white'
+                            ? 'bg-[var(--morph-emerald-btn)] text-white'
                             : activeStep
                               ? 'bg-[#2563EB] text-white'
                               : 'bg-surface-sc text-ink-muted'

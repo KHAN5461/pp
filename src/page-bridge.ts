@@ -25,8 +25,16 @@ import {
   runUniversalVisualScan,
 } from './core/dom/domScanner';
 import {
+  escapeCssIdent,
+  formatSafeOverrideRulesCss,
+  safeInsertBefore,
+  safeQueryVreElement,
+  walkVisibleElements,
+} from './core/dom/domHelpers';
+import {
   createElementFlasher,
   getSafePostMessageOrigin,
+  isElementFlashing,
 } from './utils/hardening';
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
@@ -93,6 +101,7 @@ const originalTextMap = new Map<string, string>();
 const recentErrors: RuntimeErrorEntry[] = [];
 let renderFlashObserver: MutationObserver | null = null;
 let renderFlashEnabled = false;
+let sessionNonce: string | null = null;
 
 function setVreElement(vreId: string, el: HTMLElement): void {
   elementToVreId.set(el, vreId);
@@ -134,7 +143,11 @@ window.addEventListener('unhandledrejection', (ev) => {
 });
 
 function postToContent(msg: PageToContentMessage): void {
-  window.postMessage(msg, getSafePostMessageOrigin());
+  const outgoing =
+    sessionNonce !== null && !msg.nonce
+      ? ({ ...msg, nonce: sessionNonce } satisfies PageToContentMessage)
+      : msg;
+  window.postMessage(outgoing, getSafePostMessageOrigin());
 }
 
 function getOrAssignVreId(el: HTMLElement): string {
@@ -246,7 +259,7 @@ function extractSourceLocation(fiber: ReactFiberLike): SourceLocation | null {
 
 function buildFallbackSelector(el: HTMLElement): string {
   if (el.id && !el.id.startsWith('vre-')) {
-    return `#${CSS.escape(el.id)}`;
+    return `#${escapeCssIdent(el.id)}`;
   }
   const parts: string[] = [];
   let current: HTMLElement | null = el;
@@ -254,7 +267,7 @@ function buildFallbackSelector(el: HTMLElement): string {
   while (current && current !== document.body && current !== document.documentElement && depth < 6) {
     const tag = current.tagName.toLowerCase();
     if (current.id && !current.id.startsWith('vre-')) {
-      parts.unshift(`#${CSS.escape(current.id)}`);
+      parts.unshift(`#${escapeCssIdent(current.id)}`);
       break;
     }
     const parent: HTMLElement | null = current.parentElement;
@@ -270,7 +283,7 @@ function buildFallbackSelector(el: HTMLElement): string {
               .split(/\s+/)
               .filter((c) => c && !c.startsWith('vre-'))
               .slice(0, 2)
-              .map((c) => `.${CSS.escape(c)}`)
+              .map((c) => `.${escapeCssIdent(c)}`)
               .join('')
           : '';
         parts.unshift(`${tag}${cls}`);
@@ -612,19 +625,35 @@ const duplicateBackups = new Map<
 function getElByVreId(vreId: string): HTMLElement | null {
   const cached = derefVreElement(vreId);
   if (cached) return cached;
-  try {
-    const escaped =
-      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-        ? CSS.escape(vreId)
-        : vreId.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
-    const found = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
-    if (found && found.isConnected) {
-      setVreElement(vreId, found);
-      return found;
+  const found = safeQueryVreElement(vreId);
+  if (found && found.isConnected) {
+    setVreElement(vreId, found);
+    return found;
+  }
+  return null;
+}
+
+function pruneStructuralBackups(): void {
+  for (const [id, backup] of Array.from(unwrappedBackups.entries())) {
+    const parent = backup.kind === 'wrapper' ? backup.parent : backup.originalParent;
+    if (!parent?.isConnected) {
+      unwrappedBackups.delete(id);
     }
-    return null;
-  } catch {
-    return null;
+  }
+  for (const [id, backup] of Array.from(groupFlexBackups.entries())) {
+    if (!backup.parent?.isConnected) {
+      groupFlexBackups.delete(id);
+    }
+  }
+  for (const [id, backup] of Array.from(duplicateBackups.entries())) {
+    if (!backup.parent?.isConnected) {
+      duplicateBackups.delete(id);
+    }
+  }
+  for (const id of Array.from(originalTextMap.keys())) {
+    if (!derefVreElement(id)) {
+      originalTextMap.delete(id);
+    }
   }
 }
 
@@ -767,22 +796,23 @@ function undoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
     const backup = unwrappedBackups.get(vreId);
     if (!backup) return;
     if (backup.kind === 'wrapper') {
+      if (!backup.parent.isConnected) return;
       for (const child of backup.children) backup.wrapper.appendChild(child);
-      backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+      if (!safeInsertBefore(backup.parent, backup.wrapper, backup.nextSibling)) return;
       getOrAssignVreId(backup.wrapper);
       postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.wrapper) });
     } else {
-      backup.originalParent.insertBefore(backup.target, backup.originalNextSibling);
+      if (!safeInsertBefore(backup.originalParent, backup.target, backup.originalNextSibling)) return;
       postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.target) });
     }
     return;
   }
   if (action === 'group') {
     const backup = groupFlexBackups.get(vreId);
-    if (!backup) return;
+    if (!backup || !backup.parent.isConnected) return;
     const frag = document.createDocumentFragment();
     for (const child of backup.children) frag.appendChild(child);
-    backup.parent.insertBefore(frag, backup.wrapper);
+    if (!safeInsertBefore(backup.parent, frag, backup.wrapper)) return;
     backup.wrapper.remove();
     if (backup.children[0]) {
       postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.children[0]) });
@@ -793,7 +823,9 @@ function undoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
     const backup = duplicateBackups.get(vreId);
     if (!backup) return;
     if (backup.clone.parentNode) backup.clone.remove();
-    postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.originalEl) });
+    if (backup.originalEl.isConnected) {
+      postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.originalEl) });
+    }
   }
 }
 
@@ -802,9 +834,10 @@ function redoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
     const backup = unwrappedBackups.get(vreId);
     if (!backup) return;
     if (backup.kind === 'wrapper') {
+      if (!backup.parent.isConnected) return;
       const frag = document.createDocumentFragment();
       for (const child of backup.children) frag.appendChild(child);
-      backup.parent.insertBefore(frag, backup.wrapper);
+      if (!safeInsertBefore(backup.parent, frag, backup.wrapper)) return;
       backup.wrapper.remove();
       const firstEl = backup.children.find((n): n is HTMLElement => n instanceof HTMLElement);
       if (firstEl) {
@@ -812,8 +845,7 @@ function redoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
       }
     } else {
       const gp = backup.originalParent.parentElement;
-      if (gp) {
-        gp.insertBefore(backup.target, backup.originalParent.nextSibling);
+      if (gp && safeInsertBefore(gp, backup.target, backup.originalParent.nextSibling)) {
         postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.target) });
       }
     }
@@ -822,7 +854,7 @@ function redoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
   if (action === 'group') {
     const backup = groupFlexBackups.get(vreId);
     if (!backup || !backup.children[0]) return;
-    backup.parent.insertBefore(backup.wrapper, backup.children[0]);
+    if (!safeInsertBefore(backup.parent, backup.wrapper, backup.children[0])) return;
     for (const child of backup.children) backup.wrapper.appendChild(child);
     postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.wrapper) });
     return;
@@ -830,7 +862,7 @@ function redoStructuralAction(action: 'ungroup' | 'group' | 'duplicate', vreId: 
   if (action === 'duplicate') {
     const backup = duplicateBackups.get(vreId);
     if (!backup) return;
-    backup.parent.insertBefore(backup.clone, backup.nextSibling);
+    if (!safeInsertBefore(backup.parent, backup.clone, backup.nextSibling)) return;
     postToContent({ source: 'morph-page-bridge', type: 'SELECT_NODE', payload: inspectElement(backup.clone) });
   }
 }
@@ -862,9 +894,24 @@ function tidyUpSiblings(vreId: string, gapPx = 12): void {
 function isEditorElement(target: EventTarget | null): boolean {
   if (!(target instanceof Node)) return false;
   const host = document.getElementById(HOST_ELEMENT_ID);
-  if (host && (target === host || host.contains(target))) return true;
+  if (host) {
+    let cur: Node | null = target;
+    while (cur) {
+      if (cur === host || host.contains(cur)) return true;
+      const root: Node | null = typeof cur.getRootNode === 'function' ? cur.getRootNode() : null;
+      cur = root instanceof ShadowRoot ? root.host : null;
+    }
+  }
   const el = target instanceof Element ? target : target.parentElement;
-  return Boolean(el?.closest('[data-morph-ignore="true"]'));
+  return Boolean(el?.closest?.('[data-morph-ignore="true"]'));
+}
+
+function resolveEventTarget(e: Event): HTMLElement | null {
+  if (isEditorElement(e.target)) return null;
+  const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+  const raw = path.length > 0 ? path[0] : e.target;
+  if (isEditorElement(raw)) return null;
+  return raw instanceof HTMLElement ? raw : null;
 }
 
 function isCrossOriginIframe(el: HTMLElement): boolean {
@@ -890,8 +937,7 @@ function cancelPendingHover(): void {
 
 function handleMouseOver(e: MouseEvent): void {
   if (!isActive || !isPickMode || isActionMode || isPaused) return;
-  if (isEditorElement(e.target)) return;
-  const el = e.target instanceof HTMLElement ? e.target : null;
+  const el = resolveEventTarget(e);
   if (!el || el === document.body || el === document.documentElement) {
     cancelPendingHover();
     lastHoveredEl = null;
@@ -918,11 +964,10 @@ function handleMouseOver(e: MouseEvent): void {
 
 function handleClick(e: MouseEvent): void {
   if (!isActive || !isPickMode || isActionMode || isPaused) return;
-  if (isEditorElement(e.target)) return;
-  if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
+  const el = resolveEventTarget(e);
+  if (inlineEditingEl && el && (el === inlineEditingEl || inlineEditingEl.contains(el))) {
     return;
   }
-  const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el === document.body || el === document.documentElement) return;
   if (isCrossOriginIframe(el)) {
     e.preventDefault();
@@ -947,8 +992,7 @@ function handleClick(e: MouseEvent): void {
 
 function handleDblClick(e: MouseEvent): void {
   if (!isActive || !isPickMode || isActionMode || isPaused) return;
-  if (isEditorElement(e.target)) return;
-  const el = e.target instanceof HTMLElement ? e.target : null;
+  const el = resolveEventTarget(e);
   if (!el) return;
   e.preventDefault();
   e.stopPropagation();
@@ -967,11 +1011,10 @@ function handleDblClick(e: MouseEvent): void {
 
 function handleContextMenu(e: MouseEvent): void {
   if (!isActive || !isPickMode || isActionMode || isPaused) return;
-  if (isEditorElement(e.target)) return;
-  if (inlineEditingEl && (e.target === inlineEditingEl || inlineEditingEl.contains(e.target as Node))) {
+  const el = resolveEventTarget(e);
+  if (inlineEditingEl && el && (el === inlineEditingEl || inlineEditingEl.contains(el))) {
     return;
   }
-  const el = e.target instanceof HTMLElement ? e.target : null;
   if (!el || el === document.body || el === document.documentElement) return;
   e.preventDefault();
   e.stopPropagation();
@@ -998,31 +1041,7 @@ function applyOverrides(
     styleEl.id = OVERRIDE_STYLE_ID;
     document.head.appendChild(styleEl);
   }
-  const cssBlocks: string[] = [];
-  for (const rule of rules) {
-    const entries = Object.entries(rule.styles).filter(([, v]) => v !== '');
-    if (entries.length === 0) continue;
-    const decls = entries
-      .map(([prop, val]) => {
-        const kebab = prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-        return `  ${kebab}: ${val} !important;`;
-      })
-      .join('\n');
-    const baseSelector = `[data-vre-id="${rule.vreId}"]`;
-    const state = rule.pseudoState ?? 'default';
-    if (state === 'hover') {
-      const sel = rule.pinned ? `${baseSelector}:hover,\n${baseSelector}` : `${baseSelector}:hover`;
-      cssBlocks.push(`${sel} {\n${decls}\n}`);
-    } else if (state === 'focus') {
-      const sel = rule.pinned
-        ? `${baseSelector}:focus,\n${baseSelector}:focus-visible,\n${baseSelector}`
-        : `${baseSelector}:focus,\n${baseSelector}:focus-visible`;
-      cssBlocks.push(`${sel} {\n${decls}\n}`);
-    } else {
-      cssBlocks.push(`${baseSelector} {\n${decls}\n}`);
-    }
-  }
-  styleEl.textContent = cssBlocks.join('\n');
+  styleEl.textContent = formatSafeOverrideRulesCss(rules, { important: true });
 }
 
 function applyGlobalCss(css: string): void {
@@ -1241,19 +1260,21 @@ function revertAll(): void {
   editScopeMap.clear();
   for (const backup of new Set(unwrappedBackups.values())) {
     if (backup.kind === 'wrapper') {
+      if (!backup.parent.isConnected) continue;
       for (const child of backup.children) backup.wrapper.appendChild(child);
-      backup.parent.insertBefore(backup.wrapper, backup.nextSibling);
+      safeInsertBefore(backup.parent, backup.wrapper, backup.nextSibling);
     } else {
-      backup.originalParent.insertBefore(backup.target, backup.originalNextSibling);
+      safeInsertBefore(backup.originalParent, backup.target, backup.originalNextSibling);
     }
   }
   unwrappedBackups.clear();
   for (const backup of new Set(groupFlexBackups.values())) {
-    if (!backup.wrapper.parentNode) continue;
+    if (!backup.wrapper.parentNode || !backup.parent.isConnected) continue;
     const frag = document.createDocumentFragment();
     for (const child of backup.children) frag.appendChild(child);
-    backup.parent.insertBefore(frag, backup.wrapper);
-    backup.wrapper.remove();
+    if (safeInsertBefore(backup.parent, frag, backup.wrapper)) {
+      backup.wrapper.remove();
+    }
   }
   groupFlexBackups.clear();
   duplicateBackups.clear();
@@ -1270,6 +1291,26 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     return;
   }
   const msg = event.data;
+  if (msg.type === 'MORPH_HANDSHAKE') {
+    if (!sessionNonce && typeof msg.nonce === 'string' && msg.nonce.length > 0) {
+      sessionNonce = msg.nonce;
+    } else if (sessionNonce && msg.nonce !== sessionNonce) {
+      return;
+    }
+    const hasReactReady =
+      Boolean((window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__) ||
+      Boolean(document.querySelector('[data-reactroot], #root, #__next'));
+    postToContent({
+      source: 'morph-page-bridge',
+      type: 'BRIDGE_READY',
+      hasReact: hasReactReady,
+      nonce: sessionNonce ?? undefined,
+    });
+    return;
+  }
+  if (sessionNonce !== null && msg.nonce !== sessionNonce) {
+    return;
+  }
   switch (msg.type) {
     case 'SET_ACTIVE':
       isActive = msg.active;
@@ -1313,7 +1354,7 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       const matchedRects: Array<{ vreId?: string; top: number; left: number; width: number; height: number }> = [];
       const seenOwners = new Set<ReactFiberLike>();
       if (targetName && targetName !== 'AnonymousComponent') {
-        const all = document.querySelectorAll<HTMLElement>('body *');
+        const all = walkVisibleElements(document.body);
         for (let i = 0; i < all.length && matchedRects.length < 60; i++) {
           const el = all[i];
           if (isEditorElement(el)) continue;
@@ -1445,30 +1486,44 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       const zIndices: ZIndexBadge[] = [];
       const overflows: OverflowCulprit[] = [];
       if (msg.zIndexMap || msg.overflowAudit) {
-        const all = document.querySelectorAll<HTMLElement>('body *');
-        for (let i = 0; i < all.length && (zIndices.length < 30 || overflows.length < 20); i++) {
+        const all = walkVisibleElements(document.body);
+        // Pass 1 (READ ONLY): gather layout rects, zIndex, and scroll overflow metrics
+        const zReads: Array<{ el: HTMLElement; zIndex: string; rect: DOMRect }> = [];
+        const ovReads: Array<{ el: HTMLElement; overflowX: number; rect: DOMRect }> = [];
+        for (let i = 0; i < all.length && (zReads.length < 30 || ovReads.length < 20); i++) {
           const el = all[i];
-          if (el.id === HOST_ELEMENT_ID || el.closest(`#${HOST_ELEMENT_ID}`)) continue;
+          if (isEditorElement(el)) continue;
           const r = el.getBoundingClientRect();
           if (r.width === 0 || r.height === 0) continue;
-          if (msg.zIndexMap && zIndices.length < 30) {
+          if (msg.zIndexMap && zReads.length < 30) {
             const z = getComputedStyle(el).zIndex;
             if (z && z !== 'auto' && z !== '0') {
-              zIndices.push({
-                vreId: getOrAssignVreId(el),
-                zIndex: z,
-                rect: { top: r.top, left: r.left, width: r.width, height: r.height },
-              });
+              zReads.push({ el, zIndex: z, rect: r });
             }
           }
-          if (msg.overflowAudit && overflows.length < 20 && el.scrollWidth > el.clientWidth + 2) {
-            overflows.push({
-              vreId: getOrAssignVreId(el),
-              componentName: el.tagName.toLowerCase(),
+          if (msg.overflowAudit && ovReads.length < 20 && el.scrollWidth > el.clientWidth + 2) {
+            ovReads.push({
+              el,
               overflowX: Math.round(el.scrollWidth - el.clientWidth),
-              rect: { top: r.top, left: r.left, width: r.width, height: r.height },
+              rect: r,
             });
           }
+        }
+        // Pass 2 (WRITE): assign data-vre-id attributes cleanly after all reads complete
+        for (const item of zReads) {
+          zIndices.push({
+            vreId: getOrAssignVreId(item.el),
+            zIndex: item.zIndex,
+            rect: { top: item.rect.top, left: item.rect.left, width: item.rect.width, height: item.rect.height },
+          });
+        }
+        for (const item of ovReads) {
+          overflows.push({
+            vreId: getOrAssignVreId(item.el),
+            componentName: item.el.tagName.toLowerCase(),
+            overflowX: item.overflowX,
+            rect: { top: item.rect.top, left: item.rect.left, width: item.rect.width, height: item.rect.height },
+          });
         }
       }
       postToContent({
@@ -1616,6 +1671,7 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       break;
     case 'ROUTE_CHANGED':
       pruneDisconnectedVreEntries();
+      pruneStructuralBackups();
       break;
     case 'REVERT_ALL':
       revertAll();
@@ -1669,9 +1725,17 @@ function setRenderFlash(enabled: boolean): void {
       if (!renderFlashEnabled) return;
       const flashed = new Set<HTMLElement>();
       for (const m of mutations) {
-        if (m.type === 'attributes' && m.attributeName?.startsWith('data-vre-')) continue;
+        if (m.type === 'attributes') {
+          if (m.attributeName?.startsWith('data-vre-') || m.attributeName === 'data-vre-flashing') {
+            continue;
+          }
+          if (m.attributeName === 'style' && m.target instanceof Element && isElementFlashing(m.target)) {
+            continue;
+          }
+        }
         const target = m.target instanceof HTMLElement ? m.target : m.target.parentElement;
         if (!target || target.id === HOST_ELEMENT_ID || target.closest(`#${HOST_ELEMENT_ID}`)) continue;
+        if (m.type === 'attributes' && m.attributeName === 'style' && isElementFlashing(target)) continue;
         if (!flashed.has(target)) {
           flashed.add(target);
           flashElement(target);

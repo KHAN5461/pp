@@ -94,10 +94,18 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
 
   useEffect(() => {
     if (!needsScrollSync) return;
-    const bump = () => setTick((t) => t + 1);
+    let rafId = 0;
+    const bump = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        setTick((t) => t + 1);
+      });
+    };
     window.addEventListener('scroll', bump, { passive: true, capture: true });
     window.addEventListener('resize', bump, { passive: true });
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', bump, { capture: true });
       window.removeEventListener('resize', bump);
     };
@@ -137,7 +145,11 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           aria-hidden="true"
           data-morph-agent-halo={agentHalo.phase}
           className={`morph-agent-halo pointer-events-none fixed left-0 top-0 rounded-[10px] ${
-            !haloIsRollback && !haloIsDone ? 'morph-agent-halo-breathing' : ''
+            !haloIsRollback && !haloIsDone
+              ? 'morph-agent-halo-breathing'
+              : haloIsDone
+                ? 'morph-applied-shimmer'
+                : ''
           }`}
           style={{
             transform: `translate3d(${Math.round(haloRect.left - 3)}px, ${Math.round(haloRect.top - 3)}px, 0)`,
@@ -160,7 +172,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
             }}
           >
             {haloIsDone ? (
-              <Check className="h-3 w-3 shrink-0 text-[#10B981]" strokeWidth={2.5} />
+              <Check className="h-3 w-3 shrink-0 text-[var(--morph-emerald-fg)]" strokeWidth={2.5} />
             ) : (
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${
@@ -188,7 +200,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
               top: Math.round(top),
               left: Math.round(left),
             }}
-            className="morph-delta-badge-fade pointer-events-none fixed inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#10B981] px-2 py-0.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums shadow-[0_6px_16px_rgba(16,185,129,0.34)]"
+            className="morph-delta-badge-fade pointer-events-none fixed inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--morph-emerald-btn)] px-2 py-0.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums shadow-[0_6px_16px_rgba(4,120,87,0.34)]"
           >
             <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />
             <span>{badge.label}</span>
@@ -250,7 +262,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                           title={`Revert Morph AI edit on ${item.label}`}
                           className="morph-press inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface-hover"
                         >
-                          <RotateCcw className="h-3 w-3 text-[#10B981]" strokeWidth={1.75} />
+                          <RotateCcw className="h-3 w-3 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
                           <span>Revert</span>
                         </button>
                       )}
@@ -267,7 +279,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                               {d.before}
                             </span>
                             <span className="shrink-0 text-ink-subtle">→</span>
-                            <span className="truncate font-medium text-[#10B981]">{d.after}</span>
+                            <span className="truncate font-medium text-[var(--morph-emerald-fg)]">{d.after}</span>
                           </div>
                         ))}
                       </div>
@@ -283,7 +295,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
                 title={`Morph AI edited ${item.label} · Hover to inspect & revert`}
                 className="flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
               >
-                <span className="h-[6px] w-[6px] rounded-full bg-[#10B981] ring-2 ring-white/80 dark:ring-[#141518]" />
+                <span className="h-[6px] w-[6px] rounded-full bg-[#10B981] ring-2 ring-[rgb(var(--morph-panel))]" />
               </button>
             )}
           </div>
@@ -316,7 +328,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
               strokeLinejoin="round"
             />
           </svg>
-          <div className="ml-3 -mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#10B981] px-2 py-0.5 text-[11px] font-semibold leading-none text-white shadow-[0_6px_18px_rgba(16,185,129,0.35)]">
+          <div className="ml-3 -mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--morph-emerald-btn)] px-2 py-0.5 text-[11px] font-semibold leading-none text-white shadow-[0_6px_18px_rgba(4,120,87,0.35)]">
             <span>Morph AI</span>
           </div>
         </div>
@@ -325,20 +337,19 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
       {/* 1. External MCP Agent Ghost Halo & Presence Tag */}
       {!agentHalo && agentStatus && statusRect && (
         <div
-          className={`pointer-events-none fixed rounded-[8px] transition-all duration-200 ${
+          className={`pointer-events-none fixed left-0 top-0 rounded-[8px] transition-[transform,opacity] duration-200 ${
             agentStatus.state === 'editing'
               ? 'border-[1.5px] border-[#10B981] bg-[#10B981]/[0.06] morph-agent-halo-breathing'
               : agentStatus.state === 'done'
-                ? 'border-[1.5px] border-[#10B981]'
+                ? 'border-[1.5px] border-[#10B981] morph-applied-shimmer'
                 : agentStatus.state === 'error'
                   ? 'border-[1.5px] border-rose-500'
                   : 'border-[1.5px] border-[#10B981]/80 bg-[#10B981]/[0.05] morph-agent-halo-breathing'
           }`}
           style={{
-            top: statusRect.top - 2,
-            left: statusRect.left - 2,
-            width: statusRect.width + 4,
-            height: statusRect.height + 4,
+            transform: `translate3d(${Math.round(statusRect.left - 2)}px, ${Math.round(statusRect.top - 2)}px, 0)`,
+            width: Math.max(8, Math.round(statusRect.width + 4)),
+            height: Math.max(8, Math.round(statusRect.height + 4)),
           }}
         >
           <div className="morph-agent-badge absolute -top-6 left-0 flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium">
@@ -365,7 +376,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           className="morph-enter pointer-events-auto fixed w-72 rounded-xl border border-figma-violet bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-figma-violet">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-400">
               <Bot className="h-3.5 w-3.5" />
               Agent Question
             </span>
@@ -430,7 +441,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
           }}
           className="morph-enter pointer-events-auto fixed flex items-center gap-1 rounded-xl border border-figma-blue bg-surface-sc p-1 text-ink shadow-2xl ring-1 ring-outline-variant"
         >
-          <span className="flex items-center gap-1 px-1.5 text-[11px] font-semibold text-figma-blue">
+          <span className="flex items-center gap-1 px-1.5 text-[11px] font-semibold text-[var(--morph-primary-fg)]">
             <Sparkles className="h-3 w-3" />
             Variants
           </span>

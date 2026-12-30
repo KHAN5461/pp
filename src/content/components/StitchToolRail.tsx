@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   Check,
@@ -19,6 +19,7 @@ import {
 import { MorphLogo } from '../../components/MorphLogo';
 import { classifyEnvironmentHost } from '../../utils/hardening';
 import { formatShortcut } from '../../utils/shortcuts';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 
 interface StitchToolRailProps {
@@ -83,18 +84,20 @@ interface StitchToolRailProps {
   } | null;
 }
 
+type RailMode = 'primary' | 'agentRun' | 'agentSummary' | 'review' | 'multiSelect';
+
 /**
  * Lean 5-item primary rail:
  * 1. Select (V) — click to select, drag to move/nudge (M acts as alias)
  * 2. Ask Morph (/)
  * 3. Lens (Audit | System | Grab)
  * 4. Undo / Redo
- * 5. Export (Mod+E) — quiet neutral at 0 items; Agent Emerald (#10B981) at ≥ 1 queued item
+ * 5. Export (Mod+E) — quiet neutral at 0 items; Agent Emerald at ≥ 1 queued item
  *
- * Contextual rail morphs appear only when reviewing AI proposals or multi-selecting 2+ elements.
+ * Contextual rail morphs smoothly across 5 modes inside one persistent .morph-pill-surface shell.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
-  theme,
+  theme: _theme,
   activeTool,
   canUndo,
   canRedo,
@@ -121,19 +124,60 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   agentRunContext = null,
   agentSummaryContext = null,
 }) => {
-  const isLight = theme === 'light';
   const envInfo = React.useMemo(() => classifyEnvironmentHost(), []);
-  const railSurfaceStyle: React.CSSProperties = {
-    backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-    opacity: 1,
-    isolation: 'isolate',
-    backdropFilter: 'blur(14px) saturate(135%)',
-    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-    border: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-    boxShadow: isLight
-      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 10px 26px rgba(15, 23, 42, 0.1)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.36), 0 12px 32px rgba(0, 0, 0, 0.38)',
-  };
+  const reducedMotion = usePrefersReducedMotion();
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const prevWidthRef = useRef<number | null>(null);
+  const animRef = useRef<Animation | null>(null);
+
+  const modeKey: RailMode = agentRunContext
+    ? 'agentRun'
+    : agentSummaryContext
+      ? 'agentSummary'
+      : reviewContext
+        ? 'review'
+        : multiSelectContext
+          ? 'multiSelect'
+          : 'primary';
+
+  const prevModeRef = useRef<RailMode>(modeKey);
+
+  useLayoutEffect(() => {
+    const el = shellRef.current;
+    if (!el) return;
+    const nextWidth = el.getBoundingClientRect().width;
+    const prevWidth = prevWidthRef.current;
+    const modeChanged = prevModeRef.current !== modeKey;
+    prevWidthRef.current = nextWidth;
+    prevModeRef.current = modeKey;
+
+    if (
+      !modeChanged ||
+      reducedMotion ||
+      prevWidth === null ||
+      Math.abs(nextWidth - prevWidth) < 4 ||
+      typeof el.animate !== 'function'
+    ) {
+      return;
+    }
+
+    animRef.current?.cancel();
+    animRef.current = el.animate(
+      [
+        { width: `${prevWidth}px`, transform: 'scale(0.985)' },
+        { width: `${nextWidth}px`, transform: 'scale(1)' },
+      ],
+      {
+        duration: 240,
+        easing: 'cubic-bezier(0.2, 0, 0, 1)',
+      }
+    );
+    return () => {
+      animRef.current?.cancel();
+      animRef.current = null;
+    };
+  }, [modeKey, reducedMotion]);
+
   const activeCircle = 'morph-pill-active';
   const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = 'bg-[var(--morph-hairline)]';
@@ -141,250 +185,202 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   const selectActive = (activeTool === 'select' || activeTool === 'move') && !systemActive;
   const hasQueuedItems = activeCount > 0;
 
+  let role: 'toolbar' | 'status' = 'toolbar';
+  let ariaLabel = 'Morph Canvas Controls';
+  let content: React.ReactNode;
+
   if (agentRunContext) {
-    return (
-      <div
-        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center"
-      >
-        <div
-          role="status"
-          aria-live="polite"
-          aria-label="Morph AI editing progress"
-          style={railSurfaceStyle}
-          className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
+    role = 'status';
+    ariaLabel = 'Morph AI editing progress';
+    content = (
+      <>
+        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[#10B981]/14 text-[var(--morph-emerald-fg)]">
+          <MorphLogo
+            size={16}
+            variant="mono"
+            state={agentRunContext.paused ? 'idle' : 'thinking'}
+            title="Morph AI"
+          />
+        </span>
+        <span className="max-w-[260px] truncate px-1.5 text-[12px] font-medium tabular-nums text-ink">
+          {agentRunContext.paused ? 'Paused' : 'Editing'} {agentRunContext.current} of{' '}
+          {agentRunContext.total}
+          {agentRunContext.targetLabel ? (
+            <span className="text-ink-muted"> · {agentRunContext.targetLabel}</span>
+          ) : null}
+        </span>
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={agentRunContext.paused ? agentRunContext.onResume : agentRunContext.onPause}
+          aria-label={agentRunContext.paused ? 'Resume Morph AI' : 'Pause Morph AI'}
+          className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[#10B981]/14 text-[#10B981]">
-            <MorphLogo
-              size={16}
-              variant="mono"
-              state={agentRunContext.paused ? 'idle' : 'thinking'}
-              title="Morph AI"
-            />
-          </span>
-          <span className="max-w-[260px] truncate px-1.5 text-[12px] font-medium tabular-nums text-ink">
-            {agentRunContext.paused ? 'Paused' : 'Editing'} {agentRunContext.current} of{' '}
-            {agentRunContext.total}
-            {agentRunContext.targetLabel ? (
-              <span className="text-ink-muted"> · {agentRunContext.targetLabel}</span>
-            ) : null}
-          </span>
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-          <button
-            type="button"
-            onClick={agentRunContext.paused ? agentRunContext.onResume : agentRunContext.onPause}
-            aria-label={agentRunContext.paused ? 'Resume Morph AI' : 'Pause Morph AI'}
-            className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-          >
-            {agentRunContext.paused ? (
-              <>
-                <Play className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span>Resume</span>
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span>Pause</span>
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={agentRunContext.onStop}
-            aria-label="Stop Morph AI"
-            className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-rose-400"
-          >
-            <Square className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-            <span>Stop</span>
-          </button>
-        </div>
-      </div>
+          {agentRunContext.paused ? (
+            <>
+              <Play className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Resume</span>
+            </>
+          ) : (
+            <>
+              <Pause className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Pause</span>
+            </>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={agentRunContext.onStop}
+          aria-label="Stop Morph AI"
+          className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-rose-400"
+        >
+          <Square className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+          <span>Stop</span>
+        </button>
+      </>
     );
-  }
-
-  if (agentSummaryContext) {
+  } else if (agentSummaryContext) {
     const totalUpdates = agentSummaryContext.appliedCount + (agentSummaryContext.queuedCount ?? 0);
-    return (
-      <div
-        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center"
-      >
-        <div
-          role="status"
-          aria-live="polite"
-          aria-label="Morph AI applied updates summary"
-          style={railSurfaceStyle}
-          className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
-        >
-          <span className="inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium tabular-nums text-ink">
-            <Check className="h-4 w-4 shrink-0 text-[#10B981]" strokeWidth={2.25} />
-            <span>
-              Applied {totalUpdates} update{totalUpdates === 1 ? '' : 's'}
-            </span>
+    role = 'status';
+    ariaLabel = 'Morph AI applied updates summary';
+    content = (
+      <>
+        <span className="inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium tabular-nums text-ink">
+          <Check className="h-4 w-4 shrink-0 text-[var(--morph-emerald-fg)]" strokeWidth={2.25} />
+          <span>
+            Applied {totalUpdates} update{totalUpdates === 1 ? '' : 's'}
           </span>
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-          <button
-            type="button"
-            onClick={agentSummaryContext.onKeepAll}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
-          >
-            Keep all
-          </button>
-          {agentSummaryContext.onToggleBlink && (
-            <button
-              type="button"
-              onClick={agentSummaryContext.onToggleBlink}
-              aria-pressed={Boolean(agentSummaryContext.blinking)}
-              title="Toggle original CSS comparison (\)"
-              className={`morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium ${
-                agentSummaryContext.blinking
-                  ? 'bg-[#2563EB]/15 text-[#2563EB]'
-                  : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
-              }`}
-            >
-              <span>Blink</span>
-              <span className="font-mono text-[11px] opacity-75">(\)</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={agentSummaryContext.onUndoAll}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-          >
-            Undo all
-          </button>
-          <button
-            type="button"
-            onClick={agentSummaryContext.onExport}
-            className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-[#10B981] px-3 text-[12px] font-medium text-white hover:bg-[#059669]"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-            <span>Export</span>
-            <span className="font-mono text-[11px] opacity-85">{formatShortcut('Mod+E')}</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (reviewContext) {
-    return (
-      <div
-        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center"
-      >
-        <div
-          role="toolbar"
-          aria-label="Review Staged Proposal"
-          style={railSurfaceStyle}
-          className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
+        </span>
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={agentSummaryContext.onKeepAll}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
         >
-          <span className="max-w-[240px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
-            {reviewContext.label}
-          </span>
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+          Keep all
+        </button>
+        {agentSummaryContext.onToggleBlink && (
           <button
             type="button"
-            onClick={reviewContext.onDecline}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+            onClick={agentSummaryContext.onToggleBlink}
+            aria-pressed={Boolean(agentSummaryContext.blinking)}
+            title="Toggle original CSS comparison (\)"
+            className={`morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium ${
+              agentSummaryContext.blinking
+                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
+                : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+            }`}
           >
-            Decline
+            <span>Blink</span>
+            <span className="font-mono text-[11px] opacity-75">(\)</span>
           </button>
-          <button
-            type="button"
-            onClick={reviewContext.onAccept}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[#10B981] px-3 text-[12px] font-medium text-white hover:bg-[#059669]"
-          >
-            Accept
-          </button>
-          {reviewContext.onToggleBlink && (
-            <button
-              type="button"
-              onClick={reviewContext.onToggleBlink}
-              aria-pressed={Boolean(reviewContext.blinking)}
-              className={`morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium ${
-                reviewContext.blinking
-                  ? 'bg-[#2563EB]/15 text-[#2563EB]'
-                  : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
-              }`}
-            >
-              Blink
-            </button>
-          )}
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-          <button
-            type="button"
-            onClick={reviewContext.onDone}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  if (multiSelectContext) {
-    return (
-      <div
-        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 justify-center"
-      >
-        <div
-          role="toolbar"
-          aria-label="Multi-selection actions"
-          style={railSurfaceStyle}
-          className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 rounded-[16px] p-1 text-ink"
+        )}
+        <button
+          type="button"
+          onClick={agentSummaryContext.onUndoAll}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
-          <span className="px-2 text-[11px] font-medium tabular-nums text-ink-muted">
-            {multiSelectContext.count} selected
-          </span>
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-          <button
-            type="button"
-            onClick={multiSelectContext.onAlignCenter}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
-          >
-            Align
-          </button>
-          <button
-            type="button"
-            onClick={multiSelectContext.onTidyGap}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
-          >
-            Tidy gap
-          </button>
-          <button
-            type="button"
-            onClick={multiSelectContext.onGroup}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
-          >
-            Group
-          </button>
-          <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-          <button
-            type="button"
-            onClick={multiSelectContext.onDone}
-            className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[#2563EB] px-3 text-[12px] font-medium text-white hover:opacity-90"
-          >
-            Done
-          </button>
-        </div>
-      </div>
+          Undo all
+        </button>
+        <button
+          type="button"
+          onClick={agentSummaryContext.onExport}
+          className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
+        >
+          <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          <span>Export</span>
+          <span className="font-mono text-[11px] opacity-85">{formatShortcut('Mod+E')}</span>
+        </button>
+      </>
     );
-  }
-
-  return (
-    <div
-      style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center"
-    >
-      <div
-        role="toolbar"
-        aria-label="Morph Canvas Controls"
-        style={railSurfaceStyle}
-        className="pointer-events-auto morph-enter morph-pill-surface flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-[16px] p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
+  } else if (reviewContext) {
+    ariaLabel = 'Review Staged Proposal';
+    content = (
+      <>
+        <span className="max-w-[240px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
+          {reviewContext.label}
+        </span>
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={reviewContext.onDecline}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+        >
+          Decline
+        </button>
+        <button
+          type="button"
+          onClick={reviewContext.onAccept}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
+        >
+          Accept
+        </button>
+        {reviewContext.onToggleBlink && (
+          <button
+            type="button"
+            onClick={reviewContext.onToggleBlink}
+            aria-pressed={Boolean(reviewContext.blinking)}
+            className={`morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium ${
+              reviewContext.blinking
+                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
+                : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+            }`}
+          >
+            Blink
+          </button>
+        )}
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={reviewContext.onDone}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+        >
+          Done
+        </button>
+      </>
+    );
+  } else if (multiSelectContext) {
+    ariaLabel = 'Multi-selection actions';
+    content = (
+      <>
+        <span className="px-2 text-[11px] font-medium tabular-nums text-ink-muted">
+          {multiSelectContext.count} selected
+        </span>
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={multiSelectContext.onAlignCenter}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+        >
+          Align
+        </button>
+        <button
+          type="button"
+          onClick={multiSelectContext.onTidyGap}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+        >
+          Tidy gap
+        </button>
+        <button
+          type="button"
+          onClick={multiSelectContext.onGroup}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+        >
+          Group
+        </button>
+        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <button
+          type="button"
+          onClick={multiSelectContext.onDone}
+          className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[#2563EB] px-3 text-[12px] font-medium text-white hover:opacity-90"
+        >
+          Done
+        </button>
+      </>
+    );
+  } else {
+    content = (
+      <>
         {/* 1. Select (V) — click selects, drag moves/nudges */}
         <KeycapTooltip label="Select & Move" shortcut="V">
           <button
@@ -511,7 +507,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         {hasQueuedItems && onQuickCopyPrompt ? (
           <div
             data-morph-export-split="true"
-            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[12px] bg-[#10B981] text-white ${
+            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[12px] bg-[var(--morph-emerald-btn)] text-white ${
               exportPulse ? 'morph-export-pulse' : ''
             }`}
           >
@@ -520,13 +516,13 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                 type="button"
                 onClick={onQuickCopyPrompt}
                 aria-label={`Copy prompt for ${activeCount} edit${activeCount === 1 ? '' : 's'}`}
-                className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 pl-3 pr-2 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-[#059669]"
+                className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 pl-3 pr-2 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--morph-emerald-btn-hover)]"
               >
                 {mcpConnected && (
                   <span
                     aria-label="MCP bridge connected"
                     title="MCP bridge connected"
-                    className="h-2 w-2 shrink-0 rounded-full bg-[#10B981] ring-1 ring-white/85"
+                    className="h-2 w-2 shrink-0 rounded-full bg-[#34D399] ring-1 ring-white/85"
                   />
                 )}
                 <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -542,7 +538,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                 type="button"
                 onClick={onOpenExport}
                 aria-label={`Open full Export modal (${formatShortcut('Mod+E')})`}
-                className="morph-tool-btn flex h-8 w-7 shrink-0 items-center justify-center transition-colors hover:bg-[#059669]"
+                className="morph-tool-btn flex h-8 w-7 shrink-0 items-center justify-center transition-colors hover:bg-[var(--morph-emerald-btn-hover)]"
               >
                 <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
@@ -556,7 +552,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
               aria-label="Export edits [Cmd+E]"
               className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 hasQueuedItems
-                  ? 'bg-[#10B981] text-white hover:bg-[#059669]'
+                  ? 'bg-[var(--morph-emerald-btn)] text-white hover:bg-[var(--morph-emerald-btn-hover)]'
                   : 'bg-surface-sc-high text-ink ring-1 ring-outline-variant/60 hover:bg-surface-sc-highest'
               } ${exportPulse ? 'morph-export-pulse' : ''}`}
             >
@@ -601,6 +597,29 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             </KeycapTooltip>
           </>
         )}
+      </>
+    );
+  }
+
+  return (
+    <div
+      style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+      className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center"
+    >
+      <div
+        ref={shellRef}
+        role={role}
+        aria-live={role === 'status' ? 'polite' : undefined}
+        aria-label={ariaLabel}
+        data-morph-rail-mode={modeKey}
+        className="morph-pill-surface morph-enter pointer-events-auto flex w-fit max-w-full items-center overflow-x-auto rounded-[16px] p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <div
+          key={modeKey}
+          className="morph-tool-pill-spring flex items-center gap-1 whitespace-nowrap"
+        >
+          {content}
+        </div>
       </div>
     </div>
   );

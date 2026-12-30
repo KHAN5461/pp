@@ -8,6 +8,7 @@ import type {
 } from '../../types/editor';
 import { getContrastRatio } from './contrast';
 import { extractComputedTailwind } from './tailwindMapper';
+import { formatSafeOverrideRulesCss } from '../dom/domHelpers';
 
 export interface IdeatedLayoutConcept extends LayoutProposal {
   diagramKind: 'bento' | 'editorial' | 'compact';
@@ -488,15 +489,13 @@ export function compileLiveOverridesCss(
     merged.set(rule.vreId, { ...existing, ...rule.styles });
   }
 
+  const mergedRules = Array.from(merged.entries()).map(([vreId, styles]) => ({ vreId, styles }));
   const blocks: string[] = [];
-  for (const [vreId, styles] of merged.entries()) {
-    const entries = Object.entries(styles).filter(([, v]) => v !== '');
-    if (entries.length === 0) continue;
-    const decls = entries
-      .map(([prop, val]) => `  ${prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}: ${val};`)
-      .join('\n');
-    blocks.push(`[data-vre-id="${vreId}"] {\n${decls}\n}`);
-  }
+  const formatted = formatSafeOverrideRulesCss(mergedRules, {
+    important: false,
+    blockSeparator: '\n\n',
+  });
+  if (formatted) blocks.push(formatted);
 
   if (globalCss.trim()) {
     blocks.push(`/* Global Remix Rules */\n${globalCss.trim()}`);

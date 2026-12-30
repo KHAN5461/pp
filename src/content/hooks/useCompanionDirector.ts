@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   EditSession,
   LiveDesignPatch,
@@ -35,26 +35,34 @@ export function useCompanionDirector({
   const [stagedReviewFocus, setStagedReviewFocus] = useState<StagedReviewFocus | null>(null);
   const [reviewBlinkActive, setReviewBlinkActive] = useState(false);
   const [hoveredCodePlan, setHoveredCodePlan] = useState<StructuralRedesignCard | null>(null);
+  const editsRef = useRef(edits);
+  editsRef.current = edits;
+  const onSyncOverrideRulesRef = useRef(onSyncOverrideRules);
+  onSyncOverrideRulesRef.current = onSyncOverrideRules;
+  const stagedReviewFocusRef = useRef(stagedReviewFocus);
+  stagedReviewFocusRef.current = stagedReviewFocus;
 
   useEffect(() => {
     setReviewBlinkActive(false);
   }, [stagedReviewFocus?.itemId]);
 
+  const stagedItemId = stagedReviewFocus?.itemId;
   useEffect(() => {
-    if (!reviewBlinkActive || !stagedReviewFocus?.targetVreId || !stagedReviewFocus.patch) {
+    const focus = stagedReviewFocusRef.current;
+    if (!reviewBlinkActive || !focus?.targetVreId || !focus.patch) {
       return;
     }
-    const baseRules = buildOverrideRulesFromSessions(edits);
-    const targetVreId = stagedReviewFocus.targetVreId;
-    const patch = stagedReviewFocus.patch;
+    const targetVreId = focus.targetVreId;
+    const patch = focus.patch;
     let showingAfter = false;
     const toggle = () => {
+      const baseRules = buildOverrideRulesFromSessions(editsRef.current);
       showingAfter = !showingAfter;
       if (!showingAfter) {
-        onSyncOverrideRules(baseRules, { transient: true });
+        onSyncOverrideRulesRef.current(baseRules, { transient: true });
       } else {
         const existingRule = baseRules.find((r) => r.vreId === targetVreId);
-        onSyncOverrideRules(
+        onSyncOverrideRulesRef.current(
           [
             ...baseRules.filter((r) => r.vreId !== targetVreId),
             {
@@ -70,10 +78,11 @@ export function useCompanionDirector({
     const timer = window.setInterval(toggle, 650);
     return () => {
       window.clearInterval(timer);
-      onSyncOverrideRules(baseRules, { transient: true });
+      onSyncOverrideRulesRef.current(buildOverrideRulesFromSessions(editsRef.current), {
+        transient: true,
+      });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewBlinkActive, stagedReviewFocus?.itemId]);
+  }, [reviewBlinkActive, stagedItemId]);
 
   return {
     streamingPreviewText,

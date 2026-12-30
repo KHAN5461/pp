@@ -10,10 +10,12 @@ import type {
   VisualTypeSpecimen,
 } from '../../types/editor';
 import {
+  isLargeTextWcagAA,
   MIN_TAP_TARGET_PX,
   WCAG_AA_BODY_RATIO,
   WCAG_AA_LARGE_RATIO,
 } from '../audit/auditStandards';
+import { walkVisibleElements } from './domHelpers';
 
 export const HOST_ELEMENT_ID = 'visual-react-editor-root';
 
@@ -271,12 +273,7 @@ export interface UniversalScanCallbacks {
 }
 
 export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): VisualScanSnapshot {
-  const all = Array.from(document.querySelectorAll<HTMLElement>('body *')).filter(
-    (el) =>
-      el.id !== HOST_ELEMENT_ID &&
-      !el.closest(`#${HOST_ELEMENT_ID}`) &&
-      !el.closest('[data-morph-ignore="true"]')
-  );
+  const all = walkVisibleElements(document.body);
 
   const colorCounts = new Map<
     string,
@@ -333,6 +330,34 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
   let svgCount = 0;
   let imgCount = 0;
 
+  interface ScannedElementRead {
+    el: HTMLElement;
+    tag: string;
+    rect: DOMRect;
+    cs: {
+      fontFamily: string;
+      fontSize: string;
+      fontWeight: string;
+      backgroundColor: string;
+      color: string;
+      borderWidth: string;
+      borderColor: string;
+      paddingTop: string;
+      gap: string;
+      borderRadius: string;
+      overflowX: string;
+      display: string;
+    };
+    scrollWidth: number;
+    clientWidth: number;
+    ownTextLength: number;
+    effectiveBg: [number, number, number, number] | null;
+    fillAttr: string | null;
+    strokeAttr: string | null;
+  }
+
+  // Pass 1 (READ ONLY): gather layout geometry & computed styles without mutating data-vre-id
+  const reads: ScannedElementRead[] = [];
   for (let i = 0; i < all.length && i < 420; i++) {
     const el = all[i];
     const tag = el.tagName.toLowerCase();
@@ -345,6 +370,60 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none') continue;
 
+    const ownText = Array.from(el.childNodes)
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => (n.textContent ?? '').trim())
+      .join(' ');
+    const effectiveBg = ownText.length > 0 ? resolveEffectiveBackground(el) : null;
+
+    reads.push({
+      el,
+      tag,
+      rect,
+      cs: {
+        fontFamily: cs.fontFamily,
+        fontSize: cs.fontSize,
+        fontWeight: cs.fontWeight,
+        backgroundColor: cs.backgroundColor,
+        color: cs.color,
+        borderWidth: cs.borderWidth,
+        borderColor: cs.borderColor,
+        paddingTop: cs.paddingTop,
+        gap: cs.gap,
+        borderRadius: cs.borderRadius,
+        overflowX: cs.overflowX,
+        display: cs.display,
+      },
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      ownTextLength: ownText.length,
+      effectiveBg,
+      fillAttr:
+        tag === 'svg' || tag === 'path' || tag === 'rect' || tag === 'circle'
+          ? el.getAttribute('fill')
+          : null,
+      strokeAttr:
+        tag === 'svg' || tag === 'path' || tag === 'rect' || tag === 'circle'
+          ? el.getAttribute('stroke')
+          : null,
+    });
+  }
+
+  // Pass 2 (WRITE / ASSIGN IDs & BUILD SNAPSHOT): assign data-vre-id cleanly after layout reads
+  for (let i = 0; i < reads.length; i++) {
+    const {
+      el,
+      tag,
+      rect,
+      cs,
+      scrollWidth,
+      clientWidth,
+      ownTextLength,
+      effectiveBg,
+      fillAttr,
+      strokeAttr,
+    } = reads[i];
+
     const primaryFont = cs.fontFamily.split(',')[0]?.replace(/['"]/g, '').trim();
     if (primaryFont) fontSet.add(primaryFont);
 
@@ -353,15 +432,11 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     recordColor(cs.color, 'text');
     if (parseFloat(cs.borderWidth) > 0) recordColor(cs.borderColor, 'border');
 
-    if (tag === 'svg' || tag === 'path' || tag === 'rect' || tag === 'circle') {
-      const fillAttr = el.getAttribute('fill');
-      const strokeAttr = el.getAttribute('stroke');
-      if (fillAttr && fillAttr !== 'none' && fillAttr !== 'currentColor') {
-        recordColor(fillAttr, 'svg');
-      }
-      if (strokeAttr && strokeAttr !== 'none' && strokeAttr !== 'currentColor') {
-        recordColor(strokeAttr, 'svg');
-      }
+    if (fillAttr && fillAttr !== 'none' && fillAttr !== 'currentColor') {
+      recordColor(fillAttr, 'svg');
+    }
+    if (strokeAttr && strokeAttr !== 'none' && strokeAttr !== 'currentColor') {
+      recordColor(strokeAttr, 'svg');
     }
 
     // Collect standalone SVG assets
@@ -470,12 +545,12 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     }
 
     // Collect horizontal overflow candidates (we deduplicate parent wrappers after scanning)
-    if (el.scrollWidth > el.clientWidth + 2 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') {
+    if (scrollWidth > clientWidth + 2 && cs.overflowX !== 'auto' && cs.overflowX !== 'scroll') {
       overflowCandidates.push({
         el,
         vreId,
         componentName,
-        overflowPx: Math.round(el.scrollWidth - el.clientWidth),
+        overflowPx: Math.round(scrollWidth - clientWidth),
         rect: {
           top: Math.round(rect.top),
           left: Math.round(rect.left),
@@ -488,19 +563,15 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     }
 
     // Contrast audit on direct readable text nodes
-    const ownText = Array.from(el.childNodes)
-      .filter((n) => n.nodeType === Node.TEXT_NODE)
-      .map((n) => (n.textContent ?? '').trim())
-      .join(' ');
-    if (ownText.length > 0 && contrastTotalCount < 45) {
+    if (ownTextLength > 0 && contrastTotalCount < 45) {
       const fg = resolveCssColorToRgba(cs.color);
-      const bg = resolveEffectiveBackground(el);
+      const bg = effectiveBg ?? [255, 255, 255, 1];
       if (fg && fg[3] > 0.25) {
         contrastTotalCount += 1;
         const compositeFg = fg[3] < 0.98 ? compositeOver(fg, bg) : fg;
         const ratio = wcagContrastRatio(compositeFg, bg);
         const fontSizePx = parseFloat(cs.fontSize) || 14;
-        const isLarge = fontSizePx >= 18 || (fontSizePx >= 14 && Number(cs.fontWeight) >= 700);
+        const isLarge = isLargeTextWcagAA(fontSizePx, cs.fontWeight);
         const minRatio = isLarge ? WCAG_AA_LARGE_RATIO : WCAG_AA_BODY_RATIO;
         if (ratio >= minRatio) {
           contrastPassCount += 1;
@@ -611,7 +682,7 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
             bottom: Math.round(rect.bottom),
           },
           quickFix:
-            window.getComputedStyle(el).display === 'inline'
+            cs.display === 'inline'
               ? {
                   minHeight: `${MIN_TAP_TARGET_PX}px`,
                   display: 'inline-flex',
@@ -708,10 +779,8 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     });
   }
 
-  // Heading document outline (H1 - H4)
-  const headingOutline: HeadingOutlineItem[] = Array.from(
-    document.querySelectorAll<HTMLElement>('h1, h2, h3, h4')
-  )
+  // Heading document outline (H1 - H4) — two-pass read before write
+  const headingReads = Array.from(document.querySelectorAll<HTMLElement>('h1, h2, h3, h4'))
     .filter(
       (h) =>
         h.id !== HOST_ELEMENT_ID &&
@@ -721,11 +790,18 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     )
     .slice(0, 18)
     .map((h) => ({
+      h,
       level: Number(h.tagName.slice(1)) as HeadingOutlineItem['level'],
       text: (h.textContent ?? '').trim().slice(0, 90) || `<${h.tagName.toLowerCase()}>`,
       fontSize: getComputedStyle(h).fontSize,
-      vreId: callbacks.getOrAssignVreId(h),
     }));
+
+  const headingOutline: HeadingOutlineItem[] = headingReads.map(({ h, level, text, fontSize }) => ({
+    level,
+    text,
+    fontSize,
+    vreId: callbacks.getOrAssignVreId(h),
+  }));
 
   // Loaded Web Fonts inventory from document.fonts
   const loadedFonts: LoadedFontItem[] = [];
@@ -752,35 +828,38 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     // Ignore FontFaceSet access errors
   }
 
-  // Keyboard Focus / Tab Order sequence
-  const focusableCandidates = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter((el) => {
+  // Keyboard Focus / Tab Order sequence — two-pass read before write
+  const focusableReads: Array<{ el: HTMLElement; rect: DOMRect; domIdx: number; tabOrderKey: number }> = [];
+  const focusableAll = document.querySelectorAll<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  );
+  for (let i = 0; i < focusableAll.length; i++) {
+    const el = focusableAll[i];
     if (
       el.id === HOST_ELEMENT_ID ||
       el.closest(`#${HOST_ELEMENT_ID}`) ||
       el.closest('[data-morph-ignore="true"]')
     ) {
-      return false;
+      continue;
     }
     const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
+    if (r.width <= 0 || r.height <= 0) continue;
     const cs = getComputedStyle(el);
-    return cs.visibility !== 'hidden' && cs.display !== 'none';
-  });
+    if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+    const ti = Number(el.getAttribute('tabindex') || 0);
+    focusableReads.push({
+      el,
+      rect: r,
+      domIdx: i,
+      tabOrderKey: ti > 0 ? ti : 100000 + i,
+    });
+  }
 
-  const sortedFocusables = focusableCandidates
-    .map((el, domIdx) => {
-      const ti = Number(el.getAttribute('tabindex') || 0);
-      return { el, domIdx, tabOrderKey: ti > 0 ? ti : 100000 + domIdx };
-    })
+  const sortedFocusables = focusableReads
     .sort((a, b) => a.tabOrderKey - b.tabOrderKey)
     .slice(0, 24);
 
-  const focusableElements: FocusableOrderItem[] = sortedFocusables.map(({ el }, idx) => {
-    const r = el.getBoundingClientRect();
+  const focusableElements: FocusableOrderItem[] = sortedFocusables.map(({ el, rect: r }, idx) => {
     const vreId = callbacks.getOrAssignVreId(el);
     const label =
       el.getAttribute('aria-label') ||

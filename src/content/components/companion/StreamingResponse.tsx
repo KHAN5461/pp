@@ -55,7 +55,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
       className={`space-y-2 ${streaming ? 'cursor-pointer' : ''}`}
     >
       {appliedSummary && (
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#10B981]">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--morph-emerald-fg)]">
           <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
           <span className="truncate" title={appliedSummary}>
             {appliedSummary}
@@ -105,7 +105,7 @@ export const StreamingResponse: React.FC<StreamingResponseProps> = ({
 
       {tailwindClasses && tailwindClasses.length > 0 && (
         <code
-          className="block break-words rounded-[12px] bg-surface-sc-high px-2.5 py-1.5 font-mono text-[11px] leading-snug text-[#2563EB]"
+          className="block break-words rounded-[12px] bg-surface-sc-high px-2.5 py-1.5 font-mono text-[11px] leading-snug text-[var(--morph-primary-fg)]"
           style={{ border: '1px solid var(--morph-hairline)' }}
         >
           {tailwindClasses.join(' ')}

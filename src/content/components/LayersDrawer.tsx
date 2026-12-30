@@ -100,7 +100,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = React.memo(({
     >
       <div className="flex items-center justify-between border-b border-surface-border px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <Layers className="h-3.5 w-3.5 text-figma-blue" />
+          <Layers className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />
           <span className="text-[11px] font-semibold text-ink">Component Tree</span>
         </div>
         <button
@@ -283,7 +283,7 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = React.memo(({
                   key={ed.id}
                   className={`group flex w-full items-center justify-between rounded-md px-2 py-1 font-mono text-[11px] transition ${
                     selectedNode?.vreId === ed.vreId
-                      ? 'bg-figma-blue/20 text-figma-blue'
+                      ? 'bg-figma-blue/20 text-[var(--morph-primary-fg)]'
                       : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
                   }`}
                 >
@@ -292,12 +292,12 @@ export const LayersDrawer: React.FC<LayersDrawerProps> = React.memo(({
                     onClick={() => onSelectVreId(ed.vreId)}
                     className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                   >
-                    <Diamond className="h-2.5 w-2.5 shrink-0 fill-figma-violet text-figma-violet" />
+                    <Diamond className="h-2.5 w-2.5 shrink-0 fill-indigo-400 text-indigo-400" />
                     <span className="truncate">{ed.target.component_name}</span>
                   </button>
                   <div className="flex shrink-0 items-center gap-1">
                     {ed.comments && ed.comments.length > 0 && (
-                      <span className="flex items-center gap-0.5 text-[11px] text-figma-blue">
+                      <span className="flex items-center gap-0.5 text-[11px] text-[var(--morph-primary-fg)]">
                         <MessageSquare className="h-2.5 w-2.5" />
                         {ed.comments.length}
                       </span>

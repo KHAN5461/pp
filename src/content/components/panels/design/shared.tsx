@@ -212,8 +212,8 @@ export const ScrubLabel: React.FC<{
       <span
         onPointerDown={startScrub}
         title={fullTitle}
-        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 text-[11px] font-medium transition-colors hover:text-primary active:text-primary ${
-          modified ? 'text-primary' : 'text-ink-subtle'
+        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 text-[11px] font-medium transition-colors hover:text-[var(--morph-primary-fg)] active:text-[var(--morph-primary-fg)] ${
+          modified ? 'text-[var(--morph-primary-fg)]' : 'text-ink-subtle'
         } ${className}`}
       >
         {label}

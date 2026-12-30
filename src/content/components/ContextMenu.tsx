@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   Copy,
@@ -10,7 +10,7 @@ import {
   Type,
   type LucideIcon,
 } from 'lucide-react';
-import type { FiberNodeInfo, StackedLayerItem } from '../../types/editor';
+import type { FiberNodeInfo } from '../../types/editor';
 import { clampFloatingToolbarRect, type SafeViewportBounds } from '../../core/dom/geometry';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 
@@ -18,42 +18,15 @@ interface ContextMenuProps {
   x: number;
   y: number;
   node: FiberNodeInfo;
-  theme?: 'dark' | 'light';
   hasEdits: boolean;
-  hasDeltas?: boolean;
-  hasSavedVibe?: boolean;
-  stackedLayers?: StackedLayerItem[];
-  hasCopiedStyle?: boolean;
-  multiSelectedCount?: number;
   safeBounds?: SafeViewportBounds;
   ideProtocol?: IdeProtocol;
   repoPath?: string;
   onEditText: () => void;
-  onSelectParent?: () => void;
-  onSelectLayer?: (vreId: string) => void;
-  onDuplicate?: () => void;
-  onGroupInFlex?: () => void;
-  onUngroup?: () => void;
-  onDetachInstance?: () => void;
-  onCopyStyle?: () => void;
-  onPasteStyle?: () => void;
-  onBringForward?: () => void;
-  onSendBackward?: () => void;
-  onTidyUp?: () => void;
-  onCenterInParent?: () => void;
-  onToggleLock?: () => void;
-  onToggleHide?: () => void;
   onFocusComment: () => void;
   onAskMorph?: () => void;
-  onStealVibe?: () => void;
-  onApplyVibe?: () => void;
-  onCopyTailwindDeltas?: () => void;
-  onCopyComputedTailwind?: () => void;
-  onCopyDesignPrompt?: () => void;
-  onCopySelector?: () => void;
   onCopyComponentInfo: () => void;
   onResetElement: () => void;
-  onDeleteElement?: () => void;
   onClose: () => void;
 }
 
@@ -76,9 +49,10 @@ const MenuRow: React.FC<MenuRowProps> = ({
 }) => (
   <button
     type="button"
+    role="menuitem"
     disabled={disabled}
     onClick={onClick}
-    className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight text-ink transition-colors hover:bg-surface-sc-high disabled:pointer-events-none disabled:opacity-40"
+    className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight text-ink transition-colors hover:bg-surface-sc-high focus-visible:bg-surface-sc-high disabled:pointer-events-none disabled:opacity-40"
   >
     <span className="flex min-w-0 items-center gap-2">
       <Icon
@@ -95,6 +69,12 @@ const MenuRow: React.FC<MenuRowProps> = ({
   </button>
 );
 
+function getMenuItems(menuEl: HTMLElement): HTMLElement[] {
+  return Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+    (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-disabled') !== 'true'
+  );
+}
+
 /**
  * Calm right-click menu capped strictly to 5 grouped actions:
  * 1. Edit Text (T)
@@ -107,7 +87,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   x,
   y,
   node,
-  theme = 'dark',
   hasEdits,
   safeBounds,
   ideProtocol = 'cursor',
@@ -119,6 +98,68 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onResetElement,
   onClose,
 }) => {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    const menuEl = menuRef.current;
+    if (!menuEl) return;
+    const root = menuEl.getRootNode?.() as Document | ShadowRoot | undefined;
+    const previouslyFocused =
+      ((root && 'activeElement' in root ? root.activeElement : document.activeElement) as
+        | HTMLElement
+        | null) ?? null;
+
+    const firstItem = getMenuItems(menuEl)[0];
+    if (firstItem && typeof firstItem.focus === 'function') {
+      firstItem.focus({ preventScroll: true });
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      const items = getMenuItems(menuEl);
+      if (items.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const activeEl =
+        (root && 'activeElement' in root ? root.activeElement : document.activeElement) as
+          | HTMLElement
+          | null;
+      const currentIdx = activeEl ? items.indexOf(activeEl) : -1;
+
+      if (e.key === 'Home') {
+        items[0].focus({ preventScroll: true });
+      } else if (e.key === 'End') {
+        items[items.length - 1].focus({ preventScroll: true });
+      } else if (e.key === 'ArrowDown') {
+        const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % items.length : 0;
+        items[nextIdx].focus({ preventScroll: true });
+      } else if (e.key === 'ArrowUp') {
+        const prevIdx =
+          currentIdx >= 0 ? (currentIdx - 1 + items.length) % items.length : items.length - 1;
+        items[prevIdx].focus({ preventScroll: true });
+      }
+    };
+
+    const eventRoot =
+      root && typeof root.addEventListener === 'function' ? (root as EventTarget) : menuEl;
+    eventRoot.addEventListener('keydown', handleKeyDown as EventListener, true);
+    return () => {
+      eventRoot.removeEventListener('keydown', handleKeyDown as EventListener, true);
+      if (previouslyFocused && previouslyFocused.isConnected !== false) {
+        previouslyFocused.focus?.({ preventScroll: true });
+      }
+    };
+  }, []);
+
   const menuW = 240;
   const estimatedMenuH = 240;
   const resolvedSafeBounds: SafeViewportBounds = safeBounds ?? {
@@ -155,30 +196,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       className="pointer-events-none fixed inset-0"
     >
       <div
+        ref={menuRef}
         role="menu"
         aria-label="Element actions"
         style={{
           left: clampedMenu.left,
           top: clampedMenu.top,
           width: menuW,
-          backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-          opacity: 1,
-          isolation: 'isolate',
-          backdropFilter: 'blur(14px) saturate(135%)',
-          WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-          border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-          boxShadow:
-            theme === 'light'
-              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 14px 36px rgba(15, 23, 42, 0.1)'
-              : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.42), 0 18px 44px rgba(0, 0, 0, 0.42)',
         }}
-        className="morph-surface morph-enter pointer-events-auto fixed rounded-[16px] p-1.5 text-ink"
+        className="morph-surface morph-popover-enter pointer-events-auto fixed rounded-[16px] p-1.5 text-ink"
       >
         {/* Compact Tonal Header */}
         <div className="mb-1 flex items-center justify-between gap-2 rounded-[12px] bg-surface-sc-low px-2.5 py-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <Diamond className="h-3.5 w-3.5 shrink-0 fill-primary text-primary" strokeWidth={1.75} />
-            <span className="truncate font-mono text-[11px] font-semibold text-primary">
+            <Diamond
+              className="h-3.5 w-3.5 shrink-0 fill-primary text-[var(--morph-primary-fg)]"
+              strokeWidth={1.75}
+            />
+            <span className="truncate font-mono text-[11px] font-semibold text-[var(--morph-primary-fg)]">
               &lt;{node.componentName} /&gt;
             </span>
           </div>
@@ -200,7 +235,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             type="button"
             role="menuitem"
             onClick={() => run(onAskMorph)}
-            className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight text-ink transition-colors hover:bg-surface-sc-high"
+            className="flex w-full items-center justify-between gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium leading-tight text-ink transition-colors hover:bg-surface-sc-high focus-visible:bg-surface-sc-high"
           >
             <span className="flex min-w-0 items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
@@ -224,8 +259,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            role="menuitem"
             onClick={() => run(onCopyComponentInfo)}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium text-ink transition-colors hover:bg-surface-sc-high"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-[12px] px-2.5 py-1.5 text-left text-[12px] font-medium text-ink transition-colors hover:bg-surface-sc-high focus-visible:bg-surface-sc-high"
           >
             <Copy className="h-3.5 w-3.5 shrink-0 opacity-80" strokeWidth={1.75} />
             <span className="truncate">Copy Spec</span>
@@ -233,10 +269,11 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           {ideUrl && (
             <a
               href={ideUrl}
+              role="menuitem"
               onClick={onClose}
               title={`Open in ${ideLabel}`}
               aria-label={`Open in ${ideLabel}`}
-              className="flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc-low px-2 text-[11px] font-medium text-[#2563EB] transition-colors hover:bg-surface-sc-high"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc-low px-2 text-[11px] font-medium text-[var(--morph-primary-fg)] transition-colors hover:bg-surface-sc-high focus-visible:bg-surface-sc-high"
             >
               <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>IDE</span>

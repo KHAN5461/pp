@@ -1,5 +1,7 @@
-import type { EditSession, ExtensionMessage } from '../types/editor';
+import type { ExtensionMessage } from '../types/editor';
 import { requestRemoteVariants } from '../core/ai/aiClient';
+import { getRouteStorageKey } from '../content/domFallback';
+import { createStoredSessionRecord, readStoredSessionEdits, SESSION_PREFIX } from '../utils/sessionStorage';
 
 type MessageListener = (
   message: ExtensionMessage,
@@ -10,7 +12,6 @@ type MessageListener = (
 const STORAGE_PREFIX = 'morph_web_ext_';
 const TAB_ID = 1;
 const TAB_ACTIVE_KEY = `morph_tab_active_${TAB_ID}`;
-const SESSION_PREFIX = 'morph_session_';
 
 function readStorage(keys?: string | string[] | Record<string, unknown> | null): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -171,7 +172,7 @@ export function installChromeWebShim(): void {
         const stored = readStorage(TAB_ACTIVE_KEY);
         let editsCount = 0;
         try {
-          const routeKey = `morph_overrides_${window.location.origin}${window.location.pathname}`;
+          const routeKey = getRouteStorageKey();
           const raw = window.localStorage.getItem(routeKey);
           if (raw) {
             const parsed = JSON.parse(raw);
@@ -256,14 +257,16 @@ export function installChromeWebShim(): void {
         break;
       }
       case 'SAVE_SESSION': {
-        writeStorage({ [`${SESSION_PREFIX}${message.sessionKey}`]: message.edits });
+        writeStorage({
+          [`${SESSION_PREFIX}${message.sessionKey}`]: createStoredSessionRecord(message.edits),
+        });
         respond({ ok: true });
         break;
       }
       case 'LOAD_SESSION': {
         const key = `${SESSION_PREFIX}${message.sessionKey}`;
         const data = readStorage(key);
-        respond({ edits: (data[key] as EditSession[] | undefined) ?? [] });
+        respond({ edits: readStoredSessionEdits(data[key]) });
         break;
       }
       case 'CAPTURE_TAB': {
@@ -298,6 +301,39 @@ export function installChromeWebShim(): void {
         fetch(endpoint, { method: 'GET' })
           .then((res) => respond({ ok: res.ok }))
           .catch(() => respond({ ok: false }));
+        break;
+      }
+      case 'MORPH_AI_REQUEST': {
+        if (typeof message.url === 'string' && message.url.startsWith('/api/gemini/')) {
+          fetch(message.url, {
+            method: message.method ?? 'POST',
+            headers: message.headers,
+            body: message.body,
+          })
+            .then(async (res) => {
+              const text = await res.text();
+              respond({ ok: res.ok, status: res.status, text });
+            })
+            .catch((err) => {
+              respond({
+                ok: false,
+                status: 0,
+                text: '',
+                error: err instanceof Error ? err.message : 'AI proxy request failed',
+              });
+            });
+          break;
+        }
+        respond({
+          ok: false,
+          status: 0,
+          text: '',
+          error: 'AI proxy unavailable in standalone shim',
+        });
+        break;
+      }
+      case 'ABORT_AI_REQUEST': {
+        respond({ ok: true });
         break;
       }
       case 'GENERATE_AI_VARIANTS': {

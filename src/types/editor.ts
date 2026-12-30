@@ -558,8 +558,8 @@ export interface DesignToken {
 }
 
 // Strict typed postMessage protocol between page-bridge.ts (MAIN) and content script (ISOLATED)
-export type PageToContentMessage =
-  | { source: 'morph-page-bridge'; type: 'BRIDGE_READY'; hasReact: boolean }
+export type PageToContentMessage = (
+  | { source: 'morph-page-bridge'; type: 'BRIDGE_READY'; hasReact: boolean; nonce?: string }
   | { source: 'morph-page-bridge'; type: 'HOVER_NODE'; payload: FiberNodeInfo | null }
   | { source: 'morph-page-bridge'; type: 'SELECT_NODE'; payload: FiberNodeInfo | null }
   | { source: 'morph-page-bridge'; type: 'CONTEXT_SELECT_NODE'; payload: FiberNodeInfo; x: number; y: number }
@@ -581,9 +581,11 @@ export type PageToContentMessage =
       count: number;
       rects: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
     }
-  | { source: 'morph-page-bridge'; type: 'CROSS_ORIGIN_IFRAME_CLICK'; src: string; message: string };
+  | { source: 'morph-page-bridge'; type: 'CROSS_ORIGIN_IFRAME_CLICK'; src: string; message: string }
+) & { nonce?: string };
 
-export type ContentToPageMessage =
+export type ContentToPageMessage = (
+  | { source: 'morph-content-script'; type: 'MORPH_HANDSHAKE'; nonce: string }
   | { source: 'morph-content-script'; type: 'SET_ACTIVE'; active: boolean }
   | { source: 'morph-content-script'; type: 'SET_PAUSED'; paused: boolean }
   | { source: 'morph-content-script'; type: 'SET_INTERACTION_MODE'; mode: 'design' | 'action' }
@@ -633,7 +635,8 @@ export type ContentToPageMessage =
   | { source: 'morph-content-script'; type: 'LOAD_FONT'; fontFamily: string }
   | { source: 'morph-content-script'; type: 'REHYDRATE_TARGETS'; targets: Array<{ vreId: string; selector: string; text?: string }> }
   | { source: 'morph-content-script'; type: 'ROUTE_CHANGED' }
-  | { source: 'morph-content-script'; type: 'REVERT_ALL' };
+  | { source: 'morph-content-script'; type: 'REVERT_ALL' }
+) & { nonce?: string };
 
 // Messages between Popup / Background / Content Script
 export type ExtensionMessage =
@@ -656,12 +659,14 @@ export type ExtensionMessage =
   | { type: 'CHECK_MCP_HEALTH'; endpoint?: string }
   | {
       type: 'MORPH_AI_REQUEST';
+      requestId?: string;
       url: string;
       method?: 'POST' | 'GET';
       headers?: Record<string, string>;
       body?: string;
       timeoutMs?: number;
     }
+  | { type: 'ABORT_AI_REQUEST'; requestId: string }
   | { type: 'WS_CONNECT_STUDIO'; wsUrl: string; pageKey: string; token?: string }
   | { type: 'WS_STUDIO_STATUS'; connected: boolean; error?: string }
   | { type: 'AGENT_STATUS'; payload: AgentStatusState }
@@ -685,6 +690,7 @@ export type ExtensionMessage =
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string }
   | {
       type: 'GENERATE_AI_VARIANTS';
+      requestId?: string;
       task?: 'style' | 'critic' | 'copy' | 'site-review';
       prompt: string;
       knowledgeBlock?: string;

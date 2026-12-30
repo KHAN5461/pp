@@ -44,8 +44,13 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
       )}
     </button>
 
-    {open && (
-      <div className="mt-2.5 grid grid-cols-2 gap-2">
+    <div
+      className="morph-collapse"
+      data-open={open ? 'true' : 'false'}
+      {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+    >
+      <div className="morph-collapse-inner">
+        <div className="mt-2.5 grid grid-cols-2 gap-2">
         <label className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5">
           <ScrubLabel
             label="W"
@@ -139,7 +144,8 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
             className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-ink outline-none tabular-nums"
           />
         </label>
+        </div>
       </div>
-    )}
+    </div>
   </section>
 );

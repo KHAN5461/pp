@@ -220,16 +220,16 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
   };
 
   const effectiveTheme = resolveEffectiveTheme(settings.theme);
-  const cardBg = isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]';
+  const cardBg = isDark ? 'bg-[#1C1D22]' : 'bg-[#FAF9F6]';
   const inputBg = isDark
-    ? 'bg-[#21242D] border-transparent text-[#F4F3EF] placeholder:text-[#7C8598] [color-scheme:dark]'
-    : 'bg-[#ECEEF3] border-transparent text-[#14161B] placeholder:text-[#7A8191] [color-scheme:light]';
-  const mutedText = isDark ? 'text-[#BAC0CC]' : 'text-[#4A505E]';
-  const segTrack = isDark ? 'bg-[#21242D]' : 'bg-[#ECEEF3]';
+    ? 'bg-[#25272E] border-transparent text-[#ECEDF0] placeholder:text-[#969EAF] [color-scheme:dark]'
+    : 'bg-[#F1F0EC] border-transparent text-[#1A1A1D] placeholder:text-[#525863] [color-scheme:light]';
+  const mutedText = isDark ? 'text-[#B8BFCC]' : 'text-[#383E48]';
+  const segTrack = isDark ? 'bg-[#25272E]' : 'bg-[#F1F0EC]';
   const segActive = isDark ? 'bg-[#1E3A8A] text-[#DBEAFE]' : 'bg-[#DBEAFE] text-[#1E3A8A]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
-    (isDark ? 'focus-visible:ring-offset-[#17181E]' : 'focus-visible:ring-offset-white');
+    (isDark ? 'focus-visible:ring-offset-[#1C1D22]' : 'focus-visible:ring-offset-[#FAF9F6]');
 
   const handleCopyConfig = async () => {
     const json = buildMcpConfigJson({
@@ -253,7 +253,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
       disabled={disabled}
       onClick={onToggle}
       className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-40 ${focusRing} ${
-        checked ? 'bg-[#2563EB]' : isDark ? 'bg-[#282C38]' : 'bg-[#D4D1C8]'
+        checked ? 'bg-[#2563EB]' : isDark ? 'bg-[#2A2C34]' : 'bg-[#DAD7D0]'
       }`}
     >
       <span
@@ -288,7 +288,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
     <div
       className="flex max-h-[520px] flex-col gap-2.5 overflow-y-auto pr-0.5 [isolation:isolate] [scrollbar-width:thin]"
       style={{
-        scrollbarColor: isDark ? '#2E3342 transparent' : '#CFCBC0 transparent',
+        scrollbarColor: isDark ? '#2A2C34 transparent' : '#DAD7D0 transparent',
       }}
     >
       {/* Primary Section: Gemini API Key + AI Mode (immediately visible) */}
@@ -303,7 +303,9 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-[#2563EB] hover:underline"
+                className={`inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-medium hover:underline ${
+                  isDark ? 'text-[#60A5FA]' : 'text-[#1D4ED8]'
+                }`}
               >
                 <span>Get free key</span>
                 <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
@@ -356,8 +358,8 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               onClick={() => void handleTestAiKey()}
               className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold whitespace-nowrap transition-all duration-150 disabled:opacity-40 ${focusRing} ${
                 isDark
-                  ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                  : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                  ? 'bg-[#25272E] text-[#ECEDF0] hover:bg-[#2F323B]'
+                  : 'bg-[#F1F0EC] text-[#1A1A1D] hover:bg-[#E6E4DE]'
               }`}
             >
               {aiTestStatus.state === 'testing' && (
@@ -753,11 +755,11 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 disabled:opacity-50 ${focusRing} ${
                       mcpHealth === 'online'
                         ? isDark
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-emerald-100 text-emerald-800'
+                          ? 'bg-emerald-500/15 text-[#34D399]'
+                          : 'bg-emerald-100 text-[#047857]'
                         : isDark
-                          ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                          : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                          ? 'bg-[#25272E] text-[#ECEDF0] hover:bg-[#2F323B]'
+                          : 'bg-[#F1F0EC] text-[#1A1A1D] hover:bg-[#E6E4DE]'
                     }`}
                   >
                     {mcpHealth === 'checking' ? (
@@ -779,12 +781,12 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                     onClick={() => void handleCopyConfig()}
                     className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 ${focusRing} ${
                       isDark
-                        ? 'bg-[#21242D] text-[#F4F3EF] hover:bg-[#2A2E3A]'
-                        : 'bg-[#ECEEF3] text-[#14161B] hover:bg-[#E1E4EC]'
+                        ? 'bg-[#25272E] text-[#ECEDF0] hover:bg-[#2F323B]'
+                        : 'bg-[#F1F0EC] text-[#1A1A1D] hover:bg-[#E6E4DE]'
                     }`}
                   >
                     {copiedConfig ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                      <Check className={`h-3.5 w-3.5 ${isDark ? 'text-[#34D399]' : 'text-[#065F46]'}`} strokeWidth={1.75} />
                     ) : (
                       <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
                     )}
@@ -795,7 +797,7 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
                 {testedOnce && mcpHealth === 'offline' && (
                   <p
                     className={`rounded-[12px] px-2.5 py-1.5 font-mono text-[11px] leading-snug ${
-                      isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-100 text-rose-800'
+                      isDark ? 'bg-rose-500/15 text-[#FB7185]' : 'bg-rose-100 text-[#BE123C]'
                     }`}
                   >
                     Unreachable on 127.0.0.1:{settings.mcpPort}
@@ -814,12 +816,12 @@ export const PopupSettings: React.FC<PopupSettingsProps> = ({
               }}
               className={`flex h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-medium transition-all duration-150 disabled:opacity-40 ${focusRing} ${
                 isDark
-                  ? 'bg-[#21242D] text-rose-300 hover:bg-rose-500/15'
-                  : 'bg-[#ECEEF3] text-rose-700 hover:bg-rose-100'
+                  ? 'bg-[#25272E] text-[#FB7185] hover:bg-rose-500/15'
+                  : 'bg-[#F1F0EC] text-[#BE123C] hover:bg-rose-100'
               }`}
             >
               {clearedDone ? (
-                <Check className="h-3.5 w-3.5 text-emerald-500" strokeWidth={1.75} />
+                <Check className={`h-3.5 w-3.5 ${isDark ? 'text-[#34D399]' : 'text-[#065F46]'}`} strokeWidth={1.75} />
               ) : (
                 <Eraser className="h-3.5 w-3.5" strokeWidth={1.75} />
               )}

@@ -88,7 +88,7 @@ export const ThinkingShimmer: React.FC<ThinkingShimmerProps> = ({
               {isDone ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -left-[18px] flex h-[11px] w-[11px] items-center justify-center rounded-full bg-surface-sc text-[#10B981]"
+                  className="absolute -left-[18px] flex h-[11px] w-[11px] items-center justify-center rounded-full bg-surface-sc text-[var(--morph-emerald-fg)]"
                 >
                   <Check className="h-2.5 w-2.5" strokeWidth={2.5} />
                 </span>

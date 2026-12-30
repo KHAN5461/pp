@@ -1,4 +1,4 @@
-import type { ComputedBox, HierarchyNode, RectBox, SiblingGuide } from '../../types/editor';
+import type { ComputedBox, HierarchyNode, PseudoStateMode, RectBox, SiblingGuide } from '../../types/editor';
 
 export function computeSiblingGuidesFromRects(
   targetRect: RectBox,
@@ -120,7 +120,7 @@ export function buildFallbackHierarchy(
 
 export function buildDeterministicSelector(el: HTMLElement): string {
   if (el.id && !el.id.startsWith('vre-') && !el.id.startsWith('morph-')) {
-    return `#${el.id}`;
+    return `#${escapeCssIdent(el.id)}`;
   }
   const parts: string[] = [];
   let cur: HTMLElement | null = el;
@@ -128,7 +128,7 @@ export function buildDeterministicSelector(el: HTMLElement): string {
   while (cur && cur !== document.body && cur !== document.documentElement && steps < 4) {
     const tag = cur.tagName.toLowerCase();
     if (cur.id && !cur.id.startsWith('vre-') && !cur.id.startsWith('morph-')) {
-      parts.unshift(`#${cur.id}`);
+      parts.unshift(`#${escapeCssIdent(cur.id)}`);
       break;
     }
     const parent: HTMLElement | null = cur.parentElement;
@@ -212,27 +212,273 @@ export function escapeCssIdent(raw: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
     return CSS.escape(raw);
   }
-  return raw.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+  let out = '';
+  const len = raw.length;
+  for (let i = 0; i < len; i++) {
+    const code = raw.charCodeAt(i);
+    if (code === 0x0000) {
+      out += '\\0 ';
+    } else if (
+      (code >= 0x0001 && code <= 0x001f) ||
+      code === 0x007f ||
+      (i === 0 && code >= 0x0030 && code <= 0x0039) ||
+      (i === 1 && code >= 0x0030 && code <= 0x0039 && raw.charCodeAt(0) === 0x002d)
+    ) {
+      out += `\\${code.toString(16)} `;
+    } else if (i === 0 && len === 1 && code === 0x002d) {
+      out += '\\-';
+    } else if (
+      code >= 0x0080 ||
+      code === 0x002d ||
+      code === 0x005f ||
+      (code >= 0x0030 && code <= 0x0039) ||
+      (code >= 0x0041 && code <= 0x005a) ||
+      (code >= 0x0061 && code <= 0x007a)
+    ) {
+      out += raw[i];
+    } else {
+      out += `\\${raw[i]}`;
+    }
+  }
+  return out;
+}
+
+const PRE_TRIM_UNSAFE_CSS_RE = /[\r\n\0\f]/;
+const UNSAFE_CSS_VALUE_RE = /[;{}\\\n\r\0\f]|\/\*|\*\//;
+const UNSAFE_CSS_DIRECTIVE_RE = /(?:expression\s*\(|javascript:|vbscript:|@import|<\/style)/i;
+const UNSAFE_CSS_URL_RE = /url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data\s*:\s*(?:text\/html|image\/svg\+xml))/i;
+const SAFE_CSS_PROP_RE = /^(?:--[a-zA-Z0-9-]+|[a-zA-Z-]+)$/;
+
+export const FORBIDDEN_CSS_KEYS: ReadonlySet<string> = new Set([
+  'constructor',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+  '__proto__',
+  'prototype',
+]);
+
+/**
+ * Validates a CSS declaration value against injection/breakout tokens.
+ * Returns the trimmed safe value, or `null` if rejected.
+ */
+export function sanitizeCssDeclarationValue(value: string): string | null {
+  if (typeof value !== 'string') return null;
+  if (PRE_TRIM_UNSAFE_CSS_RE.test(value)) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (UNSAFE_CSS_VALUE_RE.test(trimmed)) return null;
+  if (UNSAFE_CSS_DIRECTIVE_RE.test(trimmed)) return null;
+  if (UNSAFE_CSS_URL_RE.test(trimmed)) return null;
+  return trimmed;
+}
+
+export interface SafeOverrideRuleInput {
+  vreId: string;
+  styles: Record<string, string>;
+  pseudoState?: PseudoStateMode;
+  pinned?: boolean;
+}
+
+export interface FormatSafeOverrideOptions {
+  important?: boolean;
+  blockSeparator?: string;
+}
+
+/**
+ * Shared safe CSS compiler used by page-bridge, studioBridge, and visualAnalyzer.
+ * Validates property names against `/^(?:--[a-zA-Z0-9-]+|[a-zA-Z-]+)$/`, blocks
+ * Object.prototype keys, sanitizes values via `sanitizeCssDeclarationValue()`,
+ * and escapes `vreId` with `escapeCssIdent()`.
+ */
+export function formatSafeOverrideRulesCss(
+  rules: ReadonlyArray<SafeOverrideRuleInput>,
+  options?: FormatSafeOverrideOptions
+): string {
+  const useImportant = options?.important ?? true;
+  const blockSeparator = options?.blockSeparator ?? '\n';
+  const cssBlocks: string[] = [];
+
+  for (const rule of rules) {
+    if (!rule.vreId) continue;
+    const decls: string[] = [];
+    for (const [prop, rawVal] of Object.entries(rule.styles)) {
+      if (FORBIDDEN_CSS_KEYS.has(prop)) continue;
+      const kebab = prop.startsWith('--')
+        ? prop
+        : prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      if (FORBIDDEN_CSS_KEYS.has(kebab)) continue;
+      if (!SAFE_CSS_PROP_RE.test(kebab)) continue;
+      const safeVal = sanitizeCssDeclarationValue(rawVal);
+      if (safeVal === null) continue;
+      decls.push(useImportant ? `  ${kebab}: ${safeVal} !important;` : `  ${kebab}: ${safeVal};`);
+    }
+    if (decls.length === 0) continue;
+
+    const escapedId = escapeCssIdent(rule.vreId);
+    const baseSelector = `[data-vre-id="${escapedId}"]`;
+    const state = rule.pseudoState ?? 'default';
+    const body = decls.join('\n');
+
+    if (state === 'hover') {
+      const sel = rule.pinned ? `${baseSelector}:hover,\n${baseSelector}` : `${baseSelector}:hover`;
+      cssBlocks.push(`${sel} {\n${body}\n}`);
+    } else if (state === 'focus') {
+      const sel = rule.pinned
+        ? `${baseSelector}:focus,\n${baseSelector}:focus-visible,\n${baseSelector}`
+        : `${baseSelector}:focus,\n${baseSelector}:focus-visible`;
+      cssBlocks.push(`${sel} {\n${body}\n}`);
+    } else {
+      cssBlocks.push(`${baseSelector} {\n${body}\n}`);
+    }
+  }
+
+  return cssBlocks.join(blockSeparator);
+}
+
+/**
+ * SPA-safe wrapper around `parent.insertBefore(node, ref)` that guards against
+ * disconnected parents or stale sibling references removed by React re-renders.
+ */
+export function safeInsertBefore(parent: Node | null, node: Node, ref: Node | null): boolean {
+  if (!parent || !parent.isConnected) return false;
+  const validRef = ref && ref.parentNode === parent ? ref : null;
+  try {
+    parent.insertBefore(node, validRef);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function isMorphOverlayNode(el: Element): boolean {
-  return (
-    el.id === 'visual-react-editor-root' ||
-    Boolean(el.closest?.('#visual-react-editor-root, [data-morph-ignore="true"]'))
-  );
+  if (el.id === 'visual-react-editor-root') return true;
+  if (el.getAttribute?.('data-morph-ignore') === 'true') return true;
+  try {
+    return Boolean(el.closest?.('#visual-react-editor-root, [data-morph-ignore="true"]'));
+  } catch {
+    return false;
+  }
+}
+
+function getAccessibleIframeBody(el: Element): HTMLElement | null {
+  if (el.tagName?.toUpperCase() !== 'IFRAME') return null;
+  try {
+    const iframe = el as HTMLIFrameElement;
+    const doc = iframe.contentDocument;
+    if (!doc || !doc.body) return null;
+    // Accessing location.href verifies same-origin access cleanly
+    void doc.location?.href;
+    return doc.body;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Walks elements under `root` in document order, piercing open `shadowRoot`s
+ * and accessible same-origin `iframe.contentDocument.body` while skipping
+ * `#visual-react-editor-root` and `[data-morph-ignore="true"]`.
+ */
+export function walkVisibleElements(root?: ParentNode): HTMLElement[] {
+  const start: ParentNode | undefined =
+    root ?? (typeof document !== 'undefined' ? document.body : undefined);
+  if (!start) return [];
+
+  const result: HTMLElement[] = [];
+  const visited = new Set<object>();
+
+  const visitChildren = (parent: ParentNode): void => {
+    if (visited.has(parent)) return;
+    visited.add(parent);
+    const children = parent.children;
+    if (!children) return;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (!child || typeof child.tagName !== 'string') continue;
+      if (child.id === 'visual-react-editor-root') continue;
+      if (child.getAttribute?.('data-morph-ignore') === 'true') continue;
+      result.push(child as HTMLElement);
+
+      const shadow = (child as HTMLElement).shadowRoot;
+      if (shadow && shadow.mode === 'open') {
+        visitChildren(shadow);
+      }
+
+      const iframeBody = getAccessibleIframeBody(child);
+      if (iframeBody) {
+        visitChildren(iframeBody);
+      }
+
+      visitChildren(child);
+    }
+  };
+
+  visitChildren(start);
+  return result;
+}
+
+function searchShadowAndIframesForVreId(root: ParentNode, selector: string, visited: Set<object>): HTMLElement | null {
+  if (visited.has(root)) return null;
+  visited.add(root);
+  const children = root.children;
+  if (!children) return null;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (!child || typeof child.tagName !== 'string') continue;
+    if (child.id === 'visual-react-editor-root') continue;
+    if (child.getAttribute?.('data-morph-ignore') === 'true') continue;
+
+    const shadow = (child as HTMLElement).shadowRoot;
+    if (shadow && shadow.mode === 'open') {
+      try {
+        const match = shadow.querySelector<HTMLElement>(selector);
+        if (match && !isMorphOverlayNode(match)) return match;
+      } catch {
+        // Ignore query errors
+      }
+      const nested = searchShadowAndIframesForVreId(shadow, selector, visited);
+      if (nested) return nested;
+    }
+
+    const iframeBody = getAccessibleIframeBody(child);
+    if (iframeBody) {
+      try {
+        const match = iframeBody.querySelector<HTMLElement>(selector);
+        if (match && !isMorphOverlayNode(match)) return match;
+      } catch {
+        // Ignore query errors
+      }
+      const nested = searchShadowAndIframesForVreId(iframeBody, selector, visited);
+      if (nested) return nested;
+    }
+
+    const nested = searchShadowAndIframesForVreId(child, selector, visited);
+    if (nested) return nested;
+  }
+  return null;
 }
 
 /**
  * Safely looks up a host-page element by its `data-vre-id` attribute using `CSS.escape()`.
+ * Also pierces open shadow roots and accessible same-origin iframes if not found directly in `root`.
  * Returns `null` if the document is unavailable, the id is empty, or the selector fails.
  */
-export function safeQueryVreElement(vreId?: string | null): HTMLElement | null {
-  if (!vreId || typeof document === 'undefined') return null;
+export function safeQueryVreElement(vreId?: string | null, root?: ParentNode): HTMLElement | null {
+  if (!vreId) return null;
+  const queryRoot = root ?? (typeof document !== 'undefined' ? document : undefined);
+  if (!queryRoot) return null;
   try {
     const escaped = escapeCssIdent(vreId);
-    const el = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
-    if (!el || isMorphOverlayNode(el)) return null;
-    return el;
+    const selector = `[data-vre-id="${escaped}"]`;
+    const el = queryRoot.querySelector?.<HTMLElement>(selector) ?? null;
+    if (el && !isMorphOverlayNode(el)) return el;
+    const searchBase =
+      queryRoot === (typeof document !== 'undefined' ? document : null)
+        ? document.body ?? document.documentElement
+        : queryRoot;
+    if (!searchBase) return null;
+    return searchShadowAndIframesForVreId(searchBase, selector, new Set<object>());
   } catch {
     return null;
   }

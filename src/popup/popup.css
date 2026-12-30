@@ -1,3 +1,182 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --morph-popup-bg: #141518;
+  --morph-popup-card: #1c1d22;
+  --morph-popup-hover: #25272e;
+  --morph-popup-border: #2a2c34;
+  --morph-popup-text: #ecedf0;
+  --morph-popup-muted: #b8bfcc;
+  --morph-popup-subtle: #969eaf;
+  --morph-popup-placeholder: #969eaf;
+  --morph-primary-fg: #60a5fa;
+  --morph-emerald-fg: #34d399;
+  --morph-emerald-btn: #047857;
+  --morph-emerald-btn-hover: #065f46;
+  --morph-warning-fg: #fbbf24;
+  --morph-danger-fg: #fb7185;
+  --morph-ease-expressive: cubic-bezier(0.2, 0, 0, 1);
+  --morph-ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --morph-dur-fast: 140ms;
+  --morph-dur-morph: 260ms;
+  background-color: var(--morph-popup-bg);
+  color: var(--morph-popup-text);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --morph-popup-bg: #f1f0ec;
+    --morph-popup-card: #faf9f6;
+    --morph-popup-hover: #e6e4de;
+    --morph-popup-border: #dad7d0;
+    --morph-popup-text: #1a1a1d;
+    --morph-popup-muted: #383e48;
+    --morph-popup-subtle: #525863;
+    --morph-popup-placeholder: #525863;
+    --morph-primary-fg: #1d4ed8;
+    --morph-emerald-fg: #065f46;
+    --morph-warning-fg: #92400e;
+    --morph-danger-fg: #be123c;
+  }
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --morph-popup-bg: #f1f0ec;
+  --morph-popup-card: #faf9f6;
+  --morph-popup-hover: #e6e4de;
+  --morph-popup-border: #dad7d0;
+  --morph-popup-text: #1a1a1d;
+  --morph-popup-muted: #383e48;
+  --morph-popup-subtle: #525863;
+  --morph-popup-placeholder: #525863;
+  --morph-primary-fg: #1d4ed8;
+  --morph-emerald-fg: #065f46;
+  --morph-warning-fg: #92400e;
+  --morph-danger-fg: #be123c;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --morph-popup-bg: #141518;
+  --morph-popup-card: #1c1d22;
+  --morph-popup-hover: #25272e;
+  --morph-popup-border: #2a2c34;
+  --morph-popup-text: #ecedf0;
+  --morph-popup-muted: #b8bfcc;
+  --morph-popup-subtle: #969eaf;
+  --morph-popup-placeholder: #969eaf;
+  --morph-primary-fg: #60a5fa;
+  --morph-emerald-fg: #34d399;
+  --morph-warning-fg: #fbbf24;
+  --morph-danger-fg: #fb7185;
+}
+
+/* Smooth directional view transition for Popup Home <-> Settings */
+@keyframes morphPopupViewInForward {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes morphPopupViewInBackward {
+  from {
+    opacity: 0;
+    transform: translate3d(-10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes morphPopupSlideToLeft {
+  to {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+}
+
+@keyframes morphPopupSlideFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+}
+
+@keyframes morphPopupSlideToRight {
+  to {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+}
+
+@keyframes morphPopupSlideFromLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 0, 0);
+  }
+}
+
+.morph-view-enter {
+  animation: morphPopupViewInForward var(--morph-dur-morph, 260ms) var(--morph-ease-expressive) both;
+}
+
+.morph-view-enter[data-direction='backward'] {
+  animation-name: morphPopupViewInBackward;
+}
+
+::view-transition-group(root) {
+  animation: var(--morph-dur-morph, 260ms) var(--morph-ease-expressive) both;
+}
+
+html:active-view-transition-type(forward)::view-transition-old(root) {
+  animation-name: morphPopupSlideToLeft;
+}
+
+html:active-view-transition-type(forward)::view-transition-new(root) {
+  animation-name: morphPopupSlideFromRight;
+}
+
+html:active-view-transition-type(backward)::view-transition-old(root) {
+  animation-name: morphPopupSlideToRight;
+}
+
+html:active-view-transition-type(backward)::view-transition-new(root) {
+  animation-name: morphPopupSlideFromLeft;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-spin,
+  .animate-pulse,
+  .morph-view-enter,
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+
+  .morph-view-enter {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

@@ -375,14 +375,8 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               {showActionsMenu && (
                 <div
                   role="menu"
-                  style={{
-                    backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-                    backdropFilter: 'blur(14px) saturate(135%)',
-                    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-                    border: '1px solid var(--morph-hairline)',
-                    opacity: 1,
-                  }}
-                  className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
+                  data-theme={isLight ? 'light' : 'dark'}
+                  className="morph-surface morph-popover-enter absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
                 >
                   <button
                     type="button"
@@ -416,7 +410,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
 
         {importError && (
           <p
-            className="rounded-[12px] bg-amber-500/10 px-3 py-2 text-[11px] text-amber-500"
+            className="rounded-[12px] bg-amber-500/10 px-3 py-2 text-[11px] text-[var(--morph-warning-fg)]"
             style={{ border: '1px solid var(--morph-hairline)' }}
           >
             {importError}
@@ -473,7 +467,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       )}
                       <span className="truncate text-ink">{finding.foundValue}</span>
                       <span className="text-ink-subtle">→</span>
-                      <span className="truncate font-medium text-[#10B981]">
+                      <span className="truncate font-medium text-[var(--morph-emerald-fg)]">
                         {finding.nearestToken}
                       </span>
                     </div>

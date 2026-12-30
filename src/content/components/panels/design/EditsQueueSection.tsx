@@ -25,7 +25,7 @@ import type { HmrVerifyStatus } from '../../../../state/SessionStore';
 import { formatShortcut } from '../../../../utils/shortcuts';
 import { MorphEmptyState } from '../../ui/MorphEmptyState';
 
-export type ChangesFilter = 'all' | 'live' | 'plans' | 'notes';
+export type ChangesFilter = 'all' | 'live' | 'plan' | 'note';
 
 interface EditsQueueSectionProps {
   selectedNode?: FiberNodeInfo | null;
@@ -40,6 +40,21 @@ interface EditsQueueSectionProps {
   onRemoveComment?: (vreId: string, commentId: string) => void;
   onClearAllEdits: () => void;
   onReviewPage?: () => void;
+}
+
+export type TimelineItemKind = 'live' | 'plan' | 'note';
+
+export function filterTimelineItems<T extends { kind: TimelineItemKind; searchText?: string }>(
+  items: readonly T[],
+  filter: ChangesFilter,
+  query: string
+): T[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filter !== 'all' && item.kind !== filter) return false;
+    if (q && !(item.searchText ?? '').toLowerCase().includes(q)) return false;
+    return true;
+  });
 }
 
 type TimelineItem =
@@ -99,11 +114,11 @@ const STATUS_BADGE_STYLES: Record<HmrVerifyStatus, { label: string; className: s
   },
   sent: {
     label: 'Sent',
-    className: 'bg-[#2563EB]/15 text-[#2563EB]',
+    className: 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]',
   },
   verified: {
     label: 'Verified',
-    className: 'bg-[#10B981]/15 text-[#10B981]',
+    className: 'bg-[#10B981]/15 text-[var(--morph-emerald-fg)]',
   },
 };
 
@@ -212,14 +227,10 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
     return { all: allItems.length, live, plans, notes };
   }, [allItems]);
 
-  const filteredItems = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return allItems.filter((item) => {
-      if (filter !== 'all' && item.kind !== filter) return false;
-      if (q && !item.searchText.includes(q)) return false;
-      return true;
-    });
-  }, [allItems, filter, query]);
+  const filteredItems = useMemo(
+    () => filterTimelineItems(allItems, filter, query),
+    [allItems, filter, query]
+  );
 
   const submitNote = () => {
     const text = noteDraft.trim();
@@ -231,9 +242,13 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
   const filterOptions: Array<{ id: ChangesFilter; label: string; count: number }> = [
     { id: 'all', label: 'All', count: counts.all },
     { id: 'live', label: 'Live', count: counts.live },
-    { id: 'plans', label: 'Plans', count: counts.plans },
-    { id: 'notes', label: 'Notes', count: counts.notes },
+    { id: 'plan', label: 'Plans', count: counts.plans },
+    { id: 'note', label: 'Notes', count: counts.notes },
   ];
+  const activeFilterIdx = Math.max(
+    0,
+    filterOptions.findIndex((o) => o.id === filter)
+  );
 
   return (
     <div className="space-y-3">
@@ -296,13 +311,18 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
             )}
           </div>
 
-          {/* Filter pills + Clear all */}
+          {/* Filter pills with GPU sliding active indicator */}
           <div className="flex items-center justify-between gap-2">
             <div
               role="group"
               aria-label="Filter change items"
-              className="grid flex-1 grid-cols-4 gap-0.5 rounded-[10px] bg-surface-input p-0.5"
+              className="relative grid flex-1 grid-cols-4 rounded-[10px] bg-surface-input p-0.5"
             >
+              <span
+                aria-hidden="true"
+                className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/4)] rounded-[7px] bg-surface-hover shadow-sm"
+                style={{ '--morph-seg-idx': activeFilterIdx } as React.CSSProperties}
+              />
               {filterOptions.map((opt) => {
                 const active = filter === opt.id;
                 return (
@@ -311,9 +331,9 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setFilter(opt.id)}
-                    className={`morph-press flex h-6 items-center justify-center gap-1 rounded-[7px] px-1 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                    className={`morph-press relative z-10 flex h-6 items-center justify-center gap-1 rounded-[7px] px-1 text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
                       active
-                        ? 'bg-surface-hover font-semibold text-ink'
+                        ? 'font-semibold text-ink'
                         : 'text-ink-muted hover:text-ink'
                     }`}
                   >
@@ -351,7 +371,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
               setFilter('all');
               setQuery('');
             }}
-            className="ml-1.5 font-medium text-[#2563EB] hover:underline"
+            className="ml-1.5 font-medium text-[var(--morph-primary-fg)] hover:underline"
           >
             Reset
           </button>
@@ -392,7 +412,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Diamond
-                        className="h-3 w-3 shrink-0 text-figma-violet"
+                        className="h-3 w-3 shrink-0 text-indigo-400"
                         strokeWidth={1.75}
                       />
                       <span
@@ -460,7 +480,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       onClick={() => onRemoveEdit(ed.id)}
                       title="Remove edit"
                       aria-label={`Remove ${ed.target.component_name} edit`}
-                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-figma-red"
+                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
@@ -473,7 +493,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
               const { plan } = item;
               return (
                 <div key={`plan-${plan.id}`} className="group flex items-start gap-2 py-2.5">
-                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-[#10B981]/15 text-[#10B981]">
+                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] bg-[#10B981]/15 text-[var(--morph-emerald-fg)]">
                     <Code2 className="h-3 w-3" strokeWidth={2} />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -501,7 +521,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                         onClick={() => onRemoveCodePlan(plan.id)}
                         title="Remove code plan"
                         aria-label={`Remove ${plan.title} code plan`}
-                        className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-figma-red"
+                        className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
@@ -514,7 +534,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
             const { edit: ed, comment, pinFallback } = item;
             return (
               <div key={`note-${comment.id}`} className="group flex items-start gap-2 py-2.5">
-                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500 text-[11px] font-bold text-white tabular-nums">
+                <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#B45309] text-[11px] font-bold text-white tabular-nums">
                   {comment.pinNumber ?? pinFallback}
                 </span>
                 <button
@@ -556,7 +576,7 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       onClick={() => onRemoveComment(ed.vreId, comment.id)}
                       title="Remove note"
                       aria-label={`Remove note on ${ed.target.component_name}`}
-                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-figma-red"
+                      className="morph-press flex h-7 w-7 items-center justify-center rounded-[8px] text-ink-muted hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>

@@ -38,6 +38,40 @@ export interface ElementFlashRecord {
   timer: number;
 }
 
+const flashingCounts = new WeakMap<object, number>();
+
+/**
+ * Returns true while `elementFlasher` is actively mutating `el.style.outline`
+ * (including the asynchronous microtask window in which MutationObserver delivers records).
+ */
+export function isElementFlashing(el: Element): boolean {
+  return (flashingCounts.get(el) ?? 0) > 0;
+}
+
+function beginFlashGuard(el: object): () => void {
+  flashingCounts.set(el, (flashingCounts.get(el) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const release = () => {
+      const next = (flashingCounts.get(el) ?? 1) - 1;
+      if (next <= 0) {
+        flashingCounts.delete(el);
+      } else {
+        flashingCounts.set(el, next);
+      }
+    };
+    if (typeof queueMicrotask === 'function') {
+      // Double microtask ensures MutationObserver callbacks queued by the style
+      // mutation execute before the flashing guard is released.
+      queueMicrotask(() => queueMicrotask(release));
+    } else {
+      release();
+    }
+  };
+}
+
 /**
  * Creates a race-safe element outline flasher backed by a `WeakMap`.
  * Repeated flashes while active cancel the previous timer and preserve
@@ -66,9 +100,19 @@ export function createElementFlasher(options?: {
     if (existing) {
       clearTimer(existing.timer);
     }
-    el.style.outline = outlineValue;
+    const releaseWrite = beginFlashGuard(el);
+    try {
+      el.style.outline = outlineValue;
+    } finally {
+      releaseWrite();
+    }
     const timer = setTimer(() => {
-      el.style.outline = prev;
+      const releaseRestore = beginFlashGuard(el);
+      try {
+        el.style.outline = prev;
+      } finally {
+        releaseRestore();
+      }
       stateMap.delete(el);
     }, durationMs);
     stateMap.set(el, { prev, timer });

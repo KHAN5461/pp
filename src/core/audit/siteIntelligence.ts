@@ -25,6 +25,7 @@ import {
   type WebsiteArchetype,
 } from '../../utils/designKnowledge';
 import { runPolishAudit, type PolishFinding } from './polishAudit';
+import { safeQueryVreElement } from '../dom/domHelpers';
 
 export type SiteSectionRole =
   | 'navbar'
@@ -780,11 +781,7 @@ function buildTrackAPatches(
       typeof document !== 'undefined' &&
       typeof window !== 'undefined'
     ) {
-      const escaped =
-        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-          ? CSS.escape(targetIssue.vreId)
-          : targetIssue.vreId.replace(/["\\]/g, '\\$&');
-      targetEl = document.querySelector<HTMLElement>(`[data-vre-id="${escaped}"]`);
+      targetEl = safeQueryVreElement(targetIssue.vreId);
       if (targetEl) {
         const cs = window.getComputedStyle(targetEl);
         const maxH = parseFloat(cs.maxHeight);

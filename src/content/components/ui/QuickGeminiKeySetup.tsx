@@ -53,7 +53,7 @@ export const QuickGeminiKeySetup: React.FC<QuickGeminiKeySetupProps> = ({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink">
-          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />
+          <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
           <span className="truncate">Connect Gemini to run Morph AI</span>
         </span>
         {onDismiss && (
@@ -93,7 +93,7 @@ export const QuickGeminiKeySetup: React.FC<QuickGeminiKeySetupProps> = ({
         href="https://aistudio.google.com/apikey"
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex w-fit items-center gap-1 text-[11px] font-medium text-[#2563EB] hover:underline"
+        className="inline-flex w-fit items-center gap-1 text-[11px] font-medium text-[var(--morph-primary-fg)] hover:underline"
       >
         <span>Get free key in AI Studio</span>
         <ExternalLink className="h-3 w-3" strokeWidth={1.75} />

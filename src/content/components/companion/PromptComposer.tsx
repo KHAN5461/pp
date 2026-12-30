@@ -120,7 +120,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                     className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-surface-sc px-2 py-0.5 font-mono text-[11px] font-medium text-ink"
                     style={{ border: '1px solid var(--morph-hairline)' }}
                   >
-                    <ScanSearch className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />
+                    <ScanSearch className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
                     <span className="max-w-[144px] truncate">
                       &lt;{selectedNode.componentName} /&gt;
                     </span>
@@ -138,7 +138,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                 </>
               )}
               {pinnedCommand && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-[#2563EB]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--morph-primary-fg)]">
                   @{pinnedCommand}
                   <button
                     type="button"
@@ -202,7 +202,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                     {savingDesignMd ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
                     ) : (
-                      <Check className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.75} />
+                      <Check className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
                     )}
                     <span>Save as DESIGN.md</span>
                   </button>
@@ -273,7 +273,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             title="Commands (@review, @diff)"
             className={`morph-press flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-[120ms] ${
               mentionQuery !== null
-                ? 'bg-[#2563EB]/15 text-[#2563EB]'
+                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
             }`}
           >

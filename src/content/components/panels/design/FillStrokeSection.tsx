@@ -56,7 +56,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
             <span
               title={`WCAG contrast ratio: ${contrast.ratio}:1`}
               className={`ml-1 shrink-0 rounded-[6px] bg-surface-input px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
-                contrast.label === 'Fail' ? 'text-figma-red' : 'text-[#10B981]'
+                contrast.label === 'Fail' ? 'text-[var(--morph-danger-fg)]' : 'text-[var(--morph-emerald-fg)]'
               }`}
             >
               {contrast.ratio} {contrast.label}
@@ -73,8 +73,13 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
         </button>
       </div>
 
-      {open && (
-        <div className="mt-2.5 space-y-2">
+      <div
+        className="morph-collapse"
+        data-open={open ? 'true' : 'false'}
+        {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+      >
+        <div className="morph-collapse-inner">
+          <div className="mt-2.5 space-y-2">
           {[
             { label: 'Fill', prop: 'backgroundColor' },
             { label: 'Text', prop: 'color' },
@@ -85,7 +90,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
               <div key={prop} className="group flex items-center gap-2">
                 <span
                   className={`flex w-11 shrink-0 items-center gap-1 text-[11px] font-medium ${
-                    isModified ? 'text-[#2563EB]' : 'text-ink-subtle'
+                    isModified ? 'text-[var(--morph-primary-fg)]' : 'text-ink-subtle'
                   }`}
                 >
                   <span>{label}</span>
@@ -119,7 +124,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                       onClick={() => onResetProperty(prop)}
                       aria-label={`Reset ${label}`}
                       title={`Reset ${label}`}
-                      className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle opacity-0 transition-opacity hover:bg-surface-hover hover:text-[#2563EB] group-hover:opacity-100 focus:opacity-100"
+                      className="morph-press flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle opacity-0 transition-opacity hover:bg-surface-hover hover:text-[var(--morph-primary-fg)] group-hover:opacity-100 focus:opacity-100"
                     >
                       <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                     </button>
@@ -130,7 +135,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
                       onClick={() => onEyedropper(prop)}
                       title="Pick color from page [I]"
                       aria-label={`Pick ${label} color from page`}
-                      className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle hover:bg-surface-hover hover:text-[#2563EB]"
+                      className="morph-press flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-subtle hover:bg-surface-hover hover:text-[var(--morph-primary-fg)]"
                     >
                       <Pipette className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
@@ -143,7 +148,7 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
           <div className="group flex items-center gap-2">
             <span
               className={`flex w-11 shrink-0 items-center gap-1 text-[11px] font-medium ${
-                modifiedProps?.has('borderWidth') ? 'text-[#2563EB]' : 'text-ink-subtle'
+                modifiedProps?.has('borderWidth') ? 'text-[var(--morph-primary-fg)]' : 'text-ink-subtle'
               }`}
             >
               <span>Border</span>
@@ -196,8 +201,9 @@ export const FillStrokeSection: React.FC<FillStrokeSectionProps> = ({
           )}
 
           {children}
+          </div>
         </div>
-      )}
+      </div>
     </section>
   );
 };

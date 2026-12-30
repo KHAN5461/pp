@@ -53,37 +53,43 @@ export const EffectsSection: React.FC<EffectsSectionProps> = ({
       )}
     </button>
 
-    {open && (
-      <div className="mt-2 flex items-center gap-1">
-        <div className="grid flex-1 grid-cols-6 gap-0.5 rounded-[10px] bg-surface-input p-1">
-          {SHADOW_PRESETS.map((p) => (
+    <div
+      className="morph-collapse"
+      data-open={open ? 'true' : 'false'}
+      {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+    >
+      <div className="morph-collapse-inner">
+        <div className="mt-2 flex items-center gap-1">
+          <div className="grid flex-1 grid-cols-6 gap-0.5 rounded-[10px] bg-surface-input p-1">
+            {SHADOW_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                aria-pressed={getVal('boxShadow') === p.css}
+                onClick={() => onStyleChange('boxShadow', p.css)}
+                className={`morph-press rounded-[6px] py-1 text-[11px] font-medium ${
+                  getVal('boxShadow') === p.css
+                    ? 'morph-pill-active font-semibold'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {modifiedProps?.has('boxShadow') && onResetProperty && (
             <button
-              key={p.label}
               type="button"
-              aria-pressed={getVal('boxShadow') === p.css}
-              onClick={() => onStyleChange('boxShadow', p.css)}
-              className={`morph-press rounded-[6px] py-1 text-[11px] font-medium ${
-                getVal('boxShadow') === p.css
-                  ? 'morph-pill-active font-semibold'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
+              onClick={() => onResetProperty('boxShadow')}
+              aria-label="Reset shadow"
+              title="Reset shadow"
+              className="morph-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-ink-subtle hover:bg-surface-hover hover:text-[var(--morph-primary-fg)]"
             >
-              {p.label}
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
             </button>
-          ))}
+          )}
         </div>
-        {modifiedProps?.has('boxShadow') && onResetProperty && (
-          <button
-            type="button"
-            onClick={() => onResetProperty('boxShadow')}
-            aria-label="Reset shadow"
-            title="Reset shadow"
-            className="morph-press flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-ink-subtle hover:bg-surface-hover hover:text-[#2563EB]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-          </button>
-        )}
       </div>
-    )}
+    </div>
   </div>
 );

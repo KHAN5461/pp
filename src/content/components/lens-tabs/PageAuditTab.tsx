@@ -40,6 +40,13 @@ interface PageAuditTabProps {
   onCopyText: (text: string, label: string) => void;
 }
 
+export function getAuditScoreToneClass(score: number | null): string {
+  if (score === null) return 'text-ink-muted';
+  if (score >= 85) return 'text-[var(--morph-emerald-fg)]';
+  if (score >= 65) return 'text-[var(--morph-warning-fg)]';
+  return 'text-[var(--morph-danger-fg)]';
+}
+
 export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   snapshot,
   deepScan = null,
@@ -112,12 +119,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
   const overflowLeft = Math.max(0, snapshot.overflowCount - fixedOverflowCount);
   const isLight = theme === 'light';
 
-  const scoreToneClass =
-    liveScore !== null && liveScore >= 85
-      ? 'text-[#10B981]'
-      : liveScore !== null && liveScore >= 65
-        ? 'text-amber-500'
-        : 'text-amber-500';
+  const scoreToneClass = getAuditScoreToneClass(liveScore);
 
   return (
     <div className="min-w-0 space-y-4">
@@ -134,7 +136,9 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             {typeof displayDelta === 'number' && displayDelta !== 0 && (
               <span
                 className={`text-[11px] font-medium ${
-                  displayDelta > 0 ? 'text-[#10B981]' : 'text-amber-500'
+                  displayDelta > 0
+                    ? 'text-[var(--morph-emerald-fg)]'
+                    : 'text-[var(--morph-danger-fg)]'
                 }`}
               >
                 {displayDelta > 0 ? `+${displayDelta}` : displayDelta}
@@ -152,7 +156,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               <strong className="font-semibold text-ink">{snapshot.h1BodyRatio}×</strong> H1
             </span>
             <span>
-              <strong className={`font-semibold ${overflowLeft > 0 ? 'text-amber-500' : 'text-ink'}`}>
+              <strong
+                className={`font-semibold ${
+                  overflowLeft > 0 ? 'text-[var(--morph-warning-fg)]' : 'text-ink'
+                }`}
+              >
                 {overflowLeft}
               </strong>{' '}
               Ovf
@@ -171,7 +179,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               onClick={onToggleAttentionHeatmap}
               className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
                 showAttentionHeatmap
-                  ? 'bg-amber-500/15 text-amber-500'
+                  ? 'bg-amber-500/15 text-[var(--morph-warning-fg)]'
                   : 'text-ink hover:bg-surface-sc-highest'
               }`}
             >
@@ -199,7 +207,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               aria-label="Open in Ask Morph"
               className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] px-2 text-[12px] font-medium text-ink whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
             >
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.5} />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.5} />
               <span>Ask Morph</span>
             </button>
           )}
@@ -217,48 +225,42 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             </button>
 
             {menuOpen && (
-              <div
-                role="menu"
-                style={{
-                  backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-                  backdropFilter: 'blur(14px) saturate(135%)',
-                  WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-                  border: '1px solid var(--morph-hairline)',
-                  opacity: 1,
-                }}
-                className="absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onToggleTabOrder();
-                  }}
-                  className="flex h-8 w-full items-center justify-between gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                <div
+                  role="menu"
+                  data-theme={isLight ? 'light' : 'dark'}
+                  className="morph-surface morph-popover-enter absolute right-0 top-full z-30 mt-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-xl"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <ListOrdered className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
-                    <span>Tab Order</span>
-                  </span>
-                  <span className="text-[11px] tabular-nums text-ink-muted">
-                    {showTabOrder ? 'On' : focusableCount}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onCopyText(buildAuditMarkdown(snapshot), 'Copied Audit Markdown');
-                  }}
-                  className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
-                >
-                  <Copy className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
-                  <span>Copy Audit MD</span>
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onToggleTabOrder();
+                    }}
+                    className="flex h-8 w-full items-center justify-between gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ListOrdered className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+                      <span>Tab Order</span>
+                    </span>
+                    <span className="text-[11px] tabular-nums text-ink-muted">
+                      {showTabOrder ? 'On' : focusableCount}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onCopyText(buildAuditMarkdown(snapshot), 'Copied Audit Markdown');
+                    }}
+                    className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
+                    <span>Copy Audit MD</span>
+                  </button>
+                </div>
+              )}
           </div>
         </div>
       </section>
@@ -273,7 +275,9 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
               <Flame
                 className={`h-3.5 w-3.5 shrink-0 ${
-                  attentionHeatmap.finding.detected ? 'text-amber-500' : 'text-[#10B981]'
+                  attentionHeatmap.finding.detected
+                    ? 'text-[var(--morph-warning-fg)]'
+                    : 'text-[var(--morph-emerald-fg)]'
                 }`}
                 strokeWidth={1.5}
               />
@@ -289,7 +293,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               <button
                 type="button"
                 onClick={() => onFixAttentionFocus(attentionHeatmap.finding)}
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-[#10B981] px-2.5 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[#059669]"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] bg-[var(--morph-emerald-btn)] px-2.5 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[var(--morph-emerald-btn-hover)]"
               >
                 <Wand2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Fix</span>
@@ -312,7 +316,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             className="flex items-center gap-2.5 rounded-[12px] bg-surface-sc-high px-3.5 py-4 text-[12px] text-ink"
             style={{ border: '1px solid var(--morph-hairline)' }}
           >
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" strokeWidth={1.5} />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--morph-emerald-fg)]" strokeWidth={1.5} />
             <span>Contrast, spacing, and tap-target checks all pass.</span>
           </div>
         ) : (
@@ -346,9 +350,11 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                     className={`h-2 w-2 shrink-0 rounded-full ${
                       isFixed
                         ? 'bg-[#10B981]'
-                        : issue.severity === 'high' || issue.severity === 'medium'
-                          ? 'bg-amber-500'
-                          : 'bg-ink-subtle'
+                        : issue.severity === 'high'
+                          ? 'bg-rose-500'
+                          : issue.severity === 'medium'
+                            ? 'bg-amber-500'
+                            : 'bg-ink-subtle'
                     }`}
                   />
 
@@ -382,7 +388,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
                         disabled={isFixed}
                         className={`inline-flex h-7 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
                           isFixed
-                            ? 'bg-[#10B981]/15 text-[#10B981]'
+                            ? 'bg-[#10B981]/15 text-[var(--morph-emerald-fg)]'
                             : 'bg-[#2563EB] text-white hover:bg-[#1D4ED8]'
                         }`}
                       >

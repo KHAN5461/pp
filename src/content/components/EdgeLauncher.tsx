@@ -1,6 +1,7 @@
 import React from 'react';
 import { Z_LAYERS } from '../zLayers';
 import { MorphLogo } from '../../components/MorphLogo';
+import { formatShortcut } from '../../utils/shortcuts';
 
 interface EdgeLauncherProps {
   side: 'left' | 'right';
@@ -11,34 +12,25 @@ interface EdgeLauncherProps {
 
 export const EdgeLauncher: React.FC<EdgeLauncherProps> = ({
   side,
-  theme,
+  theme: _theme,
   editCount,
   onExpand,
 }) => {
-  const isLight = theme === 'light';
   const isRight = side === 'right';
+  const minimizeKey = formatShortcut('Mod+\\');
 
   return (
     <button
       type="button"
       onClick={onExpand}
-      title="Open Morph Studio (Cmd/Ctrl + \)"
-      aria-label="Open Morph Studio"
+      title={`Restore Morph Studio (${minimizeKey}) · Toggle Morph (Alt+M)`}
+      aria-label={`Restore Morph Studio (${minimizeKey})`}
       style={{
         bottom: 16,
         ...(isRight ? { right: 16 } : { left: 16 }),
         zIndex: Z_LAYERS.DOCKED_CHROME,
-        backgroundColor: isLight ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-        opacity: 1,
-        isolation: 'isolate',
-        backdropFilter: 'blur(14px) saturate(135%)',
-        WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-        border: isLight ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-        boxShadow: isLight
-          ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 8px 24px rgba(15, 23, 42, 0.12)'
-          : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 28px rgba(0, 0, 0, 0.38)',
       }}
-      className="morph-enter morph-press pointer-events-auto fixed inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[12px] font-medium text-ink transition-colors hover:text-[#2563EB]"
+      className="morph-pill-surface morph-enter morph-press pointer-events-auto fixed inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[12px] font-medium text-ink transition-colors hover:text-[var(--morph-primary-fg)]"
     >
       <MorphLogo size={16} variant="mono" title="Morph" />
       <span className="whitespace-nowrap">Open Morph</span>

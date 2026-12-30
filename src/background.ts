@@ -30,6 +30,63 @@ interface StudioChannel {
   keepaliveTimer: ReturnType<typeof setInterval> | null;
 }
 const studioChannels = new Map<number, StudioChannel>();
+const activeAiRequests = new Map<string, AbortController>();
+
+const KNOWN_AI_STREAM_HOSTS = new Set([
+  'generativelanguage.googleapis.com',
+  'api.openai.com',
+  'api.anthropic.com',
+  'openrouter.ai',
+]);
+
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === '127.0.0.1' || lower === 'localhost' || lower === '::1' || lower === '[::1]';
+}
+
+function isAllowedLoopbackHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedLoopbackWsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'ws:' && isLoopbackHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedAiStreamUrl(rawUrl: string, configuredBaseUrl?: string): boolean {
+  if (isAllowedGeminiProxyUrl(rawUrl)) return true;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname)) {
+      return true;
+    }
+    if (parsed.protocol === 'https:' && KNOWN_AI_STREAM_HOSTS.has(parsed.hostname.toLowerCase())) {
+      return true;
+    }
+    if (parsed.protocol === 'https:' && configuredBaseUrl) {
+      try {
+        const base = new URL(configuredBaseUrl);
+        if (base.protocol === 'https:' && parsed.origin === base.origin) {
+          return true;
+        }
+      } catch {
+        // Ignore malformed configuredBaseUrl
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 function clearChannelKeepalive(channel: StudioChannel): void {
   if (channel.keepaliveTimer !== null) {
@@ -43,7 +100,11 @@ async function isMcpServerReachable(wsUrl: string): Promise<boolean> {
   const timer = setTimeout(() => controller.abort(), 800);
   try {
     const httpUrl = wsUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/$/, '') + '/health';
-    const res = await fetch(httpUrl, { method: 'GET', signal: controller.signal });
+    const res = await fetch(httpUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: controller.signal,
+    });
     return res.ok;
   } catch {
     return false;
@@ -103,7 +164,7 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
     return;
   }
   channel.pageKey = pageKey;
-  const params = new URLSearchParams({ pageKey });
+  const params = new URLSearchParams({ pageKey, tabId: String(tabId) });
   if (token) params.set('token', token);
   const url = `${wsUrl}${wsUrl.includes('?') ? '&' : '?'}${params.toString()}`;
   try {
@@ -119,7 +180,7 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
         return;
       }
       try {
-        ws.send(JSON.stringify({ type: 'REGISTER_STUDIO', pageKey }));
+        ws.send(JSON.stringify({ type: 'REGISTER_STUDIO', pageKey, tabId }));
       } catch {
         // Socket closed mid-open
         return;
@@ -195,7 +256,132 @@ function safeWsSend(ws: WebSocket | null, payload: unknown): boolean {
   }
 }
 
+interface AiStreamPortMessage {
+  type: 'START_STREAM' | 'ABORT_STREAM';
+  requestId: string;
+  url?: string;
+  init?: {
+    method: string;
+    headers?: Record<string, string>;
+    body?: string;
+  };
+}
+
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'morph-ai-stream') {
+    const streamControllers = new Map<string, AbortController>();
+    const safePostStream = (payload: Record<string, unknown>) => {
+      try {
+        port.postMessage(payload);
+      } catch {
+        // Port disconnected
+      }
+    };
+
+    port.onMessage.addListener((msg: AiStreamPortMessage) => {
+      if (!msg || typeof msg.requestId !== 'string' || !msg.requestId) return;
+      const { requestId } = msg;
+
+      if (msg.type === 'ABORT_STREAM') {
+        const existing = streamControllers.get(requestId);
+        if (existing) {
+          streamControllers.delete(requestId);
+          existing.abort();
+        }
+        return;
+      }
+
+      if (msg.type === 'START_STREAM') {
+        const targetUrl = typeof msg.url === 'string' ? msg.url : '';
+        const prev = streamControllers.get(requestId);
+        if (prev) {
+          streamControllers.delete(requestId);
+          prev.abort();
+        }
+        const controller = new AbortController();
+        streamControllers.set(requestId, controller);
+
+        (async () => {
+          try {
+            const settings = await loadMorphSettings();
+            if (controller.signal.aborted) return;
+            if (!isAllowedAiStreamUrl(targetUrl, settings.aiBaseUrl)) {
+              safePostStream({
+                type: 'STREAM_ERROR',
+                requestId,
+                error: 'Disallowed AI stream endpoint URL',
+              });
+              return;
+            }
+            const res = await fetch(targetUrl, {
+              method: msg.init?.method ?? 'POST',
+              headers: msg.init?.headers,
+              body: msg.init?.body,
+              redirect: 'manual',
+              signal: controller.signal,
+            });
+            if (!res.ok) {
+              const errText = await res.text().catch(() => '');
+              safePostStream({
+                type: 'STREAM_ERROR',
+                requestId,
+                status: res.status,
+                error: errText || `HTTP ${res.status} ${res.statusText}`,
+              });
+              return;
+            }
+            if (!res.body) {
+              const text = await res.text();
+              if (text) {
+                safePostStream({ type: 'STREAM_CHUNK', requestId, chunk: text });
+              }
+              safePostStream({ type: 'STREAM_DONE', requestId });
+              return;
+            }
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              const chunk = decoder.decode(value, { stream: true });
+              if (chunk) {
+                safePostStream({ type: 'STREAM_CHUNK', requestId, chunk });
+              }
+            }
+            const tail = decoder.decode();
+            if (tail) {
+              safePostStream({ type: 'STREAM_CHUNK', requestId, chunk: tail });
+            }
+            safePostStream({ type: 'STREAM_DONE', requestId });
+          } catch (err) {
+            if (controller.signal.aborted) return;
+            safePostStream({
+              type: 'STREAM_ERROR',
+              requestId,
+              error: err instanceof Error ? err.message : 'AI stream failed',
+            });
+          } finally {
+            if (streamControllers.get(requestId) === controller) {
+              streamControllers.delete(requestId);
+            }
+          }
+        })();
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      for (const controller of streamControllers.values()) {
+        try {
+          controller.abort();
+        } catch {
+          // Ignore abort errors on disconnect
+        }
+      }
+      streamControllers.clear();
+    });
+    return;
+  }
+
   if (port.name !== 'morph-studio-channel') return;
   const tabId = port.sender?.tab?.id;
   if (!tabId) return;
@@ -384,6 +570,12 @@ async function pingContentScript(
 }
 
 async function pushViaWebSocket(wsUrl: string, payload: AgentJsonManifest, token?: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isAllowedLoopbackWsUrl(wsUrl)) {
+    return {
+      ok: false,
+      error: 'Disallowed MCP WebSocket URL (must be ws://127.0.0.1 or ws://localhost)',
+    };
+  }
   return new Promise((resolve) => {
     let settled = false;
     const finish = (res: { ok: boolean; error?: string }) => {
@@ -818,6 +1010,13 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'PUSH_TO_MCP': {
+        if (!isAllowedLoopbackHttpUrl(message.endpoint)) {
+          sendResponse({
+            ok: false,
+            error: 'Disallowed MCP endpoint URL (must be http://127.0.0.1 or http://localhost)',
+          });
+          break;
+        }
         try {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
           if (message.token) {
@@ -827,6 +1026,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
             method: 'POST',
             headers,
             body: JSON.stringify(message.payload),
+            redirect: 'manual',
           });
           if (!res.ok) {
             const errMsg = res.status === 401 ? 'HTTP 401 Unauthorized — check Morph MCP token' : `HTTP ${res.status} ${res.statusText}`;
@@ -841,6 +1041,13 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'PUSH_WS_MCP': {
+        if (!isAllowedLoopbackWsUrl(message.wsUrl)) {
+          sendResponse({
+            ok: false,
+            error: 'Disallowed MCP WebSocket URL (must be ws://127.0.0.1 or ws://localhost)',
+          });
+          break;
+        }
         const result = await pushViaWebSocket(message.wsUrl, message.payload, message.token);
         sendResponse(result);
         break;
@@ -849,10 +1056,18 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       case 'CHECK_MCP_HEALTH': {
         const settings = await loadMorphSettings();
         const endpoint = message.endpoint || buildMcpEndpoints(settings.mcpPort).healthUrl;
+        if (!isAllowedLoopbackHttpUrl(endpoint)) {
+          sendResponse({ ok: false });
+          break;
+        }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 1000);
         try {
-          const res = await fetch(endpoint, { method: 'GET', signal: controller.signal });
+          const res = await fetch(endpoint, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: controller.signal,
+          });
           sendResponse({ ok: res.ok });
         } catch {
           sendResponse({ ok: false });
@@ -863,17 +1078,30 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'MORPH_AI_REQUEST': {
-        if (!isAllowedGeminiProxyUrl(message.url)) {
+        const settings = await loadMorphSettings();
+        if (!isAllowedAiStreamUrl(message.url, settings.aiBaseUrl)) {
           sendResponse({ ok: false, status: 0, text: '', error: 'Disallowed AI endpoint URL' });
           break;
         }
+        const requestId = message.requestId;
+        if (requestId) {
+          const prev = activeAiRequests.get(requestId);
+          if (prev) {
+            activeAiRequests.delete(requestId);
+            prev.abort();
+          }
+        }
         const controller = new AbortController();
+        if (requestId) {
+          activeAiRequests.set(requestId, controller);
+        }
         const timer = setTimeout(() => controller.abort(), message.timeoutMs ?? 20000);
         try {
           const res = await fetch(message.url, {
             method: message.method ?? 'POST',
             headers: message.headers,
             body: message.body,
+            redirect: 'manual',
             signal: controller.signal,
           });
           const text = await res.text();
@@ -887,25 +1115,59 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           });
         } finally {
           clearTimeout(timer);
+          if (requestId && activeAiRequests.get(requestId) === controller) {
+            activeAiRequests.delete(requestId);
+          }
+        }
+        break;
+      }
+
+      case 'ABORT_AI_REQUEST': {
+        const controller = activeAiRequests.get(message.requestId);
+        if (controller) {
+          activeAiRequests.delete(message.requestId);
+          controller.abort();
+          sendResponse({ ok: true, aborted: true });
+        } else {
+          sendResponse({ ok: true, aborted: false });
         }
         break;
       }
 
       case 'GENERATE_AI_VARIANTS': {
-        const res = await requestRemoteVariants({
-          task: message.task,
-          prompt: message.prompt,
-          knowledgeBlock: message.knowledgeBlock,
-          siteBriefSummary: message.siteBriefSummary,
-          nodeSummary: message.nodeSummary,
-          screenshotDataUrl: message.screenshotDataUrl,
-          referenceRestyle: message.referenceRestyle,
-          tasteInstruction: message.tasteInstruction,
-          designContext: message.designContext,
-          childSlots: message.childSlots as import('./core/ai/aiDesignContext').ChildSlotSummary[] | undefined,
-          settings: message.settings,
-        });
-        sendResponse(res);
+        const requestId = message.requestId;
+        if (requestId) {
+          const prev = activeAiRequests.get(requestId);
+          if (prev) {
+            activeAiRequests.delete(requestId);
+            prev.abort();
+          }
+        }
+        const controller = new AbortController();
+        if (requestId) {
+          activeAiRequests.set(requestId, controller);
+        }
+        try {
+          const res = await requestRemoteVariants({
+            task: message.task,
+            prompt: message.prompt,
+            knowledgeBlock: message.knowledgeBlock,
+            siteBriefSummary: message.siteBriefSummary,
+            nodeSummary: message.nodeSummary,
+            screenshotDataUrl: message.screenshotDataUrl,
+            referenceRestyle: message.referenceRestyle,
+            tasteInstruction: message.tasteInstruction,
+            designContext: message.designContext,
+            childSlots: message.childSlots as import('./core/ai/aiDesignContext').ChildSlotSummary[] | undefined,
+            settings: message.settings,
+            signal: controller.signal,
+          });
+          sendResponse(res);
+        } finally {
+          if (requestId && activeAiRequests.get(requestId) === controller) {
+            activeAiRequests.delete(requestId);
+          }
+        }
         break;
       }
 

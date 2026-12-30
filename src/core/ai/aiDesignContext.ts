@@ -1,4 +1,5 @@
 import type { DesignToken } from '../../types/editor';
+import { escapeCssIdent } from '../dom/domHelpers';
 import { extractHostname, loadDomainBaseline } from '../tokens/tokenMemory';
 
 export type ChildSlotKind =
@@ -83,7 +84,7 @@ function rgbToHexShort(raw: string): string {
 }
 
 function buildRelativeSelector(el: HTMLElement, rootEl: HTMLElement): string {
-  if (el.id) return `#${el.id}`;
+  if (el.id) return `#${escapeCssIdent(el.id)}`;
   const parts: string[] = [];
   let cur: HTMLElement | null = el;
   let guard = 0;
@@ -107,11 +108,30 @@ function buildRelativeSelector(el: HTMLElement, rootEl: HTMLElement): string {
 }
 
 let slotCounter = 0;
+const slotSessionTag =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 6)
+    : Math.random().toString(36).slice(2, 8);
+
 function getOrTagVreId(el: HTMLElement): string {
   const existing = el.getAttribute('data-vre-id');
   if (existing) return existing;
-  slotCounter += 1;
-  const id = `vre-slot-${slotCounter}`;
+  let id = '';
+  for (let attempt = 0; attempt < 16; attempt++) {
+    slotCounter += 1;
+    const candidate = `vre-slot-${slotSessionTag}-${slotCounter}`;
+    if (
+      typeof document === 'undefined' ||
+      !document.querySelector(`[data-vre-id="${escapeCssIdent(candidate)}"]`)
+    ) {
+      id = candidate;
+      break;
+    }
+  }
+  if (!id) {
+    slotCounter += 1;
+    id = `vre-slot-${Date.now().toString(36)}-${slotCounter}`;
+  }
   el.setAttribute('data-vre-id', id);
   return id;
 }
@@ -122,7 +142,7 @@ function summarizeSlot(
   rootEl: HTMLElement
 ): ChildSlotSummary {
   const cs = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
-  const text = (el.innerText || el.textContent || '')
+  const text = (el.textContent || '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 60);
@@ -279,6 +299,91 @@ function collectRepoClasses(rootEl: HTMLElement | null): string[] {
     .map(([cls]) => cls);
 }
 
+const ROOT_VAR_CACHE_TTL_MS = 10_000;
+let cachedRootVarSignature = '';
+let cachedRootVarTimestamp = 0;
+let cachedRootColorVars: Array<{ name: string; value: string }> = [];
+
+function getStylesheetCacheSignature(): string {
+  try {
+    const sheets = document.styleSheets;
+    if (!sheets) return '0';
+    const len = sheets.length;
+    if (len === 0) return '0';
+    const first = sheets[0];
+    const last = sheets[len - 1];
+    const firstHref = first?.href ?? 'inline';
+    const lastHref = last?.href ?? 'inline';
+    let firstRules = 0;
+    let lastRules = 0;
+    try {
+      firstRules = first?.cssRules?.length ?? 0;
+    } catch {
+      firstRules = -1;
+    }
+    try {
+      lastRules = last?.cssRules?.length ?? 0;
+    } catch {
+      lastRules = -1;
+    }
+    return `${len}:${firstHref}:${firstRules}:${lastHref}:${lastRules}`;
+  } catch {
+    return 'err';
+  }
+}
+
+function getCachedRootCssColorVars(colorTokens: string[]): string[] {
+  if (typeof document.styleSheets === 'undefined') return [];
+  const now = Date.now();
+  const signature = getStylesheetCacheSignature();
+  if (
+    signature !== cachedRootVarSignature ||
+    now - cachedRootVarTimestamp > ROOT_VAR_CACHE_TTL_MS
+  ) {
+    const scanned: Array<{ name: string; value: string }> = [];
+    const seen = new Set<string>();
+    try {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const sheets = Array.from(document.styleSheets).slice(0, 6);
+      for (const sheet of sheets) {
+        let rules: CSSRuleList | undefined;
+        try {
+          rules = sheet.cssRules;
+        } catch {
+          continue; // Cross-origin stylesheet
+        }
+        if (!rules) continue;
+        for (const rule of Array.from(rules).slice(0, 80)) {
+          if (!(rule instanceof CSSStyleRule) || rule.selectorText !== ':root') continue;
+          for (let i = 0; i < rule.style.length && scanned.length < 20; i++) {
+            const prop = rule.style[i];
+            if (!prop.startsWith('--') || seen.has(prop)) continue;
+            const val = rootStyle.getPropertyValue(prop).trim();
+            if (/^(#[0-9a-f]{3,8}|rgb\(|rgba\(|hsl\()/i.test(val)) {
+              seen.add(prop);
+              scanned.push({ name: prop, value: val });
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore stylesheet access errors
+    }
+    cachedRootVarSignature = signature;
+    cachedRootVarTimestamp = now;
+    cachedRootColorVars = scanned;
+  }
+
+  const excluded = new Set<string>(colorTokens.map((c) => c.split(':')[0].trim()));
+  const out: string[] = [];
+  for (const entry of cachedRootColorVars) {
+    if (out.length >= 10) break;
+    if (excluded.has(entry.name)) continue;
+    out.push(`${entry.name}: ${entry.value}`);
+  }
+  return out;
+}
+
 /**
  * Builds a concise (~20-line) Stitch-style DESIGN.md summary from the live page
  * plus cached domain token baseline, and maps up to 6 semantic child slots.
@@ -312,38 +417,8 @@ export function buildCompactDesignContext(
     .slice(0, 10)
     .map((t) => `${t.name}: ${t.value}`);
 
-  // Collect computed :root CSS color custom properties when running in a browser
-  const rootCssVars: string[] = [];
-  if (hasDom && typeof document.styleSheets !== 'undefined') {
-    try {
-      const rootStyle = window.getComputedStyle(document.documentElement);
-      const seenVars = new Set<string>(colorTokens.map((c) => c.split(':')[0].trim()));
-      const sheets = Array.from(document.styleSheets).slice(0, 6);
-      for (const sheet of sheets) {
-        let rules: CSSRuleList | undefined;
-        try {
-          rules = sheet.cssRules;
-        } catch {
-          continue; // Cross-origin stylesheet
-        }
-        if (!rules) continue;
-        for (const rule of Array.from(rules).slice(0, 80)) {
-          if (!(rule instanceof CSSStyleRule) || rule.selectorText !== ':root') continue;
-          for (let i = 0; i < rule.style.length && rootCssVars.length < 10; i++) {
-            const prop = rule.style[i];
-            if (!prop.startsWith('--') || seenVars.has(prop)) continue;
-            const val = rootStyle.getPropertyValue(prop).trim();
-            if (/^(#[0-9a-f]{3,8}|rgb\(|rgba\(|hsl\()/i.test(val)) {
-              seenVars.add(prop);
-              rootCssVars.push(`${prop}: ${val}`);
-            }
-          }
-        }
-      }
-    } catch {
-      // Ignore stylesheet access errors
-    }
-  }
+  // Collect computed :root CSS color custom properties (briefly cached per stylesheet revision)
+  const rootCssVars: string[] = hasDom ? getCachedRootCssColorVars(colorTokens) : [];
 
   const paletteColors: string[] = [];
   const seenColor = new Set<string>();

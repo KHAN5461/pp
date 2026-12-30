@@ -33,6 +33,7 @@ export interface MorphSettings {
   aiApiKey: string;
   aiModel: string;
   aiBaseUrl: string;
+  serverBaseUrl?: string;
   aiAutonomyMode: MorphAiAutonomyMode;
 }
 
@@ -221,6 +222,7 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const aiModelRaw = typeof src.aiModel === 'string' ? src.aiModel.trim() : '';
   const aiModel = aiModelRaw || DEFAULT_AI_MODELS[aiProvider === 'none' ? 'gemini' : aiProvider];
   const aiBaseUrl = normalizeAiBaseUrl(src.aiBaseUrl);
+  const serverBaseUrl = normalizeOptionalServerBaseUrl(src.serverBaseUrl);
   const aiAutonomyMode = VALID_AI_AUTONOMY_MODES.has(src.aiAutonomyMode as MorphAiAutonomyMode)
     ? (src.aiAutonomyMode as MorphAiAutonomyMode)
     : DEFAULT_MORPH_SETTINGS.aiAutonomyMode;
@@ -256,8 +258,22 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     aiApiKey: typeof src.aiApiKey === 'string' ? src.aiApiKey.trim() : DEFAULT_MORPH_SETTINGS.aiApiKey,
     aiModel,
     aiBaseUrl,
+    ...(serverBaseUrl ? { serverBaseUrl } : {}),
     aiAutonomyMode,
   };
+}
+
+function normalizeOptionalServerBaseUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname === '/' ? '' : parsed.pathname}`.replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
 }
 
 export function normalizeAiBaseUrl(raw: unknown): string {

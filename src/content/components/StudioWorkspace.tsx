@@ -19,14 +19,13 @@ import type {
   QuickActionKind,
   RightDrawerSlot,
   RuntimeErrorEntry,
-  StackedLayerItem,
   StructuralIntentType,
   StudioMode,
   ToastInput,
   ZIndexBadge,
 } from '../../types/editor';
 import { Z_LAYERS } from '../zLayers';
-import { computeStyleDeltas, extractComputedTailwind } from '../../core/tokens/tailwindMapper';
+import { computeStyleDeltas } from '../../core/tokens/tailwindMapper';
 import { createStructuralIntent, extractCopyableStyles } from '../../core/dom/canvasMath';
 import {
   buildTrainedAiInstruction,
@@ -34,7 +33,6 @@ import {
   saveTasteProfile,
   type AiTasteProfile,
 } from '../../core/audit/antiSlop';
-import { buildGrabbedComponentSpec } from '../../core/tokens/visualAnalyzer';
 import {
   buildOverrideRulesFromSessions,
   convertOverridesToEditSessions,
@@ -69,6 +67,7 @@ import {
 } from '../../utils/directPrompt';
 import { useExportQueue } from '../hooks/useExportQueue';
 import { useTreeNavigation } from '../hooks/useTreeNavigation';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import { SessionProvider } from '../../state/SessionStore';
 import { SurfaceProvider, useSurface } from '../../state/SurfaceStore';
 import { SelectionProvider, useSelection } from '../../state/SelectionStore';
@@ -148,6 +147,7 @@ import {
   streamGeminiText,
   type GeminiModelTier,
 } from '../../core/ai/aiClient';
+import type { AiResultSource } from '../../core/ai/providers';
 import {
   parseDesignMdTokens,
   type ParsedDesignMdTokens,
@@ -303,7 +303,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   onChangeAiAutonomyMode,
   panelWindowMode = 'side',
   floatingBounds,
-  hasSeenOnboarding = true,
+  hasSeenOnboarding: _hasSeenOnboarding = true,
   onToggleWindowMode,
   onSaveFloatingBounds,
   onDismissOnboarding,
@@ -544,11 +544,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     },
     []
   );
-  const [savedVibe, setSavedVibe] = useState<Record<string, string> | null>(null);
   const [copiedStyle, setCopiedStyle] = useState<Record<string, string> | null>(null);
   const [copiedStyleSource, setCopiedStyleSource] = useState<string | null>(null);
   const [multiSelectedVreIds, setMultiSelectedVreIds] = useState<string[]>([]);
-  const [stackedLayers, setStackedLayers] = useState<StackedLayerItem[]>([]);
   const [editScope, setEditScope] = useState<'instance' | 'all-instances'>('instance');
 
   const [pageSkeleton, setPageSkeleton] = useState<PageSkeleton | null>(null);
@@ -865,6 +863,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const textOnlyRedoRef = useRef<number[]>([]);
   const [textHistoryCounts, setTextHistoryCounts] = useState({ undo: 0, redo: 0 });
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
+  const closeConfirmRef = useRef<HTMLDivElement | null>(null);
+  const handleDismissCloseConfirm = useCallback(() => setShowCloseConfirm(false), []);
+  useDialogFocusTrap(closeConfirmRef, showCloseConfirm, handleDismissCloseConfirm);
   const [sessionScoreBefore, setSessionScoreBefore] = useState<number | null>(null);
   const verifyStorageKey =
     typeof window !== 'undefined'
@@ -1615,10 +1616,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         closeOtherFloatingSurfaces('context');
         setSelectedNode(msg.payload);
         setContextMenu({ x: msg.x, y: msg.y, node: msg.payload });
-        setStackedLayers([]);
-        postToBridge({ source: 'morph-content-script', type: 'QUERY_LAYERS_AT_POINT', x: msg.x, y: msg.y });
-      } else if (msg.type === 'LAYERS_AT_POINT_RESULT') {
-        setStackedLayers(msg.layers);
       } else if (msg.type === 'REFRESH_BOX') {
         setSelectedNode((prev) =>
           prev && prev.vreId === msg.payload.vreId
@@ -2353,18 +2350,24 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         );
       }
       editsRef.current = nextEditsSnapshot;
-      commitEdits((prev) => {
-        let next = prev;
-        for (const [k, v] of Object.entries(finalOverrides)) {
-          next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
-        }
-        return next;
-      });
+      commitEdits(() => nextEditsSnapshot);
       onSyncOverrideRules(buildOverrideRulesFromSessions(nextEditsSnapshot), { transient: true });
 
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-      );
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        const timer = window.setTimeout(finish, 100);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            window.clearTimeout(timer);
+            finish();
+          })
+        );
+      });
 
       const verdict = targetEl
         ? verifyAppliedLivePatch(targetEl, { ...patch, cssOverrides: finalOverrides }, baseline)
@@ -2648,6 +2651,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             settings: activeSettings,
           });
           if (controller.signal.aborted) return;
+          if (variantRes.fallbackReason) {
+            onToast({
+              message: `Used local fallback: ${variantRes.fallbackReason}`,
+              tone: 'warning',
+            });
+          }
           const best = variantRes.variants[0];
           if (best && Object.keys(best.cssOverrides || {}).length > 0) {
             const healed = targetEl
@@ -2660,7 +2669,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
             return;
           }
-          // Fall back seamlessly to local intent parser
+          const errMsg = err instanceof Error ? err.message : 'AI request failed';
+          onToast({
+            message: `Used local fallback: ${errMsg}`,
+            tone: 'warning',
+          });
         }
       }
 
@@ -3167,51 +3180,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     });
     onToast(`Pasted style onto <${node.componentName} />`);
   }, [commitEdits, copiedStyle, onToast, postToBridge, snapToScale, viewportMode]);
-
-  const handleZOrder = useCallback(
-    (direction: 'forward' | 'backward') => {
-      const node = selectedNodeRef.current;
-      if (!node) return;
-      const el = safeQueryVreElement(node.vreId);
-      if (!el) {
-        onToast('Could not locate selected element');
-        return;
-      }
-      const cs = getComputedStyle(el);
-      const isPositioned = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
-      const parent = el.parentElement;
-
-      // Reorder among siblings for normal flow elements so Forward/Backward is immediately visible
-      if (!isPositioned && parent && parent.children.length > 1) {
-        const sibling = direction === 'forward' ? el.nextElementSibling : el.previousElementSibling;
-        if (!sibling || sibling.id === 'visual-react-editor-root' || sibling.hasAttribute('data-morph-ignore')) {
-          onToast(direction === 'forward' ? `<${node.componentName} /> is already in front` : `<${node.componentName} /> is already at back`);
-          return;
-        }
-        if (direction === 'forward') {
-          parent.insertBefore(sibling, el);
-        } else {
-          parent.insertBefore(el, sibling);
-        }
-        setSelectedNode(inspectElementFallback(el));
-        recordStructuralIntent(node, 'z-order', [node.vreId], `Reorder <${node.componentName} /> ${direction} among siblings.`, { direction });
-        onToast(`Moved <${node.componentName} /> ${direction}`);
-        return;
-      }
-
-      // Positioned elements use stacking z-index
-      const parsedZ = parseInt(cs.zIndex, 10);
-      const curZ = Number.isFinite(parsedZ) ? parsedZ : 0;
-      const nextZ = direction === 'forward' ? curZ + 10 : Math.max(0, curZ - 10);
-      if (cs.position === 'static') {
-        handleStyleChange('position', 'relative');
-      }
-      handleStyleChange('zIndex', String(nextZ));
-      recordStructuralIntent(node, 'z-order', [node.vreId], `Move <${node.componentName} /> ${direction} (z-index: ${nextZ}).`, { direction, zIndex: nextZ });
-      onToast(`Moved <${node.componentName} /> ${direction} (z:${nextZ})`);
-    },
-    [handleStyleChange, inspectElementFallback, onToast, recordStructuralIntent]
-  );
 
   const handleAlign = useCallback(
     (align: 'left' | 'center' | 'right') => {
@@ -4773,6 +4741,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               let directorBrief: WholeSiteBrief | undefined;
               let agentTrace: string[] = [];
               let isWholeSiteReviewTurn = false;
+              let aiSource: AiResultSource | undefined;
+              let fallbackReason: string | undefined;
 
               const needsNetwork =
                 aiProvider !== 'none' && (action === 'style' || action === 'copy' || action === 'review');
@@ -4850,6 +4820,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                     referenceRestyle,
                     settings: activeSettings,
                   });
+                  aiSource = variantRes.source;
+                  fallbackReason = variantRes.fallbackReason;
                   styleVariants =
                     variantRes.variants.length > 0
                       ? variantRes.variants.map((v) => {
@@ -4902,7 +4874,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                       });
                     const pageTextSample =
                       typeof document !== 'undefined' && document.body
-                        ? (document.body.innerText || '').slice(0, 800)
+                        ? (document.body.textContent || '').slice(0, 800)
                         : '';
                     const brief = buildWholeSiteBrief({
                       snapshot,
@@ -4942,6 +4914,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                         onDelta: (_d, acc) => {
                           setStreamingPreviewText(acc.slice(0, 180));
                         },
+                      }).catch(() => {
+                        setStreamingPreviewText('');
                       });
                     }
                     let directorTaste = tasteInstruction;
@@ -4972,6 +4946,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                     directorPlan = plan;
                     directorAuditScore = brief.auditScore;
                     directorBrief = brief;
+                    if (activeSettings.aiProvider !== 'none' && plan.source === 'local') {
+                      aiSource = 'local';
+                      fallbackReason = 'AI review unavailable — used local audit heuristics';
+                    }
                     if (sessionScoreBefore === null && typeof brief.auditScore === 'number') {
                       setSessionScoreBefore(brief.auditScore);
                     }
@@ -5026,6 +5004,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                       screenshotDataUrl: reviewShot,
                       settings: activeSettings,
                     });
+                    aiSource = byokFixes.source;
+                    fallbackReason = byokFixes.fallbackReason;
                     fixItems = [...localFixes, ...byokFixes].slice(0, 6);
                     agentTrace = [
                       `Audited <${selectedNode.componentName} /> DOM, contrast & tokens`,
@@ -5044,6 +5024,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                     settings: activeSettings,
                   });
                   copyRewrites = copyRes.rewrites;
+                  aiSource = copyRes.source;
+                  fallbackReason = copyRes.fallbackReason;
                   if (selectedNode) {
                     agentTrace = [
                       `Analyzed <${selectedNode.componentName} /> copy & voice`,
@@ -5076,6 +5058,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 if (needsNetwork) setGeneratingVariants(false);
               }
 
+              if (fallbackReason && aiProvider !== 'none') {
+                onToast({
+                  message: `Local fallback used: ${fallbackReason}`,
+                  tone: 'warning',
+                });
+              }
+
               const loc = selectedNode?.sourceLocation
                 ? `${selectedNode.sourceLocation.fileName}:${selectedNode.sourceLocation.lineNumber}`
                 : selectedNode?.fallbackSelector;
@@ -5098,6 +5087,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 directorAuditScore,
                 directorBrief,
                 agentTrace: agentTrace.length > 0 ? agentTrace : undefined,
+                aiSource,
+                fallbackReason,
                 followUpChips: buildCompanionFollowUpChips({
                   action,
                   isWholeSiteReview: isWholeSiteReviewTurn,
@@ -5118,11 +5109,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           {/* Non-blocking Safe Close confirmation when active edits exist */}
           {showCloseConfirm && (
             <div
+              ref={closeConfirmRef}
               role="dialog"
               aria-modal="true"
               aria-label="Close Morph Studio"
               style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-              className="morph-surface morph-enter pointer-events-auto fixed top-4 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[16px] bg-surface px-3.5 py-2 text-[12px] text-ink shadow-xl"
+              className="morph-surface morph-enter pointer-events-auto fixed top-16 left-1/2 flex w-fit max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[16px] bg-surface px-3.5 py-2 text-[12px] text-ink shadow-xl"
             >
               <span className="whitespace-nowrap font-medium">
                 Keep {edits.filter((e) => e.enabled).length} live edit
@@ -5150,7 +5142,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                   onToast('Reverted all live edits');
                   onCloseWorkspace();
                 }}
-                className="whitespace-nowrap rounded-full border border-figma-red/35 bg-figma-red/10 px-2.5 py-1 text-[11px] font-semibold text-figma-red hover:bg-figma-red/20"
+                className="whitespace-nowrap rounded-full border border-figma-red/35 bg-figma-red/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--morph-danger-fg)] hover:bg-figma-red/20"
               >
                 Revert all
               </button>
@@ -5315,27 +5307,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           x={contextMenu.x}
           y={contextMenu.y}
           node={contextMenu.node}
-          theme={theme}
           hasEdits={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId))}
-          hasDeltas={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId)?.styleDeltas.length)}
-          hasSavedVibe={Boolean(savedVibe)}
-          stackedLayers={stackedLayers}
-          hasCopiedStyle={Boolean(copiedStyle)}
-          multiSelectedCount={multiSelectedVreIds.length}
           safeBounds={safeBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
-          onSelectLayer={handleSelectAncestor}
-          onGroupInFlex={() => handleGroupInFlex('row')}
-          onUngroup={handleUngroupWrapper}
-          onDetachInstance={handleDetachInstance}
-          onCopyStyle={handleCopyStyle}
-          onPasteStyle={handlePasteStyle}
-          onBringForward={() => handleZOrder('forward')}
-          onSendBackward={() => handleZOrder('backward')}
-          onTidyUp={() => handleTidyUp(12)}
-          onToggleLock={handleToggleLock}
-          onToggleHide={handleToggleHide}
           onEditText={() => {
             const el = safeQueryVreElement(contextMenu.node.vreId);
             if (bridgeConnected) {
@@ -5345,65 +5320,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               el.focus();
             }
           }}
-          onSelectParent={() => {
-            if (contextMenu.node.hierarchy.length >= 2) {
-              handleSelectVreId(contextMenu.node.hierarchy[contextMenu.node.hierarchy.length - 2].vreId);
-            }
-          }}
-          onDuplicate={() => handleDuplicate(contextMenu.node.vreId)}
           onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
           onAskMorph={() => {
             setSelectedNode(contextMenu.node);
             openCompanionFocus();
           }}
-          onCenterInParent={() => {
-            const node = contextMenu.node;
-            const el = safeQueryVreElement(node.vreId);
-            const parentDisplay = el?.parentElement ? window.getComputedStyle(el.parentElement).display : '';
-            pulseManipulating(220);
-            commitEdits((prev) => {
-              let next = upsertSessionStyle(prev, node, 'marginLeft', 'auto', viewportMode, snapToScale);
-              next = upsertSessionStyle(next, node, 'marginRight', 'auto', viewportMode, snapToScale);
-              if (parentDisplay.includes('flex') || parentDisplay.includes('grid')) {
-                next = upsertSessionStyle(next, node, 'alignSelf', 'center', viewportMode, snapToScale);
-                next = upsertSessionStyle(next, node, 'justifySelf', 'center', viewportMode, snapToScale);
-              }
-              return next;
-            });
-            onToast(`Centered <${node.componentName} /> in parent`);
-          }}
-          onStealVibe={() => {
-            const box = contextMenu.node.computedBox;
-            setSavedVibe({
-              backgroundColor: box.backgroundColor,
-              color: box.color,
-              borderRadius: box.borderRadius,
-              borderColor: box.borderColor,
-              boxShadow: box.boxShadow,
-            });
-            onToast(`Stole style vibe from <${contextMenu.node.componentName} />`);
-          }}
-          onApplyVibe={() => {
-            if (!savedVibe) return;
-            commitEdits((prev) => {
-              let next = prev;
-              for (const [k, v] of Object.entries(savedVibe)) {
-                next = upsertSessionStyle(next, contextMenu.node, k, v, viewportMode, snapToScale);
-              }
-              return next;
-            });
-            onToast(`Applied vibe to <${contextMenu.node.componentName} />`);
-          }}
-          onCopyTailwindDeltas={() => {
-            const ed = edits.find((e) => e.vreId === contextMenu.node.vreId);
-            if (ed) onCopyText(ed.styleDeltas.map((d) => d.tailwindSuggestion).join(' '), 'Copied Tailwind deltas');
-          }}
-          onCopyComputedTailwind={() => onCopyText(extractComputedTailwind(contextMenu.node.computedBox, snapToScale), 'Copied computed Tailwind')}
-          onCopyDesignPrompt={() => onCopyText(buildGrabbedComponentSpec(contextMenu.node).aiPrompt, 'Copied AI component prompt')}
-          onCopySelector={() => onCopyText(contextMenu.node.fallbackSelector, 'Copied selector')}
           onCopyComponentInfo={() => onCopyText(`<${contextMenu.node.componentName} /> (${contextMenu.node.fallbackSelector})`, 'Copied component info')}
           onResetElement={() => commitEdits((prev) => prev.filter((e) => e.vreId !== contextMenu.node.vreId))}
-          onDeleteElement={handleDeleteSelected}
           onClose={() => setContextMenu(null)}
         />
       )}
@@ -5594,9 +5517,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       {hmrPrompt && (
         <div
           role="status"
+          data-morph-hud="hmr-prompt"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
           className={`pointer-events-auto fixed left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-surface-sc px-3 py-1.5 text-[11px] text-ink shadow-xl ring-1 ring-[#10B981]/40 ${
-            showCloseConfirm ? 'top-16' : 'top-4'
+            showCloseConfirm ? 'top-32' : 'top-16'
           }`}
         >
           <span className="h-2 w-2 shrink-0 rounded-full bg-[#10B981]" />
@@ -5611,7 +5535,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               setHmrPrompt(false);
               onToast('Cleared temporary overrides');
             }}
-            className="rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#059669]"
+            className="rounded-full bg-[var(--morph-emerald-btn)] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[var(--morph-emerald-btn-hover)]"
           >
             Clear
           </button>
@@ -5719,9 +5643,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           setAgentVariants(null);
         }}
       />
-
-      {/* Unified first-run experience now lives in FirstLaunchHint 3-step live checklist */}
-      {false && hasSeenOnboarding && onDismissOnboarding && null}
     </div>
   );
 };

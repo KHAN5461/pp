@@ -186,11 +186,27 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
       return false;
     };
 
+    const isEventInsideMorph = (e: Pick<KeyboardEvent, 'composedPath' | 'target'>) => {
+      const path =
+        typeof e.composedPath === 'function' && e.composedPath().length > 0
+          ? e.composedPath()
+          : e.target
+            ? [e.target]
+            : [];
+      return path.some(
+        (node) =>
+          Boolean(node) &&
+          typeof node === 'object' &&
+          (node as { id?: unknown }).id === 'visual-react-editor-root'
+      );
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEventTyping(e)) return;
+      if (e.isComposing) return;
 
       // In Action Mode, keep only Shift+A (return to Design Mode) and Escape active.
       if (interactionMode === 'action') {
+        if (isEventTyping(e)) return;
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
@@ -215,17 +231,39 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        onToggleCommandPalette();
-        return;
+      const typing = isEventTyping(e);
+      const insideMorph = isEventInsideMorph(e);
+
+      // Shell-level chords: never hijack host-page editors or Alt/Shift variants.
+      // Inside Morph's own Shadow DOM inputs (Inspector/Composer), Mod+K (when not minimized)
+      // and Mod+\ remain active.
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === 'k'
+      ) {
+        if (!minimized && (!typing || insideMorph)) {
+          e.preventDefault();
+          onToggleCommandPalette();
+          return;
+        }
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
-        e.preventDefault();
-        onToggleMinimized();
-        return;
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key === '\\'
+      ) {
+        if (!typing || insideMorph) {
+          e.preventDefault();
+          onToggleMinimized();
+          return;
+        }
       }
+
+      if (typing) return;
 
       if (minimized) return;
 

@@ -3,9 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Morph Studio — Visual React Editor</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        background-color: #141518;
+        color: #ecedf0;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          background-color: #f1f0ec;
+          color: #1a1a1d;
+        }
+      }
+      html,
+      body {
+        margin: 0;
+        background-color: inherit;
+        color: inherit;
+      }
+    </style>
   </head>
-  <body class="bg-[#0e0f12] text-[#f4f4f5] antialiased">
+  <body class="antialiased">
     <div id="root"></div>
     <script type="module" src="/src/popup/main.tsx"></script>
   </body>

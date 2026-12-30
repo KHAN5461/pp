@@ -28,6 +28,7 @@ import type { DesignToken, FiberNodeInfo } from '../../types/editor';
 import { MorphLogo } from '../../components/MorphLogo';
 import { formatShortcut } from '../../utils/shortcuts';
 import { KeycapTooltip } from './ui/KeycapTooltip';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import {
   buildCleanAncestors,
   clampFloatingToolbarRect,
@@ -129,6 +130,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   const deltaTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const stackRef = useRef<HTMLDivElement | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
 
   const flashDelta = (text: string) => {
     setDeltaFlash(text);
@@ -392,7 +394,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
           </React.Fragment>
         ))}
         <span
-          className="flex min-w-0 items-center gap-1 truncate font-mono font-semibold text-primary"
+          className="flex min-w-0 items-center gap-1 truncate font-mono font-semibold text-[var(--morph-primary-fg)]"
           title={`Selected ${elementKind}: <${selectedNode.componentName} />`}
         >
           <span className="truncate">&lt;{selectedNode.componentName} /&gt;</span>
@@ -473,14 +475,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
         onClick={(e) => {
           e.stopPropagation();
           safeQueryVreElement(selectedNode.vreId)?.scrollIntoView({
-            behavior: 'smooth',
+            behavior: reducedMotion ? 'auto' : 'smooth',
             block: 'center',
           });
         }}
         title={`Scroll back to <${selectedNode.componentName} />`}
         className="morph-glass morph-press pointer-events-auto fixed inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-medium text-ink shadow-lg ring-1 ring-primary/40 hover:ring-primary"
       >
-        <ArrowIcon className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={1.75} />
+        <ArrowIcon className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
         <span className="max-w-[200px] truncate">&lt;{selectedNode.componentName} /&gt;</span>
       </button>
     );
@@ -517,7 +519,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
           aria-label={`${multiSelectedCount} elements selected`}
           className="morph-surface morph-enter morph-glass flex w-fit items-center gap-1 rounded-full px-2 py-1 text-[11px] text-ink ring-1 ring-outline-variant/85"
         >
-          <span className="rounded-full bg-primary-container/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-on-primary-container">
+          <span className="rounded-full bg-primary-container/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary-on-container">
             {multiSelectedCount} selected
           </span>
           {onGroupInFlex && (
@@ -528,7 +530,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 aria-label="Group in Flex [Shift+A]"
                 className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
               >
-                <Group className="h-3.5 w-3.5 text-primary" />
+                <Group className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />
                 <span>Group</span>
               </button>
             </KeycapTooltip>
@@ -541,7 +543,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 aria-label="Tidy sibling spacing"
                 className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.5} />
+                <Sparkles className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" strokeWidth={1.5} />
                 <span>Tidy</span>
               </button>
             </KeycapTooltip>
@@ -614,7 +616,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
               onClick={(e) => e.stopPropagation()}
               aria-label={`Open in ${ideName}`}
               title={`Open in ${ideName} (${sourceLabel ?? ''})`}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[#2563EB] transition-colors duration-[120ms] hover:bg-surface-sc-high"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[var(--morph-primary-fg)] transition-colors duration-[120ms] hover:bg-surface-sc-high"
             >
               <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.5} />
             </a>
@@ -629,7 +631,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
             title={`Highlight all ${instanceCount} instances`}
             className={`inline-flex h-7 items-center rounded-[10px] border px-2 font-mono text-[11px] font-medium tabular-nums transition-colors ${
               highlightInstances
-                ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[#60A5FA]'
+                ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[var(--morph-primary-fg)]'
                 : 'border-[var(--morph-hairline)] bg-surface-sc-high text-ink-muted hover:text-ink'
             }`}
           >
@@ -646,7 +648,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
             }}
             aria-label="Ask Morph [/]"
             title="Ask Morph (/)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[#2563EB] transition-colors duration-[120ms] hover:bg-surface-sc-high"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[12px] text-[var(--morph-primary-fg)] transition-colors duration-[120ms] hover:bg-surface-sc-high"
           >
             <MorphLogo size={16} variant="mono" title="Ask Morph" />
           </button>
@@ -724,7 +726,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
       {/* Unified Quick Style Popover (direction-aware above/below toolbar) */}
       {openMenu === 'style' && (
         <div
-          className={`morph-surface morph-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
+          className={`morph-surface morph-popover-enter morph-glass w-[276px] space-y-2.5 rounded-2xl p-2.5 text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
         >
           <div className="flex items-center justify-between px-0.5">
             <span className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[-0.01em] text-ink">
@@ -766,7 +768,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 <span className="text-[11px] font-medium uppercase tracking-wide text-ink-subtle">
                   {def.label}
                 </span>
-                <span className="mt-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums group-hover:text-primary">
+                <span className="mt-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums group-hover:text-[var(--morph-primary-fg)]">
                   {def.display}
                 </span>
               </button>
@@ -825,7 +827,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 aria-label="No background color"
                 title="No color (transparent)"
                 className={`flex h-7 shrink-0 items-center justify-center gap-1 rounded-full bg-surface-sc-low px-2 text-[11px] font-medium ring-1 transition-transform hover:scale-105 ${
-                  !curBgHex ? 'ring-2 ring-primary text-primary' : 'ring-outline-variant/70 text-ink-subtle hover:text-ink'
+                  !curBgHex ? 'ring-2 ring-primary text-[var(--morph-primary-fg)]' : 'ring-outline-variant/70 text-ink-subtle hover:text-ink'
                 }`}
               >
                 <Ban className="h-3 w-3" />
@@ -865,7 +867,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
         <div
           role="menu"
           aria-label="More element actions"
-          className={`morph-surface morph-enter morph-glass w-[224px] space-y-0.5 rounded-[16px] p-1.5 text-[12px] text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
+          className={`morph-surface morph-popover-enter morph-glass w-[224px] space-y-0.5 rounded-[16px] p-1.5 text-[12px] text-ink ring-1 ring-outline-variant/85 ${popoverPositionClass}`}
         >
           {/* 1. Add Note (C) */}
           {onAddNote && (
@@ -896,7 +898,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 flashDelta(`Pasted from <${copiedStyleSource || 'element'} />`);
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[#10B981] hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[var(--morph-emerald-fg)] hover:bg-surface-sc-high"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <ClipboardPaste className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -980,7 +982,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 e.stopPropagation();
                 setOpenMenu('none');
               }}
-              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[#2563EB] hover:bg-surface-sc-high"
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[var(--morph-primary-fg)] hover:bg-surface-sc-high"
             >
               <span className="flex min-w-0 items-center gap-2">
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -1005,7 +1007,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                   flashDelta('Reset element overrides');
                   setOpenMenu('none');
                 }}
-                className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-figma-red hover:bg-figma-red/12 disabled:pointer-events-none disabled:opacity-40"
+                className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[var(--morph-danger-fg)] hover:bg-figma-red/12 disabled:pointer-events-none disabled:opacity-40"
               >
                 <span className="flex items-center gap-2">
                   <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />

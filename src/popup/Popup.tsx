@@ -25,10 +25,17 @@ import {
   isScanForCurrentPage,
   resolvePopupStatus,
 } from './popupState';
+import { usePrefersReducedMotion } from '../content/hooks/usePrefersReducedMotion';
 import { type McpHealthStatus, PopupHome } from './PopupHome';
 import { PopupSettings } from './PopupSettings';
 
 const MESSAGE_TIMEOUT_MS = 4500;
+
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (
+    cbOrOpts: (() => void) | { update: () => void; types?: string[] }
+  ) => { finished?: Promise<void> };
+};
 
 interface SendMessageResult<T> {
   ok: boolean;
@@ -79,7 +86,9 @@ function sendRuntimeMessageWithTimeout<T>(
 
 export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTriggered }) => {
   const mountedRef = useRef(true);
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [view, setView] = useState<'home' | 'settings'>('home');
+  const [viewDirection, setViewDirection] = useState<'forward' | 'backward'>('forward');
   const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<PopupActionKind | null>(null);
   const [active, setActive] = useState(false);
@@ -100,6 +109,31 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
     () => resolveEffectiveTheme(settings.theme),
     [settings.theme]
   );
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = effectiveTheme;
+    document.documentElement.style.colorScheme = effectiveTheme;
+  }, [effectiveTheme]);
+
+  const toggleView = useCallback(() => {
+    const nextView = view === 'home' ? 'settings' : 'home';
+    const direction = nextView === 'settings' ? 'forward' : 'backward';
+    const apply = () => {
+      setViewDirection(direction);
+      setView(nextView);
+    };
+    const vtDoc = typeof document !== 'undefined' ? (document as ViewTransitionDoc) : null;
+    if (!prefersReducedMotion && vtDoc?.startViewTransition) {
+      try {
+        vtDoc.startViewTransition({ update: apply, types: [direction] });
+        return;
+      } catch {
+        // Fallback when options object overload is unsupported
+      }
+    }
+    apply();
+  }, [view, prefersReducedMotion]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -479,10 +513,10 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   }, [status, pendingAction, view, handleReloadTab]);
 
   const isDark = effectiveTheme === 'dark';
-  const borderCol = isDark ? 'border-[#252833]' : 'border-[#E0DED6]';
+  const borderCol = isDark ? 'border-[#2A2C34]' : 'border-[#DAD7D0]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
-    (isDark ? 'focus-visible:ring-offset-[#0D0E12]' : 'focus-visible:ring-offset-[#F5F4F0]');
+    (isDark ? 'focus-visible:ring-offset-[#141518]' : 'focus-visible:ring-offset-[#F1F0EC]');
 
   const logoVariant =
     status === 'launching' || status === 'checking' || status === 'loading-tab'
@@ -497,8 +531,9 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
       aria-label="Morph Extension Popup"
       data-popup-status={status}
       data-popup-view={view}
+      data-theme={effectiveTheme}
       className={`flex w-[320px] max-w-full flex-col gap-3 p-4 font-sans select-none tabular-nums transition-colors ${
-        isDark ? 'bg-[#0D0E12] text-[#F4F3EF]' : 'bg-[#F5F4F0] text-[#14161B]'
+        isDark ? 'bg-[#141518] text-[#ECEDF0]' : 'bg-[#F1F0EC] text-[#1A1A1D]'
       }`}
     >
       {/* Unified Header */}
@@ -506,7 +541,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
         <div className="flex min-w-0 items-center gap-2">
           <div
             className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-              isDark ? 'bg-[#17181E]' : 'bg-[#FFFFFF]'
+              isDark ? 'bg-[#1C1D22]' : 'bg-[#FAF9F6]'
             }`}
           >
             <MorphLogo size={16} variant={logoVariant} title="Morph" />
@@ -536,11 +571,11 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
                 className={`inline-flex max-w-[144px] items-center gap-1.5 rounded-full px-2.5 py-1.5 font-mono text-[11px] font-medium leading-none transition-all duration-150 active:scale-[0.97] ${focusRing} ${
                   isSitePaused
                     ? isDark
-                      ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                      : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                      ? 'bg-amber-500/15 text-[#FBBF24] hover:bg-amber-500/25'
+                      : 'bg-amber-100 text-[#92400E] hover:bg-amber-200'
                     : isDark
-                      ? 'bg-[#17181E] text-[#CBD1DC] hover:bg-[#22252F]'
-                      : 'bg-[#FFFFFF] text-[#3F4552] hover:bg-[#EAEBF0]'
+                      ? 'bg-[#1C1D22] text-[#B8BFCC] hover:bg-[#25272E]'
+                      : 'bg-[#FAF9F6] text-[#383E48] hover:bg-[#E6E4DE]'
                 }`}
               >
                 <span
@@ -555,7 +590,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
                 aria-live="polite"
                 title={`${statusUi.label} · ${pageMeta.hostLabel}`}
                 className={`inline-flex max-w-[136px] items-center gap-1.5 rounded-full px-2.5 py-1.5 font-mono text-[11px] font-medium leading-none ${
-                  isDark ? 'bg-[#17181E] text-[#9BA3B3]' : 'bg-[#FFFFFF] text-[#5C6270]'
+                  isDark ? 'bg-[#1C1D22] text-[#969EAF]' : 'bg-[#FAF9F6] text-[#525863]'
                 }`}
               >
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusUi.dotClass}`} />
@@ -573,13 +608,13 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 font-mono text-[11px] font-medium leading-none transition ${focusRing} ${
                 mcpHealth === 'online'
                   ? isDark
-                    ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-                    : 'border-emerald-600/30 bg-emerald-50 text-emerald-700'
+                    ? 'border-emerald-500/35 bg-emerald-500/12 text-[#34D399]'
+                    : 'border-emerald-600/30 bg-emerald-50 text-[#047857]'
                   : mcpHealth === 'checking'
                     ? isDark
-                      ? 'border-blue-500/30 bg-blue-500/10 text-blue-300'
-                      : 'border-blue-600/25 bg-blue-50 text-blue-700'
-                    : `${borderCol} ${isDark ? 'bg-[#14161B] text-[#969EAE]' : 'bg-white text-[#646A78]'}`
+                      ? 'border-blue-500/30 bg-blue-500/10 text-[#60A5FA]'
+                      : 'border-blue-600/25 bg-blue-50 text-[#1D4ED8]'
+                    : `${borderCol} ${isDark ? 'bg-[#1C1D22] text-[#969EAF]' : 'bg-[#FAF9F6] text-[#525863]'}`
               }`}
             >
               <span
@@ -597,7 +632,7 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
 
           <button
             type="button"
-            onClick={() => setView((v) => (v === 'home' ? 'settings' : 'home'))}
+            onClick={toggleView}
             aria-label={view === 'home' ? 'Open settings' : 'Back to home'}
             title={view === 'home' ? 'Settings' : 'Back'}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 active:scale-[0.97] ${focusRing} ${
@@ -606,8 +641,8 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
                   ? 'bg-[#1E3A8A] text-[#DBEAFE]'
                   : 'bg-[#DBEAFE] text-[#1E3A8A]'
                 : isDark
-                  ? 'bg-[#17181E] text-[#A2AAB9] hover:bg-[#22252F] hover:text-white'
-                  : 'bg-[#E9EAEF] text-[#525866] hover:bg-[#DEE0E7] hover:text-[#14161B]'
+                  ? 'bg-[#1C1D22] text-[#B8BFCC] hover:bg-[#25272E] hover:text-[#ECEDF0]'
+                  : 'bg-[#E6E4DE] text-[#383E48] hover:bg-[#DAD7D0] hover:text-[#1A1A1D]'
             }`}
           >
             {view === 'settings' ? (
@@ -619,41 +654,47 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
         </div>
       </header>
 
-      {/* Main View */}
-      {view === 'home' ? (
-        <PopupHome
-          isDark={isDark}
-          loading={loading}
-          status={status}
-          primaryAction={primaryAction}
-          pageMeta={pageMeta}
-          pendingAction={pendingAction}
-          errorState={errorState}
-          tabDiscarded={tabDiscarded}
-          activeEditsCount={activeEditsCount}
-          hasCurrentScan={hasCurrentScan}
-          lastScan={lastScan}
-          feedbackNote={feedbackNote}
-          mcpEnabled={settings.mcpEnabled}
-          mcpHealth={mcpHealth}
-          mcpPort={settings.mcpPort}
-          onOpenStudio={() => void handleOpenSurface('studio')}
-          onOpenLens={() => void handleOpenSurface('lens')}
-          onOpenAiReview={() => void handleOpenSurface('studio', 'review')}
-          onReloadTab={() => void handleReloadTab()}
-          onRetryInspect={() => void inspectActiveTab(true)}
-        />
-      ) : (
-        <PopupSettings
-          isDark={isDark}
-          settings={settings}
-          canControlSite={canControlSite}
-          mcpHealth={mcpHealth}
-          onUpdateSettings={handleUpdateSettings}
-          onTestMcpConnection={() => void checkMcpHealth(settings.mcpPort)}
-          onClearSiteOverrides={handleClearSiteOverrides}
-        />
-      )}
+      {/* Main View with smooth directional transition */}
+      <div
+        key={view}
+        data-direction={viewDirection}
+        className={prefersReducedMotion ? '' : 'morph-view-enter'}
+      >
+        {view === 'home' ? (
+          <PopupHome
+            isDark={isDark}
+            loading={loading}
+            status={status}
+            primaryAction={primaryAction}
+            pageMeta={pageMeta}
+            pendingAction={pendingAction}
+            errorState={errorState}
+            tabDiscarded={tabDiscarded}
+            activeEditsCount={activeEditsCount}
+            hasCurrentScan={hasCurrentScan}
+            lastScan={lastScan}
+            feedbackNote={feedbackNote}
+            mcpEnabled={settings.mcpEnabled}
+            mcpHealth={mcpHealth}
+            mcpPort={settings.mcpPort}
+            onOpenStudio={() => void handleOpenSurface('studio')}
+            onOpenLens={() => void handleOpenSurface('lens')}
+            onOpenAiReview={() => void handleOpenSurface('studio', 'review')}
+            onReloadTab={() => void handleReloadTab()}
+            onRetryInspect={() => void inspectActiveTab(true)}
+          />
+        ) : (
+          <PopupSettings
+            isDark={isDark}
+            settings={settings}
+            canControlSite={canControlSite}
+            mcpHealth={mcpHealth}
+            onUpdateSettings={handleUpdateSettings}
+            onTestMcpConnection={() => void checkMcpHealth(settings.mcpPort)}
+            onClearSiteOverrides={handleClearSiteOverrides}
+          />
+        )}
+      </div>
     </section>
   );
 };

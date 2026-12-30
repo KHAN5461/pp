@@ -52,10 +52,48 @@ const pendingRpcRequests = new Map();
 let latestPageKey = null;
 let lastClearedAt = 0;
 
+function makeSocketKey(pageKey, tabId) {
+  const cleanPage = pageKey || 'default';
+  const cleanTab =
+    tabId !== undefined && tabId !== null && String(tabId).trim() !== ''
+      ? String(tabId).trim()
+      : 'default';
+  return `${cleanTab}::${cleanPage}`;
+}
+
+function isSocketAlive(sock) {
+  return Boolean(sock && !sock.destroyed && sock.readable && sock.writable && !sock.writableEnded);
+}
+
+function pruneDeadSockets() {
+  for (const [k, sock] of activeSockets.entries()) {
+    if (!isSocketAlive(sock)) {
+      activeSockets.delete(k);
+    }
+  }
+}
+
+function findSocketForPageKey(pageKey) {
+  pruneDeadSockets();
+  if (!pageKey) {
+    return activeSockets.values().next().value;
+  }
+  const direct = activeSockets.get(pageKey);
+  if (direct && isSocketAlive(direct)) return direct;
+  const suffix = `::${pageKey}`;
+  let match = undefined;
+  for (const [k, sock] of activeSockets.entries()) {
+    if (k.endsWith(suffix) && isSocketAlive(sock)) {
+      match = sock;
+    }
+  }
+  return match;
+}
+
 function sendWsJson(pageKey, payload) {
   const key = pageKey || latestPageKey;
-  const sock = (key && activeSockets.get(key)) || activeSockets.values().next().value;
-  if (!sock || sock.destroyed) return false;
+  const sock = findSocketForPageKey(key);
+  if (!sock || !isSocketAlive(sock)) return false;
   sock.write(encodeWsFrame(0x1, Buffer.from(JSON.stringify(payload))));
   return true;
 }
@@ -118,9 +156,11 @@ function storeManifest(manifest) {
   return key;
 }
 
+const CHROME_EXT_ORIGIN_RE = /^chrome-extension:\/\/([a-p]{32})$/;
+
 function isAllowedOrigin(origin) {
   if (!origin) return true; // Local CLI / non-browser requests with valid token
-  if (origin.startsWith('chrome-extension://')) return true;
+  if (CHROME_EXT_ORIGIN_RE.test(origin)) return true;
   try {
     const u = new URL(origin);
     return (u.protocol === 'http:' || u.protocol === 'https:') && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
@@ -129,11 +169,26 @@ function isAllowedOrigin(origin) {
   }
 }
 
+function tokensMatch(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+  try {
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
 function isAuthorizedHttp(req) {
   if (NO_AUTH) return true;
-  const token = req.headers['x-morph-token'];
-  if (typeof token !== 'string' || token.length !== SESSION_TOKEN.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(SESSION_TOKEN));
+  try {
+    const token = req.headers['x-morph-token'];
+    return tokensMatch(token, SESSION_TOKEN);
+  } catch {
+    return false;
+  }
 }
 
 function isAuthorizedWs(req) {
@@ -143,8 +198,7 @@ function isAuthorizedWs(req) {
     const queryToken = url.searchParams.get('token') || '';
     const headerToken = typeof req.headers['x-morph-token'] === 'string' ? req.headers['x-morph-token'] : '';
     const token = queryToken || headerToken;
-    if (token.length !== SESSION_TOKEN.length) return false;
-    return crypto.timingSafeEqual(Buffer.from(token), Buffer.from(SESSION_TOKEN));
+    return tokensMatch(token, SESSION_TOKEN);
   } catch {
     return false;
   }
@@ -227,6 +281,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/health') {
+    pruneDeadSockets();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(
       JSON.stringify({
@@ -269,6 +324,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' && req.url === '/api/ui-edits/status') {
+    pruneDeadSockets();
     const pages = Array.from(manifestQueue.entries()).map(([pageKey, manifest]) => ({
       pageKey,
       editCount: Array.isArray(manifest?.edits) ? manifest.edits.length : 0,
@@ -457,20 +513,31 @@ server.on('upgrade', (req, socket) => {
   );
 
   let socketPageKey = 'default';
+  let socketTabId = 'default';
   try {
     const u = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
     socketPageKey = u.searchParams.get('pageKey') || 'default';
+    socketTabId = u.searchParams.get('tabId') || 'default';
   } catch {
     socketPageKey = 'default';
+    socketTabId = 'default';
   }
-  activeSockets.set(socketPageKey, socket);
+  let socketKey = makeSocketKey(socketPageKey, socketTabId);
+  activeSockets.set(socketKey, socket);
 
   const cleanupSocket = () => {
-    if (activeSockets.get(socketPageKey) === socket) {
-      activeSockets.delete(socketPageKey);
+    if (activeSockets.get(socketKey) === socket) {
+      activeSockets.delete(socketKey);
+    }
+  };
+  const onSocketEnd = () => {
+    cleanupSocket();
+    if (!socket.destroyed) {
+      socket.destroy();
     }
   };
   socket.on('close', cleanupSocket);
+  socket.on('end', onSocketEnd);
   socket.on('error', cleanupSocket);
 
   let buffer = Buffer.alloc(0);
@@ -505,9 +572,13 @@ server.on('upgrade', (req, socket) => {
             if (parsed?.type === 'REGISTER_STUDIO' && typeof parsed.pageKey === 'string') {
               cleanupSocket();
               socketPageKey = parsed.pageKey;
-              activeSockets.set(socketPageKey, socket);
+              if (parsed.tabId !== undefined && parsed.tabId !== null) {
+                socketTabId = String(parsed.tabId);
+              }
+              socketKey = makeSocketKey(socketPageKey, socketTabId);
+              activeSockets.set(socketKey, socket);
               if (!latestPageKey) latestPageKey = socketPageKey;
-              process.stderr.write(`[morph-mcp] Studio WS registered for ${socketPageKey}\n`);
+              process.stderr.write(`[morph-mcp] Studio WS registered for ${socketKey}\n`);
             } else if (
               parsed?.type === 'USER_REPLY' ||
               parsed?.type === 'VARIANT_ACCEPTED' ||
@@ -610,6 +681,7 @@ async function executeTool(name, args = {}) {
   };
 
   if (name === 'get_connection_status') {
+    pruneDeadSockets();
     return {
       content: [
         {

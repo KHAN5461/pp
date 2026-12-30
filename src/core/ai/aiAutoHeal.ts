@@ -1,4 +1,10 @@
-import { MIN_TAP_TARGET_PX, WCAG_AA_BODY_RATIO, WCAG_AA_LARGE_RATIO } from '../audit/auditStandards';
+import {
+  MIN_TAP_TARGET_PX,
+  WCAG_AA_BODY_RATIO,
+  WCAG_AA_LARGE_RATIO,
+  isLargeTextWcagAA,
+} from '../audit/auditStandards';
+import { resolveEffectiveBackground, rgbTupleToHex } from '../dom/domScanner';
 import { getContrastRatio } from '../tokens/contrast';
 
 export interface AutoHealResult {
@@ -23,28 +29,78 @@ const GRID_SNAP_PROPS = new Set([
   'borderRadius',
 ]);
 
-function snapSinglePxValue(prop: string, rawValue: string): { value: string; snapped: boolean } {
-  const v = rawValue.trim();
-  const m = v.match(/^(-?\d+(?:\.\d+)?)px$/i);
-  if (!m) return { value: rawValue, snapped: false };
+function isTransparentCssBg(raw: string): boolean {
+  const norm = raw.trim().toLowerCase().replace(/\s+/g, '');
+  return !norm || norm === 'transparent' || norm === 'rgba(0,0,0,0)';
+}
+
+function snapPxToken(rawToken: string): { value: string; snapped: boolean } {
+  const m = rawToken.match(/^(-?\d+(?:\.\d+)?)px$/i);
+  if (!m) return { value: rawToken, snapped: false };
   const n = parseFloat(m[1]);
-  if (!Number.isFinite(n)) return { value: rawValue, snapped: false };
+  if (!Number.isFinite(n)) return { value: rawToken, snapped: false };
   // Preserve 0px, 2px hairlines, and pill values (>= 900px like 9999px)
-  if (n === 0 || (prop === 'borderRadius' && (n === 2 || n >= 900))) {
-    return { value: rawValue, snapped: false };
+  if (n === 0 || n === 2 || n >= 900) {
+    return { value: rawToken, snapped: false };
   }
   const snapped = Math.round(n / 4) * 4;
-  if (snapped === n) return { value: rawValue, snapped: false };
+  if (snapped === n) return { value: rawToken, snapped: false };
   return { value: `${snapped}px`, snapped: true };
+}
+
+function snapPxValue(rawValue: string): { value: string; snapped: boolean } {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return { value: rawValue, snapped: false };
+  const tokens = trimmed.split(/\s+/);
+  let anySnapped = false;
+  const out = tokens.map((token) => {
+    const res = snapPxToken(token);
+    if (res.snapped) anySnapped = true;
+    return res.value;
+  });
+  return anySnapped ? { value: out.join(' '), snapped: true } : { value: rawValue, snapped: false };
+}
+
+function resolveContrastBackground(
+  next: Record<string, string>,
+  cs: CSSStyleDeclaration | null,
+  targetEl?: HTMLElement | null
+): string {
+  if (next.backgroundColor && !isTransparentCssBg(next.backgroundColor)) {
+    return next.backgroundColor;
+  }
+  if (cs?.backgroundColor && !isTransparentCssBg(cs.backgroundColor)) {
+    return cs.backgroundColor;
+  }
+  if (targetEl) {
+    try {
+      if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
+        const tuple = resolveEffectiveBackground(targetEl);
+        if (tuple[3] > 0) return rgbTupleToHex(tuple);
+      }
+    } catch {
+      // Fall through to parent chain walk
+    }
+    let cur: HTMLElement | null = targetEl.parentElement ?? null;
+    while (cur) {
+      const pcs =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(cur)
+          : null;
+      const pbg = pcs?.backgroundColor || '';
+      if (pbg && !isTransparentCssBg(pbg)) return pbg;
+      cur = cur.parentElement ?? null;
+    }
+    return '#FFFFFF';
+  }
+  return '';
 }
 
 function isLargeText(overrides: Record<string, string>, cs: CSSStyleDeclaration | null): boolean {
   const rawSize = overrides.fontSize || cs?.fontSize || '14px';
   const rawWeight = overrides.fontWeight || cs?.fontWeight || '400';
   const px = parseFloat(rawSize);
-  const weight = parseInt(rawWeight, 10) || (rawWeight === 'bold' ? 700 : 400);
-  if (!Number.isFinite(px)) return false;
-  return px >= 24 || (px >= 18 && weight >= 600);
+  return isLargeTextWcagAA(px, rawWeight);
 }
 
 /**
@@ -60,20 +116,20 @@ export function autoHealCssOverrides(
   const cs =
     targetEl && typeof window !== 'undefined' ? window.getComputedStyle(targetEl) : null;
 
-  // 1. 4px Grid Snap on single-value px lengths
+  // 1. 4px Grid Snap on single-value and multi-value px shorthands
   for (const [prop, val] of Object.entries(next)) {
     if (!GRID_SNAP_PROPS.has(prop)) continue;
-    const { value, snapped } = snapSinglePxValue(prop, val);
+    const { value, snapped } = snapPxValue(val);
     if (snapped) {
       next[prop] = value;
       healed.add('4px-grid');
     }
   }
 
-  // 2. WCAG AA Contrast Auto-Fix
+  // 2. WCAG AA Contrast Auto-Fix (resolving transparent/inherited backgrounds)
   const fg = next.color || cs?.color || '';
-  const bg = next.backgroundColor || cs?.backgroundColor || '';
-  if (fg && bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+  const bg = resolveContrastBackground(next, cs, targetEl);
+  if (fg && bg && !isTransparentCssBg(bg)) {
     const res = getContrastRatio(fg, bg);
     const minRatio = isLargeText(next, cs) ? WCAG_AA_LARGE_RATIO : WCAG_AA_BODY_RATIO;
     if (res && res.ratio < minRatio) {

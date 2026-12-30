@@ -41,6 +41,8 @@ import {
 import { TodoChecklist, type TodoChecklistItem } from './companion/TodoChecklist';
 import { PromptComposer } from './companion/PromptComposer';
 import { QuickGeminiKeySetup } from './ui/QuickGeminiKeySetup';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import type { AiResultSource } from '../../core/ai/providers';
 
 export interface CompanionSubmission {
   rawPrompt: string;
@@ -71,6 +73,8 @@ export interface CompanionTurnPayload {
   directorBrief?: WholeSiteBrief;
   agentTrace?: string[];
   followUpChips?: CompanionFollowUpChip[];
+  aiSource?: AiResultSource;
+  fallbackReason?: string;
 }
 
 export interface SavedLiveSnapshot {
@@ -99,11 +103,6 @@ const THINKING_PHASES = [
 
 const MAX_COMPANION_TURNS = 8;
 const PANEL_POS_KEY = 'morph_companion_panel_pos';
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 
 function loadSavedPos(key: string): FloatingPos | null {
   try {
@@ -345,8 +344,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const panelDragRef = useRef<{ startX: number; startY: number; originX: number; originY: number; moved: boolean } | null>(null);
 
-  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
-  const isDark = theme === 'dark';
+  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const isThinking = isSubmitting || generating;
   const companionZIndex = isFocused ? Z_LAYERS.FLOATING_WINDOW_FOCUSED : Z_LAYERS.FLOATING_WINDOW;
   const acceptedCodeSet = useMemo(() => acceptedCodePlanIds ?? new Set<string>(), [acceptedCodePlanIds]);
@@ -486,7 +486,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
     (prompt: string, result: CompanionTurnPayload, analysisMs: number) => {
       const turnId = `turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       setTurns((prev) => [...prev.slice(-(MAX_COMPANION_TURNS - 1)), { id: turnId, prompt, analysisMs, ...result }]);
-      if (!prefersReducedMotion() && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
+      if (!reducedMotionRef.current && (result.reply || '').split(/\s+/).filter(Boolean).length > 1) {
         setStreamWordCount(1);
         setStreamingTurnId(turnId);
       } else {
@@ -1049,20 +1049,9 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
       }}
       style={{
         zIndex: companionZIndex,
-        backgroundColor: isDark ? 'rgba(20, 21, 24, 0.92)' : 'rgba(250, 249, 246, 0.92)',
-        border: isDark
-          ? '1px solid rgba(255,255,255,0.08)'
-          : '1px solid rgba(15,23,42,0.08)',
-        boxShadow: isDark
-          ? 'inset 0 1px 0 rgba(255,255,255,0.08), 0 0 0 1px rgba(0,0,0,0.38), 0 20px 48px rgba(0,0,0,0.42)'
-          : 'inset 0 1px 0 rgba(255,255,255,0.75), 0 0 0 1px rgba(15,23,42,0.05), 0 16px 40px rgba(15,23,42,0.1)',
-        opacity: 1,
-        isolation: 'isolate',
-        backdropFilter: 'blur(14px) saturate(135%)',
-        WebkitBackdropFilter: 'blur(14px) saturate(135%)',
         ...(panelPos ? { left: panelPos.x, top: panelPos.y, right: 'auto', bottom: 'auto' } : {}),
       }}
-      className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(78vh,680px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 rounded-[20px] p-4 text-ink ${
+      className={`pointer-events-auto morph-enter morph-island fixed flex max-h-[min(calc(100vh-140px),640px)] w-[368px] max-w-[calc(100vw-24px)] flex-col gap-4 rounded-[20px] p-4 text-ink ${
         panelPos ? '' : dockSide === 'left' ? 'bottom-[68px] right-3' : 'bottom-[68px] left-3'
       } ${dragOver ? 'ring-2 ring-[#2563EB]' : ''}`}
     >
@@ -1090,7 +1079,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
           <span
             aria-label={eyesVerifiedFlash ? 'HMR verified' : isThinking ? 'Generating' : 'Morph ready'}
             className={`flex h-5 w-7 items-center justify-center gap-1 rounded-full ${
-              eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[#10B981]' : 'bg-ink text-surface-sc'
+              eyesVerifiedFlash ? 'bg-[#10B981]/20 text-[var(--morph-emerald-fg)]' : 'bg-ink text-surface-sc'
             }`}
           >
             {eyesVerifiedFlash ? (
@@ -1122,7 +1111,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
               }
               className={`morph-press inline-flex h-7 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
                 aiAutonomyMode === 'autopilot'
-                  ? 'bg-[#10B981]/14 text-[#10B981] hover:bg-[#10B981]/20'
+                  ? 'bg-[#10B981]/14 text-[var(--morph-emerald-fg)] hover:bg-[#10B981]/20'
                   : 'bg-surface-sc-high text-ink-subtle hover:bg-surface-sc-highest hover:text-ink'
               }`}
             >
@@ -1224,6 +1213,16 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
                     onUndo={onUndoLast}
                   />
 
+                  {turn.fallbackReason && (
+                    <div
+                      role="status"
+                      title={turn.fallbackReason}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-[8px] border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-[var(--morph-warning-fg)]"
+                    >
+                      <span className="truncate">Local fallback: {turn.fallbackReason}</span>
+                    </div>
+                  )}
+
                   {/* Style Variants — capped to 3 on one compact row */}
                   {turn.styleVariants && turn.styleVariants.length > 0 && (
                     <div className="grid grid-cols-3 gap-1.5">
@@ -1269,7 +1268,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
                           }}
                           className={`morph-press flex min-w-0 flex-col items-start rounded-[12px] px-2.5 py-2 text-left transition-colors duration-[120ms] ${
                             appliedCopyId === rw.id
-                              ? 'bg-[#10B981]/15 text-[#10B981]'
+                              ? 'bg-[#10B981]/15 text-[var(--morph-emerald-fg)]'
                               : 'bg-surface-sc-high text-ink hover:bg-surface-sc-highest'
                           }`}
                           style={{ border: '1px solid var(--morph-hairline)' }}
@@ -1417,7 +1416,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenExport}
-            className="morph-press shrink-0 whitespace-nowrap rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[#059669]"
+            className="morph-press shrink-0 whitespace-nowrap rounded-full bg-[var(--morph-emerald-btn)] px-2.5 py-1 text-[11px] font-medium text-white transition-colors duration-[120ms] hover:bg-[var(--morph-emerald-btn-hover)]"
           >
             Export
           </button>
@@ -1431,7 +1430,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
           className="flex shrink-0 items-center justify-between gap-2 rounded-[12px] bg-amber-500/12 px-3 py-2 text-[12px] text-ink"
           style={{ border: '1px solid rgba(245, 158, 11, 0.3)' }}
         >
-          <span className="min-w-0 truncate text-[11px] font-medium text-amber-300" title={regressionNotice.summary}>
+          <span className="min-w-0 truncate text-[11px] font-medium text-[var(--morph-warning-fg)]" title={regressionNotice.summary}>
             {regressionNotice.summary}
           </span>
           <div className="flex shrink-0 items-center gap-1">

@@ -68,14 +68,14 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
   const isBlocked = status === 'restricted' || status === 'preview';
   const isBusy = pendingAction !== null || status === 'checking' || status === 'loading-tab';
   const modeDisabled = isBlocked || isBusy || status === 'stale';
-  const borderCol = isDark ? 'border-[#252833]' : 'border-[#E0DED6]';
+  const borderCol = isDark ? 'border-[#2A2C34]' : 'border-[#DAD7D0]';
   const tileBg = isDark
-    ? 'bg-[#17181E] hover:bg-[#1F212B]'
-    : 'bg-[#FFFFFF] hover:bg-[#EFF0F5]';
-  const mutedText = isDark ? 'text-[#9BA3B3]' : 'text-[#5C6270]';
+    ? 'bg-[#1C1D22] hover:bg-[#25272E]'
+    : 'bg-[#FAF9F6] hover:bg-[#E6E4DE]';
+  const mutedText = isDark ? 'text-[#969EAF]' : 'text-[#525863]';
   const focusRing =
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-1 ' +
-    (isDark ? 'focus-visible:ring-offset-[#0D0E12]' : 'focus-visible:ring-offset-[#F5F4F0]');
+    (isDark ? 'focus-visible:ring-offset-[#141518]' : 'focus-visible:ring-offset-[#F1F0EC]');
 
   const studioTitle =
     status === 'stale'
@@ -105,10 +105,10 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             status === 'stale'
               ? isDark
                 ? 'border-amber-500/35 bg-amber-500/10 text-amber-200'
-                : 'border-amber-500/40 bg-amber-50 text-amber-900'
+                : 'border-amber-600/35 bg-amber-50 text-amber-900'
               : isDark
                 ? 'border-rose-500/35 bg-rose-500/10 text-rose-200'
-                : 'border-rose-500/35 bg-rose-50 text-rose-900'
+                : 'border-rose-600/30 bg-rose-50 text-rose-900'
           }`}
         >
           <div className="flex min-w-0 items-start gap-2">
@@ -128,7 +128,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${focusRing} ${
                   isDark
                     ? 'border-rose-400/35 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25'
-                    : 'border-rose-600/30 bg-white text-rose-800 hover:bg-rose-100'
+                    : 'border-rose-600/30 bg-[#FAF9F6] text-rose-800 hover:bg-rose-100'
                 }`}
               >
                 <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -143,7 +143,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-50 ${focusRing} ${
                   isDark
                     ? 'border-amber-400/35 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30'
-                    : 'border-amber-600/35 bg-white text-amber-900 hover:bg-amber-100'
+                    : 'border-amber-600/35 bg-[#FAF9F6] text-amber-900 hover:bg-amber-100'
                 }`}
               >
                 <RefreshCw
@@ -161,7 +161,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         <div
           role="status"
           className={`flex items-start gap-2 rounded-2xl border px-3 py-2 text-[11px] leading-snug ${borderCol} ${
-            isDark ? 'bg-[#17181E]' : 'bg-white'
+            isDark ? 'bg-[#1C1D22]' : 'bg-[#FAF9F6]'
           } ${mutedText}`}
         >
           <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -176,7 +176,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
         onClick={status === 'stale' ? onReloadTab : onOpenStudio}
         className={`group flex w-full items-center justify-between gap-3 rounded-[16px] px-4 py-3.5 text-left transition-all duration-150 [transition-timing-function:cubic-bezier(0.2,0,0,1)] active:scale-[0.98] disabled:opacity-45 ${focusRing} ${
           status === 'stale'
-            ? 'bg-amber-600 text-white hover:bg-amber-500'
+            ? 'bg-[#B45309] text-white hover:bg-[#92400E]'
             : 'bg-[#2563EB] text-white shadow-[0_6px_18px_rgba(37,99,235,0.28)] hover:bg-[#1D4ED8]'
         }`}
       >
@@ -194,7 +194,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             <div className="truncate text-[13px] font-semibold leading-tight tracking-tight">
               {studioTitle}
             </div>
-            <div className="mt-0.5 truncate text-[11px] text-white/85">
+            <div className="mt-0.5 truncate text-[11px] text-white/90">
               {studioSubtitle}
             </div>
           </div>
@@ -217,7 +217,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           <div className="flex w-full items-center justify-between gap-2">
             <div
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                isDark ? 'bg-emerald-500/15 text-emerald-400' : 'bg-emerald-100 text-emerald-700'
+                isDark ? 'bg-emerald-500/15 text-[#34D399]' : 'bg-emerald-100 text-[#047857]'
               }`}
             >
               {pendingAction === 'system' ? (
@@ -228,7 +228,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             </div>
             <span
               className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
-                isDark ? 'bg-[#21242D] text-[#9BA3B3]' : 'bg-[#ECEEF3] text-[#5C6270]'
+                isDark ? 'bg-[#25272E] text-[#B8BFCC]' : 'bg-[#F1F0EC] text-[#383E48]'
               }`}
             >
               Alt+L
@@ -267,7 +267,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
           <div className="flex w-full items-center justify-between gap-2">
             <div
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
-                isDark ? 'bg-[#2563EB]/18 text-[#60A5FA]' : 'bg-[#2563EB]/12 text-[#2563EB]'
+                isDark ? 'bg-[#2563EB]/18 text-[#60A5FA]' : 'bg-[#2563EB]/12 text-[#1D4ED8]'
               }`}
             >
               {pendingAction === 'review' ? (
@@ -278,7 +278,7 @@ export const PopupHome: React.FC<PopupHomeProps> = ({
             </div>
             <span
               className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none ${
-                isDark ? 'bg-[#21242D] text-[#9BA3B3]' : 'bg-[#ECEEF3] text-[#5C6270]'
+                isDark ? 'bg-[#25272E] text-[#B8BFCC]' : 'bg-[#F1F0EC] text-[#383E48]'
               }`}
             >
               @review

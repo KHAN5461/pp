@@ -328,8 +328,8 @@ export function getStatusPresentation(status: PopupStatus): StatusPresentation {
         dotClass: 'bg-zinc-400',
         textClassDark: 'text-zinc-300',
         textClassLight: 'text-zinc-600',
-        bgClassDark: 'bg-white/[0.04] border-[#262933]',
-        bgClassLight: 'bg-white border-[#dedcd5]',
+        bgClassDark: 'bg-white/[0.04] border-[#2A2C34]',
+        bgClassLight: 'bg-[#FAF9F6] border-[#DAD7D0]',
       };
   }
 }

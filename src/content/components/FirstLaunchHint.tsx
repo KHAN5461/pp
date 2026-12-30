@@ -53,7 +53,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
           </span>
           <span
             className={`font-mono text-[11px] font-semibold tabular-nums ${
-              allComplete ? 'text-[#10B981]' : 'text-ink-subtle'
+              allComplete ? 'text-[var(--morph-emerald-fg)]' : 'text-ink-subtle'
             }`}
           >
             {completedCount}/3
@@ -78,7 +78,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
               className="flex items-center gap-2 text-[11px] leading-snug"
             >
               {done ? (
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981] text-white">
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--morph-emerald-btn)] text-white">
                   <Check className="h-2.5 w-2.5" strokeWidth={2.75} />
                 </span>
               ) : (

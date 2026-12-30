@@ -122,7 +122,7 @@ export const GrabComponentTab: React.FC<GrabComponentTabProps> = ({
           <a
             href={preferredIdeUrl}
             title={`Open in ${formatIdeLabel(preferredIde)}`}
-            className="inline-flex max-w-full items-center gap-1.5 font-mono text-[11px] text-[#2563EB] transition-opacity duration-[120ms] hover:underline"
+            className="inline-flex max-w-full items-center gap-1.5 font-mono text-[11px] text-[var(--morph-primary-fg)] transition-opacity duration-[120ms] hover:underline"
           >
             <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.5} />
             <span className="truncate">{grabbedSpec.sourceLabel}</span>

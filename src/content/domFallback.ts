@@ -97,7 +97,7 @@ export function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
   for (let i = 0; i < el.children.length && children.length < 12; i++) {
     const ch = el.children[i];
     if (!(ch instanceof HTMLElement)) continue;
-    if (ch.id === 'morph-visual-editor-root' || ch.hasAttribute('data-morph-ignore')) continue;
+    if (ch.id === HOST_ID || ch.hasAttribute('data-morph-ignore')) continue;
     const tag = ch.tagName.toLowerCase();
     if (SKIP_TAGS.has(tag)) continue;
     children.push({
@@ -124,7 +124,10 @@ export function inspectElementFallback(el: HTMLElement): FiberNodeInfo {
 }
 
 export function getRouteStorageKey(): string {
-  return `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}${window.location.pathname}`;
+  const hash = window.location.hash || '';
+  const hashRoute = hash.startsWith('#/') || hash.startsWith('#!') ? hash : '';
+  const pathname = window.location.pathname || '/';
+  return `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}${pathname}${hashRoute}`;
 }
 
 export function syncCvdSvgFilter(visionId: VisionFilterOption['id']): void {

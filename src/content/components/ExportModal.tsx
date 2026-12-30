@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import {
   Check,
   ChevronDown,
@@ -87,7 +88,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onToggleEditEnabled,
   onImportSession,
   onExportComplete,
-  theme = 'dark',
+  theme: _theme = 'dark',
   onReviewPage,
   onRevertAll,
   onClose,
@@ -118,17 +119,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   }, [mcpConnected]);
 
   const mountedRef = useRef(true);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const showMoreMenuRef = useRef(showMoreMenu);
+  showMoreMenuRef.current = showMoreMenu;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const handleDialogEscape = useCallback(() => {
+    if (showMoreMenuRef.current) {
+      setShowMoreMenu(false);
+    } else {
+      onCloseRef.current();
+    }
+  }, []);
+
+  useDialogFocusTrap(dialogRef, true, handleDialogEscape);
+
   useEffect(() => {
     mountedRef.current = true;
-    const prevFocus =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     return () => {
       mountedRef.current = false;
-      if (prevFocus && prevFocus.isConnected) {
-        prevFocus.focus({ preventScroll: true });
-      }
     };
   }, []);
 
@@ -185,22 +195,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       unsub();
     };
   }, []);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (showMoreMenu) {
-          setShowMoreMenu(false);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [onClose, showMoreMenu]);
 
   useEffect(() => {
     if (!showMoreMenu) return;
@@ -445,22 +439,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Export Visual Intent"
-        style={{
-          backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-          opacity: 1,
-          isolation: 'isolate',
-          backdropFilter: 'blur(14px) saturate(135%)',
-          WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-          border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-          boxShadow:
-            theme === 'light'
-              ? 'inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 16px 40px rgba(15, 23, 42, 0.12)'
-              : 'inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.42), 0 20px 48px rgba(0, 0, 0, 0.44)',
-        }}
-        className="morph-surface morph-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] text-ink"
+        className="morph-surface morph-popover-enter flex h-[min(560px,84vh)] max-h-[84vh] min-h-[420px] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] text-ink"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
@@ -486,13 +469,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           </button>
         </div>
 
-        {/* 3 Primary Tabs: Prompt | Diff | Connect IDE */}
+        {/* 3 Primary Tabs with GPU sliding active indicator: Prompt | Diff | Connect IDE */}
         <div className="flex flex-col gap-2.5 border-b border-outline-variant/60 bg-surface-sc-low px-5 py-3">
           <div
             role="tablist"
             aria-label="Export views"
-            className="grid grid-cols-3 gap-1 rounded-full bg-surface-input p-0.5"
+            className="relative grid grid-cols-3 rounded-full bg-surface-input p-0.5"
           >
+            <span
+              aria-hidden="true"
+              className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-full bg-[#2563EB] shadow-sm"
+              style={
+                {
+                  '--morph-seg-idx': viewMode === 'diff' ? 1 : viewMode === 'setup' ? 2 : 0,
+                } as React.CSSProperties
+              }
+            />
             {(
               [
                 ['prompt', 'Prompt'],
@@ -506,9 +498,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 role="tab"
                 aria-selected={viewMode === id}
                 onClick={() => setViewMode(id)}
-                className={`flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                className={`relative z-10 flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors ${
                   viewMode === id
-                    ? 'bg-[#2563EB] font-semibold text-white'
+                    ? 'font-semibold text-white'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -546,7 +538,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-ink-muted">
                   {typeof scoreBefore === 'number' && typeof scoreAfter === 'number' && (
-                    <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[#10B981]">
+                    <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[var(--morph-emerald-fg)]">
                       {scoreBefore !== scoreAfter
                         ? `Score ${scoreBefore} → ${scoreAfter}`
                         : `Score ${scoreAfter}/100`}
@@ -571,7 +563,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   {acceptedCodePlans.map((plan) => (
                     <span
                       key={plan.id}
-                      className="inline-flex items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-medium text-on-primary-container"
+                      className="inline-flex items-center gap-1 rounded-full bg-primary-container px-2.5 py-0.5 text-[11px] font-medium text-primary-on-container"
                     >
                       <span className="max-w-[200px] truncate">{plan.title}</span>
                       <span className="font-mono text-[11px] opacity-80">
@@ -597,7 +589,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setViewMode('setup')}
-                    className="shrink-0 font-medium text-[#2563EB] hover:underline"
+                    className="shrink-0 font-medium text-[var(--morph-primary-fg)] hover:underline"
                   >
                     Connect IDE →
                   </button>
@@ -636,7 +628,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     role="status"
                     className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
                       mcpHealth === 'online'
-                        ? 'text-[#10B981]'
+                        ? 'text-[var(--morph-emerald-fg)]'
                         : mcpHealth === 'checking'
                           ? 'text-ink-muted'
                           : 'text-ink-subtle'
@@ -777,7 +769,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={() => onAutoFixGuardrails(guardrails.affectedContrastVreIds)}
-              className="morph-press inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-400/35 hover:bg-amber-500/30"
+              className="morph-press inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--morph-warning-fg)] ring-1 ring-amber-400/35 hover:bg-amber-500/30"
             >
               Auto-Fix
             </button>
@@ -825,7 +817,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             aria-label={`Include ${ed.target.component_name} in export`}
                           />
                         )}
-                        <span className="font-mono font-semibold text-primary">
+                        <span className="font-mono font-semibold text-[var(--morph-primary-fg)]">
                           &lt;{ed.target.component_name} /&gt;
                         </span>
                       </label>
@@ -847,10 +839,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         {ed.textDelta && (
                           <div className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1">
                             <span className="text-ink-muted">text:</span>
-                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-figma-red">
+                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-[var(--morph-danger-fg)]">
                               - &quot;{ed.textDelta.before || ''}&quot;
                             </span>
-                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-figma-green">
+                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-[var(--morph-emerald-fg)]">
                               + &quot;{ed.textDelta.after || ''}&quot;
                             </span>
                           </div>
@@ -861,13 +853,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1"
                           >
                             <span className="text-ink-muted">{d.property}:</span>
-                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-figma-red">
+                            <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-[var(--morph-danger-fg)]">
                               - {d.before || 'auto'}
                             </span>
-                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-figma-green">
+                            <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-[var(--morph-emerald-fg)]">
                               + {d.after}
                             </span>
-                            <span className="ml-auto rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-primary">
+                            <span className="ml-auto rounded-full bg-surface-sc-high px-2 py-0.5 text-[11px] font-medium text-[var(--morph-primary-fg)]">
                               {d.tailwindSuggestion}
                             </span>
                           </div>
@@ -917,10 +909,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             role={bridgeStatus.state === 'error' ? 'alert' : 'status'}
             className={`flex items-center justify-between gap-2 border-t border-surface-border px-4 py-2 text-[11px] ${
               bridgeStatus.state === 'ok'
-                ? 'bg-figma-green/10 text-figma-green'
+                ? 'bg-figma-green/10 text-[var(--morph-emerald-fg)]'
                 : bridgeStatus.state === 'error'
-                  ? 'bg-figma-red/10 text-figma-red'
-                  : 'bg-figma-blue/10 text-figma-blue'
+                  ? 'bg-figma-red/10 text-[var(--morph-danger-fg)]'
+                  : 'bg-figma-blue/10 text-[var(--morph-primary-fg)]'
             }`}
           >
             <span className="min-w-0 truncate">{bridgeStatus.msg}</span>
@@ -928,7 +920,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={bridgeStatus.lastTransport === 'ws' ? handlePushWs : handlePushHttp}
-                className="shrink-0 rounded bg-figma-red/20 px-2 py-0.5 font-semibold text-figma-red hover:bg-figma-red/30"
+                className="shrink-0 rounded bg-figma-red/20 px-2 py-0.5 font-semibold text-[var(--morph-danger-fg)] hover:bg-figma-red/30"
               >
                 Retry
               </button>
@@ -944,7 +936,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               onRevertAll();
               onClose();
             }}
-            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[11px] font-medium text-figma-red hover:bg-figma-red/20"
+            className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-figma-red/30 bg-figma-red/10 px-2.5 py-1.5 text-[11px] font-medium text-[var(--morph-danger-fg)] hover:bg-figma-red/20"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             Revert All
@@ -975,15 +967,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               {showMoreMenu && (
                 <div
                   role="menu"
-                  style={{
-                    backgroundColor: theme === 'light' ? 'rgba(250, 249, 246, 0.92)' : 'rgba(20, 21, 24, 0.92)',
-                    opacity: 1,
-                    isolation: 'isolate',
-                    backdropFilter: 'blur(14px) saturate(135%)',
-                    WebkitBackdropFilter: 'blur(14px) saturate(135%)',
-                    border: theme === 'light' ? '1px solid rgba(15, 23, 42, 0.08)' : '1px solid rgba(255, 255, 255, 0.08)',
-                  }}
-                  className="morph-surface absolute bottom-full right-0 z-50 mb-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-2xl"
+                  className="morph-surface morph-popover-enter absolute bottom-full right-0 z-50 mb-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-2xl"
                 >
                   <button
                     type="button"
@@ -1024,7 +1008,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   revealedContent={
                     <div
                       role="status"
-                      className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 text-[11px] font-semibold text-white"
+                      className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--morph-emerald-btn)] px-3 text-[11px] font-semibold text-white"
                     >
                       <Check className="h-3.5 w-3.5 shrink-0" />
                       <span>Copied</span>
@@ -1046,7 +1030,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   type="button"
                   onClick={handlePushHttp}
                   disabled={bridgeStatus.state === 'sending'}
-                  className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#10B981] px-4 text-[11px] font-semibold text-white transition-colors hover:bg-[#059669] disabled:opacity-60"
+                  className="flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--morph-emerald-btn)] px-4 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--morph-emerald-btn-hover)] disabled:opacity-60"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>{bridgeStatus.state === 'sending' ? 'Sending...' : 'Send to Agent'}</span>
@@ -1062,7 +1046,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 revealedContent={
                   <div
                     role="status"
-                    className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3.5 text-[11px] font-semibold text-white"
+                    className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--morph-emerald-btn)] px-3.5 text-[11px] font-semibold text-white"
                   >
                     <Check className="h-3.5 w-3.5 shrink-0" />
                     <span>Copied to clipboard</span>

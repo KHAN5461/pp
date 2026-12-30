@@ -152,7 +152,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         <span className="flex items-center gap-1.5">
           <span>Tailwind</span>
           {pseudoState !== 'default' && (
-            <span className="font-mono text-[11px] font-medium text-[#2563EB]">
+            <span className="font-mono text-[11px] font-medium text-[var(--morph-primary-fg)]">
               {pseudoState === 'hover' ? ':hover' : ':focus'}
             </span>
           )}
@@ -172,7 +172,15 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         )}
       </button>
 
-      {open && (
+      <div
+        className="morph-collapse"
+        data-open={open ? 'true' : 'false'}
+        {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+      >
+        <div
+          className="morph-collapse-inner"
+          style={open ? { overflow: 'visible' } : undefined}
+        >
         <div className="mt-2.5 space-y-2">
           <div className="relative">
             <div className="flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-2 focus-within:ring-[#2563EB]">
@@ -236,7 +244,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
                   key={chip.label}
                   className={`inline-flex max-w-full items-center gap-0.5 rounded-[8px] px-1.5 py-0.5 font-mono text-[11px] ${
                     chip.editable
-                      ? 'bg-[#2563EB]/15 text-[#2563EB] ring-1 ring-[#2563EB]/30'
+                      ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)] ring-1 ring-[#2563EB]/30'
                       : 'bg-surface-input text-ink-muted'
                   }`}
                 >
@@ -259,9 +267,10 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
             </div>
           )}
 
-          {error && <p className="text-[11px] text-figma-red">{error}</p>}
+          {error && <p className="text-[11px] text-[var(--morph-danger-fg)]">{error}</p>}
         </div>
-      )}
+        </div>
+      </div>
     </section>
   );
 };

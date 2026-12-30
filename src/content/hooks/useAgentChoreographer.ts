@@ -239,6 +239,8 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
   useEffect(() => {
     return () => {
       runTokenRef.current += 1;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
       clearTimers();
       flushResume();
       optionsRef.current.onPreviewCodePlan(null);
@@ -449,26 +451,27 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
 
           let prevTransition = '';
           const shouldTransition = Boolean(el && !reduced);
-          if (shouldTransition && el) {
-            prevTransition = el.style.transition;
-            const tween =
-              'color 240ms cubic-bezier(0.2, 0, 0, 1), background-color 240ms cubic-bezier(0.2, 0, 0, 1), border-color 240ms cubic-bezier(0.2, 0, 0, 1), padding 240ms cubic-bezier(0.2, 0, 0, 1), margin 240ms cubic-bezier(0.2, 0, 0, 1), min-height 240ms cubic-bezier(0.2, 0, 0, 1), font-size 240ms cubic-bezier(0.2, 0, 0, 1), line-height 240ms cubic-bezier(0.2, 0, 0, 1), border-radius 240ms cubic-bezier(0.2, 0, 0, 1), gap 240ms cubic-bezier(0.2, 0, 0, 1), box-shadow 240ms cubic-bezier(0.2, 0, 0, 1)';
-            el.style.transition = prevTransition ? `${prevTransition}, ${tween}` : tween;
-          }
+          let verdict: { ok: boolean; note?: string; reason?: string };
+          try {
+            if (shouldTransition && el) {
+              prevTransition = el.style.transition;
+              const tween =
+                'color 240ms cubic-bezier(0.2, 0, 0, 1), background-color 240ms cubic-bezier(0.2, 0, 0, 1), border-color 240ms cubic-bezier(0.2, 0, 0, 1), padding 240ms cubic-bezier(0.2, 0, 0, 1), margin 240ms cubic-bezier(0.2, 0, 0, 1), min-height 240ms cubic-bezier(0.2, 0, 0, 1), font-size 240ms cubic-bezier(0.2, 0, 0, 1), line-height 240ms cubic-bezier(0.2, 0, 0, 1), border-radius 240ms cubic-bezier(0.2, 0, 0, 1), gap 240ms cubic-bezier(0.2, 0, 0, 1), box-shadow 240ms cubic-bezier(0.2, 0, 0, 1)';
+              el.style.transition = prevTransition ? `${prevTransition}, ${tween}` : tween;
+            }
 
-          const verdict = await optionsRef.current.applyLivePatch(step.patch, el);
-          if (runTokenRef.current !== token) {
-            if (shouldTransition && el) el.style.transition = prevTransition;
-            return;
-          }
+            verdict = await optionsRef.current.applyLivePatch(step.patch, el);
+            if (runTokenRef.current !== token) {
+              return;
+            }
 
-          if (!(await sleep(editMs, token))) {
-            if (shouldTransition && el) el.style.transition = prevTransition;
-            return;
-          }
-
-          if (shouldTransition && el) {
-            el.style.transition = prevTransition;
+            if (!(await sleep(editMs, token))) {
+              return;
+            }
+          } finally {
+            if (shouldTransition && el) {
+              el.style.transition = prevTransition;
+            }
           }
 
           // Phase 3: Done or Rolled back
@@ -482,6 +485,19 @@ export function useAgentChoreographer(options: UseAgentChoreographerOptions) {
                 label: step.label,
                 el,
               });
+              if (!reduced && typeof el.animate === 'function') {
+                try {
+                  el.animate(
+                    [
+                      { boxShadow: '0 0 0 0 rgba(16, 185, 129, 0.55)' },
+                      { boxShadow: '0 0 0 4px rgba(16, 185, 129, 0)' },
+                    ],
+                    { duration: 480, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'none' }
+                  );
+                } catch {
+                  // Ignore WAAPI errors on detached/restricted nodes
+                }
+              }
             }
           } else {
             localRolledBack += 1;

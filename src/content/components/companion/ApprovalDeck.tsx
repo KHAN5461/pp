@@ -208,7 +208,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
           {plan.estimatedScoreLift && (
             <>
               <span>·</span>
-              <span className="font-mono tabular-nums text-[#10B981]">
+              <span className="font-mono tabular-nums text-[var(--morph-emerald-fg)]">
                 {plan.estimatedScoreLift}
               </span>
             </>
@@ -216,7 +216,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
           {revisedNotice && (
             <>
               <span>·</span>
-              <span className="text-[#2563EB]">{revisedNotice}</span>
+              <span className="text-[var(--morph-primary-fg)]">{revisedNotice}</span>
             </>
           )}
         </div>
@@ -272,6 +272,11 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
               onMouseEnter={startHoverPreview}
               onFocus={startHoverPreview}
               onMouseLeave={endHoverPreview}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  endHoverPreview();
+                }
+              }}
               className={`group morph-card-rise transition-colors duration-[120ms] ${
                 isDeclined
                   ? 'opacity-50'
@@ -315,7 +320,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                     >
                       <span>{contrastTransition.from}</span>
                       <span aria-hidden="true" className="text-ink-subtle">→</span>
-                      <span className="text-[#10B981]">{contrastTransition.to}</span>
+                      <span className="text-[var(--morph-emerald-fg)]">{contrastTransition.to}</span>
                     </span>
                   )}
                   <ChevronDown
@@ -335,7 +340,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                   </span>
 
                   {isAccepted ? (
-                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[#10B981]">
+                    <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-[#10B981]/12 px-2 text-[11px] font-medium tabular-nums text-[var(--morph-emerald-fg)]">
                       <Check className="h-3 w-3" strokeWidth={2.25} />
                       <span>{item.kind === 'live' ? 'Applied' : 'Queued'}</span>
                     </span>
@@ -371,7 +376,11 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                 </div>
               </div>
 
-              <div className="morph-collapse" data-open={isExpanded ? 'true' : 'false'}>
+              <div
+                className="morph-collapse"
+                data-open={isExpanded ? 'true' : 'false'}
+                {...(!isExpanded ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+              >
                 <div className="morph-collapse-inner">
                   <div
                     className="space-y-2 border-t px-3 pb-3 pt-2.5"
@@ -394,7 +403,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                           ))}
                         </div>
                         {verifyNote && (
-                          <div className="flex items-center gap-1 text-[11px] font-medium text-[#10B981]">
+                          <div className="flex items-center gap-1 text-[11px] font-medium text-[var(--morph-emerald-fg)]">
                             <Check className="h-3 w-3" strokeWidth={2} />
                             <span>{verifyNote}</span>
                           </div>
@@ -412,7 +421,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                         </div>
                         <div className="flex items-start gap-1.5 text-ink">
                           <ArrowRight
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]"
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]"
                             strokeWidth={1.5}
                           />
                           <span>{item.card.afterStructure}</span>
@@ -427,7 +436,7 @@ export const ApprovalDeck: React.FC<ApprovalDeckProps> = ({
                                   e.stopPropagation();
                                   onOpenSourceFile?.(filePath);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-[6px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-muted hover:text-[#2563EB]"
+                                className="inline-flex items-center gap-1 rounded-[6px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] text-ink-muted hover:text-[var(--morph-primary-fg)]"
                               >
                                 <FileCode2 className="h-3 w-3" strokeWidth={1.5} />
                                 <span>{filePath}</span>

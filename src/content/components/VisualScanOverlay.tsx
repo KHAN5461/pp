@@ -19,7 +19,7 @@ import type {
   VisualAuditIssue,
   VisualRegionBox,
 } from '../../types/editor';
-import { buildLayoutBadgeText } from '../../core/dom/domHelpers';
+import { buildLayoutBadgeText, safeQueryVreElement } from '../../core/dom/domHelpers';
 import { isRectInViewport, normalizeMarqueeRect, type MarqueeRect } from '../../core/dom/geometry';
 import { computeTagPlacement, type HoverHighlightTarget } from '../../utils/hoverHighlight';
 import type { AttentionHeatmapResult } from '../../core/audit/attentionHeatmap';
@@ -44,6 +44,7 @@ interface VisualScanOverlayProps {
   discoveredRegions: VisualRegionBox[];
   revealedCount: number;
   postScanHighlights?: boolean;
+  onHighlightPauseChange?: (paused: boolean) => void;
   onGrabRegion?: (vreId: string) => void;
   onOpenReport?: () => void;
   onDismissHighlights?: () => void;
@@ -98,6 +99,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   waveOrigin = null,
   discoveredRegions,
   postScanHighlights = false,
+  onHighlightPauseChange,
   onGrabRegion,
   onOpenReport,
   onDismissHighlights,
@@ -131,11 +133,27 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
   const [askDraft, setAskDraft] = useState('');
   const [copiedCard, setCopiedCard] = useState(false);
+  const [highlightsPaused, setHighlightsPaused] = useState(false);
+  const [highlightsExpired, setHighlightsExpired] = useState(false);
   const marqueeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [waveRunId, setWaveRunId] = useState(0);
   const [waveActive, setWaveActive] = useState(false);
   const [waveRevealed, setWaveRevealed] = useState(false);
   const prevScanningRef = useRef(false);
+
+  useEffect(() => {
+    setHighlightsExpired(false);
+    setHighlightsPaused(false);
+    onHighlightPauseChange?.(false);
+  }, [postScanHighlights, onHighlightPauseChange]);
+
+  const setPaused = useCallback(
+    (paused: boolean) => {
+      setHighlightsPaused(paused);
+      onHighlightPauseChange?.(paused);
+    },
+    [onHighlightPauseChange]
+  );
 
   useEffect(() => {
     const wasScanning = prevScanningRef.current;
@@ -161,7 +179,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
       const next: Record<string, RectBox | null> = {};
       for (const issue of auditIssues) {
         if (!issue.vreId) continue;
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${issue.vreId}"]`);
+        const el = safeQueryVreElement(issue.vreId);
         if (!el) {
           next[issue.id] = null;
           continue;
@@ -186,7 +204,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
     if (showTabOrder && focusableElements.length > 0) {
       const nextFocus: Record<string, RectBox | null> = {};
       for (const item of focusableElements) {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${item.vreId}"]`);
+        const el = safeQueryVreElement(item.vreId);
         if (!el) {
           nextFocus[item.vreId] = null;
           continue;
@@ -211,7 +229,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
     if (postScanHighlights && discoveredRegions.length > 0) {
       const nextRegions: Record<string, RectBox | null> = {};
       for (const reg of discoveredRegions.slice(0, 14)) {
-        const el = document.querySelector<HTMLElement>(`[data-vre-id="${reg.vreId}"]`);
+        const el = safeQueryVreElement(reg.vreId);
         if (!el) {
           nextRegions[reg.vreId] = null;
           continue;
@@ -265,7 +283,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
       return;
     }
     const measure = () => {
-      const el = document.querySelector<HTMLElement>(`[data-vre-id="${hoverTarget.vreId}"]`);
+      const el = safeQueryVreElement(hoverTarget.vreId);
       if (!el) {
         setLiveHoverRect(null);
         return;
@@ -405,8 +423,8 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         </div>
       )}
 
-      {/* 1b. Post-scan interactive component highlights */}
-      {!scanning && postScanHighlights && !pickMode && !lensActionCard && discoveredRegions.length > 0 && (
+      {/* 1b. Post-scan interactive component highlights (auto-expired to never trap host clicks) */}
+      {!scanning && postScanHighlights && !highlightsExpired && !pickMode && !lensActionCard && discoveredRegions.length > 0 && (
         <>
           {discoveredRegions.slice(0, 14).map((reg) => {
             const hasLive = Object.prototype.hasOwnProperty.call(liveRegionRects, reg.vreId);
@@ -417,14 +435,22 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 key={`post-scan-${reg.vreId}`}
                 type="button"
                 onClick={() => onGrabRegion?.(reg.vreId)}
+                onMouseEnter={() => setPaused(true)}
+                onMouseLeave={() => setPaused(false)}
+                onFocus={() => setPaused(true)}
+                onBlur={() => setPaused(false)}
+                onAnimationEnd={() => setHighlightsExpired(true)}
                 title={`Click to inspect <${reg.componentName} />`}
                 style={{
                   top: rect.top,
                   left: rect.left,
                   width: rect.width,
                   height: rect.height,
+                  animationPlayState: highlightsPaused ? 'paused' : 'running',
                 }}
-                className="morph-post-scan-highlight group pointer-events-auto fixed rounded-lg border border-primary/60 bg-primary/[0.05] text-left transition-colors hover:border-primary hover:bg-primary/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className={`morph-post-scan-highlight group fixed rounded-lg border border-primary/60 bg-primary/[0.05] text-left transition-colors hover:border-primary hover:bg-primary/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  highlightsExpired ? 'pointer-events-none' : 'pointer-events-auto'
+                }`}
               >
                 <span className="pointer-events-none absolute -top-5 left-0 inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-white opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
                   <span>&lt;{reg.componentName} /&gt;</span>
@@ -442,6 +468,10 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
           {(onOpenReport || onDismissHighlights) && (
             <div
               data-morph-ignore="true"
+              onMouseEnter={() => setPaused(true)}
+              onMouseLeave={() => setPaused(false)}
+              onFocus={() => setPaused(true)}
+              onBlur={() => setPaused(false)}
               className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-16 mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] text-ink shadow-lg"
             >
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
@@ -481,9 +511,10 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         <>
           <div
             data-morph-ignore="true"
-            className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 top-4 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] text-ink"
+            data-morph-hud="pick-mode"
+            className="pointer-events-auto morph-pill-surface morph-enter fixed inset-x-3 bottom-20 mx-auto flex w-fit max-w-[calc(100vw-68px)] items-center gap-2 rounded-full px-3.5 py-1.5 text-[11px] text-ink"
           >
-            <Target className="h-3.5 w-3.5 shrink-0 text-primary" />
+            <Target className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" />
             <span className="font-medium">
               Click a component or drag a box to scan with Morph Lens
             </span>
@@ -553,14 +584,13 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
 
           {hoveredNode && !marquee && (
             <div
-              className={`fixed rounded-md transition-all duration-75 ${
+              className={`fixed left-0 top-0 rounded-md transition-[transform,opacity] duration-75 ${
                 hoveredLayoutBadge
                   ? 'border-[1.5px] border-dashed border-sky-400 bg-sky-500/10'
                   : 'border-[1.5px] border-violet-400 bg-violet-500/10'
               }`}
               style={{
-                top: hoveredNode.computedBox.rect.top,
-                left: hoveredNode.computedBox.rect.left,
+                transform: `translate3d(${Math.round(hoveredNode.computedBox.rect.left)}px, ${Math.round(hoveredNode.computedBox.rect.top)}px, 0)`,
                 width: hoveredNode.computedBox.rect.width,
                 height: hoveredNode.computedBox.rect.height,
               }}
@@ -588,8 +618,36 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
       )}
 
       {/* 2b. Floating Google-Lens Action Card beside grabbed element/region */}
-      {!scanning && lensActionCard && (
+      {!scanning && lensActionCard && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+        const top = Math.max(0, Math.round(lensActionCard.rect.top));
+        const left = Math.max(0, Math.round(lensActionCard.rect.left));
+        const right = Math.min(vw, Math.round(lensActionCard.rect.right));
+        const bottom = Math.min(vh, Math.round(lensActionCard.rect.bottom));
+        return (
         <>
+          {/* Lightweight 4-strip dim scrim (replaces expensive 9999px box-shadow repaint) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed left-0 right-0 top-0 bg-black/[0.22]"
+            style={{ height: top }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed bottom-0 left-0 right-0 bg-black/[0.22]"
+            style={{ top: bottom }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed left-0 bg-black/[0.22]"
+            style={{ top, height: Math.max(0, bottom - top), width: left }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed right-0 bg-black/[0.22]"
+            style={{ top, height: Math.max(0, bottom - top), left: right }}
+          />
           <div
             aria-hidden="true"
             style={{
@@ -598,7 +656,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
               width: lensActionCard.rect.width,
               height: lensActionCard.rect.height,
             }}
-            className="fixed rounded-lg border-2 border-sky-400 bg-sky-400/[0.06] shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]"
+            className="pointer-events-none fixed rounded-lg border-2 border-sky-400 bg-sky-400/[0.06]"
           />
           <div
             data-morph-ignore="true"
@@ -692,7 +750,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 onClick={() => onLensExtractTokens?.(lensActionCard)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-input px-2 py-1.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-hover"
               >
-                <Palette className="h-3 w-3 text-primary" />
+                <Palette className="h-3 w-3 text-[var(--morph-primary-fg)]" />
                 <span className="truncate">Extract Tokens</span>
               </button>
               <button
@@ -706,7 +764,11 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => onLensTweakInStudio?.(lensActionCard)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-primary-hover"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                  onLensReviewSection
+                    ? 'border border-surface-border bg-surface-sc-high text-ink hover:bg-surface-hover'
+                    : 'bg-primary text-white hover:bg-primary-hover'
+                }`}
               >
                 <SlidersHorizontal className="h-3 w-3" />
                 <span className="truncate">Tweak in Studio</span>
@@ -715,7 +777,7 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
                 <button
                   type="button"
                   onClick={() => onLensReviewSection(lensActionCard)}
-                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] px-2 py-1.5 text-[11px] font-semibold text-white transition-opacity hover:opacity-90"
+                  className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] px-2 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#1D4ED8]"
                 >
                   <Sparkles className="h-3 w-3" />
                   <span className="truncate">Review Section</span>
@@ -724,17 +786,17 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             </div>
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* 3. Audit issue numbered pins & active locate frame */}
       {!scanning && showAuditPins && (
         <>
           {activeRect && (
             <div
-              className="fixed rounded-lg border-2 border-amber-400 bg-amber-400/10 transition-all"
+              className="fixed left-0 top-0 rounded-lg border-2 border-amber-400 bg-amber-400/10 transition-[transform,opacity] duration-100"
               style={{
-                top: activeRect.top - 3,
-                left: activeRect.left - 3,
+                transform: `translate3d(${Math.round(activeRect.left - 3)}px, ${Math.round(activeRect.top - 3)}px, 0)`,
                 width: activeRect.width + 6,
                 height: activeRect.height + 6,
               }}
@@ -921,10 +983,9 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
         <div
           aria-hidden="true"
           data-morph-hover-highlight={hoverTarget.vreId}
-          className="pointer-events-none fixed rounded-md border-[1.5px] border-dashed border-primary bg-primary/[0.06] transition-all duration-75"
+          className="pointer-events-none fixed left-0 top-0 rounded-md border-[1.5px] border-dashed border-primary bg-primary/[0.06] transition-[transform,opacity] duration-75"
           style={{
-            top: liveHoverRect.top - 2,
-            left: liveHoverRect.left - 2,
+            transform: `translate3d(${Math.round(liveHoverRect.left - 2)}px, ${Math.round(liveHoverRect.top - 2)}px, 0)`,
             width: liveHoverRect.width + 4,
             height: liveHoverRect.height + 4,
           }}

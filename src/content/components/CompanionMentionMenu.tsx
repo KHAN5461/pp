@@ -57,7 +57,7 @@ export const CompanionMentionMenu: React.FC<CompanionMentionMenuProps> = ({
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors morph-ease ${
                 active
                   ? 'morph-pill-active'
-                  : 'bg-surface-sc-highest text-primary'
+                  : 'bg-surface-sc-highest text-[var(--morph-primary-fg)]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />

@@ -2,14 +2,15 @@ import {
   type HTMLAttributes,
   type ReactNode,
   type RefObject,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { usePrefersReducedMotion } from '../../content/hooks/usePrefersReducedMotion';
 import { cn, EASE_OUT_CSS, focusFirstIn } from '../../utils/uiHelpers';
 
 export type WaveRevealType = 'vertical' | 'horizontal' | 'center';
+export type WaveRevealStyle = 'fade' | 'radial';
 
 export interface WaveRevealProps
   extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'style' | 'onAnimationStart'> {
@@ -21,6 +22,8 @@ export interface WaveRevealProps
   revealed: boolean;
   /** Shape of the wave front. Default: "vertical" */
   type?: WaveRevealType;
+  /** How `revealedContent` enters: smooth opacity crossfade (default) or radial clip-path carried with the wave. */
+  revealStyle?: WaveRevealStyle;
   /** Optional element the wave originates from. */
   sourceRef?: RefObject<HTMLElement | null>;
   /** Optional viewport-space origin `{ x, y }` used when `type="center"`. */
@@ -39,19 +42,6 @@ const DEFAULT_COLORS = ['#2563EB', '#38BDF8', '#10B981', '#60A5FA', '#34D399'];
 const GATHER_MS = 120;
 const LINGER_MS = 220;
 const REDUCED_MS = 160;
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mq.matches);
-    const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
-    mq.addEventListener?.('change', onChange);
-    return () => mq.removeEventListener?.('change', onChange);
-  }, []);
-  return reduced;
-}
 
 function buildSweepGradient(
   colors: string[],
@@ -74,6 +64,7 @@ export function WaveReveal({
   revealedContent,
   revealed,
   type = 'vertical',
+  revealStyle = 'fade',
   sourceRef,
   origin = null,
   duration = 0.8,
@@ -303,18 +294,36 @@ export function WaveReveal({
       );
     }
 
-    // Smooth opacity transition between children and revealedContent
+    // Transition between children and revealedContent (opacity fade default, or radial clip-path carried with the wave)
     if (incoming) {
-      runAnim(incoming, [{ opacity: 0 }, { opacity: 1 }], {
-        duration: Math.round(travelMs * 0.52),
-        delay: GATHER_MS,
-        easing: 'ease-out',
-        fill: 'forwards',
-      });
+      if (revealStyle === 'radial') {
+        const cx = originPct ? `${originPct.x.toFixed(1)}%` : '50%';
+        const cy = originPct ? `${originPct.y.toFixed(1)}%` : '50%';
+        runAnim(
+          incoming,
+          [
+            { clipPath: `circle(0% at ${cx} ${cy})`, opacity: 0.92 },
+            { clipPath: `circle(150% at ${cx} ${cy})`, opacity: 1 },
+          ],
+          {
+            duration: travelMs,
+            delay: GATHER_MS * 0.65,
+            easing: 'cubic-bezier(0.22, 0.08, 0.25, 1)',
+            fill: 'forwards',
+          }
+        );
+      } else {
+        runAnim(incoming, [{ opacity: 0 }, { opacity: 1 }], {
+          duration: Math.round(travelMs * 0.52),
+          delay: GATHER_MS,
+          easing: 'ease-out',
+          fill: 'forwards',
+        });
+      }
     }
     if (outgoing) {
       runAnim(outgoing, [{ opacity: 1 }, { opacity: 0 }], {
-        duration: Math.round(travelMs * 0.52),
+        duration: revealStyle === 'radial' ? Math.round(travelMs * 0.85) : Math.round(travelMs * 0.52),
         delay: GATHER_MS,
         easing: 'ease-out',
         fill: 'forwards',
@@ -327,7 +336,7 @@ export function WaveReveal({
       if (timerId !== null) window.clearTimeout(timerId);
       activeAnims.forEach((a) => a.cancel());
     };
-  }, [run, type, sourceRef, duration, distortion, reduce]);
+  }, [run, type, revealStyle, sourceRef, duration, distortion, reduce]);
 
   const palette = colors.length > 0 ? colors : DEFAULT_COLORS;
   const sweepBg = buildSweepGradient(palette, type);

@@ -2,6 +2,7 @@ import type {
   ExtensionMessage,
   FiberNodeInfo,
 } from '../../types/editor';
+import { FORBIDDEN_CSS_KEYS, sanitizeCssDeclarationValue } from '../dom/domHelpers';
 import type { VisualSignature } from '../audit/siteIntelligence';
 import type { ChildSlotSummary } from './aiDesignContext';
 import { autoHealCssOverrides } from './aiAutoHeal';
@@ -13,6 +14,7 @@ import {
   type StyleVariantChildPatch,
 } from './aiIntentParser';
 import type { CompanionFixItem } from '../../utils/companionCritique';
+import { isExtensionContextValid } from '../../utils/morphErrors';
 import {
   DEFAULT_AI_MODELS,
   DEFAULT_CUSTOM_AI_BASE_URL,
@@ -20,11 +22,19 @@ import {
   type MorphAiProvider,
 } from '../../utils/settingsStore';
 
+export type AiResultSource = 'ai' | 'server' | 'on-device' | 'local' | 'remote';
+
+export type CritiqueFixesResult = CompanionFixItem[] & {
+  source?: AiResultSource;
+  fallbackReason?: string;
+};
+
 export interface AiClientSettings {
   aiProvider: MorphAiProvider;
   aiApiKey: string;
   aiModel: string;
   aiBaseUrl?: string;
+  serverBaseUrl?: string;
 }
 
 export type AiTransportResult =
@@ -114,27 +124,36 @@ export interface RemoteVariantRequest {
   designContext?: string;
   childSlots?: ChildSlotSummary[];
   settings: AiClientSettings;
+  signal?: AbortSignal;
 }
 
 export interface GenerateVariantsResult {
-  source: 'local' | 'remote';
+  source: AiResultSource;
   provider: MorphAiProvider;
   variants: GeneratedStyleVariant[];
   fallbackReason?: string;
 }
 
 const ALLOWED_CSS_PROP_RE = /^[a-zA-Z][a-zA-Z0-9-]{0,40}$/;
+const SAFE_VRE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/;
+
+function isSafeChildVreId(raw: string): boolean {
+  if (!raw || FORBIDDEN_CSS_KEYS.has(raw)) return false;
+  return SAFE_VRE_ID_RE.test(raw);
+}
 
 export function sanitizeCssOverrides(raw: unknown): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_CSS_KEYS.has(k)) continue;
     if (!ALLOWED_CSS_PROP_RE.test(k)) continue;
     if (typeof v !== 'string') continue;
-    const trimmed = v.trim();
-    if (!trimmed || trimmed.length > 200) continue;
-    if (/javascript:|expression\s*\(|@import|url\s*\(/i.test(trimmed)) continue;
-    out[k] = trimmed;
+    if (/[\r\n\0\f]/.test(v)) continue;
+    const safe = sanitizeCssDeclarationValue(v);
+    if (!safe || safe.length > 200) continue;
+    if (/url\s*\(/i.test(safe)) continue;
+    out[k] = safe;
   }
   return out;
 }
@@ -182,7 +201,10 @@ export function extractJsonObject(text: string): unknown {
   }
 }
 
-export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant[] {
+export function normalizeVariantResponse(
+  rawText: string,
+  allowedChildVreIds?: ReadonlySet<string> | readonly string[]
+): GeneratedStyleVariant[] {
   const parsed = extractJsonObject(rawText);
   if (!parsed || typeof parsed !== 'object') return [];
   const rawList = Array.isArray((parsed as { variants?: unknown }).variants)
@@ -190,6 +212,14 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
     : Array.isArray(parsed)
       ? parsed
       : [];
+  const allowedVreSet =
+    allowedChildVreIds !== undefined
+      ? new Set(
+          Array.from(allowedChildVreIds)
+            .map((id) => id.trim())
+            .filter(Boolean)
+        )
+      : null;
 
   const normalized: GeneratedStyleVariant[] = [];
   for (let i = 0; i < rawList.length && normalized.length < 3; i++) {
@@ -208,11 +238,19 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
     let childPatches: StyleVariantChildPatch[] | undefined;
     if (Array.isArray(item.childPatches)) {
       const sanitizedPatches: StyleVariantChildPatch[] = [];
+      const seenChildVreIds = new Set<string>();
       for (let j = 0; j < item.childPatches.length && sanitizedPatches.length < 6; j++) {
         const cp = item.childPatches[j] as Record<string, unknown> | null;
         if (!cp || typeof cp !== 'object') continue;
         const slot = typeof cp.slot === 'string' ? cp.slot.trim().slice(0, 32) : '';
         if (!slot) continue;
+        const cpVreId = typeof cp.vreId === 'string' ? cp.vreId.trim() : '';
+        if (!isSafeChildVreId(cpVreId)) continue;
+        if (allowedVreSet !== null && !allowedVreSet.has(cpVreId)) {
+          continue;
+        }
+        if (seenChildVreIds.has(cpVreId)) continue;
+        seenChildVreIds.add(cpVreId);
         const cpRawCss = sanitizeCssOverrides(cp.cssOverrides ?? cp.styles);
         const cpHealed = autoHealCssOverrides(cpRawCss);
         for (const r of cpHealed.healedReasons) healedReasons.add(r);
@@ -223,7 +261,7 @@ export function normalizeVariantResponse(rawText: string): GeneratedStyleVariant
         if (Object.keys(cpHealed.cssOverrides).length === 0 && !textOverride) continue;
         sanitizedPatches.push({
           slot,
-          ...(typeof cp.vreId === 'string' && cp.vreId.trim() ? { vreId: cp.vreId.trim() } : {}),
+          vreId: cpVreId,
           cssOverrides: cpHealed.cssOverrides,
           ...(textOverride ? { textOverride } : {}),
           tailwindClasses: sanitizeTailwindList(cp.tailwindClasses),
@@ -398,17 +436,167 @@ export function parseDataUrlParts(dataUrl?: string): { mimeType: string; base64:
   return { mimeType: m[1], base64: m[2] };
 }
 
+function normalizeServerBaseUrl(raw?: string): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (trimmed) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return `${parsed.protocol}//${parsed.host}${parsed.pathname === '/' ? '' : parsed.pathname}`.replace(/\/+$/, '');
+      }
+    } catch {
+      // Fall back to default local server
+    }
+  }
+  return 'http://localhost:3000';
+}
+
 export function resolveServerGeminiUrl(
-  path: '/api/gemini/generate' | '/api/gemini/test' | '/api/gemini/stream'
+  path: '/api/gemini/generate' | '/api/gemini/test' | '/api/gemini/stream',
+  serverBaseUrl?: string
 ): string {
-  if (typeof window !== 'undefined' && window.location?.protocol === 'chrome-extension:') {
-    return `http://localhost:3000${path}`;
+  const isWindowExtension =
+    typeof window !== 'undefined' && window.location?.protocol === 'chrome-extension:';
+  const isWorkerExtension =
+    typeof self !== 'undefined' &&
+    (self as { location?: { protocol?: string } }).location?.protocol === 'chrome-extension:';
+  if (isWindowExtension || isWorkerExtension) {
+    return `${normalizeServerBaseUrl(serverBaseUrl)}${path}`;
   }
   return path;
 }
 
+/**
+ * Safely trims a serialized JSON site brief to `maxChars` without ever slicing
+ * mid-JSON syntax. Progressively shrinks secondary arrays and long string fields,
+ * guaranteeing valid JSON output.
+ */
+export function truncateSiteBriefSummary(rawBrief: string, maxChars = 3200): string {
+  const trimmed = (rawBrief || '').trim();
+  if (!trimmed) return '{}';
+  if (trimmed.length <= maxChars) {
+    try {
+      JSON.parse(trimmed);
+      return trimmed;
+    } catch {
+      return JSON.stringify({ truncated: true, preview: trimmed.slice(0, Math.max(0, maxChars - 40)) });
+    }
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return JSON.stringify({ truncated: true, preview: trimmed.slice(0, Math.max(0, maxChars - 40)) });
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return JSON.stringify({ truncated: true });
+  }
+
+  const clone = JSON.parse(JSON.stringify(parsed)) as Record<string, unknown>;
+  const trySerialize = () => {
+    const out = JSON.stringify(clone);
+    return out.length <= maxChars ? out : null;
+  };
+
+  // Step 1: Trim verbose string fields first
+  const stringTrimSteps: Array<[string, number]> = [
+    ['designMdSummary', 600],
+    ['archetypeSummary', 220],
+    ['designMdSummary', 260],
+    ['title', 120],
+    ['url', 160],
+    ['designMdSummary', 100],
+  ];
+  for (const [key, limit] of stringTrimSteps) {
+    if (typeof clone[key] === 'string' && (clone[key] as string).length > limit) {
+      clone[key] = (clone[key] as string).slice(0, limit);
+    }
+    const ok = trySerialize();
+    if (ok) return ok;
+  }
+
+  // Step 2: Progressively shrink secondary arrays
+  const arrayKeys = ['topAuditIssues', 'sections', 'paletteHexes', 'fontFamilies'];
+  for (const limit of [4, 2, 1, 0]) {
+    for (const key of arrayKeys) {
+      if (Array.isArray(clone[key]) && (clone[key] as unknown[]).length > limit) {
+        clone[key] = (clone[key] as unknown[]).slice(0, limit);
+      }
+      const ok = trySerialize();
+      if (ok) return ok;
+    }
+  }
+
+  // Step 3: Keep only core identity fields
+  const minimal: Record<string, unknown> = { truncated: true };
+  for (const key of ['archetype', 'auditScore', 'auditIssueCounts', 'visualSignature', 'focusedSection']) {
+    if (clone[key] !== undefined) {
+      minimal[key] = clone[key];
+      const serialized = JSON.stringify(minimal);
+      if (serialized.length > maxChars) {
+        delete minimal[key];
+      }
+    }
+  }
+  const finalMinimal = JSON.stringify(minimal);
+  if (finalMinimal.length <= maxChars) return finalMinimal;
+  return JSON.stringify({ truncated: true });
+}
+
+const RETRYABLE_HTTP_STATUSES = new Set([429, 502, 503]);
+const MAX_RETRY_DELAY_MS = 2000;
+
+function parseRetryAfterHeaderMs(res: Response): number {
+  const raw = res.headers?.get?.('retry-after');
+  if (!raw) return 250;
+  const trimmed = raw.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, Math.round(seconds * 1000)));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.min(MAX_RETRY_DELAY_MS, Math.max(0, dateMs - Date.now()));
+  }
+  return 250;
+}
+
+function waitWithAbort(delayMs: number, signal?: AbortSignal): Promise<void> {
+  if (delayMs <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Request aborted', 'AbortError'));
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Request aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function fetchWithSingleRetry(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal
+): Promise<Response> {
+  const firstRes = await fetch(url, init);
+  if (!RETRYABLE_HTTP_STATUSES.has(firstRes.status)) {
+    return firstRes;
+  }
+  const delayMs = parseRetryAfterHeaderMs(firstRes);
+  await waitWithAbort(delayMs, signal);
+  return fetch(url, init);
+}
+
 export async function callByokText(req: RemoteVariantRequest): Promise<AiTransportResult> {
-  const { aiProvider, aiApiKey, aiModel, aiBaseUrl } = req.settings;
+  const { aiProvider, aiApiKey, aiModel, aiBaseUrl, serverBaseUrl } = req.settings;
   if (aiProvider === 'none') {
     return { ok: false, error: 'BYOK disabled' };
   }
@@ -446,7 +634,7 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
     task === 'site-review' && req.siteBriefSummary
       ? JSON.stringify({
           request: req.prompt.trim().slice(0, 450),
-          brief: req.siteBriefSummary.slice(0, 3200),
+          brief: truncateSiteBriefSummary(req.siteBriefSummary, 3200),
         })
       : JSON.stringify({
           request: req.prompt.trim().slice(0, 450),
@@ -456,6 +644,12 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
   const model = (aiModel || '').trim() || DEFAULT_AI_MODELS[aiProvider];
   const img = parseDataUrlParts(req.screenshotDataUrl);
   const controller = new AbortController();
+  const externalSignal = req.signal;
+  if (externalSignal?.aborted) {
+    return { ok: false, error: 'Request aborted' };
+  }
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
   const timer = setTimeout(() => controller.abort(), task === 'site-review' ? 25000 : 16000);
 
   try {
@@ -465,22 +659,26 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
         const parts: Array<Record<string, unknown>> = img
           ? [{ inlineData: { mimeType: img.mimeType, data: img.base64 } }, { text: userPrompt }]
           : [{ text: userPrompt }];
-        const res = await fetch(directUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          signal: controller.signal,
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ parts }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.55,
+        const res = await fetchWithSingleRetry(
+          directUrl,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
             },
-          }),
-        });
+            signal: controller.signal,
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [{ parts }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.55,
+              },
+            }),
+          },
+          controller.signal
+        );
         if (!res.ok) {
           return { ok: false, error: formatAiHttpError('Gemini', res.status) };
         }
@@ -494,18 +692,22 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
         return { ok: true, text };
       }
 
-      const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model,
-          systemPrompt,
-          userPrompt,
-          responseMimeType: 'application/json',
-          ...(req.screenshotDataUrl ? { screenshotDataUrl: req.screenshotDataUrl } : {}),
-        }),
-      });
+      const res = await fetchWithSingleRetry(
+        resolveServerGeminiUrl('/api/gemini/generate', serverBaseUrl),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model,
+            systemPrompt,
+            userPrompt,
+            responseMimeType: 'application/json',
+            ...(req.screenshotDataUrl ? { screenshotDataUrl: req.screenshotDataUrl } : {}),
+          }),
+        },
+        controller.signal
+      );
       const data = (await res.json().catch(() => null)) as {
         ok?: boolean;
         text?: string;
@@ -540,12 +742,16 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
       if (!isCustom) {
         bodyPayload.response_format = { type: 'json_object' };
       }
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        signal: controller.signal,
-        body: JSON.stringify(bodyPayload),
-      });
+      const res = await fetchWithSingleRetry(
+        url,
+        {
+          method: 'POST',
+          headers,
+          signal: controller.signal,
+          body: JSON.stringify(bodyPayload),
+        },
+        controller.signal
+      );
       if (!res.ok) {
         return { ok: false, error: formatAiHttpError(isCustom ? 'Custom AI' : 'OpenAI', res.status) };
       }
@@ -566,22 +772,26 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
         ]
       : [{ type: 'text', text: userPrompt }];
 
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': key,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
+    const res = await fetchWithSingleRetry(
+      'https://api.anthropic.com/v1/messages',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model,
+          max_tokens: task === 'site-review' ? 1600 : 900,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: contentBlocks }],
+        }),
       },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        max_tokens: task === 'site-review' ? 1600 : 900,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: contentBlocks }],
-      }),
-    });
+      controller.signal
+    );
     if (!res.ok) {
       return { ok: false, error: formatAiHttpError('Anthropic', res.status) };
     }
@@ -595,10 +805,13 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
       ok: false,
       error:
         err instanceof Error && err.name === 'AbortError'
-          ? 'Request timed out'
+          ? externalSignal?.aborted
+            ? 'Request aborted'
+            : 'Request timed out'
           : 'Network request failed',
     };
   } finally {
+    externalSignal?.removeEventListener('abort', onExternalAbort);
     clearTimeout(timer);
   }
 }
@@ -704,7 +917,7 @@ export async function testAiConnection(
         return { ok: true, model };
       }
 
-      const res = await fetch(resolveServerGeminiUrl('/api/gemini/test'), {
+      const res = await fetch(resolveServerGeminiUrl('/api/gemini/test', settings.serverBaseUrl), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -809,11 +1022,60 @@ export async function requestRemoteVariants(
     return { ok: true, fixes };
   }
 
-  const variants = normalizeVariantResponse(res.text);
+  const allowedChildVreIds = req.childSlots
+    ? req.childSlots
+        .map((s) => s.vreId)
+        .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+    : undefined;
+  const variants = normalizeVariantResponse(res.text, allowedChildVreIds);
   if (variants.length === 0) {
     return { ok: false, error: 'Provider returned no valid style variants' };
   }
   return { ok: true, variants };
+}
+
+let variantRequestCounter = 0;
+function createVariantRequestId(prefix: string): string {
+  variantRequestCounter += 1;
+  return `${prefix}-${Date.now()}-${variantRequestCounter}`;
+}
+
+function resolveRemoteSource(settings: AiClientSettings): AiResultSource {
+  return settings.aiProvider === 'gemini' && !(settings.aiApiKey || '').trim() ? 'server' : 'ai';
+}
+
+function sendAbortAiRequestSafe(requestId: string): void {
+  try {
+    if (isExtensionContextValid() && typeof chrome.runtime.sendMessage === 'function') {
+      void chrome.runtime.sendMessage({
+        type: 'ABORT_AI_REQUEST',
+        requestId,
+      } satisfies ExtensionMessage);
+    }
+  } catch {
+    // Ignore abort errors during extension teardown
+  }
+}
+
+function attachCritiqueMeta(
+  items: CompanionFixItem[],
+  source: AiResultSource,
+  fallbackReason?: string
+): CritiqueFixesResult {
+  const out = items as CritiqueFixesResult;
+  Object.defineProperty(out, 'source', {
+    value: source,
+    enumerable: false,
+    configurable: true,
+  });
+  if (fallbackReason) {
+    Object.defineProperty(out, 'fallbackReason', {
+      value: fallbackReason,
+      enumerable: false,
+      configurable: true,
+    });
+  }
+  return out;
 }
 
 function toGeneratedVariants(items: StyleVariantCandidate[]): GeneratedStyleVariant[] {
@@ -842,6 +1104,7 @@ export async function generateLiveStyleVariants(params: {
   screenshotDataUrl?: string;
   referenceRestyle?: boolean;
   signal?: AbortSignal;
+  requestId?: string;
   settings: AiClientSettings;
 }): Promise<GenerateVariantsResult> {
   const {
@@ -853,6 +1116,7 @@ export async function generateLiveStyleVariants(params: {
     screenshotDataUrl,
     referenceRestyle,
     signal,
+    requestId,
     settings,
   } = params;
   if (signal?.aborted) {
@@ -869,9 +1133,11 @@ export async function generateLiveStyleVariants(params: {
   }
 
   if (typeof chrome !== 'undefined' && typeof chrome.runtime?.sendMessage === 'function') {
+    const activeRequestId = requestId || createVariantRequestId('morph-var');
     try {
       const msg: ExtensionMessage = {
         type: 'GENERATE_AI_VARIANTS',
+        requestId: activeRequestId,
         task: 'style',
         prompt,
         nodeSummary: buildNodeSummary(node),
@@ -886,10 +1152,14 @@ export async function generateLiveStyleVariants(params: {
         { ok: true; variants?: GeneratedStyleVariant[] } | { ok: false; error?: string } | undefined
       >((resolve, reject) => {
         if (signal?.aborted) {
+          sendAbortAiRequestSafe(activeRequestId);
           reject(new DOMException('Request aborted', 'AbortError'));
           return;
         }
-        const onAbort = () => reject(new DOMException('Request aborted', 'AbortError'));
+        const onAbort = () => {
+          sendAbortAiRequestSafe(activeRequestId);
+          reject(new DOMException('Request aborted', 'AbortError'));
+        };
         signal?.addEventListener('abort', onAbort, { once: true });
         Promise.resolve(chrome.runtime.sendMessage(msg))
           .then((result) => {
@@ -911,7 +1181,7 @@ export async function generateLiveStyleVariants(params: {
       }
       if (res?.ok && Array.isArray(res.variants) && res.variants.length > 0) {
         return {
-          source: 'remote',
+          source: resolveRemoteSource(settings),
           provider: settings.aiProvider,
           variants: res.variants,
         };
@@ -920,17 +1190,21 @@ export async function generateLiveStyleVariants(params: {
         source: 'local',
         provider: settings.aiProvider,
         variants: localFallback(),
-        fallbackReason: res && !res.ok ? res.error || 'Used local Crisp / Editorial / Compact variants' : 'Used local variants',
+        fallbackReason:
+          res && !res.ok
+            ? res.error || 'Provider request failed — used local variants'
+            : 'Provider returned no style variants — used local variants',
       };
     } catch (err) {
       if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
         throw err;
       }
+      const errMsg = err instanceof Error && err.message ? err.message : 'Network or extension proxy error';
       return {
         source: 'local',
         provider: settings.aiProvider,
         variants: localFallback(),
-        fallbackReason: 'Used local Crisp / Editorial / Compact variants',
+        fallbackReason: errMsg,
       };
     }
   }
@@ -939,6 +1213,7 @@ export async function generateLiveStyleVariants(params: {
     source: 'local',
     provider: settings.aiProvider,
     variants: localFallback(),
+    fallbackReason: 'Extension runtime unavailable — used local variants',
   };
 }
 
@@ -947,7 +1222,7 @@ export async function generateCopyRewrites(params: {
   node?: FiberNodeInfo | null;
   tasteInstruction?: string;
   settings: AiClientSettings;
-}): Promise<{ source: 'local' | 'remote'; rewrites: CopyRewriteCandidate[] }> {
+}): Promise<{ source: AiResultSource; rewrites: CopyRewriteCandidate[]; fallbackReason?: string }> {
   const { prompt, node, tasteInstruction, settings } = params;
   const localFallback = () => buildCopyRewrites(node?.textContent, prompt);
 
@@ -958,7 +1233,7 @@ export async function generateCopyRewrites(params: {
     );
     if (rawOnDevice) {
       const rewrites = normalizeCopyResponse(rawOnDevice);
-      if (rewrites.length > 0) return { source: 'local', rewrites };
+      if (rewrites.length > 0) return { source: 'on-device', rewrites };
     }
     return { source: 'local', rewrites: localFallback() };
   }
@@ -978,13 +1253,30 @@ export async function generateCopyRewrites(params: {
         | { ok: false; error?: string }
         | undefined;
       if (res?.ok && Array.isArray(res.rewrites) && res.rewrites.length > 0) {
-        return { source: 'remote', rewrites: res.rewrites };
+        return { source: resolveRemoteSource(settings), rewrites: res.rewrites };
       }
-    } catch {
-      // Fallback silently to local copy tightening
+      return {
+        source: 'local',
+        rewrites: localFallback(),
+        fallbackReason:
+          res && !res.ok
+            ? res.error || 'Copy rewrite provider request failed'
+            : 'Provider returned no valid copy rewrites',
+      };
+    } catch (err) {
+      return {
+        source: 'local',
+        rewrites: localFallback(),
+        fallbackReason:
+          err instanceof Error && err.message ? err.message : 'Copy rewrite request failed',
+      };
     }
   }
-  return { source: 'local', rewrites: localFallback() };
+  return {
+    source: 'local',
+    rewrites: localFallback(),
+    fallbackReason: 'Extension runtime unavailable — used local copy rewrites',
+  };
 }
 
 export async function generateByokCritiqueFixes(params: {
@@ -995,7 +1287,7 @@ export async function generateByokCritiqueFixes(params: {
   childSlots?: ChildSlotSummary[];
   screenshotDataUrl?: string;
   settings: AiClientSettings;
-}): Promise<CompanionFixItem[]> {
+}): Promise<CritiqueFixesResult> {
   const { prompt, node, tasteInstruction, designContext, childSlots, screenshotDataUrl, settings } = params;
   if (settings.aiProvider === 'none') {
     const rawOnDevice = await tryOnDeviceLanguageModel(
@@ -1005,12 +1297,17 @@ export async function generateByokCritiqueFixes(params: {
     if (rawOnDevice) {
       const fixes = normalizeCritiqueResponse(rawOnDevice, node?.vreId);
       if (fixes.length > 0) {
-        return fixes.map((f) => ({ ...f, componentName: node?.componentName }));
+        return attachCritiqueMeta(
+          fixes.map((f) => ({ ...f, componentName: node?.componentName })),
+          'on-device'
+        );
       }
     }
-    return [];
+    return attachCritiqueMeta([], 'local');
   }
-  if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') return [];
+  if (typeof chrome === 'undefined' || typeof chrome.runtime?.sendMessage !== 'function') {
+    return attachCritiqueMeta([], 'local', 'Extension runtime unavailable');
+  }
   try {
     const msg: ExtensionMessage = {
       type: 'GENERATE_AI_VARIANTS',
@@ -1028,16 +1325,29 @@ export async function generateByokCritiqueFixes(params: {
       | { ok: false; error?: string }
       | undefined;
     if (res?.ok && Array.isArray(res.fixes)) {
-      return res.fixes.map((f) => ({
-        ...f,
-        vreId: node?.vreId,
-        componentName: node?.componentName,
-      }));
+      return attachCritiqueMeta(
+        res.fixes.map((f) => ({
+          ...f,
+          vreId: node?.vreId,
+          componentName: node?.componentName,
+        })),
+        resolveRemoteSource(settings)
+      );
     }
-  } catch {
-    // Graceful fallback to local critique
+    return attachCritiqueMeta(
+      [],
+      'local',
+      res && !res.ok
+        ? res.error || 'Critique provider request failed'
+        : 'Provider returned no valid critique fixes'
+    );
+  } catch (err) {
+    return attachCritiqueMeta(
+      [],
+      'local',
+      err instanceof Error && err.message ? err.message : 'Critique request failed'
+    );
   }
-  return [];
 }
 
 
@@ -1052,54 +1362,28 @@ export function resolveGeminiModelForTier(tier: GeminiModelTier): string {
   return GEMINI_TIER_MODELS[tier];
 }
 
+interface StreamPortEvent {
+  type?: 'STREAM_CHUNK' | 'STREAM_DONE' | 'STREAM_ERROR';
+  requestId?: string;
+  chunk?: string;
+  status?: number;
+  error?: string;
+}
 
-/**
- * Streams plain text deltas from Gemini directly via BYOK (`x-goog-api-key`
- * header) when `apiKey` is provided, falling back to `/api/gemini/stream`
- * when no key is set.
- */
-export async function streamGeminiText(params: {
-  userPrompt: string;
-  systemPrompt?: string;
-  model?: string;
-  apiKey?: string;
-  onDelta?: (delta: string, accumulated: string) => void;
-  signal?: AbortSignal;
-}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const { userPrompt, systemPrompt, model, apiKey, onDelta, signal } = params;
-  const key = (apiKey || '').trim();
-  const effectiveModel = (model || '').trim() || DEFAULT_AI_MODELS.gemini;
+function createSseAccumulator(
+  mode: 'direct' | 'server',
+  onDelta?: (delta: string, accumulated: string) => void
+): {
+  push: (chunk: string) => { error?: string } | null;
+  getText: () => string;
+} {
+  let buffer = '';
+  let accumulated = '';
 
-  try {
-    if (key) {
-      const directUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(effectiveModel)}:streamGenerateContent?alt=sse`;
-      const res = await fetch(directUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': key,
-        },
-        signal,
-        body: JSON.stringify({
-          ...(systemPrompt
-            ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
-            : {}),
-          contents: [{ parts: [{ text: userPrompt }] }],
-        }),
-      });
-      if (!res.ok || !res.body) {
-        return { ok: false, error: formatAiHttpError('Gemini', res.status) };
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let accumulated = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+  return {
+    push(chunk: string) {
+      buffer += chunk;
+      if (mode === 'direct') {
         const lines = buffer.split(/\r?\n/);
         buffer = lines.pop() ?? '';
         for (const line of lines) {
@@ -1107,61 +1391,32 @@ export async function streamGeminiText(params: {
           if (!trimmed.startsWith('data:')) continue;
           const raw = trimmed.slice(5).trim();
           if (!raw || raw === '[DONE]') continue;
-          let chunk: {
+          let parsed: {
             error?: { message?: string };
             candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
           };
           try {
-            chunk = JSON.parse(raw) as typeof chunk;
+            parsed = JSON.parse(raw) as typeof parsed;
           } catch {
             continue;
           }
-          if (chunk.error?.message) {
-            return { ok: false, error: chunk.error.message };
+          if (parsed.error?.message) {
+            return { error: parsed.error.message };
           }
           const delta =
-            chunk.candidates?.[0]?.content?.parts
-              ?.map((p) => p.text ?? '')
-              .join('') ?? '';
+            parsed.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
           if (delta) {
             accumulated += delta;
             onDelta?.(delta, accumulated);
           }
         }
+        return null;
       }
-      return { ok: true, text: accumulated };
-    }
 
-    const res = await fetch(resolveServerGeminiUrl('/api/gemini/stream'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        userPrompt,
-        ...(systemPrompt ? { systemPrompt } : {}),
-        ...(model ? { model } : {}),
-      }),
-    });
-    if (!res.ok || !res.body) {
-      const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
-      return { ok: false, error: errJson?.error || formatAiHttpError('Gemini', res.status) };
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let accumulated = '';
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
       const blocks = buffer.split('\n\n');
       buffer = blocks.pop() ?? '';
       for (const block of blocks) {
-        const line = block
-          .split('\n')
-          .find((l) => l.startsWith('data:'));
+        const line = block.split('\n').find((l) => l.startsWith('data:'));
         if (!line) continue;
         const raw = line.slice(5).trim();
         if (!raw) continue;
@@ -1175,13 +1430,226 @@ export async function streamGeminiText(params: {
           accumulated += evt.text;
           onDelta?.(evt.text, accumulated);
         } else if (evt.type === 'error') {
-          return { ok: false, error: evt.error || 'Streaming failed' };
+          return { error: evt.error || 'Streaming failed' };
         } else if (evt.type === 'done' && typeof evt.text === 'string' && !accumulated) {
           accumulated = evt.text;
         }
       }
+      return null;
+    },
+    getText() {
+      return accumulated;
+    },
+  };
+}
+
+function streamViaExtensionPort(params: {
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  mode: 'direct' | 'server';
+  onDelta?: (delta: string, accumulated: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  return new Promise((resolve) => {
+    if (params.signal?.aborted) {
+      resolve({ ok: false, error: 'Stream canceled' });
+      return;
     }
-    return { ok: true, text: accumulated };
+
+    const requestId = createVariantRequestId('morph-stream');
+    const parser = createSseAccumulator(params.mode, params.onDelta);
+    let settled = false;
+    let port: chrome.runtime.Port | null = null;
+
+    const cleanup = () => {
+      params.signal?.removeEventListener('abort', onAbort);
+      if (port) {
+        try {
+          port.disconnect();
+        } catch {
+          // Ignore disconnect errors
+        }
+        port = null;
+      }
+    };
+
+    const finish = (result: { ok: true; text: string } | { ok: false; error: string }) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+
+    const onAbort = () => {
+      try {
+        port?.postMessage({ type: 'ABORT_STREAM', requestId });
+      } catch {
+        // Ignore abort send errors
+      }
+      finish({ ok: false, error: 'Stream canceled' });
+    };
+
+    try {
+      port = chrome.runtime.connect({ name: 'morph-ai-stream' });
+    } catch (err) {
+      finish({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not open AI stream port',
+      });
+      return;
+    }
+
+    params.signal?.addEventListener('abort', onAbort, { once: true });
+
+    port.onMessage.addListener((msg: StreamPortEvent) => {
+      if (!msg || msg.requestId !== requestId) return;
+      if (msg.type === 'STREAM_CHUNK' && typeof msg.chunk === 'string') {
+        const parseErr = parser.push(msg.chunk);
+        if (parseErr?.error) {
+          try {
+            port?.postMessage({ type: 'ABORT_STREAM', requestId });
+          } catch {
+            // Ignore abort send errors
+          }
+          finish({ ok: false, error: parseErr.error });
+        }
+      } else if (msg.type === 'STREAM_ERROR') {
+        const errMsg =
+          typeof msg.status === 'number' && msg.status >= 400
+            ? msg.error || formatAiHttpError('Gemini', msg.status)
+            : msg.error || 'Streaming failed';
+        finish({ ok: false, error: errMsg });
+      } else if (msg.type === 'STREAM_DONE') {
+        finish({ ok: true, text: parser.getText() });
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      if (!settled) {
+        const lastErr = chrome.runtime?.lastError?.message;
+        finish({ ok: false, error: lastErr || 'AI stream disconnected' });
+      }
+    });
+
+    try {
+      port.postMessage({
+        type: 'START_STREAM',
+        requestId,
+        url: params.url,
+        init: {
+          method: 'POST',
+          headers: params.headers,
+          body: params.body,
+        },
+      });
+    } catch (err) {
+      finish({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to start AI stream',
+      });
+    }
+  });
+}
+
+/**
+ * Streams plain text deltas from Gemini directly via BYOK (`x-goog-api-key`
+ * header) when `apiKey` is provided, falling back to `/api/gemini/stream`
+ * when no key is set. Routes through the MV3 `morph-ai-stream` port inside
+ * extension content scripts to bypass host CSP `connect-src`.
+ */
+export async function streamGeminiText(params: {
+  userPrompt: string;
+  systemPrompt?: string;
+  model?: string;
+  apiKey?: string;
+  serverBaseUrl?: string;
+  screenshotDataUrl?: string;
+  onDelta?: (delta: string, accumulated: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const { userPrompt, systemPrompt, model, apiKey, serverBaseUrl, screenshotDataUrl, onDelta, signal } =
+    params;
+  const key = (apiKey || '').trim();
+  const effectiveModel = (model || '').trim() || DEFAULT_AI_MODELS.gemini;
+  const img = parseDataUrlParts(screenshotDataUrl);
+
+  const isDirect = Boolean(key);
+  const url = isDirect
+    ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(effectiveModel)}:streamGenerateContent?alt=sse`
+    : resolveServerGeminiUrl('/api/gemini/stream', serverBaseUrl);
+  const headers: Record<string, string> = isDirect
+    ? {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': key,
+      }
+    : { 'Content-Type': 'application/json' };
+  const body = isDirect
+    ? JSON.stringify({
+        ...(systemPrompt
+          ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+          : {}),
+        contents: [
+          {
+            parts: img
+              ? [{ inlineData: { mimeType: img.mimeType, data: img.base64 } }, { text: userPrompt }]
+              : [{ text: userPrompt }],
+          },
+        ],
+      })
+    : JSON.stringify({
+        userPrompt,
+        ...(systemPrompt ? { systemPrompt } : {}),
+        ...(model ? { model } : {}),
+        ...(screenshotDataUrl ? { screenshotDataUrl } : {}),
+      });
+
+  if (isExtensionContextValid() && typeof chrome.runtime.connect === 'function') {
+    return streamViaExtensionPort({
+      url,
+      headers,
+      body,
+      mode: isDirect ? 'direct' : 'server',
+      onDelta,
+      signal,
+    });
+  }
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal,
+      body,
+    });
+    if (!res.ok || !res.body) {
+      if (!isDirect) {
+        const errJson = (await res.json().catch(() => null)) as { error?: string } | null;
+        return { ok: false, error: errJson?.error || formatAiHttpError('Gemini', res.status) };
+      }
+      return { ok: false, error: formatAiHttpError('Gemini', res.status) };
+    }
+
+    const parser = createSseAccumulator(isDirect ? 'direct' : 'server', onDelta);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const parseErr = parser.push(decoder.decode(value, { stream: true }));
+      if (parseErr?.error) {
+        return { ok: false, error: parseErr.error };
+      }
+    }
+    const tail = decoder.decode();
+    if (tail) {
+      const parseErr = parser.push(tail);
+      if (parseErr?.error) {
+        return { ok: false, error: parseErr.error };
+      }
+    }
+    return { ok: true, text: parser.getText() };
   } catch (err) {
     return {
       ok: false,
@@ -1192,4 +1660,5 @@ export async function streamGeminiText(params: {
     };
   }
 }
+
 

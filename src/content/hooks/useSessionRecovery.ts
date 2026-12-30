@@ -54,6 +54,16 @@ interface UseSessionRecoveryOptions {
   onToast: (input: ToastInput) => void;
 }
 
+export function getSessionRecoveryStorageKey(
+  loc?: Pick<Location, 'origin' | 'pathname' | 'hash'>
+): string {
+  const target = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  if (!target?.origin) return '';
+  const hash = target.hash || '';
+  const hashRoute = hash.startsWith('#/') || hash.startsWith('#!') ? hash : '';
+  return `morph_session_recovery_v1:${target.origin}${target.pathname || '/'}${hashRoute}`;
+}
+
 export function useSessionRecovery({
   active,
   edits,
@@ -63,8 +73,7 @@ export function useSessionRecovery({
   setEdits,
   onToast,
 }: UseSessionRecoveryOptions) {
-  const recoveryStorageKey =
-    typeof window !== 'undefined' ? `morph_session_recovery_v1:${window.location.origin}` : '';
+  const recoveryStorageKey = getSessionRecoveryStorageKey();
   const hasCheckedRecoveryRef = useRef(false);
   const hasEditedThisSessionRef = useRef(false);
 

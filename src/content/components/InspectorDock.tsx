@@ -324,7 +324,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                     title={`Highlight all ${instanceCount} instances of <${selectedNode.componentName} />`}
                     className={`shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums transition-colors ${
                       highlightInstances
-                        ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[#60A5FA]'
+                        ? 'border-[#2563EB]/45 bg-[#2563EB]/16 text-[var(--morph-primary-fg)]'
                         : 'border-[var(--morph-hairline)] bg-surface-input text-ink-subtle hover:text-ink'
                     }`}
                   >
@@ -337,7 +337,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   <a
                     href={ideUrl}
                     title={`Open in ${ideName} (${sourceFile}${sourceLine ? `:${sourceLine}` : ''})`}
-                    className="mt-0.5 inline-flex max-w-full items-center gap-1 pl-[22px] font-mono text-[11px] text-ink-subtle transition-colors hover:text-[#2563EB]"
+                    className="mt-0.5 inline-flex max-w-full items-center gap-1 pl-[22px] font-mono text-[11px] text-ink-subtle transition-colors hover:text-[var(--morph-primary-fg)]"
                   >
                     <span className="truncate">{sourceShort}</span>
                     <ArrowUpRight className="h-3 w-3 shrink-0" strokeWidth={1.75} />
@@ -361,7 +361,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   aria-label={effectiveWindowMode === 'floating' ? 'Dock to side window' : 'Float window'}
                   title={effectiveWindowMode === 'floating' ? 'Dock to side panel' : 'Detach into floating window'}
                   className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] hover:bg-surface-hover hover:text-ink sm:inline-flex ${
-                    effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[#2563EB]' : 'text-ink-muted'
+                    effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]' : 'text-ink-muted'
                   }`}
                 >
                   {effectiveWindowMode === 'floating' ? (
@@ -385,21 +385,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
             </div>
           </div>
 
-          {/* Flat 2-tab switcher: Design | Changes (N) */}
+          {/* Flat 2-tab switcher with GPU sliding active indicator: Design | Changes (N) */}
           <div className="px-4 pb-2.5">
             <div
               role="tablist"
               aria-label="Inspector views"
-              className="grid w-full grid-cols-2 gap-1 rounded-[12px] bg-surface-input p-1"
+              className="relative grid w-full grid-cols-2 rounded-[12px] bg-surface-input p-1"
             >
+              <span
+                aria-hidden="true"
+                className="morph-segmented-indicator pointer-events-none absolute bottom-1 left-1 top-1 w-[calc((100%-8px)/2)] rounded-[8px] bg-surface-hover shadow-sm"
+                style={{ '--morph-seg-idx': tab === 'changes' ? 1 : 0 } as React.CSSProperties}
+              />
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === 'design'}
                 onClick={() => selectTab('design')}
-                className={`morph-press flex h-7 items-center justify-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium whitespace-nowrap ${
+                className={`morph-press relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium whitespace-nowrap ${
                   tab === 'design'
-                    ? 'bg-surface-hover font-semibold text-ink'
+                    ? 'font-semibold text-ink'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -411,9 +416,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 role="tab"
                 aria-selected={tab === 'changes'}
                 onClick={() => selectTab('changes')}
-                className={`morph-press flex h-7 items-center justify-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums ${
+                className={`morph-press relative z-10 flex h-7 items-center justify-center gap-1.5 rounded-[8px] px-2.5 text-[12px] font-medium whitespace-nowrap tabular-nums ${
                   tab === 'changes'
-                    ? 'bg-surface-hover font-semibold text-ink'
+                    ? 'font-semibold text-ink'
                     : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -430,8 +435,18 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 <div
                   role="group"
                   aria-label="Viewport breakpoint preview"
-                  className="flex items-center gap-0.5 rounded-[8px] bg-surface-input p-0.5"
+                  className="relative grid grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-[6px] bg-[#2563EB] shadow-sm"
+                    style={
+                      {
+                        '--morph-seg-idx':
+                          viewportMode === 'tablet' ? 1 : viewportMode === 'mobile' ? 2 : 0,
+                      } as React.CSSProperties
+                    }
+                  />
                   {(
                     [
                       { id: 'full', label: 'Full' },
@@ -446,9 +461,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                         type="button"
                         aria-pressed={active}
                         onClick={() => onSetViewportMode(opt.id)}
-                        className={`morph-press h-6 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                        className={`morph-press relative z-10 h-6 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
                           active
-                            ? 'bg-[#2563EB] text-white'
+                            ? 'text-white'
                             : 'text-ink-muted hover:text-ink'
                         }`}
                       >
@@ -463,8 +478,18 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 <div
                   role="group"
                   aria-label="Interactive pseudo-state preview"
-                  className="flex items-center gap-0.5 rounded-[8px] bg-surface-input p-0.5"
+                  className="relative grid grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
                 >
+                  <span
+                    aria-hidden="true"
+                    className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-[6px] bg-[#2563EB] shadow-sm"
+                    style={
+                      {
+                        '--morph-seg-idx':
+                          pseudoState === 'hover' ? 1 : pseudoState === 'focus' ? 2 : 0,
+                      } as React.CSSProperties
+                    }
+                  />
                   {(
                     [
                       { id: 'default', label: 'Rest', hasDot: false },
@@ -479,9 +504,9 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                         type="button"
                         aria-pressed={active}
                         onClick={() => onChangePseudoState(opt.id)}
-                        className={`morph-press inline-flex h-6 items-center justify-center gap-1 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap transition-colors ${
+                        className={`morph-press relative z-10 inline-flex h-6 items-center justify-center gap-1 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap transition-colors ${
                           active
-                            ? 'bg-[#2563EB] text-white'
+                            ? 'text-white'
                             : 'text-ink-muted hover:text-ink'
                         }`}
                       >
@@ -526,7 +551,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                     type="button"
                     onClick={onClearAllEdits}
                     aria-label="Reset all edits"
-                    className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-figma-red"
+                    className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
                   >
                     <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
                     <span>Reset All</span>
@@ -564,7 +589,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   role="alert"
                   className="my-4 rounded-[16px] border border-amber-500/30 bg-amber-500/10 p-3.5 text-ink"
                 >
-                  <p className="text-[12px] font-semibold text-amber-300">
+                  <p className="text-[12px] font-semibold text-[var(--morph-warning-fg)]">
                     {staleNodeReason}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-muted">

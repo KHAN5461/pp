@@ -19,7 +19,7 @@ const StatusGlyph: React.FC<{ status: TodoItemStatus }> = ({ status }) => {
     return (
       <span
         aria-label="Verified"
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-[#10B981]"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-[var(--morph-emerald-fg)]"
       >
         <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" aria-hidden="true">
           <path
@@ -48,7 +48,7 @@ const StatusGlyph: React.FC<{ status: TodoItemStatus }> = ({ status }) => {
     return (
       <span
         aria-label="Rolled back"
-        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-500"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-[var(--morph-warning-fg)]"
       >
         <RotateCcw className="h-2.5 w-2.5" strokeWidth={2} />
       </span>

@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import {
   Command,
   Copy,
@@ -112,12 +113,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
+  const handleEscape = useCallback(() => {
+    onCloseRef.current();
+  }, []);
+
+  useDialogFocusTrap(dialogRef, true, handleEscape);
 
   useEffect(() => {
-    const prevFocus =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     const focusInput = () => {
       inputRef.current?.focus({ preventScroll: true });
     };
@@ -126,9 +131,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
     return () => {
       window.cancelAnimationFrame(raf);
       window.clearTimeout(timer);
-      if (prevFocus && prevFocus.isConnected) {
-        prevFocus.focus({ preventScroll: true });
-      }
     };
   }, []);
 
@@ -140,7 +142,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           label: 'Grab — Element & Props',
           category: 'Lens',
           keywords: ['grab', 'element', 'inspect', 'component', 'props'],
-          icon: <Crosshair className="h-3.5 w-3.5 text-primary" />,
+          icon: <Crosshair className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
           run: () => props.onSelectAction('grab-component'),
         },
         {
@@ -148,7 +150,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           label: 'System — DESIGN.md, Tokens & Assets',
           category: 'Lens',
           keywords: ['tokens', 'brand', 'color', 'typography', 'design system', 'svg', 'image', 'assets', 'fonts', 'design.md'],
-          icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
+          icon: <FileCode2 className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
           run: () => props.onSelectAction('design-md'),
         },
         {
@@ -156,7 +158,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
           label: 'Audit — Score, Contrast & Deep Scan',
           category: 'Lens',
           keywords: ['a11y', 'contrast', 'audit', 'mobile', 'accessibility', 'score'],
-          icon: <ShieldCheck className="h-3.5 w-3.5 text-primary" />,
+          icon: <ShieldCheck className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
           run: () => props.onSelectAction('page-audit'),
         },
         {
@@ -175,7 +177,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                 category: 'Studio',
                 keywords: ['diff', 'before', 'after', 'original', 'peek', 'compare'],
                 active: props.compareOriginal,
-                icon: <GitCompare className="h-3.5 w-3.5 text-primary" />,
+                icon: <GitCompare className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
                 run: props.onToggleCompare,
               },
             ]
@@ -243,7 +245,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                     category: 'Selection',
                     shortcut: 'I',
                     keywords: ['color', 'eyedropper', 'pipette', 'sample', 'pick', 'hex', 'fill'],
-                    icon: <Pipette className="h-3.5 w-3.5 text-primary" />,
+                    icon: <Pipette className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
                     run: props.onEyedropper,
                   },
                 ]
@@ -283,7 +285,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               shortcut: '/',
               active: props.companionOpen,
               keywords: ['ai', 'ask', 'companion', 'review', 'diff', 'restyle', 'chat', 'screenshot'],
-              icon: <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />,
+              icon: <MessageSquarePlus className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
               run: props.onToggleCompanion,
             },
           ]
@@ -299,7 +301,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               category: 'AI & Lens',
               active: props.aiAutonomyMode === 'autopilot',
               keywords: ['ai', 'autopilot', 'review', 'autonomy', 'mode', 'confirm', 'auto'],
-              icon: <SlidersHorizontal className="h-3.5 w-3.5 text-[#10B981]" />,
+              icon: <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" />,
               run: props.onToggleAiAutonomyMode,
             },
           ]
@@ -313,7 +315,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               shortcut: formatShortcut('Shift+E'),
               active: props.systemOpen,
               keywords: ['lens', 'system', 'tokens', 'audit', 'assets', 'contrast', 'a11y', 'design.md'],
-              icon: <FileCode2 className="h-3.5 w-3.5 text-primary" />,
+              icon: <FileCode2 className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
               run: props.onToggleSystem,
             },
           ]
@@ -429,7 +431,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               category: 'Export & Workspace',
               shortcut: formatShortcut('Mod+E'),
               keywords: ['export', 'prompt', 'cursor', 'claude', 'json', 'patch', 'diff', 'mcp', 'copy', 'ide'],
-              icon: <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />,
+              icon: <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
               run: props.onOpenExport,
             },
           ]
@@ -482,7 +484,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
         label: 'Exit Morph Studio',
         category: 'Export & Workspace',
         keywords: ['exit', 'close', 'quit', 'stop'],
-        icon: <X className="h-3.5 w-3.5 text-figma-red" />,
+        icon: <X className="h-3.5 w-3.5 text-[var(--morph-danger-fg)]" />,
         run: props.onCloseEditor,
       },
     ];
@@ -504,7 +506,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
       label: `Ask Morph AI: "${trimmedQuery}"`,
       category: 'AI & Lens',
       shortcut: 'Enter',
-      icon: <MessageSquarePlus className="h-3.5 w-3.5 text-[#10B981]" />,
+      icon: <MessageSquarePlus className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" />,
       run: () => props.onAskAiPrompt?.(trimmedQuery),
     };
   }, [props, trimmedQuery]);
@@ -523,8 +525,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
   const cursorRef = useRef(cursor);
   cursorRef.current = cursor;
   const executedRef = useRef(false);
-  const onCloseRef = useRef(props.onClose);
-  onCloseRef.current = props.onClose;
 
   const executeHighlighted = () => {
     if (executedRef.current) return;
@@ -540,12 +540,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         e.stopPropagation();
@@ -589,15 +583,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Morph Command Palette"
-        className="morph-surface morph-enter morph-glass w-full max-w-[488px] overflow-hidden rounded-[20px] text-ink ring-1 ring-outline-variant/75 shadow-2xl"
+        className="morph-surface morph-popover-enter morph-glass w-full max-w-[488px] overflow-hidden rounded-[20px] text-ink ring-1 ring-outline-variant/75 shadow-2xl"
       >
         <div className="flex items-center gap-2.5 border-b border-outline-variant/60 px-4 py-3 transition-colors focus-within:border-primary/65">
           <Search className="h-4 w-4 shrink-0 text-ink-muted" />
           <input
             ref={inputRef}
+            data-autofocus="true"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -659,7 +655,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                           <span className="shrink-0 text-ink-muted">{item.icon}</span>
                           <span className="truncate font-medium text-ink">{item.label}</span>
                           {item.active && (
-                            <span className="rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-semibold text-on-primary-container">
+                            <span className="rounded-full bg-primary-container px-2 py-0.5 text-[11px] font-semibold text-primary-on-container">
                               ON
                             </span>
                           )}
@@ -679,7 +675,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                 const idx = flatIndex;
                 return (
                   <div className={groups.length > 0 ? 'border-t border-outline-variant/60 pt-2' : ''}>
-                    <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#10B981]">
+                    <div className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--morph-emerald-fg)]">
                       AI & Lens
                     </div>
                     <button
@@ -701,7 +697,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
                         <span className="truncate font-medium text-ink">{spotlightItem.label}</span>
                       </span>
                       {spotlightItem.shortcut && (
-                        <kbd className="shrink-0 rounded-md bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[11px] text-[#10B981]">
+                        <kbd className="shrink-0 rounded-md bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[11px] text-[var(--morph-emerald-fg)]">
                           {spotlightItem.shortcut}
                         </kbd>
                       )}

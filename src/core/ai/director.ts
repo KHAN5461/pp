@@ -557,7 +557,8 @@ export async function regenerateBlueprintCard(params: {
         };
       }
     } else {
-      const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
+      const res = await fetchGeminiViaBackgroundOrDirect({
+        url: resolveServerGeminiUrl('/api/gemini/generate', settings.serverBaseUrl),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -567,16 +568,19 @@ export async function regenerateBlueprintCard(params: {
           responseMimeType: 'application/json',
         }),
       });
-      const data = (await res.json().catch(() => null)) as {
-        ok?: boolean;
-        text?: string;
-        error?: string;
-      } | null;
+      let data: { ok?: boolean; text?: string; error?: string } | null = null;
+      if (res.text) {
+        try {
+          data = JSON.parse(res.text) as { ok?: boolean; text?: string; error?: string };
+        } catch {
+          data = null;
+        }
+      }
       if (!res.ok || data?.ok === false || !data?.text) {
         return {
           source: 'local',
           card: localRewrite(),
-          error: data?.error || formatAiHttpError('Gemini', res.status),
+          error: data?.error || res.error || formatAiHttpError('Gemini', res.status),
         };
       }
       rawText = data.text;

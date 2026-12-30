@@ -1,10 +1,13 @@
 import {
+  buildOpenAiCompatibleChatUrl,
+  buildOpenAiCompatibleHeaders,
   parseDataUrlParts,
   resolveGeminiModelForTier,
   resolveServerGeminiUrl,
   type AiClientSettings,
   type GeminiModelTier,
 } from './providers';
+import { DEFAULT_AI_MODELS, type MorphAiProvider } from '../../utils/settingsStore';
 import { fetchGeminiViaBackgroundOrDirect } from './extensionFetch';
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -167,77 +170,195 @@ export async function extractDesignMdFromScreenshot(params: {
   fileName?: string;
   settings: AiClientSettings;
   tier?: GeminiModelTier;
-}): Promise<{ rawMarkdown: string; fileName: string; source: 'gemini' | 'local' }> {
+}): Promise<{
+  rawMarkdown: string;
+  fileName: string;
+  source: 'gemini' | 'local';
+  provider?: MorphAiProvider;
+  fallbackReason?: string;
+}> {
   const cleanName = (params.fileName || 'reference-style').replace(/\.[^.]+$/, '');
   const outFileName = `${cleanName}.DESIGN.md`;
+  const provider = params.settings.aiProvider;
+  const isValidDesignMd = (raw: string): string | null => {
+    const trimmed = raw.trim().replace(/^```(?:markdown|md)?\s*/i, '').replace(/\s*```$/, '');
+    return trimmed.includes('---') && /##\s+Colors/i.test(trimmed) ? trimmed : null;
+  };
+  let fallbackReason: string | undefined;
 
-  if (params.settings.aiProvider === 'gemini') {
-    const model = resolveGeminiModelForTier(params.tier ?? 'deep');
+  if (provider !== 'none') {
     const systemPrompt = [
       'Extract ONLY semantic design tokens (colors, typography, rounded, spacing, motion, mood) from this UI reference screenshot.',
       'Ignore the layout structure and copy; output a valid dual-layer DESIGN.md starting with YAML front-matter (`---`, `version: alpha`, `name`, `colors`, `typography`, `rounded`, `spacing`, `motion`, `components`) using dot-path references like `"{colors.primary}"`, `"{rounded.md}"`, `"{spacing.md}"`, followed by all 10 Markdown `##` sections: Overview, Colors, Typography, Layout, Elevation & Depth, Shapes, Motion & Micro-interaction, Voice & Content Strategy, Components, Do\'s and Don\'ts.',
       'Return ONLY the Markdown file content with no surrounding code fences.',
     ].join('\n');
-
+    const userPrompt = `Extract a dual-layer DESIGN.md from reference "${cleanName}".`;
     const imgPart = parseDataUrlParts(params.dataUrl);
     const key = (params.settings.aiApiKey || '').trim();
+    const overrideModel = (params.settings.aiModel || '').trim();
+
     try {
       let text = '';
-      if (key) {
-        const res = await fetchGeminiViaBackgroundOrDirect({
-          url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { text: `Extract a dual-layer DESIGN.md from reference "${cleanName}".` },
-                  ...(imgPart
-                    ? [{ inlineData: { mimeType: imgPart.mimeType, data: imgPart.base64 } }]
-                    : []),
-                ],
-              },
-            ],
-          }),
-        });
-        if (res.ok) {
-          try {
-            const json = JSON.parse(res.text) as {
-              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-            };
-            text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-          } catch {
-            text = '';
+      if (provider === 'gemini') {
+        const model = overrideModel || resolveGeminiModelForTier(params.tier ?? 'deep');
+        if (key) {
+          const res = await fetchGeminiViaBackgroundOrDirect({
+            url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: userPrompt },
+                    ...(imgPart
+                      ? [{ inlineData: { mimeType: imgPart.mimeType, data: imgPart.base64 } }]
+                      : []),
+                  ],
+                },
+              ],
+            }),
+          });
+          if (res.ok) {
+            try {
+              const json = JSON.parse(res.text) as {
+                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+              };
+              text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+            } catch {
+              fallbackReason = 'Invalid JSON from Gemini vision response';
+            }
+          } else {
+            fallbackReason = res.error || `Gemini HTTP ${res.status}`;
+          }
+        } else {
+          const res = await fetchGeminiViaBackgroundOrDirect({
+            url: resolveServerGeminiUrl('/api/gemini/generate', params.settings.serverBaseUrl),
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              systemPrompt,
+              userPrompt,
+              screenshotDataUrl: params.dataUrl,
+            }),
+          });
+          if (res.ok) {
+            try {
+              const json = JSON.parse(res.text) as { ok?: boolean; text?: string; error?: string };
+              if (json.ok === false) {
+                fallbackReason = json.error || 'Server Gemini extraction failed';
+              } else {
+                text = json.text ?? '';
+              }
+            } catch {
+              fallbackReason = 'Invalid JSON from Gemini server proxy';
+            }
+          } else {
+            fallbackReason = res.error || `Gemini proxy HTTP ${res.status}`;
           }
         }
-      } else {
-        const res = await fetch(resolveServerGeminiUrl('/api/gemini/generate'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            systemPrompt,
-            userPrompt: `Extract a dual-layer DESIGN.md from reference "${cleanName}".`,
-            screenshotDataUrl: params.dataUrl,
-          }),
-        });
-        if (res.ok) {
-          const json = (await res.json().catch(() => null)) as { text?: string } | null;
-          text = json?.text ?? '';
+      } else if (provider === 'openai' || provider === 'custom') {
+        const isCustom = provider === 'custom';
+        if (!isCustom && !key) {
+          fallbackReason = 'OpenAI API key is empty';
+        } else {
+          const model = overrideModel || DEFAULT_AI_MODELS[provider];
+          const url = isCustom
+            ? buildOpenAiCompatibleChatUrl(params.settings.aiBaseUrl)
+            : 'https://api.openai.com/v1/chat/completions';
+          const userContent: string | Array<Record<string, unknown>> = imgPart
+            ? [
+                { type: 'text', text: userPrompt },
+                { type: 'image_url', image_url: { url: params.dataUrl } },
+              ]
+            : userPrompt;
+          const res = await fetchGeminiViaBackgroundOrDirect({
+            url,
+            method: 'POST',
+            headers: buildOpenAiCompatibleHeaders(key),
+            allowedBaseUrl: isCustom ? params.settings.aiBaseUrl : undefined,
+            body: JSON.stringify({
+              model,
+              temperature: 0.35,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userContent },
+              ],
+            }),
+          });
+          if (res.ok) {
+            try {
+              const json = JSON.parse(res.text) as {
+                choices?: Array<{ message?: { content?: string } }>;
+              };
+              text = json.choices?.[0]?.message?.content ?? '';
+            } catch {
+              fallbackReason = `Invalid JSON from ${isCustom ? 'Custom AI' : 'OpenAI'}`;
+            }
+          } else {
+            fallbackReason = res.error || `${isCustom ? 'Custom AI' : 'OpenAI'} HTTP ${res.status}`;
+          }
+        }
+      } else if (provider === 'anthropic') {
+        if (!key) {
+          fallbackReason = 'Anthropic API key is empty';
+        } else {
+          const model = overrideModel || DEFAULT_AI_MODELS.anthropic;
+          const contentBlocks: Array<Record<string, unknown>> = imgPart
+            ? [
+                {
+                  type: 'image',
+                  source: { type: 'base64', media_type: imgPart.mimeType, data: imgPart.base64 },
+                },
+                { type: 'text', text: userPrompt },
+              ]
+            : [{ type: 'text', text: userPrompt }];
+          const res = await fetchGeminiViaBackgroundOrDirect({
+            url: 'https://api.anthropic.com/v1/messages',
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': key,
+              'anthropic-version': '2023-06-01',
+              'anthropic-dangerous-direct-browser-access': 'true',
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 1800,
+              system: systemPrompt,
+              messages: [{ role: 'user', content: contentBlocks }],
+            }),
+          });
+          if (res.ok) {
+            try {
+              const json = JSON.parse(res.text) as {
+                content?: Array<{ type?: string; text?: string }>;
+              };
+              text = json.content?.find((b) => b.type === 'text')?.text ?? '';
+            } catch {
+              fallbackReason = 'Invalid JSON from Anthropic';
+            }
+          } else {
+            fallbackReason = res.error || `Anthropic HTTP ${res.status}`;
+          }
         }
       }
-      const trimmed = text.trim().replace(/^```(?:markdown|md)?\s*/i, '').replace(/\s*```$/, '');
-      if (trimmed.includes('---') && /##\s+Colors/i.test(trimmed)) {
-        return { rawMarkdown: trimmed, fileName: outFileName, source: 'gemini' };
+
+      const valid = isValidDesignMd(text);
+      if (valid) {
+        return { rawMarkdown: valid, fileName: outFileName, source: 'gemini', provider };
       }
-    } catch {
-      // fall through to local canvas palette extraction
+      if (!fallbackReason) {
+        fallbackReason = 'Provider output was missing required DESIGN.md sections';
+      }
+    } catch (err) {
+      fallbackReason = err instanceof Error ? err.message : 'Vision DESIGN.md extraction failed';
     }
   }
 
@@ -246,5 +367,7 @@ export async function extractDesignMdFromScreenshot(params: {
     rawMarkdown: buildLocalScreenshotDesignMd(cleanName, sampled),
     fileName: outFileName,
     source: 'local',
+    provider,
+    ...(fallbackReason ? { fallbackReason } : {}),
   };
 }

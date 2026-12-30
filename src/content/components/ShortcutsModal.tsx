@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
+import React, { useRef } from 'react';
 import { Keyboard, X } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap';
 import {
   SHORTCUT_MAP_COLUMNS,
   type ShortcutActionKey,
@@ -23,26 +24,8 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
   onShowHint,
   onClose,
 }) => {
-  useEffect(() => {
-    const prevFocus =
-      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      if (prevFocus && prevFocus.isConnected) {
-        prevFocus.focus({ preventScroll: true });
-      }
-    };
-  }, [onClose]);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocusTrap(dialogRef, true, onClose);
 
   const handleRowClick = (row: ShortcutMapRow) => {
     if (row.action) {
@@ -65,14 +48,15 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Morph Keyboard Shortcuts"
-        className="morph-surface morph-enter w-full max-w-[740px] overflow-hidden rounded-[20px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant/85"
+        className="morph-surface morph-popover-enter w-full max-w-[740px] overflow-hidden rounded-[20px] bg-surface-sc text-ink shadow-2xl ring-1 ring-outline-variant/85"
       >
         <div className="flex items-center justify-between gap-3 border-b border-outline-variant/60 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-primary">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-[var(--morph-primary-fg)]">
               <Keyboard className="h-4 w-4" strokeWidth={1.75} />
             </span>
             <div>

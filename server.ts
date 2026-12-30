@@ -81,18 +81,82 @@ function formatServerGeminiError(status: number, err: unknown): string {
   return `Gemini HTTP ${status} (upstream request failed)`;
 }
 
+const CHROME_EXT_ORIGIN_RE = /^chrome-extension:\/\/([a-p]{32})$/;
+const DEV_LOCAL_ORIGIN_RE = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i;
+
+function getAllowedExtensionIds(): Set<string> | null {
+  const raw = process.env.ALLOWED_EXTENSION_ID?.trim();
+  if (!raw) return null;
+  const ids = raw
+    .split(',')
+    .map((id) => id.trim().toLowerCase())
+    .filter((id) => /^[a-p]{32}$/.test(id));
+  return ids.length > 0 ? new Set(ids) : new Set();
+}
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  const extMatch = CHROME_EXT_ORIGIN_RE.exec(origin);
+  if (extMatch) {
+    const allowlist = getAllowedExtensionIds();
+    if (allowlist === null) return true;
+    return allowlist.has(extMatch[1]);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== origin) return false;
+  return DEV_LOCAL_ORIGIN_RE.test(origin);
+}
+
 function applyCorsForExtension(req: Request, res: Response, next: () => void): void {
   const origin = req.headers.origin;
-  if (origin && origin.startsWith('chrome-extension://')) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  if (origin) {
+    if (isAllowedCorsOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    } else {
+      res.status(403).end();
+      return;
+    }
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
   }
   next();
+}
+
+type ImagePart = {
+  type: 'image';
+  mime_type: 'image/png' | 'image/jpeg' | 'image/webp';
+  data: string;
+};
+
+function parseScreenshotDataUrl(
+  raw: unknown
+): { ok: true; imagePart: ImagePart | null } | { ok: false; error: string } {
+  const screenshotDataUrl = typeof raw === 'string' ? raw.trim() : '';
+  if (!screenshotDataUrl) return { ok: true, imagePart: null };
+  const match = DATA_URL_RE.exec(screenshotDataUrl);
+  if (!match) {
+    return { ok: false, error: 'Invalid screenshot data URL format.' };
+  }
+  if (match[2].length > MAX_IMAGE_BASE64_LENGTH) {
+    return { ok: false, error: 'Screenshot payload is too large.' };
+  }
+  return {
+    ok: true,
+    imagePart: {
+      type: 'image',
+      mime_type: match[1] as 'image/png' | 'image/jpeg' | 'image/webp',
+      data: match[2],
+    },
+  };
 }
 
 const app = express();
@@ -132,25 +196,12 @@ app.post('/api/gemini/generate', async (req: Request, res: Response) => {
     return;
   }
 
-  const screenshotDataUrl =
-    typeof body.screenshotDataUrl === 'string' ? body.screenshotDataUrl.trim() : '';
-  let imagePart: { type: 'image'; mime_type: 'image/png' | 'image/jpeg' | 'image/webp'; data: string } | null = null;
-  if (screenshotDataUrl) {
-    const match = DATA_URL_RE.exec(screenshotDataUrl);
-    if (!match) {
-      res.status(400).json({ ok: false, error: 'Invalid screenshot data URL format.' });
-      return;
-    }
-    if (match[2].length > MAX_IMAGE_BASE64_LENGTH) {
-      res.status(400).json({ ok: false, error: 'Screenshot payload is too large.' });
-      return;
-    }
-    imagePart = {
-      type: 'image',
-      mime_type: match[1] as 'image/png' | 'image/jpeg' | 'image/webp',
-      data: match[2],
-    };
+  const imgResult = parseScreenshotDataUrl(body.screenshotDataUrl);
+  if (!imgResult.ok) {
+    res.status(400).json({ ok: false, error: imgResult.error });
+    return;
   }
+  const imagePart = imgResult.imagePart;
 
   const wantsJson = body.responseMimeType === 'application/json';
 
@@ -248,15 +299,24 @@ app.post('/api/gemini/stream', async (req: Request, res: Response) => {
     return;
   }
 
+  const imgResult = parseScreenshotDataUrl(body.screenshotDataUrl);
+  if (!imgResult.ok) {
+    res.status(400).json({ ok: false, error: imgResult.error });
+    return;
+  }
+  const imagePart = imgResult.imagePart;
+
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.flushHeaders?.();
 
   let clientClosed = false;
+  const abortController = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) {
       clientClosed = true;
+      abortController.abort();
     }
   });
 
@@ -266,13 +326,18 @@ app.post('/api/gemini/stream', async (req: Request, res: Response) => {
   };
 
   try {
-    const stream = await ai.interactions.create({
-      model: modelResult.model,
-      input: userPrompt,
-      ...(systemPrompt ? { system_instruction: systemPrompt } : {}),
-      stream: true,
-      store: false,
-    });
+    const stream = await ai.interactions.create(
+      {
+        model: modelResult.model,
+        input: imagePart
+          ? [imagePart, { type: 'text', text: userPrompt }]
+          : userPrompt,
+        ...(systemPrompt ? { system_instruction: systemPrompt } : {}),
+        stream: true,
+        store: false,
+      },
+      { signal: abortController.signal }
+    );
 
     let fullText = '';
     for await (const event of stream) {
@@ -284,6 +349,7 @@ app.post('/api/gemini/stream', async (req: Request, res: Response) => {
     }
     writeEvent({ type: 'done', text: fullText });
   } catch (err) {
+    if (clientClosed || abortController.signal.aborted) return;
     const status = extractUpstreamStatus(err);
     writeEvent({ type: 'error', error: formatServerGeminiError(status, err) });
   } finally {

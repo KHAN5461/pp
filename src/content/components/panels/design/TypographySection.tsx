@@ -51,8 +51,13 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
       />
     </button>
 
-    {open && (
-      <div className="mt-2.5 space-y-2">
+    <div
+      className="morph-collapse"
+      data-open={open ? 'true' : 'false'}
+      {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+    >
+      <div className="morph-collapse-inner">
+        <div className="mt-2.5 space-y-2">
         <div className="grid grid-cols-3 gap-2">
           <select
             aria-label="Font family"
@@ -166,7 +171,8 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
             </button>
           ))}
         </div>
+        </div>
       </div>
-    )}
+    </div>
   </section>
 );

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { parseCssColor } from '../../utils/companionCritique';
 
 export interface HmrExpectation {
@@ -99,10 +100,11 @@ export function useHmrVerifier(onVerified?: (ids: string[]) => void) {
     [expectations]
   );
 
+  const hasPending = Object.values(expectations).some((e) => e.status === 'pending-hmr');
+
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
-    const pendingEntries = Object.values(expectations).filter((e) => e.status === 'pending-hmr');
-    if (pendingEntries.length === 0) return;
+    if (!hasPending) return;
 
     let timer: number | null = null;
     const verifyPending = () => {
@@ -112,7 +114,7 @@ export function useHmrVerifier(onVerified?: (ids: string[]) => void) {
 
       for (const exp of current) {
         const el = exp.vreId
-          ? document.querySelector<HTMLElement>(`[data-vre-id="${exp.vreId}"]`)
+          ? safeQueryVreElement(exp.vreId)
           : exp.selector
             ? document.querySelector<HTMLElement>(exp.selector)
             : null;
@@ -159,7 +161,7 @@ export function useHmrVerifier(onVerified?: (ids: string[]) => void) {
       observer.disconnect();
       if (timer !== null) window.clearTimeout(timer);
     };
-  }, [expectations]);
+  }, [hasPending]);
 
   return {
     expectations,

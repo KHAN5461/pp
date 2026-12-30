@@ -12,6 +12,7 @@ import {
   mapCssToTailwind,
   prefixTailwindForPseudoState,
 } from '../tokens/tailwindMapper';
+import { formatSafeOverrideRulesCss } from '../dom/domHelpers';
 import { inferSemanticComponentName } from '../dom/domScanner';
 
 export interface LiveOverrideRule {
@@ -28,33 +29,7 @@ export interface LiveOverrideRule {
  * interactive states live without keeping the cursor on the element.
  */
 export function formatOverrideRulesCss(rules: LiveOverrideRule[]): string {
-  const cssBlocks: string[] = [];
-  for (const rule of rules) {
-    const entries = Object.entries(rule.styles).filter(([, v]) => v !== '');
-    if (entries.length === 0) continue;
-    const decls = entries
-      .map(([prop, val]) => {
-        const kebab = prop.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
-        return `  ${kebab}: ${val} !important;`;
-      })
-      .join('\n');
-
-    const baseSelector = `[data-vre-id="${rule.vreId}"]`;
-    const state = rule.pseudoState ?? 'default';
-
-    if (state === 'hover') {
-      const sel = rule.pinned ? `${baseSelector}:hover,\n${baseSelector}` : `${baseSelector}:hover`;
-      cssBlocks.push(`${sel} {\n${decls}\n}`);
-    } else if (state === 'focus') {
-      const sel = rule.pinned
-        ? `${baseSelector}:focus,\n${baseSelector}:focus-visible,\n${baseSelector}`
-        : `${baseSelector}:focus,\n${baseSelector}:focus-visible`;
-      cssBlocks.push(`${sel} {\n${decls}\n}`);
-    } else {
-      cssBlocks.push(`${baseSelector} {\n${decls}\n}`);
-    }
-  }
-  return cssBlocks.join('\n');
+  return formatSafeOverrideRulesCss(rules, { important: true });
 }
 
 /**

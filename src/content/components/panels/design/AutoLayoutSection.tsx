@@ -73,8 +73,13 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
         />
       </button>
 
-      {open && (
-        <div className="mt-2.5 space-y-2.5">
+      <div
+        className="morph-collapse"
+        data-open={open ? 'true' : 'false'}
+        {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+      >
+        <div className="morph-collapse-inner">
+          <div className="mt-2.5 space-y-2.5">
           {/* Display segmented control */}
           <div className="grid grid-cols-4 gap-1 rounded-[10px] bg-surface-input p-1">
             {[
@@ -345,8 +350,9 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               ))}
             </div>
           </div>
+          </div>
         </div>
-      )}
+      </div>
     </section>
   );
 };

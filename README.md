@@ -1,25 +1,36 @@
 # Morph
 
-Live visual design layer, automated Design Bug Bot, and MCP bridge for React applications and AI coding agents.
+*Shape the live app. Ship the real code.*
 
-Morph runs both as a **Manifest V3 Chrome Extension** (injected inside an isolated Shadow DOM over any live React app) and as a **standalone Web Sandbox** (`npm run dev`). It combines three integrated workspaces:
+Morph is an in-situ, Shadow-DOM-isolated visual React editor (**Morph Studio**), read-only design-system & audit drawer (**Morph Lens**), and opt-in **MCP bridge** shipped as a **Manifest V3 Chrome Extension** (`dist/`) plus a standalone **Express 5 + Vite Web Sandbox** (`server.ts`, `src/web/DemoSandbox.tsx`).
 
-- **Visual Lens** — Live DOM scanning, WCAG contrast and typography audits, Information Architecture (IA) tree map, component inventory, token drift detection, `DESIGN.md` baseline memory, and AI-ready JSON prompt export.
-- **Studio Workspace** — Direct-manipulation React canvas with Fiber `_debugSource` line pinning, Tailwind v3/v4 reverse-mapping, inline text editing, motion presets, keyframe timeline, annotations, and Playwright/HTML report exports.
-- **Design Bug Bot** — Automated live-DOM + post-HMR + MCP UI/UX reviewer that scores the page (0–100), supports `Current / Fixed` live CSS previews, saves learned rules to your Taste profile (`AGENTS.md` / `.cursorrules`), dispatches fixes via MCP, and runs headless checks on git diffs.
+## Product Surfaces
+
+- **Morph Studio** — Live direct-manipulation React canvas (`Select V | Move M | Comment C`), Fiber `_debugSource` pinning, inline text editing, pointer-captured resize/radius handles, 2-tab `InspectorDock` (`Design | Changes`), floating `SelectionMiniToolbar`, `CommandPalette` (`Ctrl/⌘+K`), `StitchCompanion` (`Ask Morph` with `@review`, `@diff`, `@issue`, `@style`, `@copy`), embodied AI choreographer (autopilot default with visible fallback badges), and 3-tab `ExportModal` (`Prompt | Diff | Connect IDE`).
+- **Morph Lens** — Read-only inspection and extraction drawer with 3 focused tabs (`Grab | System | Audit`): component grab & spec export (`GrabComponentTab`), `DESIGN.md` & token extraction (`DesignMdTab`), and WCAG 2.2 AA / layout / typography / runtime audit scoring (`PageAuditTab`).
+- **Extension Popup** — Launch & status surface (`PopupHome`) with unified dark/light theme tokens, directional Home ↔ Settings transitions (`PopupSettings`), AI provider configuration, and MCP connection controls.
+
+## Design & Architecture Principles
+
+- **Selective frosted glass, matte data surfaces** — Consolidated `.morph-surface`, `.morph-island`, `.morph-glass`, and `.morph-pill-surface` shells keep subtle `backdrop-filter: blur(14px)` on floating overlays/popovers while keeping data tables, inputs, and code surfaces matte and opaque for legibility.
+- **Zero-dependency Morph motion grammar** — Native CSS curves (`--morph-ease-expressive` vs `--morph-ease-spring`), WAAPI/FLIP layout transitions (`MorphWindowFrame`, `StitchToolRail`, `WaveReveal`), GPU-composited sliding segmented pills and `.morph-collapse` accordions, `@starting-style` popover entrances, and strict `prefers-reduced-motion: reduce` support.
+- **WCAG 2.2 AA Contrast & Shadow-DOM A11y** — Obsidian Graphite (`dark`) and Warm Alabaster (`light`) semantic token ladders with verified `>= 4.5:1` foreground contrast on panel, input, and hover surfaces, plus Shadow-DOM-safe focus trapping (`useDialogFocusTrap`) and keyboard navigation across modals and menus.
+- **AI Autonomy with Explicit Fallbacks** — Defaults to `aiAutonomyMode: 'autopilot'` with `aiProvider: 'none'` (deterministic offline engine). Supports Gemini BYOK, Express server proxy (`/api/gemini/*`), OpenAI, Anthropic, Custom/Ollama OpenAI-compatible endpoints, and Chrome on-device `LanguageModel` — routed CSP-safely through `background.ts` RPC and the `morph-ai-stream` port with real `ABORT_AI_REQUEST` cancellation and visible `fallbackReason` badges.
+- **Minimal Permissions (No `chrome.debugger`)** — `manifest.json` requests `activeTab`, `contextMenus`, `scripting`, `storage`, and `tabs`. `"tabs"` is intentionally retained for multi-tab SPA `ROUTE_CHANGED` tracking (`chrome.tabs.onUpdated`), tab status queries, and popup launch state. Morph does **not** use `chrome.debugger`.
 
 ## Architecture Overview
 
-- **Main World (`src/page-bridge.ts`)** — Zero-dependency React Fiber inspector (`__reactFiber$`, `_debugSource`, props), live CSS override engine, `PREVIEW_BUG_FIX` patching, HMR settle detection (`HMR_SETTLED`), and typed message bridge.
-- **Isolated World UI (`src/content/index.tsx`)** — Shadow DOM host (`#visual-react-editor-root`) with scoped Tailwind CSS, zero-dependency WAAPI scan sweep (`src/components/motion/wave-reveal.tsx`), unified `CommandPalette`, Visual Lens, Studio, and Design Bug Bot panels.
-- **Service Worker (`src/background.ts`)** — Per-tab activation, `chrome.storage.local` persistence, optional debugger viewport emulation, and WebSocket bridge to the local MCP server.
-- **MCP Server (`mcp-server/morph-mcp.mjs`)** — Zero-dependency Node.js HTTP/WS/stdio MCP server (`127.0.0.1:4567`) with a 5 MB JSON payload guard and scan persistence in `.morph/scans.json` via `mcp-server/scan-store.mjs`.
+- **MAIN World Bridge (`src/page-bridge.ts`)** — Zero-dependency IIFE (`__MORPH_BRIDGE_VERSION__ = 1`). React Fiber inspection, safe CSS override compilation, inline text editing, structural undo/redo with SPA-safe rollbacks, Shadow-DOM/same-origin-iframe piercing, and `window.postMessage` session nonce handshake.
+- **Isolated Content UI (`src/content/index.tsx`)** — Shadow DOM host (`#visual-react-editor-root`) with scoped Tailwind CSS (`darkMode: ['selector', '[data-theme="dark"]']`), non-overlapping top-center notification rail, Studio & Lens workspaces, and lazy-mounted root (`PING_CONTENT` responds before `createRoot`).
+- **MV3 Service Worker (`src/background.ts`)** — Per-tab lifecycle, `chrome.storage.local` persistence, `captureVisibleTab`, CSP-safe `MORPH_AI_REQUEST` / `GENERATE_AI_VARIANTS` / `ABORT_AI_REQUEST` proxy, `morph-ai-stream` `chrome.runtime.connect` streaming port, and MCP WebSocket keepalive (`studioChannels` keyed by `tabId`).
+- **Opt-in MCP Server (`mcp-server/morph-mcp.mjs`)** — Zero-dependency Node.js HTTP/WebSocket/stdio MCP server (`127.0.0.1:4567`) exposing **17 tools + 1 prompt (`morph-apply`)**, multi-tab `activeSockets` keyed by `${tabId}::${pageKey}`, a 5 MB JSON guard, JSX patching (`jsx-patch.mjs`), and scan persistence in `.morph/scans.json` (`scan-store.mjs`).
+- **Web Sandbox & Gemini Proxy (`server.ts`)** — Express 5 + Vite middleware (sole importer of `@google/genai`), serving `POST /api/gemini/generate`, `POST /api/gemini/test`, and `POST /api/gemini/stream` with optional `ALLOWED_EXTENSION_ID` CORS allowlisting and disconnect `AbortController` handling.
 
-See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full directory layout and message flows, and `docs/` for the Morph brand book.
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for the live directory map, all **100 typed IPC contracts**, MCP tool list, and security boundaries.
 
 ## Getting Started
 
-**Prerequisites:** Node.js
+**Prerequisites:** Node.js (and Python 3 + Playwright for E2E tests)
 
 ```bash
 npm install
@@ -31,7 +42,7 @@ npm install
 npm run dev
 ```
 
-Starts the local Vite sandbox on `http://localhost:3000`.
+Starts the Express 5 + Vite sandbox on `http://localhost:3000`.
 
 ### Chrome Extension Build
 
@@ -39,37 +50,30 @@ Starts the local Vite sandbox on `http://localhost:3000`.
 npm run build
 ```
 
-Type-checks and bundles the extension into `dist/`. Load `dist/` via `chrome://extensions` with **Developer mode** enabled (`Load unpacked`).
+Runs `tsc --noEmit` and builds the Manifest V3 bundle into `dist/` (`content.js` IIFE, `page-bridge.js` IIFE, `background.js` ES module, popup & web sandbox assets, `manifest.json`, and icons — `~2.7 MB` total). Load `dist/` via `chrome://extensions` with **Developer mode** enabled (`Load unpacked`).
 
-### Checks & Tests
-
-```bash
-npm run typecheck   # TypeScript verification (tsc --noEmit)
-npm test            # Vitest unit tests
-```
-
-## MCP Server & Design Bug Bot CLI
-
-Start the local MCP bridge (`127.0.0.1:4567`):
+### MCP Server (Opt-in)
 
 ```bash
 npm run mcp
 ```
 
-Run Design Bug Bot headlessly against your working tree or a specific commit:
+Starts the local stdio/HTTP/WS MCP server on `127.0.0.1:4567`.
+
+## Verification & Testing
 
 ```bash
-node mcp-server/morph-mcp.mjs check
-node mcp-server/morph-mcp.mjs check --commit HEAD
-node mcp-server/morph-mcp.mjs check --strict
+npm run typecheck    # Strict TypeScript check (tsc --noEmit)
+npm run check:dead   # Dead-file & sub-11px font-size regression check
+npm test             # Vitest unit & contract suite (43 suites / 380 tests)
+npm run build        # Full typecheck + extension & web production build
 ```
 
-When linked or installed globally, use `npx morph-mcp check [--commit <ref>] [--strict]`.
+### End-to-End Suite (Python Playwright)
 
-### Design Bug Bot Workflow
+Zero-npm-dependency E2E suite covering core Studio/Lens workflows, `postScanHighlights` click-through safety, `EditsQueueSection` filters, Shadow DOM modal focus traps, dark/light WCAG 2.2 AA contrast, `prefers-reduced-motion: reduce`, viewport overflow, top-center pill overlap, XSS/CSS-breakout resilience, and built `dist/` manifest/asset/popup checks (**30 tests**: 28 sandbox + 2 dist). See [TEST_INFRA.md](./TEST_INFRA.md) and [TEST_READY.md](./TEST_READY.md).
 
-1. Run a **Visual Scan** or click **Bug Bot** in the top switcher (or open it from the unified Command Palette with `Cmd/Ctrl + K`).
-2. Review findings grouped by severity (`critical`, `warning`, `suggestion`) across contrast, layout overflow, token drift, anti-slop, typography, component reuse, and runtime errors.
-3. Toggle **Current / Fixed** to preview proposed CSS patches directly on the live DOM before editing source code.
-4. Click **Save to Taste** to persist preferences into `AGENTS.md` / `.cursorrules`, **Apply to Code** to send targeted fixes through the MCP server, or **Dismiss / Restore** individual rules.
-5. Edits trigger automatic post-HMR re-checks (`HMR_SETTLED`) with live score deltas.
+```bash
+PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright python3 tests/e2e/run_e2e.py --mode sandbox --tier all
+PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright python3 tests/e2e/run_e2e.py --mode dist --tier all
+```

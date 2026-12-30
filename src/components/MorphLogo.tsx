@@ -50,17 +50,17 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
         aria-label={title}
         className={combinedClass}
       >
-        <path d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z" fill={state === 'verified' ? '#10B981' : 'currentColor'} opacity="0.92" />
+        <path d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z" fill={state === 'verified' ? 'var(--morph-emerald-fg, #10B981)' : 'currentColor'} opacity="0.92" />
         <path
           d="M64 35 L64 53 L53 64 L64 75 L64 93 L35 64 Z"
-          fill={state === 'verified' ? '#10B981' : 'currentColor'}
+          fill={state === 'verified' ? 'var(--morph-emerald-fg, #10B981)' : 'currentColor'}
           opacity="0.58"
           className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
         />
-        <path d="M73 26 L111 64 L73 102 L64 93 L93 64 L64 35 Z" fill={state === 'verified' ? '#10B981' : 'currentColor'} opacity="0.92" />
+        <path d="M73 26 L111 64 L73 102 L64 93 L93 64 L64 35 Z" fill={state === 'verified' ? 'var(--morph-emerald-fg, #10B981)' : 'currentColor'} opacity="0.92" />
         <path
           d="M64 35 L93 64 L64 93 L64 75 L75 64 L64 53 Z"
-          fill={state === 'verified' ? '#10B981' : 'currentColor'}
+          fill={state === 'verified' ? 'var(--morph-emerald-fg, #10B981)' : 'currentColor'}
           opacity="0.42"
           className={state === 'thinking' ? 'morph-logo-seam-pulse' : undefined}
         />
@@ -82,13 +82,13 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
       >
         <path
           d="M55 26 L64 35 L35 64 L64 93 L55 102 L17 64 Z"
-          stroke="#2563EB"
+          stroke="var(--morph-primary-fg, #2563EB)"
           strokeWidth="6"
           strokeLinejoin="round"
         />
         <path
           d="M73 26 L111 64 L73 102 L64 93 L93 64 L64 35 Z"
-          stroke="#10B981"
+          stroke="var(--morph-emerald-fg, #10B981)"
           strokeWidth="6"
           strokeLinejoin="round"
         />
@@ -97,7 +97,7 @@ export const MorphLogo: React.FC<MorphLogoProps> = ({
           stroke="currentColor"
           strokeWidth="4"
           strokeLinejoin="round"
-          opacity="0.55"
+          opacity="0.65"
         />
       </svg>
     );

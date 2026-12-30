@@ -1,7 +1,27 @@
 import type { ComputedBox, ExtensionMessage } from '../../types/editor';
 
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+export function nextFrame(timeoutMs = 100): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let rafId: number | null = null;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+      }
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+      resolve();
+    };
+    const timerId = typeof setTimeout === 'function' ? setTimeout(done, timeoutMs) : null;
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(done);
+    } else {
+      done();
+    }
+  });
 }
 
 export async function cropDataUrl(dataUrl: string, rect: ComputedBox['rect'], pad = 12): Promise<string | null> {
