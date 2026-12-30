@@ -305,7 +305,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [minimized, setMinimized] = useState(false);
   const [dockSide, setDockSide] = useState<'left' | 'center' | 'right'>('right');
   const edgeSide: 'left' | 'right' = dockSide === 'left' ? 'left' : 'right';
-  const [compactMode, setCompactMode] = useState(false);
+  const compactMode = false;
   const pushCanvas = false;
   const [snapToScale, setSnapToScale] = useState(true);
   const [activeTool, setActiveTool] = useState<'select' | 'move' | 'text' | 'comment'>('select');
@@ -342,7 +342,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [designDiff, setDesignDiff] = useState<DesignDiffState | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutSheet, setShowShortcutSheet] = useState(false);
-  const [autoPeek, setAutoPeek] = useState(true);
+  const [externalDraftTrigger, setExternalDraftTrigger] = useState<{
+    id: number;
+    text: string;
+    autoSubmit?: boolean;
+  } | null>(null);
+  const externalDraftSeqRef = useRef(0);
   const [closeToolbarPopoverTrigger, setCloseToolbarPopoverTrigger] = useState(0);
   const [, setSeenTips] = useState<AdaptiveTipId[]>(() => loadSeenTips());
   const [checklist, setChecklist] = useState<FirstRunChecklistState>(() => loadChecklistState());
@@ -3458,6 +3463,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
             wholeSiteReviewTrigger={wholeSiteReviewTrigger}
+            externalDraftTrigger={externalDraftTrigger}
             streamingPreviewText={streamingPreviewText}
             onRegenerateBlueprint={async (card, brief, customNote) => {
               const res = await regenerateBlueprintCard({
@@ -4795,12 +4801,24 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           companionOpen={partnerOpen}
           hasSelection={Boolean(selectedNode)}
           pseudoState={pseudoState}
+          aiAutonomyMode={aiAutonomyMode}
+          onToggleAiAutonomyMode={() =>
+            onChangeAiAutonomyMode?.(aiAutonomyMode === 'autopilot' ? 'review-first' : 'autopilot')
+          }
+          onAskAiPrompt={(prompt) => {
+            openCompanionFocus();
+            externalDraftSeqRef.current += 1;
+            setExternalDraftTrigger({
+              id: externalDraftSeqRef.current,
+              text: prompt,
+              autoSubmit: true,
+            });
+          }}
           onToggleSystem={onSwitchToLens}
           onToggleCompanion={() => {
             if (leftDrawer === 'companion') onChangeLeftDrawer?.('none');
             else openCompanionFocus();
           }}
-          onToggleAutoPeek={() => setAutoPeek((p) => !p)}
           onOpenExport={() => {
             closeOtherFloatingSurfaces('export');
             setExportInitialMode('prompt');
@@ -4824,19 +4842,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               onChangeRightDrawer?.('inspector');
             }
           }}
-          onToggleOverridePeek={() => {
-            retireTip('peek-compare');
-            onOverridePeekChange?.(true);
-            window.setTimeout(() => onOverridePeekChange?.(false), 1800);
-            onToast('Showing original CSS (hold \\ anytime)');
-          }}
-          onToggleSpacePeek={() => {
-            retireTip('peek-compare');
-            onPeekChange?.(true);
-            window.setTimeout(() => onPeekChange?.(false), 1800);
-          }}
-          compactMode={compactMode}
-          autoPeek={autoPeek}
           wireframe={wireframe}
           showLayers={showLayers}
           viewportMode={viewportMode}
@@ -4849,7 +4854,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onSetViewport={onSetViewportMode}
           onToggleSnap={() => setSnapToScale((s) => !s)}
           onToggleTheme={onToggleTheme}
-          onToggleCompact={() => setCompactMode((c) => !c)}
           onChangeDockSide={setDockSide}
           onUndo={handleUndo}
           onRedo={handleRedo}

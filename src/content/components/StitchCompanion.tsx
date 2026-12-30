@@ -207,7 +207,7 @@ interface StitchCompanionProps {
     opts?: { onlySafeLive?: boolean; includeCodePlans?: boolean }
   ) => void;
   choreographerAppliedIds?: ReadonlySet<string>;
-  externalDraftTrigger?: { id: number; text: string } | null;
+  externalDraftTrigger?: { id: number; text: string; autoSubmit?: boolean } | null;
   streamingPreviewText?: string;
 }
 
@@ -588,9 +588,14 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = ({
     if (externalDraftTrigger && externalDraftTrigger.id > lastExternalDraftIdRef.current) {
       lastExternalDraftIdRef.current = externalDraftTrigger.id;
       setPinnedCommand(null);
-      setDraft(externalDraftTrigger.text);
-      window.requestAnimationFrame(() => textareaRef.current?.focus());
+      if (externalDraftTrigger.autoSubmit) {
+        void dispatchPrompt(externalDraftTrigger.text);
+      } else {
+        setDraft(externalDraftTrigger.text);
+        window.requestAnimationFrame(() => textareaRef.current?.focus());
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalDraftTrigger]);
 
   useEffect(() => {

@@ -213,10 +213,10 @@ export function countChecklistCompleted(state: FirstRunChecklistState): number {
 }
 
 export const COMMAND_GROUP_ORDER = [
-  'Edit & Layout',
-  'Inspect & Peek',
+  'Selection',
   'AI & Lens',
-  'Export & IDE',
+  'Canvas & View',
+  'Export & Workspace',
 ] as const;
 
 export type CommandGroupName = (typeof COMMAND_GROUP_ORDER)[number];

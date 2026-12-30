@@ -173,35 +173,37 @@ describe('command palette grouping and keyword search', () => {
     {
       id: 'ungroup',
       label: 'Ungroup Wrapper Element',
-      category: 'Edit & Layout',
+      category: 'Selection',
       shortcut: '⇧⌘G',
       keywords: ['ungroup', 'unwrap', 'flex'],
     },
     {
-      id: 'auto-peek',
-      label: 'Toggle Auto-Peek on scroll',
-      category: 'Inspect & Peek',
-      keywords: ['auto', 'peek', 'scroll'],
+      id: 'wireframe',
+      label: 'Show Layout Outlines',
+      category: 'Canvas & View',
+      shortcut: 'G',
+      keywords: ['wireframe', 'outlines', 'grid'],
     },
     {
       id: 'eyedropper',
       label: 'Sample Color with EyeDropper',
-      category: 'Edit & Layout',
+      category: 'Selection',
       shortcut: 'I',
       keywords: ['color', 'pipette', 'hex'],
     },
     {
       id: 'companion',
-      label: 'Ask Morph (@review, @diff)',
+      label: 'Ask Morph AI',
       category: 'AI & Lens',
       shortcut: '/',
-      keywords: ['ai', 'review', 'diff'],
+      keywords: ['ai', 'ask', 'companion', 'review', 'diff'],
     },
     {
-      id: 'pr-card',
-      label: 'Copy Visual PR Card (PNG Summary)',
-      category: 'Export & IDE',
-      keywords: ['pr', 'pull request', 'png', 'summary'],
+      id: 'export',
+      label: 'Export Prompt, Diff & MCP',
+      category: 'Export & Workspace',
+      shortcut: '⌘E',
+      keywords: ['export', 'prompt', 'diff', 'mcp'],
     },
   ];
 
@@ -210,11 +212,11 @@ describe('command palette grouping and keyword search', () => {
     expect(groups.map((g) => g.name)).toEqual([...COMMAND_GROUP_ORDER]);
   });
 
-  it('matches auto-peek, color, ungroup, and PR keywords', () => {
-    expect(groupAndFilterCommands(sample, 'auto-peek').flat.map((c) => c.id)).toContain('auto-peek');
+  it('matches wireframe, color, ungroup, and export keywords', () => {
+    expect(groupAndFilterCommands(sample, 'wireframe').flat.map((c) => c.id)).toContain('wireframe');
     expect(groupAndFilterCommands(sample, 'color').flat.map((c) => c.id)).toContain('eyedropper');
     expect(groupAndFilterCommands(sample, 'ungroup').flat.map((c) => c.id)).toContain('ungroup');
-    expect(groupAndFilterCommands(sample, 'PR').flat.map((c) => c.id)).toContain('pr-card');
+    expect(groupAndFilterCommands(sample, 'mcp').flat.map((c) => c.id)).toContain('export');
   });
 
   it('organizes shortcut sheet into the exact 3 columns', () => {
