@@ -65,7 +65,7 @@ Starts the local stdio/HTTP/WS MCP server on `127.0.0.1:4567`.
 ```bash
 npm run typecheck    # Strict TypeScript check (tsc --noEmit)
 npm run check:dead   # Dead-file & sub-11px font-size regression check
-npm test             # Vitest unit & contract suite (43 suites / 380 tests)
+npm test             # Vitest unit & contract suite (43 suites / 395 tests)
 npm run build        # Full typecheck + extension & web production build
 ```
 

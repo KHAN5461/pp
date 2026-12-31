@@ -219,18 +219,21 @@ const EditorApp: React.FC = () => {
   snapshotRef.current = snapshot;
 
   const [designTokens, setDesignTokens] = useState<DesignToken[]>([]);
+  const [repoDesignTokens, setRepoDesignTokens] = useState<DesignToken[]>([]);
   const [importedDesignMd, setImportedDesignMd] = useState<{
     fileName: string;
     rawMarkdown: string;
     parsed: ParsedDesignMdTokens;
   } | null>(null);
-  const effectiveDesignTokens = useMemo(
-    () =>
-      importedDesignMd
-        ? mergeImportedDesignTokens(importedDesignMd.parsed, designTokens)
-        : designTokens,
-    [importedDesignMd, designTokens]
-  );
+  const effectiveDesignTokens = useMemo(() => {
+    const mergedByName = new Map<string, DesignToken>();
+    for (const tok of designTokens) mergedByName.set(tok.name, tok);
+    for (const tok of repoDesignTokens) mergedByName.set(tok.name, tok);
+    const base = Array.from(mergedByName.values());
+    return importedDesignMd
+      ? mergeImportedDesignTokens(importedDesignMd.parsed, base)
+      : base;
+  }, [importedDesignMd, designTokens, repoDesignTokens]);
   const postToBridge = useCallback((msg: ContentToPageMessage) => {
     rawPostToBridge({ ...msg, nonce: msg.nonce ?? MORPH_SESSION_NONCE });
   }, []);
@@ -1843,6 +1846,7 @@ const EditorApp: React.FC = () => {
             theme={theme}
             bridgeConnected={bridgeConnected}
             designTokens={effectiveDesignTokens}
+            onRepoDesignTokens={(tokens) => setRepoDesignTokens(tokens)}
             importedDesignMd={importedDesignMd?.rawMarkdown ?? null}
             onImportDesignMd={(payload) => {
               setImportedDesignMd(payload);

@@ -244,7 +244,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
                   key={chip.label}
                   className={`inline-flex max-w-full items-center gap-0.5 rounded-[8px] px-1.5 py-0.5 font-mono text-[11px] ${
                     chip.editable
-                      ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)] ring-1 ring-[#2563EB]/30'
+                      ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)] ring-1 ring-[#2563EB]/30'
                       : 'bg-surface-input text-ink-muted'
                   }`}
                 >

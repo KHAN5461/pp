@@ -30,6 +30,7 @@ import {
   Tablet,
   Undo2,
   Ungroup,
+  Wand2,
   X,
 } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
@@ -40,6 +41,12 @@ import {
   groupAndFilterCommands,
   type SearchableCommand,
 } from '../../utils/discoveryState';
+import {
+  getAllSkills,
+  loadSkillsState,
+  toggleActiveSkill,
+} from '../../core/ai/skillsStore';
+import { loadSectionDna } from '../../core/dom/sectionDna';
 
 export interface CommandItem extends SearchableCommand {
   id: string;
@@ -78,6 +85,7 @@ interface StudioPaletteProps {
   onEyedropper?: () => void;
   onUngroup?: () => void;
   onDuplicate?: () => void;
+  onMorphIntoDna?: () => void;
   onPinPseudoState?: (state: PseudoStateMode) => void;
   onToggleWireframe: () => void;
   onToggleLayers: () => void;
@@ -320,6 +328,42 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
             },
           ]
         : []),
+      ...(() => {
+        const dna = loadSectionDna();
+        if (!dna || !props.onMorphIntoDna) return [];
+        return [
+          {
+            id: 'morph-section-dna',
+            label: `Morph into Grabbed Layout (${dna.name})`,
+            category: 'AI & Lens',
+            keywords: ['dna', 'section', 'layout', 'morph', 'steal', 'blueprint', 'grid'],
+            icon: <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
+            run: props.onMorphIntoDna,
+          },
+        ];
+      })(),
+      ...(() => {
+        const skillsState = loadSkillsState();
+        const activeSet = new Set(skillsState.activeSkillIds);
+        return getAllSkills(skillsState.customSkills).map((skill) => ({
+          id: `skill-${skill.id}`,
+          label: `${activeSet.has(skill.id) ? 'Disable' : 'Enable'} Skill: ${skill.name}`,
+          category: 'AI & Lens',
+          active: activeSet.has(skill.id),
+          keywords: [
+            'skill',
+            'agent',
+            skill.scope,
+            skill.name.toLowerCase(),
+            ...(skill.trigger ? [skill.trigger.replace('/', '')] : []),
+            ...(skill.autoMatch ?? []),
+          ],
+          icon: <Wand2 className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,
+          run: () => {
+            toggleActiveSkill(loadSkillsState(), skill.id);
+          },
+        }));
+      })(),
 
       // ── Canvas & View ───────────────────────────────────────
       ...(props.onToggleInteractionMode

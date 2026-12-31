@@ -169,6 +169,20 @@ import {
   detectBatchScopeIntent,
   findMatchingSiblings,
 } from '../../core/ai/aiDesignContext';
+import {
+  formatActiveSkillsPrompt,
+  getActiveSkills,
+  loadSkillsState,
+  parseMorphSkillMarkdown,
+  upsertCustomSkill,
+} from '../../core/ai/skillsStore';
+import {
+  SECTION_DNA_UPDATED_EVENT,
+  buildSectionDnaOps,
+  loadSectionDna,
+  type SectionDnaBlueprint,
+} from '../../core/dom/sectionDna';
+import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
 import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
 import {
   measureDirectorPatchBaseline,
@@ -195,6 +209,7 @@ interface StudioWorkspaceProps {
   theme: 'dark' | 'light';
   bridgeConnected: boolean;
   designTokens: DesignToken[];
+  onRepoDesignTokens?: (tokens: DesignToken[]) => void;
   importedDesignMd?: string | null;
   onImportDesignMd?: (payload: {
     fileName: string;
@@ -261,6 +276,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   theme,
   bridgeConnected,
   designTokens,
+  onRepoDesignTokens,
   importedDesignMd = null,
   onImportDesignMd,
   initialNode,
@@ -372,6 +388,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const staleNodeReason = studioUiState.staleNodeReason;
   const contextInvalidated = studioUiState.contextInvalidated;
   const crossOriginIframeNotice = studioUiState.crossOriginIframeNotice;
+  const [sectionDna, setSectionDna] = useState<SectionDnaBlueprint | null>(() => loadSectionDna());
+  useEffect(() => {
+    const syncDna = () => setSectionDna(loadSectionDna());
+    window.addEventListener(SECTION_DNA_UPDATED_EVENT, syncDna);
+    return () => window.removeEventListener(SECTION_DNA_UPDATED_EVENT, syncDna);
+  }, []);
 
   const {
     showExport,
@@ -827,6 +849,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const studioPortRef = useRef<chrome.runtime.Port | null>(null);
   const designTokensRef = useRef(designTokens);
   designTokensRef.current = designTokens;
+  const onRepoDesignTokensRef = useRef(onRepoDesignTokens);
+  onRepoDesignTokensRef.current = onRepoDesignTokens;
   const runtimeErrorsRef = useRef<RuntimeErrorEntry[]>([]);
   const pageSkeletonRef = useRef<PageSkeleton | null>(null);
   pageSkeletonRef.current = pageSkeleton;
@@ -1085,6 +1109,58 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           if (msg.connected) {
             attempt = 0;
             setBridgeStatus('connected');
+            try {
+              const pageKey = window.location.origin + window.location.pathname;
+              const pins = editsRef.current.flatMap((ed) =>
+                (ed.comments ?? []).map((comment) => ({
+                  vreId: ed.vreId,
+                  componentName: ed.target.component_name,
+                  sourceLocation: ed.target.source_file
+                    ? {
+                        fileName: ed.target.source_file,
+                        lineNumber: ed.target.source_line ?? 1,
+                      }
+                    : null,
+                  fallbackSelector: ed.target.fallback_selector,
+                  comment,
+                }))
+              );
+              port?.postMessage({
+                type: 'SYNC_COMMENT_PINS',
+                pageKey,
+                pins,
+              } satisfies ExtensionMessage);
+              const pendingEdits = editsRef.current
+                .filter((ed) => ed.enabled && ed.target.source_file)
+                .map((ed) => ({
+                  id: ed.id,
+                  vreId: ed.vreId,
+                  pageKey,
+                  componentName: ed.target.component_name,
+                  sourceFile: ed.target.source_file!,
+                  lineNumber: ed.target.source_line ?? 1,
+                  fallbackSelector: ed.target.fallback_selector,
+                  addClasses: ed.styleDeltas.map((d) => d.tailwindSuggestion || '').filter(Boolean),
+                  removeClasses: [],
+                  textDelta: ed.textDelta ?? null,
+                  userIntentNote: ed.userIntentNote || undefined,
+                  structural: Boolean(ed.layoutReorder || ed.motionSpec),
+                  styleDeltas: ed.styleDeltas.map((d) => ({
+                    property: d.property,
+                    from: d.before,
+                    to: d.after,
+                    tailwind: d.tailwindSuggestion,
+                  })),
+                  updatedAt: ed.updatedAt,
+                }));
+              port?.postMessage({
+                type: 'PENDING_EDITS_SYNC',
+                pageKey,
+                edits: pendingEdits,
+              } satisfies ExtensionMessage);
+            } catch {
+              // Ignore initial sync send failure
+            }
           } else {
             setBridgeStatus('reconnecting');
           }
@@ -1107,6 +1183,43 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         } else if (msg.type === 'SYNC_TASTE_PROFILE') {
           handleChangeTaste(msg.profile);
           onToast(`Synced Train AI taste (${msg.profile.preset})`);
+        } else if (msg.type === 'SPOTLIGHT_SOURCE_LOCATION') {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'SPOTLIGHT_SOURCE_LOCATION',
+            fileName: msg.fileName,
+            lineNumber: msg.lineNumber,
+            columnNumber: msg.columnNumber,
+            componentName: msg.componentName,
+          });
+        } else if (msg.type === 'SYNC_REPO_DESIGN_TOKENS') {
+          onRepoDesignTokensRef.current?.(msg.tokens);
+        } else if (msg.type === 'SYNC_REPO_SKILLS') {
+          let state = loadSkillsState();
+          let synced = 0;
+          for (const entry of msg.skills) {
+            const parsed = parseMorphSkillMarkdown(entry.content, {
+              name: entry.fileName.replace(/\.md$/i, ''),
+              source: 'repo',
+            });
+            if (parsed) {
+              state = upsertCustomSkill(state, { ...parsed, source: 'repo' }, false);
+              synced += 1;
+            }
+          }
+          if (synced > 0) {
+            onToast(`Synced ${synced} repo skill${synced === 1 ? '' : 's'} from IDE`);
+          }
+        } else if (msg.type === 'RESOLVE_COMMENT_PIN') {
+          commitEdits((prev) =>
+            prev.map((ed) => {
+              if (ed.vreId !== msg.vreId) return ed;
+              const updated = (ed.comments ?? []).map((c) =>
+                c.id === msg.commentId ? { ...c, resolved: msg.resolved } : c
+              );
+              return { ...ed, comments: updated, updatedAt: Date.now() };
+            })
+          );
         } else if (msg.type === 'GET_DESIGN_TOKENS_REQ') {
           try {
             port?.postMessage({
@@ -1611,6 +1724,17 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             setOpenCommentTrigger((t) => t + 1);
             setActiveTool('select');
           }
+          try {
+            studioPortRef.current?.postMessage({
+              type: 'SELECT_NODE',
+              vreId: msg.payload.vreId,
+              componentName: msg.payload.componentName,
+              sourceLocation: msg.payload.sourceLocation ?? null,
+              fallbackSelector: msg.payload.fallbackSelector,
+            } satisfies ExtensionMessage);
+          } catch {
+            // Ignore disconnected port
+          }
         }
       } else if (msg.type === 'CONTEXT_SELECT_NODE') {
         closeOtherFloatingSurfaces('context');
@@ -1970,6 +2094,36 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         ];
       });
       onToast(`Pinned #${nextPin} comment`);
+      try {
+        const pageKey = window.location.origin + window.location.pathname;
+        const pins = editsRef.current.flatMap((ed) =>
+          (ed.comments ?? []).map((comment) => ({
+            vreId: ed.vreId,
+            componentName: ed.target.component_name,
+            sourceLocation: ed.target.source_file
+              ? { fileName: ed.target.source_file, lineNumber: ed.target.source_line ?? 1 }
+              : null,
+            fallbackSelector: ed.target.fallback_selector,
+            comment,
+          }))
+        );
+        if (!pins.some((p) => p.comment.id === entry.id)) {
+          pins.push({
+            vreId: node.vreId,
+            componentName: node.componentName,
+            sourceLocation: node.sourceLocation ?? null,
+            fallbackSelector: node.fallbackSelector,
+            comment: entry,
+          });
+        }
+        studioPortRef.current?.postMessage({
+          type: 'SYNC_COMMENT_PINS',
+          pageKey,
+          pins,
+        } satisfies ExtensionMessage);
+      } catch {
+        // Ignore disconnected port
+      }
     },
     [commitEdits, onToast, pushTextOnlyHistory, viewportMode]
   );
@@ -1999,6 +2153,29 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           })
       );
       onToast('Deleted comment pin (Cmd+Z to undo)');
+      try {
+        const pageKey = window.location.origin + window.location.pathname;
+        const pins = editsRef.current.flatMap((ed) =>
+          (ed.comments ?? [])
+            .filter((c) => !(ed.vreId === node.vreId && c.id === commentId))
+            .map((comment) => ({
+              vreId: ed.vreId,
+              componentName: ed.target.component_name,
+              sourceLocation: ed.target.source_file
+                ? { fileName: ed.target.source_file, lineNumber: ed.target.source_line ?? 1 }
+                : null,
+              fallbackSelector: ed.target.fallback_selector,
+              comment,
+            }))
+        );
+        studioPortRef.current?.postMessage({
+          type: 'SYNC_COMMENT_PINS',
+          pageKey,
+          pins,
+        } satisfies ExtensionMessage);
+      } catch {
+        // Ignore disconnected port
+      }
     },
     [commitEdits, onToast, pushTextOnlyHistory]
   );
@@ -2021,6 +2198,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         })
       );
       onToast(nowResolved ? 'Marked comment resolved (Cmd+Z to undo)' : 'Reopened comment');
+      try {
+        studioPortRef.current?.postMessage({
+          type: 'RESOLVE_COMMENT_PIN',
+          vreId: node.vreId,
+          commentId,
+          resolved: nowResolved,
+        } satisfies ExtensionMessage);
+      } catch {
+        // Ignore disconnected port
+      }
     },
     [commitEdits, onToast, pushTextOnlyHistory]
   );
@@ -2622,6 +2809,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         aiModel,
         aiBaseUrl,
       };
+      const activeSkills = getActiveSkills(loadSkillsState());
+      const activeSkillsPrompt = formatActiveSkillsPrompt(activeSkills);
       let mergedTaste = buildTrainedAiInstruction(tasteProfile);
       let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
       if (typeof window !== 'undefined') {
@@ -2632,8 +2821,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           mergedTaste = mergedTaste ? `${mergedTaste}\n${passiveLine}` : passiveLine;
         }
       }
+      if (activeSkillsPrompt) {
+        mergedTaste = mergedTaste ? `${mergedTaste}\n${activeSkillsPrompt}` : activeSkillsPrompt;
+      }
       if (targetEl && resolvedProvider !== 'none') {
-        compactCtx = buildCompactDesignContext(targetEl, designTokens);
+        compactCtx = buildCompactDesignContext(targetEl, designTokens, activeSkills);
       }
 
       let cssOverrides: Record<string, string> = {};
@@ -3871,6 +4063,26 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onToggleHide={handleToggleHide}
           onGroupInFlex={handleGroupInFlex}
           onAddNote={() => setOpenCommentTrigger((t) => t + 1)}
+          sectionDnaName={sectionDna?.name ?? null}
+          onMorphIntoDna={
+            sectionDna && selectedNode
+              ? () => {
+                  const targetEl = safeQueryVreElement(selectedNode.vreId);
+                  if (!targetEl) {
+                    onToast('Selected element not found in live DOM');
+                    return;
+                  }
+                  const ops = buildSectionDnaOps(targetEl, selectedNode.vreId, sectionDna);
+                  postToBridge({
+                    source: 'morph-content-script',
+                    type: 'APPLY_STRUCTURAL_OPS',
+                    batchId: `dna-${selectedNode.vreId}`,
+                    ops,
+                  });
+                  onToast(`Morphed <${selectedNode.componentName} /> into ${sectionDna.name}`);
+                }
+              : undefined
+          }
           onAskAgent={() => {
             if (selectedNode) openDirectPrompt(selectedNode, false);
           }}
@@ -3903,6 +4115,29 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           snapToScale={snapToScale}
           viewportMode={viewportMode}
           onSetViewportMode={onSetViewportMode}
+          onAutoReflowMobile={() => {
+            const plan = buildMobileReflowPlan(document, window, 16);
+            if (plan.length === 0) {
+              onToast('No mobile overflow or crushed grids detected');
+              return;
+            }
+            const ops = plan
+              .filter((r) => Boolean(r.vreId))
+              .map((r) => ({
+                kind: 'layout' as const,
+                vreId: r.vreId!,
+                styles: r.cssOverrides,
+              }));
+            if (ops.length > 0) {
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'APPLY_STRUCTURAL_OPS',
+                batchId: `mobile-reflow-${Date.now().toString(36)}`,
+                ops,
+              });
+            }
+            onToast(`Applied ${plan.length} mobile reflow fix${plan.length === 1 ? '' : 'es'}`);
+          }}
           pseudoState={pseudoState}
           onChangePseudoState={setPseudoState}
           panelWindowMode={panelWindowMode}
@@ -4788,11 +5023,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                       canUndo = true;
                     }
                   }
+                  const activeSkills = getActiveSkills(loadSkillsState());
+                  const activeSkillsPrompt = formatActiveSkillsPrompt(activeSkills);
                   let autoShot: string | undefined = pastedImage?.dataUrl || designDiff?.imageDataUrl;
                   let compactCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
                   let mergedTaste = tasteInstruction;
+                  if (activeSkillsPrompt) {
+                    mergedTaste = mergedTaste ? `${mergedTaste}\n${activeSkillsPrompt}` : activeSkillsPrompt;
+                  }
                   if (aiProvider !== 'none' && selectedNode) {
-                    compactCtx = buildCompactDesignContext(targetEl, designTokens);
+                    compactCtx = buildCompactDesignContext(targetEl, designTokens, activeSkills);
                     const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
                     const passiveLine = formatTastePrompt(passiveTaste);
                     if (passiveLine) {
@@ -4918,7 +5158,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                         setStreamingPreviewText('');
                       });
                     }
+                    const directorSkillsPrompt = formatActiveSkillsPrompt(getActiveSkills(loadSkillsState()));
                     let directorTaste = tasteInstruction;
+                    if (directorSkillsPrompt) {
+                      directorTaste = directorTaste
+                        ? `${directorTaste}\n${directorSkillsPrompt}`
+                        : directorSkillsPrompt;
+                    }
                     if (typeof window !== 'undefined') {
                       const passiveTaste = await loadPassiveTasteProfile(window.location.hostname);
                       const passiveLine = formatTastePrompt(passiveTaste);
@@ -4984,10 +5230,17 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                       componentName: selectedNode.componentName,
                       pushBackNote: cleanedPrompt,
                     });
+                    const reviewSkills = getActiveSkills(loadSkillsState());
+                    const reviewSkillsPrompt = formatActiveSkillsPrompt(reviewSkills);
+                    const reviewTaste = reviewSkillsPrompt
+                      ? tasteInstruction
+                        ? `${tasteInstruction}\n${reviewSkillsPrompt}`
+                        : reviewSkillsPrompt
+                      : tasteInstruction;
                     let reviewShot: string | undefined = pastedImage?.dataUrl;
                     let reviewCtx: ReturnType<typeof buildCompactDesignContext> | undefined;
                     if (aiProvider !== 'none') {
-                      reviewCtx = buildCompactDesignContext(targetEl, designTokens);
+                      reviewCtx = buildCompactDesignContext(targetEl, designTokens, reviewSkills);
                       if (!reviewShot) {
                         reviewShot = await Promise.race([
                           captureCleanElementSnapshot(selectedNode.computedBox.rect).then((r) => r.dataUrl ?? undefined),
@@ -4998,7 +5251,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                     const byokFixes = await generateByokCritiqueFixes({
                       prompt: cleanedPrompt || 'unified UX, copy, a11y, and brand review',
                       node: selectedNode,
-                      tasteInstruction,
+                      tasteInstruction: reviewTaste,
                       designContext: reviewCtx?.designContext,
                       childSlots: reviewCtx?.childSlots,
                       screenshotDataUrl: reviewShot,
@@ -5338,6 +5591,25 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           systemOpen={rightDrawer === 'system'}
           companionOpen={partnerOpen}
           hasSelection={Boolean(selectedNode)}
+          onMorphIntoDna={
+            sectionDna && selectedNode
+              ? () => {
+                  const targetEl = safeQueryVreElement(selectedNode.vreId);
+                  if (!targetEl) {
+                    onToast('Selected element not found in live DOM');
+                    return;
+                  }
+                  const ops = buildSectionDnaOps(targetEl, selectedNode.vreId, sectionDna);
+                  postToBridge({
+                    source: 'morph-content-script',
+                    type: 'APPLY_STRUCTURAL_OPS',
+                    batchId: `dna-${selectedNode.vreId}`,
+                    ops,
+                  });
+                  onToast(`Morphed <${selectedNode.componentName} /> into ${sectionDna.name}`);
+                }
+              : undefined
+          }
           pseudoState={pseudoState}
           interactionMode={interactionMode}
           onToggleInteractionMode={toggleInteractionMode}

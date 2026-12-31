@@ -121,6 +121,7 @@ export interface RemoteVariantRequest {
   screenshotDataUrl?: string;
   referenceRestyle?: boolean;
   tasteInstruction?: string;
+  skillsInstruction?: string;
   designContext?: string;
   childSlots?: ChildSlotSummary[];
   settings: AiClientSettings;
@@ -351,7 +352,8 @@ function buildSystemPrompt(
   hasChildSlots = false,
   referenceRestyle = false,
   knowledgeBlock?: string,
-  visualSignature?: VisualSignature
+  visualSignature?: VisualSignature,
+  skillsInstruction?: string
 ): string {
   const antiSlopLine = visualSignature
     ? `- Preserve the site's visual signature (aesthetic: ${visualSignature.aesthetic}, density: ${visualSignature.density}) instead of defaulting to generic SaaS rounded cards.`
@@ -407,7 +409,10 @@ function buildSystemPrompt(
     base.push(`Strict Host Design System (stay on-brand with these colors, fonts, and radii):\n${designContext.trim().slice(0, 1400)}`);
   }
   if (tasteInstruction?.trim()) {
-    base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 900)}`);
+    base.push(`Design Taste rules:\n${tasteInstruction.trim().slice(0, 1400)}`);
+  }
+  if (skillsInstruction?.trim()) {
+    base.push(skillsInstruction.trim().slice(0, 2200));
   }
   return base.join('\n');
 }
@@ -628,7 +633,8 @@ export async function callByokText(req: RemoteVariantRequest): Promise<AiTranspo
     Boolean(req.childSlots && req.childSlots.length > 0),
     Boolean(req.referenceRestyle),
     req.knowledgeBlock,
-    parsedVisualSignature
+    parsedVisualSignature,
+    req.skillsInstruction
   );
   const userPrompt =
     task === 'site-review' && req.siteBriefSummary

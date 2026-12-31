@@ -154,14 +154,31 @@ def t3_multi_route_hash_isolation(ctx: RunContext) -> None:
             f"Expected #/route-a storage entry to persist 22px border-radius, got: {route_a_vals}"
         )
 
-        # Navigate to a different hash route, apply a distinct edit, and verify isolation.
+        # Navigate to a different hash route, verify no premature contamination, apply a distinct edit, and verify isolation.
         page.evaluate("() => { window.location.hash = '#/route-b'; }")
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(450)
         sr.get_by_role("toolbar", name="Morph Canvas Controls").wait_for(state="visible")
         select_sandbox_element(page, "main h1")
+        page.wait_for_timeout(450)
+        pre_edit_recovery_b: dict[str, str] = page.evaluate(
+            """() => {
+                const out = {};
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (k && k.includes('morph_session_recovery_v1') && k.endsWith('#/route-b')) {
+                        out[k] = localStorage.getItem(k) || '';
+                    }
+                }
+                return out;
+            }"""
+        )
+        for k, v in pre_edit_recovery_b.items():
+            assert "22px" not in v, (
+                f"#/route-b recovery key {k} was contaminated with #/route-a edit before editing #/route-b: {v}"
+            )
         apply_inspector_border_radius(page, "8px")
         page.wait_for_function(
-            """() => Object.keys(localStorage).some((k) => /morph|vre|session/i.test(k) && k.endsWith('#/route-b'))""",
+            """() => Object.keys(localStorage).some((k) => k.includes('morph_route_overrides') && k.endsWith('#/route-b') && (localStorage.getItem(k) || '').includes('8px'))""",
             timeout=5000,
         )
         snap_b: dict[str, str] = page.evaluate(
@@ -184,6 +201,11 @@ def t3_multi_route_hash_isolation(ctx: RunContext) -> None:
         assert any("8px" in snap_b[k] for k in route_b_keys), (
             f"Expected #/route-b storage entry to persist 8px border-radius"
         )
+        for k in route_b_keys:
+            if "morph_session_recovery_v1" in k:
+                assert "22px" not in snap_b[k], (
+                    f"#/route-b recovery key {k} was contaminated with #/route-a edit: {snap_b[k]}"
+                )
         for k in route_a_keys:
             assert k in snap_b, f"#/route-a key disappeared after navigating to #/route-b: {k}"
             assert "22px" in snap_b[k], f"#/route-a key {k} was overwritten by #/route-b edit"

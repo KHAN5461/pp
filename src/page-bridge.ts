@@ -36,6 +36,13 @@ import {
   getSafePostMessageOrigin,
   isElementFlashing,
 } from './utils/hardening';
+import {
+  applyStructuralOpsToDom,
+  revertStructuralOpsOnDom,
+  type StructuralUndoSnapshot,
+} from './core/ai/structuralMorph';
+
+const structuralBatchSnapshots: StructuralUndoSnapshot[] = [];
 
 // Zero external runtime dependencies: pure TypeScript/DOM for MAIN world injection.
 
@@ -1410,6 +1417,66 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       }
       break;
     }
+    case 'SPOTLIGHT_SOURCE_LOCATION': {
+      const normTarget = String(msg.fileName || '').replace(/\\/g, '/').replace(/^\.\//, '');
+      const targetLine = Number(msg.lineNumber) || 1;
+      const targetComp = msg.componentName;
+      const all = walkVisibleElements(document.body);
+      let bestEl: HTMLElement | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
+
+      for (let i = 0; i < all.length; i++) {
+        const el = all[i];
+        if (isEditorElement(el)) continue;
+        const fiber = findFiberFromElement(el);
+        if (!fiber) continue;
+        const src = extractSourceLocation(fiber);
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+
+        if (src && normTarget) {
+          const normSrc = src.fileName.replace(/\\/g, '/').replace(/^\.\//, '');
+          const fileMatches =
+            normSrc === normTarget ||
+            normSrc.endsWith(`/${normTarget}`) ||
+            normTarget.endsWith(`/${normSrc}`);
+          if (fileMatches) {
+            const dist = Math.abs((src.lineNumber || 1) - targetLine);
+            if (dist < bestScore) {
+              bestScore = dist;
+              bestEl = el;
+            }
+            continue;
+          }
+        }
+
+        if (!bestEl && targetComp && targetComp !== 'AnonymousComponent') {
+          let owner: ReactFiberLike | null = fiber;
+          while (owner && isInternalWrapper(owner.type)) {
+            owner = owner.return ?? null;
+          }
+          if (owner && getComponentName(owner) === targetComp) {
+            bestEl = el;
+            bestScore = 10_000;
+          }
+        }
+      }
+
+      if (bestEl) {
+        bestEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        const prevOutline = bestEl.style.outline;
+        const prevOffset = bestEl.style.outlineOffset;
+        bestEl.style.outline = '2px solid #3b82f6';
+        bestEl.style.outlineOffset = '3px';
+        window.setTimeout(() => {
+          if (bestEl) {
+            bestEl.style.outline = prevOutline;
+            bestEl.style.outlineOffset = prevOffset;
+          }
+        }, 1600);
+      }
+      break;
+    }
     case 'SELECT_BY_VRE_ID': {
       const el = getElByVreId(msg.vreId);
       if (el) {
@@ -1636,6 +1703,31 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     case 'REDO_STRUCTURAL_ACTION':
       redoStructuralAction(msg.action, msg.vreId);
       break;
+    case 'APPLY_STRUCTURAL_OPS': {
+      const existingIdx = structuralBatchSnapshots.findIndex((s) => s.batchId === msg.batchId);
+      if (existingIdx >= 0) {
+        const prev = structuralBatchSnapshots.splice(existingIdx, 1)[0];
+        revertStructuralOpsOnDom(document, prev);
+      }
+      const snapshot = applyStructuralOpsToDom(document, msg.batchId, msg.ops);
+      structuralBatchSnapshots.push(snapshot);
+      break;
+    }
+    case 'REVERT_STRUCTURAL_OPS': {
+      if (msg.batchId) {
+        const idx = structuralBatchSnapshots.findIndex((s) => s.batchId === msg.batchId);
+        if (idx >= 0) {
+          const [snap] = structuralBatchSnapshots.splice(idx, 1);
+          revertStructuralOpsOnDom(document, snap);
+        }
+      } else {
+        while (structuralBatchSnapshots.length > 0) {
+          const snap = structuralBatchSnapshots.pop()!;
+          revertStructuralOpsOnDom(document, snap);
+        }
+      }
+      break;
+    }
     case 'APPLY_STYLE_SNAPSHOT': {
       const snapEl = getElByVreId(msg.vreId);
       if (snapEl) {
@@ -1674,6 +1766,10 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
       pruneStructuralBackups();
       break;
     case 'REVERT_ALL':
+      while (structuralBatchSnapshots.length > 0) {
+        const snap = structuralBatchSnapshots.pop()!;
+        revertStructuralOpsOnDom(document, snap);
+      }
       revertAll();
       break;
   }

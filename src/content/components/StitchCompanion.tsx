@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CornerDownRight, X } from 'lucide-react';
+import { Check, CornerDownRight, User, X } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
+import { parseIdentitySeed, type IdentitySeed } from '../../core/ai/structuralMorph';
 import { formatReadyHandoffLabel, formatSettledReviewSummary } from '../../utils/companionProse';
 import { recordTasteSignal } from '../../utils/tasteMemory';
 import type {
@@ -43,6 +44,17 @@ import { PromptComposer } from './companion/PromptComposer';
 import { QuickGeminiKeySetup } from './ui/QuickGeminiKeySetup';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import type { AiResultSource } from '../../core/ai/providers';
+import {
+  deleteCustomSkill,
+  getActiveSkills,
+  getAllSkills,
+  loadSkillsState,
+  suggestSkillsForContext,
+  toggleActiveSkill,
+  upsertCustomSkill,
+  type MorphAgentSkill,
+  type MorphSkillsState,
+} from '../../core/ai/skillsStore';
 
 export interface CompanionSubmission {
   rawPrompt: string;
@@ -55,6 +67,7 @@ export interface CompanionSubmission {
   geminiModelTier?: GeminiModelTier;
   forceWholePageReview?: boolean;
   sectionScope?: SiteSectionItem | null;
+  identitySeed?: IdentitySeed;
 }
 
 export interface CompanionTurnPayload {
@@ -331,6 +344,48 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   const [scanSweepKey, setScanSweepKey] = useState(0);
   const [isFocused, setIsFocused] = useState(false);
   const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
+  const [skillsState, setSkillsState] = useState<MorphSkillsState>(() => loadSkillsState());
+  const [skillsPopoverOpen, setSkillsPopoverOpen] = useState(false);
+  const [dismissedSuggestionIds, setDismissedSuggestionIds] = useState<Set<string>>(() => new Set());
+  const [identitySeedOpen, setIdentitySeedOpen] = useState(false);
+  const [identitySeedText, setIdentitySeedText] = useState('');
+
+  useEffect(() => {
+    const syncSkills = () => setSkillsState(loadSkillsState());
+    window.addEventListener('morph:skills-updated', syncSkills);
+    return () => window.removeEventListener('morph:skills-updated', syncSkills);
+  }, []);
+
+  const allSkills = useMemo(() => getAllSkills(skillsState.customSkills), [skillsState.customSkills]);
+  const activeSkills = useMemo(() => getActiveSkills(skillsState), [skillsState]);
+  const suggestedSkill = useMemo(
+    () =>
+      suggestSkillsForContext({
+        prompt: draft,
+        selectedNode,
+        activeSkillIds: skillsState.activeSkillIds,
+        allSkills,
+        dismissedIds: dismissedSuggestionIds,
+      }),
+    [draft, selectedNode, skillsState.activeSkillIds, allSkills, dismissedSuggestionIds]
+  );
+
+  const handleToggleSkill = useCallback((skillId: string) => {
+    setSkillsState((prev) => toggleActiveSkill(prev, skillId));
+  }, []);
+  const handleAddSkill = useCallback((skill: MorphAgentSkill) => {
+    setSkillsState((prev) => upsertCustomSkill(prev, skill, true));
+  }, []);
+  const handleDeleteSkill = useCallback((skillId: string) => {
+    setSkillsState((prev) => deleteCustomSkill(prev, skillId));
+  }, []);
+  const handleDismissSuggestion = useCallback((skillId: string) => {
+    setDismissedSuggestionIds((prev) => {
+      const next = new Set(prev);
+      next.add(skillId);
+      return next;
+    });
+  }, []);
 
   const submitStartedAtRef = useRef(0);
   const requestSeqRef = useRef(0);
@@ -618,7 +673,12 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
     submitStartedAtRef.current = Date.now();
 
     try {
-      const result = await onSubmitPartnerTurn(submission);
+      const parsedSeed = identitySeedText.trim() ? parseIdentitySeed(identitySeedText) : undefined;
+      const result = await onSubmitPartnerTurn(
+        parsedSeed && (parsedSeed.name || parsedSeed.role || parsedSeed.projects?.length)
+          ? { ...submission, identitySeed: parsedSeed }
+          : submission
+      );
       const elapsed = Date.now() - submitStartedAtRef.current;
       if (elapsed < minHoldMs) {
         await new Promise<void>((r) => window.setTimeout(r, minHoldMs - elapsed));
@@ -1558,6 +1618,51 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
         </div>
       )}
 
+      <div className="shrink-0">
+        {identitySeedOpen ? (
+          <div
+            className="mb-1.5 rounded-[12px] bg-surface-sc-high p-2"
+            style={{ border: '1px solid var(--morph-hairline)' }}
+          >
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-ink">
+                <User className="h-3 w-3 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
+                <span>Identity Seed (optional)</span>
+              </span>
+              <button
+                type="button"
+                aria-label="Close Identity Seed"
+                onClick={() => setIdentitySeedOpen(false)}
+                className="flex h-5 w-5 items-center justify-center rounded-[5px] text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+              >
+                <X className="h-3 w-3" strokeWidth={1.75} />
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={identitySeedText}
+              onChange={(e) => setIdentitySeedText(e.target.value)}
+              placeholder={'Alex Rivera · Product Designer\nProjects: Atlas, Pulse, Frame'}
+              aria-label="Identity Seed"
+              className="w-full resize-none rounded-[8px] bg-surface-input px-2 py-1.5 text-[11px] leading-snug text-ink outline-none placeholder:text-ink-subtle"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            />
+          </div>
+        ) : (
+          <div className="mb-1 flex items-center justify-end">
+            <button
+              type="button"
+              onClick={() => setIdentitySeedOpen(true)}
+              className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-sc-high px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-surface-sc-highest hover:text-ink"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              <User className="h-3 w-3" strokeWidth={1.6} />
+              <span>{identitySeedText.trim() ? 'Identity Seed set' : '+ Identity Seed'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       <PromptComposer
         draft={draft}
         placeholder={activePlaceholder}
@@ -1635,6 +1740,17 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
         onCloseMentionMenu={closeMentionMenu}
         onHoverMentionIndex={setMentionIndex}
         onSelectMentionItem={selectMentionItem}
+        allSkills={allSkills}
+        activeSkills={activeSkills}
+        skillsPopoverOpen={skillsPopoverOpen}
+        suggestedSkill={suggestedSkill}
+        onToggleSkillsPopover={() => setSkillsPopoverOpen((v) => !v)}
+        onCloseSkillsPopover={() => setSkillsPopoverOpen(false)}
+        onToggleSkill={handleToggleSkill}
+        onAddSkill={handleAddSkill}
+        onDeleteSkill={handleDeleteSkill}
+        onAcceptSuggestion={handleToggleSkill}
+        onDismissSuggestion={handleDismissSuggestion}
       />
     </div>
     </>

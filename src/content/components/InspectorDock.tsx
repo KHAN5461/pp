@@ -8,10 +8,19 @@ import {
   Paintbrush,
   PictureInPicture2,
   RotateCcw,
+  Smartphone,
+  Wand2,
   X,
 } from 'lucide-react';
 import { MorphEmptyState } from './ui/MorphEmptyState';
 import { MorphWindowFrame } from './ui/MorphWindowFrame';
+import {
+  createSkillFromEdits,
+  loadSkillsState,
+  upsertCustomSkill,
+} from '../../core/ai/skillsStore';
+import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
+import { loadTasteProfile } from '../../utils/tasteMemory';
 import type { FloatingBounds, MorphPanelWindowMode } from '../../utils/settingsStore';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import type {
@@ -56,6 +65,8 @@ interface InspectorDockProps {
   snapToScale: boolean;
   viewportMode?: 'full' | 'tablet' | 'mobile';
   onSetViewportMode?: (mode: 'full' | 'tablet' | 'mobile') => void;
+  onAutoReflowMobile?: () => void;
+  mobileReflowCount?: number;
   pseudoState?: PseudoStateMode;
   onChangePseudoState?: (state: PseudoStateMode) => void;
   panelWindowMode?: MorphPanelWindowMode;
@@ -102,6 +113,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   snapToScale,
   viewportMode = 'full',
   onSetViewportMode,
+  onAutoReflowMobile,
+  mobileReflowCount: propMobileReflowCount,
   pseudoState = 'default',
   onChangePseudoState,
   panelWindowMode = 'side',
@@ -146,6 +159,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
+  const [savedSkillLabel, setSavedSkillLabel] = useState<string | null>(null);
 
   const panelWidth = compactMode ? 292 : 328;
 
@@ -224,6 +238,12 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   const contrast = selectedNode ? getContrastRatio(getVal('color'), getVal('backgroundColor')) : null;
   const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
   const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 640;
+  const mobileReflowCount =
+    typeof propMobileReflowCount === 'number'
+      ? propMobileReflowCount
+      : viewportMode === 'mobile' && typeof document !== 'undefined'
+        ? buildMobileReflowPlan(document, window, 16).length
+        : 0;
 
   const showTypography = shouldShowTypography(selectedNode);
   const hasEffect = selectedNode
@@ -361,7 +381,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   aria-label={effectiveWindowMode === 'floating' ? 'Dock to side window' : 'Float window'}
                   title={effectiveWindowMode === 'floating' ? 'Dock to side panel' : 'Detach into floating window'}
                   className={`morph-press hidden h-8 w-8 items-center justify-center rounded-[10px] hover:bg-surface-hover hover:text-ink sm:inline-flex ${
-                    effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]' : 'text-ink-muted'
+                    effectiveWindowMode === 'floating' ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]' : 'text-ink-muted'
                   }`}
                 >
                   {effectiveWindowMode === 'floating' ? (
@@ -539,6 +559,27 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
             </div>
           )}
 
+          {/* Auto-Reflow Mobile banner (390px mode when overflow or crushed grids detected) */}
+          {viewportMode === 'mobile' && onAutoReflowMobile && (
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--morph-hairline)] bg-[#2563EB]/8 px-4 py-2">
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink">
+                <Smartphone className="h-3.5 w-3.5 shrink-0 text-[var(--morph-pill-active-fg)]" strokeWidth={1.75} />
+                <span className="truncate tabular-nums">
+                  {mobileReflowCount > 0
+                    ? `${mobileReflowCount} mobile reflow fix${mobileReflowCount === 1 ? '' : 'es'}`
+                    : 'Scan 390px layout'}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={onAutoReflowMobile}
+                className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[7px] bg-[#2563EB] px-2 text-[11px] font-medium text-white hover:bg-[#1D4ED8]"
+              >
+                <span>Auto-Reflow Mobile</span>
+              </button>
+            </div>
+          )}
+
           {/* Body */}
           {tab === 'changes' ? (
             <div className="flex-1 overflow-y-auto px-4 pb-10 pt-3">
@@ -547,15 +588,35 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   <span className="text-[11px] font-medium text-ink-muted tabular-nums">
                     {edits.length} edited element{edits.length === 1 ? '' : 's'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={onClearAllEdits}
-                    aria-label="Reset all edits"
-                    className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
-                  >
-                    <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
-                    <span>Reset All</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const hostname =
+                          typeof window !== 'undefined' ? window.location.hostname || 'local' : 'local';
+                        void loadTasteProfile(hostname).then((tasteProfile) => {
+                          const skill = createSkillFromEdits({ edits, tasteProfile });
+                          upsertCustomSkill(loadSkillsState(), skill, true);
+                          setSavedSkillLabel(`Saved "${skill.name}"`);
+                          window.setTimeout(() => setSavedSkillLabel(null), 2200);
+                        });
+                      }}
+                      aria-label="Save current edits as reusable Agent Skill"
+                      className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 text-[11px] font-medium text-[var(--morph-pill-active-fg)] transition-colors hover:bg-[#2563EB]/20"
+                    >
+                      <Wand2 className="h-3 w-3" strokeWidth={1.75} />
+                      <span>{savedSkillLabel ?? 'Save Edits as Skill'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClearAllEdits}
+                      aria-label="Reset all edits"
+                      className="morph-press inline-flex h-6 shrink-0 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium text-ink-muted transition-colors hover:bg-figma-red/15 hover:text-[var(--morph-danger-fg)]"
+                    >
+                      <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+                      <span>Reset All</span>
+                    </button>
+                  </div>
                 </div>
               )}
               <EditsQueueSection

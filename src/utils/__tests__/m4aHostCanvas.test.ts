@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextFrame } from '../../content/utils/snapshot';
-import { getSessionRecoveryStorageKey } from '../../content/hooks/useSessionRecovery';
+import {
+  getSessionRecoveryStorageKey,
+  shouldPersistRecoveryEdits,
+} from '../../content/hooks/useSessionRecovery';
 import { getAuditScoreToneClass } from '../../content/components/lens-tabs/PageAuditTab';
 
 const ROOT = resolve(process.cwd());
@@ -89,6 +92,70 @@ describe('M4a: Host Bootstrap, Canvas Overlays, Lens, Hooks & Notification Rail'
     expect(hashA).not.toBe(hashB);
     expect(hashA).toContain('#/dashboard');
     expect(anchorOnly).toBe(noAnchor);
+  });
+
+  it('shouldPersistRecoveryEdits() blocks cross-route writes and useSessionRecovery cancels timers on route change', () => {
+    const keyA = 'morph_session_recovery_v1:http://127.0.0.1/#/route-a';
+    const keyB = 'morph_session_recovery_v1:http://127.0.0.1/#/route-b';
+
+    // Same route with edits: allowed
+    expect(
+      shouldPersistRecoveryEdits({
+        active: true,
+        routeKey: keyA,
+        liveRouteKey: keyA,
+        editsRouteKey: keyA,
+        editsCount: 1,
+      })
+    ).toBe(true);
+
+    // Edits originated on #/route-a while currently on #/route-b: blocked
+    expect(
+      shouldPersistRecoveryEdits({
+        active: true,
+        routeKey: keyB,
+        liveRouteKey: keyB,
+        editsRouteKey: keyA,
+        editsCount: 1,
+      })
+    ).toBe(false);
+
+    // Timer scheduled for #/route-a fires after location moved to #/route-b: blocked
+    expect(
+      shouldPersistRecoveryEdits({
+        active: true,
+        routeKey: keyA,
+        liveRouteKey: keyB,
+        editsRouteKey: keyA,
+        editsCount: 1,
+      })
+    ).toBe(false);
+
+    // Inactive or empty edits: blocked
+    expect(
+      shouldPersistRecoveryEdits({
+        active: false,
+        routeKey: keyA,
+        liveRouteKey: keyA,
+        editsRouteKey: keyA,
+        editsCount: 1,
+      })
+    ).toBe(false);
+    expect(
+      shouldPersistRecoveryEdits({
+        active: true,
+        routeKey: keyA,
+        liveRouteKey: keyA,
+        editsRouteKey: keyA,
+        editsCount: 0,
+      })
+    ).toBe(false);
+
+    const hookSrc = readSrc('src/content/hooks/useSessionRecovery.ts');
+    expect(hookSrc).toContain("window.addEventListener('hashchange', handleRouteChange)");
+    expect(hookSrc).toContain("window.addEventListener('popstate', handleRouteChange)");
+    expect(hookSrc).toContain('cancelPendingSave()');
+    expect(hookSrc).toContain('shouldPersistRecoveryEdits(');
   });
 
   it('getAuditScoreToneClass() differentiates >=85 emerald, 65-84 warning, <65 danger, and null', () => {

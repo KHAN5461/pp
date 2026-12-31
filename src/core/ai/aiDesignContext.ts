@@ -1,6 +1,7 @@
 import type { DesignToken } from '../../types/editor';
 import { escapeCssIdent } from '../dom/domHelpers';
 import { extractHostname, loadDomainBaseline } from '../tokens/tokenMemory';
+import { formatActiveSkillsPrompt, type MorphAgentSkill } from './skillsStore';
 
 export type ChildSlotKind =
   | 'heading'
@@ -390,7 +391,8 @@ function getCachedRootCssColorVars(colorTokens: string[]): string[] {
  */
 export function buildCompactDesignContext(
   rootEl: HTMLElement | null,
-  designTokens: DesignToken[] = []
+  designTokens: DesignToken[] = [],
+  activeSkills: readonly MorphAgentSkill[] = []
 ): CompactDesignContext {
   const hasDom = typeof window !== 'undefined' && typeof document !== 'undefined';
   const bodyBg = hasDom ? window.getComputedStyle(document.body).backgroundColor : 'rgb(14, 15, 18)';
@@ -517,6 +519,11 @@ export function buildCompactDesignContext(
   const repoClasses = collectRepoClasses(rootEl);
   if (repoClasses.length > 0) {
     lines.push(`Repo Tailwind Vocabulary: ${repoClasses.join(' ')}`);
+  }
+
+  const skillsBlock = formatActiveSkillsPrompt(activeSkills);
+  if (skillsBlock) {
+    lines.push(skillsBlock);
   }
 
   return {

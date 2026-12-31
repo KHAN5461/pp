@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { EditSession, ToastInput } from '../../types/editor';
 import { safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelpers';
 import { buildOverrideRulesFromSessions, type LiveOverrideRule } from '../../core/export/studioBridge';
@@ -64,6 +64,19 @@ export function getSessionRecoveryStorageKey(
   return `morph_session_recovery_v1:${target.origin}${target.pathname || '/'}${hashRoute}`;
 }
 
+export function shouldPersistRecoveryEdits(params: {
+  active: boolean;
+  routeKey: string;
+  liveRouteKey: string;
+  editsRouteKey: string;
+  editsCount: number;
+}): boolean {
+  if (!params.active || !params.routeKey) return false;
+  if (params.editsCount <= 0) return false;
+  if (params.routeKey !== params.liveRouteKey) return false;
+  return params.editsRouteKey === params.routeKey;
+}
+
 export function useSessionRecovery({
   active,
   edits,
@@ -73,49 +86,136 @@ export function useSessionRecovery({
   setEdits,
   onToast,
 }: UseSessionRecoveryOptions) {
-  const recoveryStorageKey = getSessionRecoveryStorageKey();
+  const [routeKey, setRouteKey] = useState<string>(() => getSessionRecoveryStorageKey());
+  const liveRouteKey = getSessionRecoveryStorageKey();
+  const effectiveRouteKey = liveRouteKey || routeKey;
+
   const hasCheckedRecoveryRef = useRef(false);
-  const hasEditedThisSessionRef = useRef(false);
+  const hasEditedRouteKeyRef = useRef<string | null>(null);
+  const pendingTimerRef = useRef<number | null>(null);
+  const lastEditsRef = useRef<EditSession[]>(edits);
+  const editsRouteKeyRef = useRef<string>(effectiveRouteKey);
+  const prevRouteKeyRef = useRef<string>(effectiveRouteKey);
+
+  const cancelPendingSave = useCallback(() => {
+    if (pendingTimerRef.current !== null) {
+      window.clearTimeout(pendingTimerRef.current);
+      pendingTimerRef.current = null;
+    }
+  }, []);
+
+  // Cancel pending debounced writes immediately when hash/history route changes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleRouteChange = () => {
+      cancelPendingSave();
+      const nextKey = getSessionRecoveryStorageKey();
+      setRouteKey((prev) => (prev === nextKey ? prev : nextKey));
+    };
+    window.addEventListener('hashchange', handleRouteChange);
+    window.addEventListener('popstate', handleRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteChange);
+      window.removeEventListener('popstate', handleRouteChange);
+    };
+  }, [cancelPendingSave]);
 
   const clearRecoverySession = useCallback(() => {
-    if (!recoveryStorageKey || typeof chrome === 'undefined' || !chrome.storage?.local?.remove) {
+    const targetKey = getSessionRecoveryStorageKey() || routeKey;
+    if (!targetKey || typeof chrome === 'undefined' || !chrome.storage?.local?.remove) {
       return;
     }
     try {
-      void chrome.storage.local.remove(recoveryStorageKey);
+      void chrome.storage.local.remove(targetKey);
     } catch {
       // Ignore storage teardown errors
     }
-  }, [recoveryStorageKey]);
+  }, [routeKey]);
 
-  // Track edits and persist latest non-empty EditSession[] per origin for 24h recovery.
-  // Clear cached recovery when the user undoes all edits back to 0 in this session.
+  // Keep routeKey synchronized if location changed via pushState/replaceState before re-render
   useEffect(() => {
-    if (!active || !recoveryStorageKey) return;
+    if (liveRouteKey && liveRouteKey !== routeKey) {
+      cancelPendingSave();
+      setRouteKey(liveRouteKey);
+    }
+  }, [cancelPendingSave, liveRouteKey, routeKey]);
+
+  // Track edits and persist latest non-empty EditSession[] per route for 24h recovery.
+  // Never write previous-route edits under a newly entered hash/history route key.
+  useEffect(() => {
+    const currentKey = getSessionRecoveryStorageKey();
+    const routeChanged = prevRouteKeyRef.current !== currentKey;
+    if (routeChanged) {
+      cancelPendingSave();
+      prevRouteKeyRef.current = currentKey;
+      hasEditedRouteKeyRef.current = null;
+    }
+
+    const editsChanged = edits !== lastEditsRef.current;
+    if (editsChanged) {
+      lastEditsRef.current = edits;
+      editsRouteKeyRef.current = currentKey;
+    }
+
+    if (!active || !currentKey) {
+      cancelPendingSave();
+      return;
+    }
 
     if (edits.length > 0) {
-      hasEditedThisSessionRef.current = true;
+      if (
+        !shouldPersistRecoveryEdits({
+          active,
+          routeKey: effectiveRouteKey,
+          liveRouteKey: currentKey,
+          editsRouteKey: editsRouteKeyRef.current,
+          editsCount: edits.length,
+        })
+      ) {
+        cancelPendingSave();
+        return;
+      }
+
+      hasEditedRouteKeyRef.current = currentKey;
       if (typeof chrome === 'undefined' || !chrome.storage?.local?.set) return;
-      const timer = window.setTimeout(() => {
+
+      cancelPendingSave();
+      const targetKey = currentKey;
+      const snapshotEdits = edits;
+      pendingTimerRef.current = window.setTimeout(() => {
+        pendingTimerRef.current = null;
+        if (
+          !shouldPersistRecoveryEdits({
+            active,
+            routeKey: targetKey,
+            liveRouteKey: getSessionRecoveryStorageKey(),
+            editsRouteKey: editsRouteKeyRef.current,
+            editsCount: snapshotEdits.length,
+          })
+        ) {
+          return;
+        }
         try {
           void chrome.storage.local.set({
-            [recoveryStorageKey]: { savedAt: Date.now(), edits },
+            [targetKey]: { savedAt: Date.now(), edits: snapshotEdits },
           });
         } catch {
           // Ignore storage quota errors
         }
       }, RECOVERY_PERSIST_DEBOUNCE_MS);
-      return () => window.clearTimeout(timer);
+      return cancelPendingSave;
     }
 
-    if (hasEditedThisSessionRef.current) {
-      hasEditedThisSessionRef.current = false;
+    cancelPendingSave();
+    if (hasEditedRouteKeyRef.current === currentKey) {
+      hasEditedRouteKeyRef.current = null;
       clearRecoverySession();
     }
-  }, [active, clearRecoverySession, edits, recoveryStorageKey]);
+  }, [active, cancelPendingSave, clearRecoverySession, edits, effectiveRouteKey]);
 
   // Offer one-click recovery toast if Studio opens empty with a stored session from the last 24h
   useEffect(() => {
+    const recoveryStorageKey = effectiveRouteKey;
     if (!active || hasCheckedRecoveryRef.current || !recoveryStorageKey) return;
     hasCheckedRecoveryRef.current = true;
     if (editsRef.current.length > 0) return;
@@ -151,7 +251,9 @@ export function useSessionRecovery({
               });
               return;
             }
-            hasEditedThisSessionRef.current = true;
+            const currentKey = getSessionRecoveryStorageKey() || recoveryStorageKey;
+            editsRouteKeyRef.current = currentKey;
+            hasEditedRouteKeyRef.current = currentKey;
             skipNextSyncRef.current = false;
             setEdits(rebound);
             onSyncOverrideRulesRef.current(buildOverrideRulesFromSessions(rebound));
@@ -166,9 +268,9 @@ export function useSessionRecovery({
     active,
     clearRecoverySession,
     editsRef,
+    effectiveRouteKey,
     onSyncOverrideRulesRef,
     onToast,
-    recoveryStorageKey,
     setEdits,
     skipNextSyncRef,
   ]);

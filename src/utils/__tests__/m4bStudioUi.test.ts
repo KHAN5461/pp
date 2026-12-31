@@ -176,6 +176,17 @@ describe('M4b: Studio Workspace, Tool Rail, Companion, Inspector, Modals, Menus 
     expect(src).not.toContain('backdropFilter');
     expect(src).toContain('var(--morph-emerald-btn)');
     expect(src).toContain('var(--morph-emerald-btn-hover)');
+    expect(src).not.toContain('bg-white/20');
+    expect(src).toContain('bg-black/20');
+    expect(src).toContain('var(--morph-pill-active-fg)');
+    expect(src).not.toContain('bg-[#2563EB]/15 text-[var(--morph-primary-fg)]');
+
+    const tailwindBarSrc = readSrc('src/content/components/panels/design/TailwindTokenBar.tsx');
+    expect(tailwindBarSrc).toContain('var(--morph-pill-active-fg)');
+    expect(tailwindBarSrc).not.toContain('bg-[#2563EB]/15 text-[var(--morph-primary-fg)]');
+
+    const inspectorSrc = readSrc('src/content/components/InspectorDock.tsx');
+    expect(inspectorSrc).not.toContain('bg-[#2563EB]/15 text-[var(--morph-primary-fg)]');
   });
 
   it('adds GPU sliding pill indicators in InspectorDock and .morph-collapse + inert across all 6 Inspector sections', () => {

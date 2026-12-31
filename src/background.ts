@@ -226,6 +226,32 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
           safePostToStudioChannel(tabId, channel, { type: 'SYNC_TASTE_PROFILE', profile: msg.profile });
         } else if (msg.type === 'PROPOSE_LAYOUT_UPGRADES') {
           safePostToStudioChannel(tabId, channel, { type: 'PROPOSE_LAYOUT_UPGRADES', proposals: msg.proposals || [] });
+        } else if (msg.type === 'SPOTLIGHT_SOURCE_LOCATION') {
+          safePostToStudioChannel(tabId, channel, {
+            type: 'SPOTLIGHT_SOURCE_LOCATION',
+            fileName: String(msg.fileName ?? ''),
+            lineNumber: Number(msg.lineNumber) || 1,
+            columnNumber: typeof msg.columnNumber === 'number' ? msg.columnNumber : undefined,
+            componentName: typeof msg.componentName === 'string' ? msg.componentName : undefined,
+          });
+        } else if (msg.type === 'SYNC_REPO_DESIGN_TOKENS') {
+          safePostToStudioChannel(tabId, channel, {
+            type: 'SYNC_REPO_DESIGN_TOKENS',
+            tokens: Array.isArray(msg.tokens) ? msg.tokens : [],
+            source: typeof msg.source === 'string' ? msg.source : undefined,
+          });
+        } else if (msg.type === 'SYNC_REPO_SKILLS') {
+          safePostToStudioChannel(tabId, channel, {
+            type: 'SYNC_REPO_SKILLS',
+            skills: Array.isArray(msg.skills) ? msg.skills : [],
+          });
+        } else if (msg.type === 'RESOLVE_COMMENT_PIN') {
+          safePostToStudioChannel(tabId, channel, {
+            type: 'RESOLVE_COMMENT_PIN',
+            vreId: String(msg.vreId ?? ''),
+            commentId: String(msg.commentId ?? ''),
+            resolved: Boolean(msg.resolved),
+          });
         }
       } catch {
         // Ignore malformed frame
@@ -412,6 +438,14 @@ chrome.runtime.onConnect.addListener((port) => {
       safeWsSend(ws, { type: 'RUNTIME_ERRORS_RESULT', requestId: msg.requestId, errors: msg.errors });
     } else if (msg.type === 'PUSH_PAGE_SKELETON') {
       safeWsSend(ws, { type: 'PUSH_PAGE_SKELETON', pageKey: msg.pageKey, skeleton: msg.skeleton, screenshot: msg.screenshot });
+    } else if (msg.type === 'SELECT_NODE') {
+      safeWsSend(ws, msg);
+    } else if (msg.type === 'PENDING_EDITS_SYNC') {
+      safeWsSend(ws, msg);
+    } else if (msg.type === 'SYNC_COMMENT_PINS') {
+      safeWsSend(ws, msg);
+    } else if (msg.type === 'RESOLVE_COMMENT_PIN') {
+      safeWsSend(ws, msg);
     }
   });
 

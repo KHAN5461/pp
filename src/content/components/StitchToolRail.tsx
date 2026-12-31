@@ -267,7 +267,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             title="Toggle original CSS comparison (\)"
             className={`morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium ${
               agentSummaryContext.blinking
-                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
+                ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
             }`}
           >
@@ -322,7 +322,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             aria-pressed={Boolean(reviewContext.blinking)}
             className={`morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium ${
               reviewContext.blinking
-                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
+                ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
             }`}
           >
@@ -527,7 +527,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                 )}
                 <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
                 <span>Copy Prompt</span>
-                <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
+                <span className="rounded-[8px] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
                   {activeCount}
                 </span>
               </button>
@@ -568,7 +568,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
               <Download className="h-4 w-4 shrink-0" strokeWidth={1.5} />
               <span>Export</span>
               {hasQueuedItems && (
-                <span className="rounded-[8px] bg-white/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
+                <span className="rounded-[8px] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
                   {activeCount}
                 </span>
               )}

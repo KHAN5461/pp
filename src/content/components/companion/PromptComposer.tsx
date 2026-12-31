@@ -8,14 +8,17 @@ import {
   ScanSearch,
   Sparkles,
   Square,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { FiberNodeInfo } from '../../../types/editor';
+import type { MorphAgentSkill, SkillSuggestion } from '../../../core/ai/skillsStore';
 import type {
   CompanionCommandDef,
   CompanionCommandId,
 } from '../../../utils/companionMentions';
 import { CompanionMentionMenu } from '../CompanionMentionMenu';
+import { SkillsPopover } from './SkillsPopover';
 
 interface PromptComposerProps {
   draft: string;
@@ -45,13 +48,24 @@ interface PromptComposerProps {
   onCloseMentionMenu: () => void;
   onHoverMentionIndex: (idx: number) => void;
   onSelectMentionItem: (item: CompanionCommandDef) => void;
+  allSkills?: MorphAgentSkill[];
+  activeSkills?: MorphAgentSkill[];
+  skillsPopoverOpen?: boolean;
+  suggestedSkill?: SkillSuggestion | null;
+  onToggleSkillsPopover?: () => void;
+  onCloseSkillsPopover?: () => void;
+  onToggleSkill?: (skillId: string) => void;
+  onAddSkill?: (skill: MorphAgentSkill) => void;
+  onDeleteSkill?: (skillId: string) => void;
+  onAcceptSuggestion?: (skillId: string) => void;
+  onDismissSuggestion?: (skillId: string) => void;
 }
 
 /**
  * Elevated Google Stitch composer:
  * rounded-[16px] solid recessed container (#1C1D22 / #F1F0EC, 12px 14px padding),
  * subtle 1px Cobalt focus-within ring, top context strip, auto-growing textarea,
- * bottom-left @ + Attach image, bottom-right 32x32 circular Send/Stop button.
+ * bottom-left @ + Skills + Attach image, bottom-right 32x32 circular Send/Stop button.
  */
 export const PromptComposer: React.FC<PromptComposerProps> = ({
   draft,
@@ -81,8 +95,21 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
   onCloseMentionMenu,
   onHoverMentionIndex,
   onSelectMentionItem,
+  allSkills = [],
+  activeSkills = [],
+  skillsPopoverOpen = false,
+  suggestedSkill = null,
+  onToggleSkillsPopover,
+  onCloseSkillsPopover,
+  onToggleSkill,
+  onAddSkill,
+  onDeleteSkill,
+  onAcceptSuggestion,
+  onDismissSuggestion,
 }) => {
-  const hasTopStrip = Boolean(selectedNode || pinnedCommand || pendingImage);
+  const hasTopStrip = Boolean(
+    selectedNode || pinnedCommand || pendingImage || activeSkills.length > 0 || suggestedSkill
+  );
   const canSend = Boolean(draft.trim() || pendingImage || pinnedCommand);
 
   useEffect(() => {
@@ -112,7 +139,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
       {/* Top context strip: <Component /> + Whole page OR pasted image actions */}
       {hasTopStrip && (
         <div className="space-y-2">
-          {(selectedNode || pinnedCommand) && !pendingImage && (
+          {(selectedNode || pinnedCommand || activeSkills.length > 0 || suggestedSkill) && !pendingImage && (
             <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {selectedNode && (
                 <>
@@ -138,7 +165,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                 </>
               )}
               {pinnedCommand && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--morph-primary-fg)]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--morph-pill-active-fg)]">
                   @{pinnedCommand}
                   <button
                     type="button"
@@ -148,6 +175,49 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                   >
                     <X className="h-3 w-3" strokeWidth={1.5} />
                   </button>
+                </span>
+              )}
+              {activeSkills.map((skill) => (
+                <span
+                  key={skill.id}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-[#2563EB]/12 px-2 py-0.5 text-[11px] font-medium text-[var(--morph-pill-active-fg)]"
+                  title={`${skill.name} (${skill.scope})`}
+                >
+                  <Wand2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span className="max-w-[120px] truncate">{skill.name}</span>
+                  {onToggleSkill && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${skill.name} skill`}
+                      onClick={() => onToggleSkill(skill.id)}
+                      className="hover:opacity-75"
+                    >
+                      <X className="h-3 w-3" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {suggestedSkill && onAcceptSuggestion && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] border border-dashed border-[var(--morph-hairline)] bg-surface-sc px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                  <button
+                    type="button"
+                    onClick={() => onAcceptSuggestion(suggestedSkill.skill.id)}
+                    title={`Activate ${suggestedSkill.skill.name} (${suggestedSkill.reason})`}
+                    className="inline-flex items-center gap-1 hover:text-ink"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
+                    <span className="max-w-[130px] truncate">Try {suggestedSkill.skill.name}</span>
+                  </button>
+                  {onDismissSuggestion && (
+                    <button
+                      type="button"
+                      aria-label={`Dismiss ${suggestedSkill.skill.name} suggestion`}
+                      onClick={() => onDismissSuggestion(suggestedSkill.skill.id)}
+                      className="hover:text-ink"
+                    >
+                      <X className="h-3 w-3" strokeWidth={1.75} />
+                    </button>
+                  )}
                 </span>
               )}
             </div>
@@ -265,7 +335,18 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
       />
 
       <div className="flex h-8 shrink-0 items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
+        <div className="relative flex items-center gap-1">
+          {skillsPopoverOpen && onCloseSkillsPopover && onToggleSkill && onAddSkill && onDeleteSkill && (
+            <SkillsPopover
+              theme={theme}
+              allSkills={allSkills}
+              activeSkillIds={activeSkills.map((s) => s.id)}
+              onToggleSkill={onToggleSkill}
+              onAddSkill={onAddSkill}
+              onDeleteSkill={onDeleteSkill}
+              onClose={onCloseSkillsPopover}
+            />
+          )}
           <button
             type="button"
             onClick={onToggleMentionMenu}
@@ -273,12 +354,32 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
             title="Commands (@review, @diff)"
             className={`morph-press flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-[120ms] ${
               mentionQuery !== null
-                ? 'bg-[#2563EB]/15 text-[var(--morph-primary-fg)]'
+                ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
             }`}
           >
             <AtSign className="h-4 w-4" strokeWidth={1.5} />
           </button>
+          {onToggleSkillsPopover && (
+            <button
+              type="button"
+              onClick={onToggleSkillsPopover}
+              aria-expanded={skillsPopoverOpen}
+              aria-label="Open Agent Skills menu"
+              title="Agent Skills"
+              className={`morph-press inline-flex h-8 items-center gap-1 rounded-full px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                skillsPopoverOpen || activeSkills.length > 0
+                  ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
+                  : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+              }`}
+            >
+              <Wand2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+              <span>Skills</span>
+              {activeSkills.length > 0 && (
+                <span className="font-mono text-[11px] tabular-nums">{activeSkills.length}</span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}

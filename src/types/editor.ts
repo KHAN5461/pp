@@ -593,6 +593,7 @@ export type ContentToPageMessage = (
   | { source: 'morph-content-script'; type: 'HIGHLIGHT_COMPONENT_INSTANCES'; componentName: string }
   | { source: 'morph-content-script'; type: 'RUN_VISUAL_SCAN' }
   | { source: 'morph-content-script'; type: 'SCROLL_TO_VRE_ID'; vreId: string }
+  | { source: 'morph-content-script'; type: 'SPOTLIGHT_SOURCE_LOCATION'; fileName: string; lineNumber: number; columnNumber?: number; componentName?: string }
   | { source: 'morph-content-script'; type: 'SELECT_BY_VRE_ID'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_REFRESH'; vreId: string }
   | { source: 'morph-content-script'; type: 'REQUEST_LIVE_INSPECT'; requestId: string; vreId: string }
@@ -628,6 +629,20 @@ export type ContentToPageMessage = (
   | { source: 'morph-content-script'; type: 'GROUP_IN_FLEX'; vreIds: string[]; direction?: 'row' | 'col' }
   | { source: 'morph-content-script'; type: 'UNDO_STRUCTURAL_ACTION'; action: 'ungroup' | 'group' | 'duplicate'; vreId: string }
   | { source: 'morph-content-script'; type: 'REDO_STRUCTURAL_ACTION'; action: 'ungroup' | 'group' | 'duplicate'; vreId: string }
+  | {
+      source: 'morph-content-script';
+      type: 'APPLY_STRUCTURAL_OPS';
+      batchId: string;
+      ops: Array<
+        | { kind: 'reorder'; vreId: string; parentVreId?: string; beforeVreId?: string | null; flexOrder?: number }
+        | { kind: 'hide'; vreId: string; hidden: boolean }
+        | { kind: 'layout'; vreId: string; styles: Record<string, string>; childStyles?: Array<{ vreId: string; styles: Record<string, string> }> }
+        | { kind: 'copy'; vreId: string; text: string }
+        | { kind: 'css-vars'; vars: Record<string, string> }
+        | { kind: 'ghost'; id: string; sectionLabel: string; title: string; variant: 'split-hero' | 'bento-grid' | 'social-proof' | 'section'; targetVreId?: string; jsxStub: string }
+      >;
+    }
+  | { source: 'morph-content-script'; type: 'REVERT_STRUCTURAL_OPS'; batchId?: string }
   | { source: 'morph-content-script'; type: 'APPLY_STYLE_SNAPSHOT'; vreId: string; styles: Record<string, string> }
   | { source: 'morph-content-script'; type: 'SET_LAYER_LOCK'; vreId: string; locked: boolean }
   | { source: 'morph-content-script'; type: 'SET_LAYER_VISIBILITY'; vreId: string; hidden: boolean }
@@ -688,6 +703,13 @@ export type ExtensionMessage =
   | { type: 'SYNC_TASTE_PROFILE'; profile: { preset: 'linear-craft' | 'vercel-mono' | 'editorial-swiss' | 'stripe-crisp' | 'bento-minimal' | 'custom'; antiSlopRules: string[]; customPrompt: string } }
   | { type: 'PROPOSE_LAYOUT_UPGRADES'; proposals: LayoutProposal[] }
   | { type: 'PUSH_PAGE_SKELETON'; pageKey: string; skeleton: PageSkeleton; screenshot?: string | null; token?: string }
+  | { type: 'SELECT_NODE'; vreId: string; componentName: string; sourceLocation: SourceLocation | null; fallbackSelector: string }
+  | { type: 'SPOTLIGHT_SOURCE_LOCATION'; fileName: string; lineNumber: number; columnNumber?: number; componentName?: string }
+  | { type: 'SYNC_REPO_DESIGN_TOKENS'; tokens: DesignToken[]; source?: string }
+  | { type: 'SYNC_REPO_SKILLS'; skills: Array<{ fileName: string; content: string }> }
+  | { type: 'SYNC_COMMENT_PINS'; pageKey: string; pins: Array<{ vreId: string; componentName: string; sourceLocation: SourceLocation | null; fallbackSelector: string; comment: ElementComment }> }
+  | { type: 'RESOLVE_COMMENT_PIN'; vreId: string; commentId: string; resolved: boolean }
+  | { type: 'PENDING_EDITS_SYNC'; pageKey?: string; edits: Array<{ id: string; vreId: string; pageKey?: string; componentName: string; sourceFile: string; lineNumber: number; columnNumber?: number; fallbackSelector?: string; addClasses: string[]; removeClasses: string[]; textDelta?: { before: string; after: string } | null; userIntentNote?: string; structural?: boolean; styleDeltas?: Array<{ property: string; from: string; to: string; tailwind?: string }>; updatedAt: number }> }
   | {
       type: 'GENERATE_AI_VARIANTS';
       requestId?: string;

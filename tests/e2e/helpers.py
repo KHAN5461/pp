@@ -573,21 +573,65 @@ _WCAG_SAMPLER_JS = """([hostSelector, inShadow, checkPlaceholders]) => {
         const l2 = lum(bg);
         return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     }
+    function parseZIndex(cs) {
+        if (!cs.zIndex || cs.zIndex === 'auto') return 0;
+        const n = parseInt(cs.zIndex, 10);
+        return Number.isNaN(n) ? 0 : n;
+    }
     function effectiveBg(el) {
+        const rect = el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
         const stack = [];
         let cur = el;
+        let childFrom = null;
         while (cur) {
             if (cur instanceof Element) {
-                const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                const cs = getComputedStyle(cur);
+                if (childFrom && cs.position !== 'static') {
+                    const childCs = getComputedStyle(childFrom);
+                    const childZ = childCs.position !== 'static' ? parseZIndex(childCs) : 0;
+                    const children = cur.children;
+                    for (let i = children.length - 1; i >= 0; i--) {
+                        const sib = children[i];
+                        if (sib === childFrom) continue;
+                        if (sib.getAttribute('aria-hidden') !== 'true') continue;
+                        if (!sib.classList.contains('morph-segmented-indicator')) continue;
+                        const sibCs = getComputedStyle(sib);
+                        if (sibCs.position === 'static' || sibCs.display === 'none' || sibCs.visibility === 'hidden') continue;
+                        const sibOp = parseFloat(sibCs.opacity);
+                        if (Number.isNaN(sibOp) || sibOp < 0.05) continue;
+                        const sibZ = parseZIndex(sibCs);
+                        if (sibZ > childZ) continue;
+                        if (sibZ === childZ && (sib.compareDocumentPosition(childFrom) & Node.DOCUMENT_POSITION_PRECEDING)) continue;
+                        const sr = sib.getBoundingClientRect();
+                        if (cx >= sr.left && cx <= sr.right && cy >= sr.top && cy <= sr.bottom) {
+                            const sbg = parseRgba(sibCs.backgroundColor);
+                            if (sbg && sbg[3] > 0) {
+                                const effA = Math.min(1, sbg[3] * sibOp);
+                                stack.push([sbg[0], sbg[1], sbg[2], effA]);
+                                if (effA >= 0.999) {
+                                    cur = null;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!cur) break;
+                }
+                const bg = parseRgba(cs.backgroundColor);
                 if (bg && bg[3] > 0) stack.push(bg);
                 if (bg && bg[3] >= 0.999) break;
             }
             if (cur.parentElement) {
+                childFrom = cur;
                 cur = cur.parentElement;
             } else {
                 const root = cur.getRootNode && cur.getRootNode();
-                if (root && root instanceof ShadowRoot) cur = root.host;
-                else break;
+                if (root && root instanceof ShadowRoot) {
+                    childFrom = null;
+                    cur = root.host;
+                } else break;
             }
         }
         let acc = [14, 15, 18, 1];

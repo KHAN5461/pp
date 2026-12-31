@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Group,
+  LayoutGrid,
   Lock,
   MessageSquarePlus,
   MoreHorizontal,
@@ -84,6 +85,8 @@ interface SelectionMiniToolbarProps {
   onToggleHide?: () => void;
   onGroupInFlex?: (direction?: 'row' | 'col') => void;
   onAddNote?: () => void;
+  onMorphIntoDna?: () => void;
+  sectionDnaName?: string | null;
   onAskAgent: () => void;
   onOpenInspector: () => void;
 }
@@ -119,6 +122,8 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   onToggleHide,
   onGroupInFlex,
   onAddNote,
+  onMorphIntoDna,
+  sectionDnaName = null,
   onAskAgent,
   onOpenInspector,
 }) => {
@@ -925,6 +930,25 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Alt+Mod+C')}</kbd>
               </button>
             )
+          )}
+
+          {/* 2b. Morph into Grabbed Section DNA */}
+          {onMorphIntoDna && sectionDnaName && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onMorphIntoDna();
+                flashDelta(`Morphed into ${sectionDnaName}`);
+                setOpenMenu('none');
+              }}
+              className="flex w-full items-center justify-between rounded-[10px] px-2.5 py-1.5 text-[var(--morph-pill-active-fg)] hover:bg-surface-sc-high"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">Morph into Grabbed Layout</span>
+              </span>
+            </button>
           )}
 
           {/* 3. Lock / Unlock */}

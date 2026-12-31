@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   RotateCcw,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { ExtractedAssetItem, VisualScanSnapshot } from '../../../types/editor';
@@ -18,6 +19,11 @@ import {
 import { downloadFile } from '../../../utils/download';
 import { analyzeTokenDrift } from '../../../core/tokens/tokenDrift';
 import { hexToHslString } from '../../../core/tokens/visualAnalyzer';
+import {
+  createSkillFromDesignMd,
+  loadSkillsState,
+  upsertCustomSkill,
+} from '../../../core/ai/skillsStore';
 
 interface ImportedDesignMdPayload {
   fileName: string;
@@ -402,11 +408,45 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                     <Code2 className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.5} />
                     <span>Copy CSS :root</span>
                   </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowActionsMenu(false);
+                      const skill = createSkillFromDesignMd({
+                        snapshot,
+                        loadedFonts,
+                      });
+                      upsertCustomSkill(loadSkillsState(), skill, true);
+                      onCopyText(skill.name, `Saved skill "${skill.name}"`);
+                    }}
+                    className="flex h-8 w-full items-center gap-2 px-3 text-left text-[12px] text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" strokeWidth={1.5} />
+                    <span>Save as Agent Skill</span>
+                  </button>
                 </div>
               )}
             </div>
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            const skill = createSkillFromDesignMd({
+              snapshot,
+              loadedFonts,
+            });
+            upsertCustomSkill(loadSkillsState(), skill, true);
+            onCopyText(skill.name, `Saved skill "${skill.name}"`);
+          }}
+          className="inline-flex h-7 items-center gap-1.5 rounded-[8px] bg-surface-sc-high px-2.5 text-[11px] font-medium text-[var(--morph-pill-active-fg)] whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          <Wand2 className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+          <span>Save as Agent Skill</span>
+        </button>
 
         {importError && (
           <p

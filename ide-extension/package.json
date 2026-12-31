@@ -1,0 +1,159 @@
+{
+  "name": "morph-ide-extension",
+  "displayName": "Morph Visual Editor Bridge",
+  "description": "Zero-config VS Code, Cursor, Windsurf, and Antigravity bridge for the Morph Chrome Extension with inline CodeLens diffs, two-way source spotlighting, live token/skill sync, Git checkpoints, and visual comment pins.",
+  "version": "0.1.0",
+  "publisher": "morph-tools",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "keywords": [
+    "morph",
+    "react",
+    "visual editor",
+    "tailwind",
+    "design tokens"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Morph Visual Editor",
+      "properties": {
+        "morph.port": {
+          "type": "number",
+          "default": 4567,
+          "description": "Localhost port for the Morph WebSocket/HTTP bridge (default 4567 to match the Morph Chrome Extension and morph-mcp)."
+        },
+        "morph.autoStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically start the embedded Morph bridge server when the editor finishes starting."
+        },
+        "morph.branchName": {
+          "type": "string",
+          "default": "morph/ui-polish",
+          "description": "Default Git branch name created by 'Morph: Apply to New Branch'."
+        }
+      }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "morph",
+          "title": "Morph",
+          "icon": "$(sparkle)"
+        }
+      ]
+    },
+    "views": {
+      "morph": [
+        {
+          "id": "morphPendingEdits",
+          "name": "Pending Visual Edits"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "morph.previewDiff",
+        "title": "Morph: Preview Diff",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "morph.applyEdit",
+        "title": "Morph: Apply Visual Edit",
+        "icon": "$(check)"
+      },
+      {
+        "command": "morph.discardEdit",
+        "title": "Morph: Discard Visual Edit",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "morph.applyToNewBranch",
+        "title": "Morph: Apply to New Branch (morph/ui-polish)",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "morph.sendContextToAiChat",
+        "title": "Morph: Copy / Send Full Context to IDE AI Chat",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "morph.refreshSidebar",
+        "title": "Morph: Refresh Pending Edits",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "morph.openEditSource",
+        "title": "Morph: Open Source Location"
+      },
+      {
+        "command": "morph.resolveComment",
+        "title": "Resolve Pin",
+        "icon": "$(check)"
+      },
+      {
+        "command": "morph.reopenComment",
+        "title": "Reopen Pin",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "morph.restartServer",
+        "title": "Morph: Restart Bridge Server",
+        "icon": "$(debug-restart)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "morph.applyToNewBranch",
+          "when": "view == morphPendingEdits",
+          "group": "navigation@1"
+        },
+        {
+          "command": "morph.sendContextToAiChat",
+          "when": "view == morphPendingEdits",
+          "group": "navigation@2"
+        },
+        {
+          "command": "morph.refreshSidebar",
+          "when": "view == morphPendingEdits",
+          "group": "navigation@3"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "morph.resolveComment",
+          "when": "commentController == morph && commentThread == morph-open",
+          "group": "inline@1"
+        },
+        {
+          "command": "morph.reopenComment",
+          "when": "commentController == morph && commentThread == morph-resolved",
+          "group": "inline@1"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./ && node scripts/copy-vendor.mjs",
+    "watch": "tsc -watch -p ./",
+    "test": "vitest run ../src/utils/__tests__/ideExtension.test.ts",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.6.3"
+  }
+}

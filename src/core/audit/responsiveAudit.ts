@@ -147,3 +147,121 @@ export function scanResponsiveOverflows(
 
   return findings;
 }
+
+export interface MobileReflowRule {
+  vreId?: string;
+  componentName: string;
+  kind: 'overflow-x' | 'crushed-grid' | 'tap-target';
+  cssOverrides: Record<string, string>;
+  tailwindClasses: string[];
+}
+
+function countGridColumns(template: string): number {
+  const trimmed = (template || '').trim();
+  if (!trimmed || trimmed === 'none') return 0;
+  const repeatMatch = trimmed.match(/repeat\(\s*(\d+)\s*,/i);
+  if (repeatMatch) return Number(repeatMatch[1]) || 0;
+  return trimmed.split(/\s+/).filter((tok) => tok && tok !== '/').length;
+}
+
+/**
+ * Generates a single undoable batch of responsive mobile reflow rules (`grid-cols-1`,
+ * `flex-col`, overflow clamp, tap targets) for `390px` Mobile previews.
+ */
+export function buildMobileReflowPlan(
+  doc: Document = document,
+  win: Window = window,
+  maxResults = 16
+): MobileReflowRule[] {
+  const rules: MobileReflowRule[] = [];
+  const seen = new Set<HTMLElement>();
+  const body = doc.body;
+  if (!body) return rules;
+
+  const candidates = body.querySelectorAll<HTMLElement>(
+    'section, article, main, header, nav, div, ul, ol, table, pre, code, button, a'
+  );
+  const limit = Math.min(candidates.length, 320);
+
+  for (let i = 0; i < limit && rules.length < maxResults; i++) {
+    const el = candidates[i];
+    if (seen.has(el) || isMorphElement(el)) continue;
+
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+
+    const rect = el.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+
+    // 1. Crushed multi-column grid on narrow mobile viewport
+    if (cs.display === 'grid' || cs.display === 'inline-grid') {
+      const colCount = countGridColumns(cs.gridTemplateColumns);
+      if (colCount >= 2 && rect.width <= 460) {
+        seen.add(el);
+        rules.push({
+          vreId: el.getAttribute('data-vre-id') || undefined,
+          componentName: inferLabel(el),
+          kind: 'crushed-grid',
+          cssOverrides: {
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gap: '16px',
+            maxWidth: '100%',
+            minWidth: '0',
+          },
+          tailwindClasses: ['grid-cols-1', 'gap-4', 'max-w-full', 'min-w-0'],
+        });
+        continue;
+      }
+    }
+
+    // 2. Horizontal overflow clamp (and stack cramped flex rows)
+    const overflowX = el.scrollWidth - el.clientWidth;
+    const isScrollableContainer = cs.overflowX === 'auto' || cs.overflowX === 'scroll';
+    if (!isScrollableContainer && el.clientWidth > 0 && overflowX > 2) {
+      seen.add(el);
+      const isFlexRow =
+        (cs.display === 'flex' || cs.display === 'inline-flex') &&
+        (!cs.flexDirection || cs.flexDirection.startsWith('row'));
+      const cssOverrides = computeSafeResponsivePatch({
+        kind: 'overflow-x',
+        display: cs.display,
+        flexDirection: cs.flexDirection,
+        flexWrap: cs.flexWrap,
+        paddingLeft: parseFloat(cs.paddingLeft) || 0,
+        paddingRight: parseFloat(cs.paddingRight) || 0,
+      });
+      if (isFlexRow) {
+        cssOverrides.flexDirection = 'column';
+      }
+      rules.push({
+        vreId: el.getAttribute('data-vre-id') || undefined,
+        componentName: inferLabel(el),
+        kind: 'overflow-x',
+        cssOverrides,
+        tailwindClasses: isFlexRow
+          ? ['flex-col', 'max-w-full', 'min-w-0', 'break-words']
+          : ['max-w-full', 'min-w-0', 'break-words'],
+      });
+      continue;
+    }
+
+    // 3. Cramped interactive tap target
+    const tag = el.tagName.toLowerCase();
+    if ((tag === 'button' || el.getAttribute('role') === 'button') && rect.height < MIN_TAP_TARGET_PX) {
+      seen.add(el);
+      rules.push({
+        vreId: el.getAttribute('data-vre-id') || undefined,
+        componentName: inferLabel(el),
+        kind: 'tap-target',
+        cssOverrides: computeSafeResponsivePatch({
+          kind: 'tap-target',
+          display: cs.display,
+          height: rect.height,
+        }),
+        tailwindClasses: ['min-h-[44px]'],
+      });
+    }
+  }
+
+  return rules;
+}
