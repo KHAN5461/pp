@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   classifySelectionSemantic,
+  computeEdgePaddingDrag,
   computeSnapGapSuggestion,
   GHOST_QUICK_INSERT_PRESETS,
   isTopLevelLandmark,
+  stepLayerInTree,
   type GhostQuickInsertPreset,
+  type PaddingEdge,
 } from '../../core/dom/canvasChrome';
 import { Z_LAYERS } from '../zLayers';
 import { Code2, Move, ArrowLeftRight, Check, Diamond, Plus, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
@@ -214,8 +217,27 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onSnapGap,
 }) => {
   const [ghostMenuOpen, setGhostMenuOpen] = useState(false);
+  const [edgePadReadout, setEdgePadReadout] = useState<string | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
+
+  // Shift + Wheel nested layer stepper (peel up/down DOM tree)
+  useEffect(() => {
+    if (!selectedNode?.vreId) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.shiftKey || Math.abs(e.deltaY) < 4) return;
+      const curEl = safeQueryVreElement(selectedNode.vreId);
+      if (!curEl) return;
+      const nextEl = stepLayerInTree(curEl, e.deltaY < 0 ? 'parent' : 'child');
+      if (!nextEl) return;
+      const nextId = nextEl.getAttribute('data-vre-id');
+      if (!nextId) return;
+      e.preventDefault();
+      onSelectBreadcrumb(nextId);
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [selectedNode?.vreId, onSelectBreadcrumb]);
   useEffect(() => {
     const onScroll = () => {
       setIsScrolling(true);
@@ -1302,6 +1324,66 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                 )}
                 {altHeld && marR > 0 && (
                   <div className="pointer-events-none absolute bottom-0 top-0" style={{ right: -marR, width: marR, backgroundImage: marginHatch }} />
+                )}
+
+                {/* 4 Interactive Padding Edge Drag Pills (top, right, bottom, left) */}
+                {(['top', 'right', 'bottom', 'left'] as const).map((edge: PaddingEdge) => {
+                  const isHoriz = edge === 'top' || edge === 'bottom';
+                  const startPad =
+                    edge === 'top' ? padT : edge === 'right' ? padR : edge === 'bottom' ? padB : padL;
+                  const posStyle: React.CSSProperties =
+                    edge === 'top'
+                      ? { top: Math.max(4, Math.min(padT, rect.height / 3)), left: '50%', transform: 'translateX(-50%)', width: 24, height: 5, cursor: 'ns-resize' }
+                      : edge === 'bottom'
+                        ? { bottom: Math.max(4, Math.min(padB, rect.height / 3)), left: '50%', transform: 'translateX(-50%)', width: 24, height: 5, cursor: 'ns-resize' }
+                        : edge === 'left'
+                          ? { left: Math.max(4, Math.min(padL, rect.width / 3)), top: '50%', transform: 'translateY(-50%)', width: 5, height: 24, cursor: 'ew-resize' }
+                          : { right: Math.max(4, Math.min(padR, rect.width / 3)), top: '50%', transform: 'translateY(-50%)', width: 5, height: 24, cursor: 'ew-resize' };
+                  return (
+                    <button
+                      key={`pad-edge-${edge}`}
+                      type="button"
+                      aria-label={`Drag ${edge} padding`}
+                      title={`Drag to adjust ${edge} padding`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        onGestureStart();
+                        const startX = e.clientX;
+                        const startY = e.clientY;
+                        let lastSnapped = startPad;
+                        const onMove = (ev: PointerEvent) => {
+                          const drag = computeEdgePaddingDrag(edge, startPad, ev.clientX - startX, ev.clientY - startY);
+                          lastSnapped = drag.snappedPx;
+                          setEdgePadReadout(drag.label);
+                          onAdjustPadding?.(drag.snappedPx, true);
+                        };
+                        const onUp = () => {
+                          window.removeEventListener('pointermove', onMove);
+                          window.removeEventListener('pointerup', onUp);
+                          onAdjustPadding?.(lastSnapped, false);
+                          setEdgePadReadout(null);
+                        };
+                        window.addEventListener('pointermove', onMove);
+                        window.addEventListener('pointerup', onUp);
+                      }}
+                      className={`pointer-events-auto absolute rounded-full opacity-0 transition-opacity group-hover:opacity-90 focus-visible:opacity-100 ${
+                        isHoriz ? 'hover:scale-y-125' : 'hover:scale-x-125'
+                      }`}
+                      style={{
+                        ...posStyle,
+                        backgroundColor: sem.strokeColor,
+                      }}
+                    />
+                  );
+                })}
+                {edgePadReadout && (
+                  <span
+                    className="pointer-events-none absolute -bottom-11 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#141518] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white shadow-lg tabular-nums"
+                    style={{ border: `1px solid ${sem.strokeColor}` }}
+                  >
+                    {edgePadReadout}
+                  </span>
                 )}
 
                 {/* Semantic top-left Component / DOM badge */}

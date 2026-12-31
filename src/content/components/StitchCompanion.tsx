@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, CornerDownRight, User, X } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
 import { parseIdentitySeed, type IdentitySeed } from '../../core/ai/structuralMorph';
+import { parseContextMentions } from '../../core/ai/mentionParser';
 import { formatReadyHandoffLabel, formatSettledReviewSummary } from '../../utils/companionProse';
 import { recordTasteSignal } from '../../utils/tasteMemory';
 import type {
@@ -1442,9 +1443,57 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
       ) : (
         <div className="space-y-3 py-5">
           <h3 className="text-center text-[13px] font-medium tracking-[-0.01em] text-ink">
-            Shape this page or ask Morph
+            What&apos;s next?
           </h3>
-          <div className="flex items-center justify-center gap-2">
+          <div className="space-y-1.5">
+            {(
+              [
+                {
+                  id: 'tidy',
+                  title: 'Tidy & Polish',
+                  desc: 'Spacing/contrast cleanup + Auto-Reflow Mobile',
+                  prompt: 'Tidy spacing, sharpen contrast to WCAG AA, and prepare clean mobile reflow',
+                },
+                {
+                  id: 'morph',
+                  title: 'Morph Page Structure',
+                  desc: 'Landing → Portfolio, Bento, Waitlist, Editorial',
+                  prompt: 'Morph this page into an asymmetric Bento layout with clear visual hierarchy',
+                },
+                {
+                  id: 'skill',
+                  title: 'Apply Design Skill',
+                  desc: 'Activate built-in or Lens DESIGN.md skill',
+                  prompt: 'Apply the active Agent Skill rules consistently across this section',
+                },
+                {
+                  id: 'ship',
+                  title: 'Ship to IDE',
+                  desc: 'Generate JSX patch, push to IDE, or copy MCP prompt',
+                  prompt: 'Review and stage export-ready JSX patches for IDE handoff',
+                },
+              ] as const
+            ).map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => void dispatchPrompt(row.prompt)}
+                className="flex w-full items-center justify-between gap-2 rounded-[10px] bg-surface-sc-high px-3 py-2 text-left transition-colors hover:bg-surface-sc-highest"
+                style={{ border: '1px solid var(--morph-hairline)' }}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-[12px] font-medium text-ink">
+                    {row.title}
+                  </span>
+                  <span className="block truncate text-[11px] text-ink-muted">
+                    {row.desc}
+                  </span>
+                </span>
+                <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
             {starterPills.map((pill) => (
               <button
                 key={pill.id}
@@ -1662,6 +1711,31 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {(() => {
+        const mentions = parseContextMentions(draft);
+        if (mentions.length === 0) return null;
+        return (
+          <div className="flex shrink-0 flex-wrap items-center gap-1 pb-1">
+            {mentions.slice(0, 4).map((m) => (
+              <button
+                key={`mention-chip-${m}`}
+                type="button"
+                aria-label={`Remove @${m} mention`}
+                onClick={() =>
+                  setDraft((prev) =>
+                    prev.replace(new RegExp(`@${m}\\b`, 'gi'), '').replace(/\s{2,}/g, ' ').trimStart()
+                  )
+                }
+                className="inline-flex h-5 items-center gap-1 rounded-[6px] bg-[#2563EB]/12 px-1.5 font-mono text-[11px] font-medium text-[var(--morph-pill-active-fg)] hover:bg-[#2563EB]/20"
+              >
+                <span>@{m}</span>
+                <X className="h-2.5 w-2.5" strokeWidth={2} />
+              </button>
+            ))}
+          </div>
+        );
+      })()}
 
       <PromptComposer
         draft={draft}

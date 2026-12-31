@@ -83,6 +83,11 @@
         "icon": "$(git-branch)"
       },
       {
+        "command": "morph.revertLastPush",
+        "title": "Morph: Revert Last Push",
+        "icon": "$(history)"
+      },
+      {
         "command": "morph.sendContextToAiChat",
         "title": "Morph: Copy / Send Full Context to IDE AI Chat",
         "icon": "$(comment-discussion)"
@@ -120,14 +125,19 @@
           "group": "navigation@1"
         },
         {
-          "command": "morph.sendContextToAiChat",
+          "command": "morph.revertLastPush",
           "when": "view == morphPendingEdits",
           "group": "navigation@2"
         },
         {
-          "command": "morph.refreshSidebar",
+          "command": "morph.sendContextToAiChat",
           "when": "view == morphPendingEdits",
           "group": "navigation@3"
+        },
+        {
+          "command": "morph.refreshSidebar",
+          "when": "view == morphPendingEdits",
+          "group": "navigation@4"
         }
       ],
       "comments/commentThread/title": [

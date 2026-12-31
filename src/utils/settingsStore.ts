@@ -5,6 +5,7 @@ export type MorphDefaultDrawer = 'none' | 'system';
 export type MorphPanelWindowMode = 'side' | 'floating';
 export type MorphAiProvider = 'none' | 'gemini' | 'openai' | 'anthropic' | 'custom';
 export type MorphAiAutonomyMode = 'autopilot' | 'review-first';
+export type PreferredIde = 'cursor' | 'windsurf' | 'vscode' | 'claude-code';
 
 export interface FloatingBounds {
   x: number;
@@ -25,6 +26,7 @@ export interface MorphSettings {
   tastePresetId: string;
   customTasteRules: string;
   ideProtocol: IdeProtocol;
+  preferredIde: PreferredIde;
   repoPath: string;
   mcpPort: number;
   mcpToken: string;
@@ -59,6 +61,7 @@ export const DEFAULT_MORPH_SETTINGS: MorphSettings = {
   tastePresetId: 'linear-craft',
   customTasteRules: '',
   ideProtocol: 'cursor',
+  preferredIde: 'cursor',
   repoPath: '',
   mcpPort: DEFAULT_MCP_PORT,
   mcpToken: '',
@@ -74,6 +77,7 @@ const VALID_THEMES = new Set<MorphThemePreference>(['system', 'dark', 'light']);
 const VALID_DRAWERS = new Set<MorphDefaultDrawer>(['none', 'system']);
 const VALID_WINDOW_MODES = new Set<MorphPanelWindowMode>(['side', 'floating']);
 const VALID_IDES = new Set<IdeProtocol>(['vscode', 'cursor', 'windsurf', 'zed']);
+const VALID_PREFERRED_IDES = new Set<PreferredIde>(['cursor', 'windsurf', 'vscode', 'claude-code']);
 const VALID_AI_PROVIDERS = new Set<MorphAiProvider>(['none', 'gemini', 'openai', 'anthropic', 'custom']);
 const VALID_AI_AUTONOMY_MODES = new Set<MorphAiAutonomyMode>(['autopilot', 'review-first']);
 
@@ -216,6 +220,9 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
   const ideProtocol = VALID_IDES.has(src.ideProtocol as IdeProtocol)
     ? (src.ideProtocol as IdeProtocol)
     : DEFAULT_MORPH_SETTINGS.ideProtocol;
+  const preferredIde = VALID_PREFERRED_IDES.has(src.preferredIde as PreferredIde)
+    ? (src.preferredIde as PreferredIde)
+    : DEFAULT_MORPH_SETTINGS.preferredIde;
   const aiProvider = VALID_AI_PROVIDERS.has(src.aiProvider as MorphAiProvider)
     ? (src.aiProvider as MorphAiProvider)
     : DEFAULT_MORPH_SETTINGS.aiProvider;
@@ -250,6 +257,7 @@ export function normalizeMorphSettings(raw: unknown): MorphSettings {
     customTasteRules:
       typeof src.customTasteRules === 'string' ? src.customTasteRules : DEFAULT_MORPH_SETTINGS.customTasteRules,
     ideProtocol,
+    preferredIde,
     repoPath: typeof src.repoPath === 'string' ? src.repoPath : DEFAULT_MORPH_SETTINGS.repoPath,
     mcpPort: normalizeMcpPort(src.mcpPort),
     mcpToken: typeof src.mcpToken === 'string' ? src.mcpToken : DEFAULT_MORPH_SETTINGS.mcpToken,

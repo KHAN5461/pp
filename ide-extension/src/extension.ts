@@ -6,6 +6,8 @@ import { TwoWaySyncController } from './sync';
 import { RepoContextWatcher } from './repoContext';
 import { MorphSidebarProvider } from './sidebar';
 import { MorphCommentsController } from './comments';
+import { PushSnapshotStore } from './snapshotStore';
+import { serializeRepoSkillMarkdown, skillSlug } from './skillsSync';
 import type { PendingEdit, ServerStatus } from './types';
 
 let activeServer: MorphBridgeServer | null = null;
@@ -20,6 +22,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let lastServerStatus: ServerStatus = 'stopped';
 
   const previewProvider = new MorphPreviewContentProvider();
+  const snapshotStore = new PushSnapshotStore();
   let codeLensProvider: MorphCodeLensProvider;
   let sidebarProvider: MorphSidebarProvider;
   let syncController: TwoWaySyncController;
@@ -67,10 +70,129 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     onClientConnected: (_tab, send) => {
       void repoWatcher.pushCachedToClient(send);
     },
+    onRevertPushSnapshot: (req, sendAck) => {
+      void (async () => {
+        const result = await sidebarProvider.revertLastPush(req.snapshotId);
+        sendAck({
+          type: 'REVERT_PUSH_ACK',
+          ...result,
+        });
+      })();
+    },
+    onWriteRepoSkill: (req, sendResult) => {
+      void (async () => {
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        if (!folder) {
+          sendResult({ type: 'WRITE_REPO_SKILL_ACK', fileName: '', success: false });
+          return;
+        }
+        const fileName = `${skillSlug(req.name)}.md`;
+        const dirUri = vscode.Uri.joinPath(folder.uri, '.morph', 'skills');
+        const fileUri = vscode.Uri.joinPath(dirUri, fileName);
+        try {
+          await vscode.workspace.fs.createDirectory(dirUri);
+          const content = serializeRepoSkillMarkdown(req);
+          await vscode.workspace.fs.writeFile(fileUri, Buffer.from(content, 'utf8'));
+          void repoWatcher.refreshAndPushSkills();
+          void vscode.window.showInformationMessage(`Morph saved repo skill: .morph/skills/${fileName}`);
+          sendResult({ type: 'WRITE_REPO_SKILL_ACK', fileName: `.morph/skills/${fileName}`, success: true });
+        } catch (err) {
+          void vscode.window.showWarningMessage(
+            `Morph could not save skill "${fileName}": ${err instanceof Error ? err.message : String(err)}`
+          );
+          sendResult({ type: 'WRITE_REPO_SKILL_ACK', fileName, success: false });
+        }
+      })();
+    },
+    onHybridPush: (req, sendAck) => {
+      void (async () => {
+        const appliedFiles: string[] = [];
+        const appliedEditIds: string[] = [];
+        const originalFiles: Record<string, string> = {};
+        const promotedItems: Array<{ label: string; reason: string; fileName?: string; lineNumber?: number }> = [];
+
+        // Stage 1: Deterministic Direct edits via codeLensProvider / jsxPatchBridge
+        if (req.mode !== 'agent' && req.directEdits.length > 0) {
+          const byFile = new Map<string, PendingEdit[]>();
+          for (const edit of req.directEdits) {
+            const list = byFile.get(edit.sourceFile) ?? [];
+            list.push(edit);
+            byFile.set(edit.sourceFile, list);
+          }
+          for (const [sourceFile, fileEdits] of byFile.entries()) {
+            const uris = await vscode.workspace.findFiles(`**/${sourceFile.replace(/^\/+/, '')}`, '**/node_modules/**', 1);
+            if (uris.length === 0) {
+              for (const missed of fileEdits) {
+                promotedItems.push({
+                  label: missed.componentName || 'Component',
+                  reason: `File not found in workspace: ${sourceFile}`,
+                  fileName: sourceFile,
+                  lineNumber: missed.lineNumber,
+                });
+              }
+              continue;
+            }
+            const doc = await vscode.workspace.openTextDocument(uris[0]);
+            const beforeText = doc.getText();
+            const ok = await codeLensProvider.applyEdits(uris[0], fileEdits);
+            if (ok) {
+              originalFiles[sourceFile] = beforeText;
+              appliedFiles.push(sourceFile);
+              for (const e of fileEdits) appliedEditIds.push(e.id);
+            } else {
+              for (const missed of fileEdits) {
+                promotedItems.push({
+                  label: missed.componentName || 'Component',
+                  reason: 'Direct JSX patch could not apply deterministically — promoted to Agent',
+                  fileName: sourceFile,
+                  lineNumber: missed.lineNumber,
+                });
+              }
+            }
+          }
+        }
+
+        if (Object.keys(originalFiles).length > 0) {
+          snapshotStore.saveSnapshot(req.snapshotId, originalFiles);
+        }
+
+        // Stage 2: Agent Remainder prompt when structural or promoted items remain
+        const remaining = [...req.agentItems, ...promotedItems];
+        let agentDispatched = false;
+        if (req.mode !== 'direct' && remaining.length > 0) {
+          const lines = [
+            req.remainderPrompt?.trim() || '## Morph Hybrid Push — Remaining Agent Items',
+            '',
+            ...remaining.map(
+              (item, idx) =>
+                `${idx + 1}. **${item.label}**${item.fileName ? ` (\`${item.fileName}${item.lineNumber ? `:${item.lineNumber}` : ''}\`)` : ''} — ${item.reason}`
+            ),
+          ];
+          await vscode.env.clipboard.writeText(lines.join('\n'));
+          agentDispatched = true;
+          void vscode.window.showInformationMessage(
+            `${appliedEditIds.length} direct edit(s) applied · Run ${remaining.length} structural item(s) in Agent (copied to clipboard)`
+          );
+        } else if (appliedFiles.length > 0) {
+          void vscode.window.showInformationMessage(
+            `Morph synced ${appliedEditIds.length} direct edit(s) to ${appliedFiles.join(', ')} ✓`
+          );
+        }
+
+        sendAck({
+          type: 'PUSH_SYNC_ACK',
+          snapshotId: req.snapshotId,
+          appliedFiles,
+          appliedEditIds,
+          promotedCount: promotedItems.length,
+          agentDispatched,
+        });
+      })();
+    },
   });
 
   codeLensProvider = new MorphCodeLensProvider(router, previewProvider);
-  sidebarProvider = new MorphSidebarProvider(router);
+  sidebarProvider = new MorphSidebarProvider(router, snapshotStore);
   syncController = new TwoWaySyncController(router);
   repoWatcher = new RepoContextWatcher(router);
   commentsController = new MorphCommentsController(router);
@@ -132,6 +254,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ),
     vscode.commands.registerCommand('morph.applyToNewBranch', () =>
       sidebarProvider.applyToNewBranch()
+    ),
+    vscode.commands.registerCommand('morph.revertLastPush', () =>
+      sidebarProvider.revertLastPush()
     ),
     vscode.commands.registerCommand('morph.sendContextToAiChat', () =>
       sidebarProvider.sendContextToAiChat()

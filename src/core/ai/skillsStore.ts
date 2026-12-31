@@ -766,3 +766,57 @@ export function createSkillFromEdits(params: {
     updatedAt: Date.now(),
   };
 }
+
+/**
+ * Merges incoming repository skills (from `.morph/skills/*.md`, `.cursorrules`, or `CLAUDE.md`)
+ * with existing custom skills, tagging every repo skill with `source: 'repo'`.
+ */
+export function mergeRepoSkills(
+  existing: readonly MorphAgentSkill[],
+  incoming: readonly MorphAgentSkill[]
+): MorphAgentSkill[] {
+  const nonRepo = existing.filter((s) => s.source !== 'repo');
+  const seen = new Set<string>(nonRepo.map((s) => s.id));
+  const mergedRepo: MorphAgentSkill[] = [];
+  for (const raw of incoming) {
+    if (!raw || !raw.name?.trim() || !raw.instructions?.trim()) continue;
+    const id = raw.id?.trim() || `repo-${slugify(raw.name)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    mergedRepo.push({
+      ...raw,
+      id,
+      builtIn: false,
+      source: 'repo',
+      enabled: raw.enabled !== false,
+    });
+  }
+  return [...nonRepo, ...mergedRepo];
+}
+
+/**
+ * Builds the `WRITE_REPO_SKILL` WebSocket payload sent to `ide-extension/`
+ * when saving a Morph skill into `.morph/skills/<slug>.md`.
+ */
+export function buildWriteRepoSkillPayload(skill: MorphAgentSkill): {
+  type: 'WRITE_REPO_SKILL';
+  name: string;
+  description: string;
+  scope: MorphSkillScope;
+  trigger?: string;
+  instructions: string;
+  tokenConstraints?: string[];
+  autoMatch?: string[];
+} {
+  return {
+    type: 'WRITE_REPO_SKILL',
+    name: skill.name,
+    description: skill.description,
+    scope: skill.scope,
+    ...(skill.trigger ? { trigger: skill.trigger } : {}),
+    instructions: skill.instructions,
+    ...(skill.tokenConstraints?.length ? { tokenConstraints: [...skill.tokenConstraints] } : {}),
+    ...(skill.autoMatch?.length ? { autoMatch: [...skill.autoMatch] } : {}),
+  };
+}
+

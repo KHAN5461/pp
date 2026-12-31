@@ -101,8 +101,13 @@ import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
-import { compileAgentJson } from '../../core/export/jsonCompiler';
-import { buildAgentPrompt, detectFramework } from '../../core/export/promptBuilder';
+import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
+import {
+  buildAgentPrompt,
+  buildHybridRemainderPrompt,
+  detectFramework,
+} from '../../core/export/promptBuilder';
+import { classifySessionChanges } from '../../core/export/patchClassifier';
 import { copyToClipboardSafe } from '../../utils/download';
 import {
   ADAPTIVE_TIP_COPY,
@@ -184,9 +189,14 @@ import {
 } from '../../core/dom/sectionDna';
 import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
 import { isTopLevelLandmark } from '../../core/dom/canvasChrome';
+import { generateGhostSectionStub } from '../../core/ai/structuralMorph';
 import { LandmarkQuickSwapBar } from './LandmarkQuickSwapBar';
 import { SectionMiniMapRail } from './SectionMiniMapRail';
 import { SpecXRayOverlay } from './SpecXRayOverlay';
+import {
+  SmartExportSplitButton,
+  type SmartExportActionId,
+} from './SmartExportSplitButton';
 import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
 import {
   measureDirectorPatchBaseline,
@@ -4052,6 +4062,34 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               openCompanionFocus();
               return;
             }
+            const jsxStub = generateGhostSectionStub(preset.variant, preset.title, preset.sectionLabel);
+            const planCard = {
+              id: `ghost-${preset.id}-${Date.now().toString(36)}`,
+              title: preset.title,
+              sectionLabel: preset.sectionLabel,
+              rationale: `Quick-insert ${preset.label} blueprint below selected section`,
+              beforeStructure: 'No section present',
+              afterStructure: preset.label,
+              tailwindHints: ['grid gap-4 md:grid-cols-3'],
+              targetFiles: selectedNode?.sourceLocation?.fileName
+                ? [selectedNode.sourceLocation.fileName]
+                : [],
+              targetVreId,
+              lawBadge: 'Visual Hierarchy',
+            };
+            setHoveredCodePlan(planCard);
+            handleAcceptCodePlan({
+              id: planCard.id,
+              title: planCard.title,
+              sectionLabel: planCard.sectionLabel,
+              lawBadge: planCard.lawBadge,
+              targetFiles: planCard.targetFiles,
+              blastRadiusLabel: 'New section below',
+              tailwindHints: planCard.tailwindHints,
+              beforeStructure: planCard.beforeStructure,
+              afterStructure: `${planCard.afterStructure}\n\n${jsxStub}`,
+              acceptedAt: Date.now(),
+            });
             onToast(`Staged Ghost Blueprint: ${preset.label}`);
             postToBridge({
               source: 'morph-content-script',
@@ -4069,6 +4107,115 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
       {!minimized && (
         <SectionMiniMapRail edits={edits} />
+      )}
+
+      {!minimized && (
+        <div
+          className="pointer-events-auto fixed bottom-3 hidden sm:block"
+          style={{
+            right: rightDrawer !== 'none' && dockSide === 'right' ? 352 : 16,
+            zIndex: Z_LAYERS.DOCKED_CHROME,
+          }}
+        >
+          <SmartExportSplitButton
+            ideBridgeConnected={mcpConnected}
+            ideName={formatIdeLabel(ideProtocol)}
+            editCount={edits.filter((e) => e.enabled).length}
+            directPatchCount={edits.filter((e) => e.enabled && e.styleDeltas.length > 0).length}
+            aiPlanCount={acceptedCodePlans.length}
+            onAction={(action: SmartExportActionId) => {
+              const enabledEdits = edits.filter((e) => e.enabled);
+              const ideLabel = formatIdeLabel(ideProtocol);
+              const pushPayload = (mode: 'smart' | 'direct' | 'agent') => {
+                const classified = classifySessionChanges(enabledEdits, [], acceptedCodePlans);
+                const remainderPrompt =
+                  classified.agentItems.length > 0
+                    ? buildHybridRemainderPrompt(classified.agentItems, classified.summary.directCount)
+                    : undefined;
+                const snapshotId = `snap-${Date.now().toString(36)}`;
+                if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                  void Promise.resolve(
+                    chrome.runtime.sendMessage({
+                      type: 'PUSH_WS_MCP',
+                      payload: {
+                        type: 'HYBRID_PUSH',
+                        snapshotId,
+                        mode,
+                        directEdits: classified.directEdits,
+                        agentItems: classified.agentItems,
+                        remainderPrompt,
+                      },
+                    })
+                  );
+                }
+                const firstFile = classified.directEdits[0]?.target.source_file?.split(/[\\/]/).pop();
+                const label =
+                  mode === 'agent'
+                    ? `Sent full prompt to ${ideLabel} Agent`
+                    : mode === 'direct'
+                      ? `Synced ${classified.summary.directCount} direct edit${classified.summary.directCount === 1 ? '' : 's'}${firstFile ? ` to ${firstFile}` : ''} ✓`
+                      : `Synced ${classified.summary.directCount} direct · ${classified.summary.agentCount} AI${firstFile ? ` (${firstFile})` : ''} ✓`;
+                onToast({ message: label, tone: 'success' });
+              };
+
+              if (action === 'smart-push') {
+                pushPayload('smart');
+                return;
+              }
+              if (action === 'direct-patch') {
+                pushPayload('direct');
+                return;
+              }
+              if (action === 'send-agent-prompt') {
+                pushPayload('agent');
+                return;
+              }
+              if (action === 'review-diff') {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('diff');
+                setShowExport(true);
+                return;
+              }
+              if (action === 'copy-prompt') {
+                void handleQuickCopyPrompt();
+                return;
+              }
+              if (action === 'copy-diff') {
+                const diffText = generateTailwindCssPatch(edits);
+                void copyToClipboardSafe(diffText).then((ok) => {
+                  onToast(
+                    ok
+                      ? { message: 'Copied CSS / Tailwind diff', tone: 'success' }
+                      : { message: 'Could not copy diff', tone: 'warning' }
+                  );
+                });
+                return;
+              }
+              if (action === 'copy-json') {
+                const manifest = compileAgentJson(
+                  edits,
+                  window.location.href,
+                  { width: window.innerWidth, height: window.innerHeight },
+                  'react-tailwind'
+                );
+                void copyToClipboardSafe(JSON.stringify(manifest, null, 2)).then((ok) => {
+                  onToast(
+                    ok
+                      ? { message: 'Copied JSON patch manifest', tone: 'success' }
+                      : { message: 'Could not copy JSON patch', tone: 'warning' }
+                  );
+                });
+                return;
+              }
+              if (action === 'connect-ide') {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('setup');
+                setShowExport(true);
+                onToast('Connect your IDE in Export → Connect IDE');
+              }
+            }}
+          />
+        </div>
       )}
 
       {!minimized && specModeOpen && (
@@ -4203,6 +4350,30 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           snapToScale={snapToScale}
           viewportMode={viewportMode}
           onSetViewportMode={onSetViewportMode}
+          ideBridgeConnected={mcpConnected}
+          ideBridgeName={formatIdeLabel(ideProtocol)}
+          onOpenIdeConnect={() => {
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('setup');
+            setShowExport(true);
+            onToast('Connect your IDE in Export → Connect IDE');
+          }}
+          onPushEditsToIde={() => {
+            const activeCount = edits.filter((e) => e.enabled).length;
+            if (activeCount === 0) {
+              onToast('No active edits to push');
+              return;
+            }
+            if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+              void Promise.resolve(
+                chrome.runtime.sendMessage({
+                  type: 'PUSH_WS_MCP',
+                  payload: { type: 'EDITS_PUSH', edits: edits.filter((e) => e.enabled) },
+                })
+              );
+            }
+            onToast(`Pushed ${activeCount} edit${activeCount === 1 ? '' : 's'} to IDE`);
+          }}
           onAutoReflowMobile={() => {
             const plan = buildMobileReflowPlan(document, window, 16);
             if (plan.length === 0) {

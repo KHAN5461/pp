@@ -7,6 +7,7 @@ import {
   parseRepoSkillMarkdown,
   parseTailwindConfigToTokens,
 } from './tokenParser';
+import { extractDesignRulesSection } from './skillsSync';
 
 const TOKEN_GLOBS = [
   '**/tailwind.config.{js,ts,mjs,cjs}',
@@ -178,6 +179,22 @@ export class RepoContextWatcher implements vscode.Disposable {
         }
       } catch {
         // Skip unreadable skill files
+      }
+    }
+
+    for (const ruleFile of ['.cursorrules', 'CLAUDE.md']) {
+      const ruleUris = await vscode.workspace.findFiles(ruleFile, EXCLUDE_GLOB, 2);
+      for (const uri of ruleUris) {
+        try {
+          const bytes = await vscode.workspace.fs.readFile(uri);
+          const content = Buffer.from(bytes).toString('utf8');
+          const extracted = extractDesignRulesSection(content, path.basename(uri.fsPath));
+          if (extracted) {
+            skills.push(extracted);
+          }
+        } catch {
+          // Skip unreadable rule files
+        }
       }
     }
 

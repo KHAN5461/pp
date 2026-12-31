@@ -20,6 +20,7 @@ import {
   upsertCustomSkill,
 } from '../../core/ai/skillsStore';
 import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
+import { matchTokenBlastRadius } from '../../core/ai/mentionParser';
 import { loadTasteProfile } from '../../utils/tasteMemory';
 import type { FloatingBounds, MorphPanelWindowMode } from '../../utils/settingsStore';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
@@ -168,6 +169,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   const [linkPadding, setLinkPadding] = useState(false);
   const [linkMargin, setLinkMargin] = useState(false);
   const [savedSkillLabel, setSavedSkillLabel] = useState<string | null>(null);
+  const [tokenBlastScope, setTokenBlastScope] = useState<'element' | 'token'>('element');
 
   const panelWidth = compactMode ? 292 : 328;
 
@@ -769,6 +771,50 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               )}
             </div>
           )}
+          {/* Token Blast Radius bar (shown when selected background/color matches live token) */}
+          {selectedNode && typeof document !== 'undefined' && typeof window !== 'undefined' && (() => {
+            const bgVal = getVal('backgroundColor');
+            const blast = bgVal
+              ? matchTokenBlastRadius({
+                  tokenName: '--surface-card',
+                  tokenValue: bgVal,
+                  property: 'backgroundColor',
+                  doc: document,
+                  win: window,
+                })
+              : null;
+            if (!blast || blast.affectedCount <= 1) return null;
+            return (
+              <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-t border-[var(--morph-hairline)] bg-surface-sc px-3.5 text-[11px]">
+                <span className="truncate font-mono text-ink-muted tabular-nums">
+                  Affects {blast.affectedCount} elements
+                </span>
+                <div className="inline-flex shrink-0 rounded-[6px] bg-surface-input p-0.5">
+                  <button
+                    type="button"
+                    aria-pressed={tokenBlastScope === 'element'}
+                    onClick={() => setTokenBlastScope('element')}
+                    className={`rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
+                      tokenBlastScope === 'element' ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    This element
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={tokenBlastScope === 'token'}
+                    onClick={() => setTokenBlastScope('token')}
+                    className={`rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
+                      tokenBlastScope === 'token' ? 'bg-[#8B5CF6] text-white' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Update token
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Single <=32px IDE / MCP Status Footer Row */}
           <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-t border-[var(--morph-hairline)] bg-surface-sc-high px-3.5 text-[11px]">
             <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink-muted">

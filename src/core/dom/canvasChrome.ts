@@ -298,3 +298,59 @@ export const INTERACTIVE_STATE_OPTIONS: readonly {
   { id: 'active', label: 'Active', tailwindPrefix: 'active:' },
   { id: 'disabled', label: 'Disabled', tailwindPrefix: 'disabled:' },
 ];
+
+/**
+ * Computes scroll target placing the selected element at 35% from top of the viewport
+ * so the floating mini-toolbar above the selection is never clipped under the top edge.
+ */
+export function computeSelectionScrollTop(
+  rectTop: number,
+  scrollY: number,
+  viewportHeight: number
+): number {
+  return Math.max(0, Math.round(rectTop + scrollY - viewportHeight * 0.35));
+}
+
+export type PaddingEdge = 'top' | 'right' | 'bottom' | 'left';
+
+export interface PaddingEdgeDragResult {
+  property: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
+  rawPx: number;
+  snappedPx: number;
+  token: string;
+  label: string;
+}
+
+/**
+ * Computes snapped padding edge drag values for the 4 on-canvas edge drag pills.
+ */
+export function computeEdgePaddingDrag(
+  edge: PaddingEdge,
+  startPx: number,
+  deltaX: number,
+  deltaY: number
+): PaddingEdgeDragResult {
+  const delta =
+    edge === 'top'
+      ? deltaY
+      : edge === 'bottom'
+        ? -deltaY
+        : edge === 'left'
+          ? deltaX
+          : -deltaX;
+  const rawPx = Math.max(0, Math.min(128, Math.round(startPx + delta)));
+  const snap = computeSnapGapSuggestion(rawPx, 'p');
+  const propertyMap: Record<PaddingEdge, PaddingEdgeDragResult['property']> = {
+    top: 'paddingTop',
+    right: 'paddingRight',
+    bottom: 'paddingBottom',
+    left: 'paddingLeft',
+  };
+  return {
+    property: propertyMap[edge],
+    rawPx,
+    snappedPx: snap.nearestPx,
+    token: snap.token,
+    label: `${snap.token} · ${snap.nearestPx}px`,
+  };
+}

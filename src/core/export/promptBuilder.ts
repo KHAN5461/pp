@@ -1,4 +1,5 @@
 import type { AcceptedCodePlan, AgentJsonManifest } from '../../types/editor';
+import type { PreferredIde } from '../../utils/settingsStore';
 
 export type DetectedFramework = 'nextjs' | 'vite-react' | 'react' | 'html';
 export type PromptBuildMode = 'compact' | 'json';
@@ -13,6 +14,35 @@ export const PROMPT_PREAMBLE_OPTIONS: Array<{
   { id: 'pr-description', label: 'PR Description' },
 ];
 
+export const PREFERRED_IDE_OPTIONS: Array<{
+  id: PreferredIde;
+  label: string;
+}> = [
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'windsurf', label: 'Windsurf' },
+  { id: 'vscode', label: 'VS Code' },
+  { id: 'claude-code', label: 'Claude Code' },
+];
+
+/**
+ * Formats a source file path reference for the user's preferred IDE:
+ * `@src/components/Hero.tsx` for Cursor/Windsurf vs. plain `src/components/Hero.tsx`
+ * for VS Code / Claude Code.
+ */
+export function formatFileReferenceForIde(
+  filePath: string,
+  lineNumber?: number | null,
+  preferredIde: PreferredIde = 'cursor'
+): string {
+  const clean = (filePath || '').trim().replace(/^@+/, '');
+  if (!clean) return '';
+  const withLine = lineNumber ? `${clean}:${lineNumber}` : clean;
+  if (preferredIde === 'cursor' || preferredIde === 'windsurf') {
+    return `@${withLine}`;
+  }
+  return withLine;
+}
+
 export interface PromptBuildOptions {
   /**
    * `'compact'` (default): token-efficient Markdown omitting the raw JSON manifest (~60% smaller).
@@ -23,6 +53,8 @@ export interface PromptBuildOptions {
   includeCurrentClasses?: boolean;
   /** Target coding tool / output format preamble. */
   preamble?: PromptTargetPreamble;
+  /** Preferred IDE for offline smart clipboard file references (`@file` vs plain). */
+  preferredIde?: PreferredIde;
   /** Queued structural redesign plans accepted during companion review. */
   acceptedCodePlans?: AcceptedCodePlan[];
   /** Extracted DESIGN.md token summary merged into section 1. */
@@ -241,7 +273,9 @@ export function buildAgentPrompt(
   } else {
     manifest.edits.forEach((ed, idx) => {
       const loc = ed.target.source_file
-        ? `${ed.target.source_file}${ed.target.source_line ? `:${ed.target.source_line}` : ''}`
+        ? options?.preferredIde
+          ? formatFileReferenceForIde(ed.target.source_file, ed.target.source_line, options.preferredIde)
+          : `${ed.target.source_file}${ed.target.source_line ? `:${ed.target.source_line}` : ''}`
         : ed.target.fallback_selector;
       lines.push(`${idx + 1}. **\`<${ed.target.component_name} />\`** — \`${loc}\``);
 
@@ -500,5 +534,78 @@ export function buildIssueMarkdown(input: IssueTicketInput): string {
 
   lines.push('### Acceptance Criteria', '', '- [ ] Applied in source matching the target component and file line', '- [ ] Verified visually at the recorded viewport', '');
 
+  return lines.join('\n').trimEnd();
+}
+
+export interface HybridRemainderItem {
+  label: string;
+  reason: string;
+  fileName?: string;
+  lineNumber?: number;
+  jsxStub?: string;
+}
+
+export interface AppliedDirectEditLock {
+  fileName: string;
+  properties: string[];
+  componentName?: string;
+}
+
+/**
+ * Formats the "Apply & Lock" guardrail block appended to Hybrid Push remainder prompts
+ * so IDE agents do not revert deterministic CSS/Tailwind edits already written in Stage 1.
+ */
+export function formatApplyLockBlock(edits: readonly AppliedDirectEditLock[]): string {
+  if (edits.length === 0) return '';
+  const lines: string[] = [
+    '## Applied Direct Edits (DO NOT REVERT)',
+    '',
+    'The following files and properties were already patched deterministically by Morph. Preserve them as-is:',
+    '',
+  ];
+  for (const entry of edits) {
+    const comp = entry.componentName ? ` (\`<${entry.componentName} />\`)` : '';
+    const props =
+      entry.properties.length > 0
+        ? ` — ${entry.properties.map((p) => `\`${p}\``).join(', ')}`
+        : '';
+    lines.push(`- \`${entry.fileName}\`${comp}${props}`);
+  }
+  return lines.join('\n').trimEnd();
+}
+
+/**
+ * Builds a trimmed Stage-2 Agent prompt containing ONLY the remaining structural/agent
+ * items after Stage 1 deterministic direct patches have already been written.
+ */
+export function buildHybridRemainderPrompt(
+  agentItems: readonly HybridRemainderItem[],
+  appliedDirectCount: number,
+  appliedDirectEdits?: readonly AppliedDirectEditLock[]
+): string {
+  if (agentItems.length === 0) return '';
+  const lines: string[] = [
+    '## Morph Hybrid Push — Remaining Agent Items',
+    '',
+  ];
+  if (appliedDirectCount > 0) {
+    lines.push(
+      `> ${appliedDirectCount} direct CSS/text edit${appliedDirectCount === 1 ? ' has' : 's have'} already been applied to source. **Do NOT re-apply them.** Only complete the remaining items below.`,
+      ''
+    );
+  }
+  for (let i = 0; i < agentItems.length; i++) {
+    const item = agentItems[i];
+    const loc = item.fileName
+      ? ` (\`${item.fileName}${item.lineNumber ? `:${item.lineNumber}` : ''}\`)`
+      : '';
+    lines.push(`${i + 1}. **${item.label}**${loc} — ${item.reason}`);
+    if (item.jsxStub) {
+      lines.push('', '```tsx', item.jsxStub.trim(), '```', '');
+    }
+  }
+  if (appliedDirectEdits && appliedDirectEdits.length > 0) {
+    lines.push('', formatApplyLockBlock(appliedDirectEdits));
+  }
   return lines.join('\n').trimEnd();
 }

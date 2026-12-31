@@ -15,11 +15,64 @@ export interface ProtocolSocket {
   isOpen(): boolean;
 }
 
+export interface HybridPushAgentItem {
+  id: string;
+  label: string;
+  reason: string;
+  fileName?: string;
+  lineNumber?: number;
+  jsxStub?: string;
+}
+
+export interface HybridPushRequest {
+  type: 'HYBRID_PUSH';
+  snapshotId: string;
+  mode: 'smart' | 'direct' | 'agent';
+  directEdits: PendingEdit[];
+  agentItems: HybridPushAgentItem[];
+  remainderPrompt?: string;
+}
+
+export interface PushSyncAck {
+  type: 'PUSH_SYNC_ACK';
+  snapshotId: string;
+  appliedFiles: string[];
+  appliedEditIds: string[];
+  promotedCount: number;
+  agentDispatched: boolean;
+}
+
+export interface RevertPushSnapshotRequest {
+  type: 'REVERT_PUSH_SNAPSHOT';
+  snapshotId?: string;
+}
+
+export interface RevertPushAck {
+  type: 'REVERT_PUSH_ACK';
+  snapshotId: string;
+  restoredFiles: string[];
+  success: boolean;
+}
+
+export interface WriteRepoSkillRequest {
+  type: 'WRITE_REPO_SKILL';
+  name: string;
+  description?: string;
+  scope?: 'style' | 'structure' | 'audit';
+  trigger?: string;
+  instructions: string;
+  tokenConstraints?: string[];
+  autoMatch?: string[];
+}
+
 export interface ProtocolEventHandlers {
   onSelectNode?: (msg: SelectNodeMessage, tab: ConnectedTab) => void;
   onPendingEditsChange?: (editsByFile: Map<string, PendingEdit[]>) => void;
   onCommentPinsSync?: (pageKey: string, pins: CommentPin[]) => void;
   onCommentPinResolved?: (msg: ResolveCommentPinMessage) => void;
+  onHybridPush?: (req: HybridPushRequest, sendAck: (ack: PushSyncAck) => void) => void;
+  onRevertPushSnapshot?: (req: RevertPushSnapshotRequest, sendAck: (ack: RevertPushAck) => void) => void;
+  onWriteRepoSkill?: (req: WriteRepoSkillRequest, sendResult: (payload: { type: 'WRITE_REPO_SKILL_ACK'; fileName: string; success: boolean }) => void) => void;
   onTabsChange?: (tabs: ConnectedTab[]) => void;
   onClientConnected?: (tab: ConnectedTab, send: (payload: unknown) => void) => void;
 }
@@ -516,6 +569,92 @@ export class MorphProtocolRouter {
           resolved,
         });
       }
+      return { handled: true, type };
+    }
+
+    if (type === 'HYBRID_PUSH') {
+      const snapshotId =
+        typeof parsed.snapshotId === 'string' && parsed.snapshotId.trim()
+          ? parsed.snapshotId.trim()
+          : `snap-${Date.now().toString(36)}`;
+      const modeRaw = typeof parsed.mode === 'string' ? parsed.mode : 'smart';
+      const mode: 'smart' | 'direct' | 'agent' =
+        modeRaw === 'direct' || modeRaw === 'agent' ? modeRaw : 'smart';
+      const directEdits = Array.isArray(parsed.directEdits)
+        ? (parsed.directEdits as PendingEdit[]).filter(
+            (e) => Boolean(e) && typeof e === 'object' && typeof e.sourceFile === 'string' && Boolean(e.sourceFile.trim())
+          )
+        : [];
+      const agentItems = Array.isArray(parsed.agentItems)
+        ? (parsed.agentItems as HybridPushAgentItem[]).filter(
+            (a) => Boolean(a) && typeof a === 'object' && typeof a.label === 'string'
+          )
+        : [];
+      const remainderPrompt =
+        typeof parsed.remainderPrompt === 'string' ? parsed.remainderPrompt : undefined;
+      if (directEdits.length > 0) {
+        this.upsertPendingEdits(directEdits);
+      }
+      const req: HybridPushRequest = {
+        type: 'HYBRID_PUSH',
+        snapshotId,
+        mode,
+        directEdits,
+        agentItems,
+        remainderPrompt,
+      };
+      this.handlers.onHybridPush?.(req, (ack) => {
+        if (socket.isOpen()) {
+          socket.send(JSON.stringify(ack));
+        }
+      });
+      return { handled: true, type };
+    }
+
+    if (type === 'REVERT_PUSH_SNAPSHOT') {
+      const snapshotId =
+        typeof parsed.snapshotId === 'string' && parsed.snapshotId.trim()
+          ? parsed.snapshotId.trim()
+          : undefined;
+      this.handlers.onRevertPushSnapshot?.({ type: 'REVERT_PUSH_SNAPSHOT', snapshotId }, (ack) => {
+        if (socket.isOpen()) {
+          socket.send(JSON.stringify(ack));
+        }
+      });
+      return { handled: true, type };
+    }
+
+    if (type === 'WRITE_REPO_SKILL') {
+      const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
+      const instructions = typeof parsed.instructions === 'string' ? parsed.instructions.trim() : '';
+      if (!name || !instructions) {
+        if (socket.isOpen()) {
+          socket.send(JSON.stringify({ type: 'WRITE_REPO_SKILL_ACK', fileName: '', success: false }));
+        }
+        return { handled: true, type };
+      }
+      const rawScope = typeof parsed.scope === 'string' ? parsed.scope : 'style';
+      const scope: 'style' | 'structure' | 'audit' =
+        rawScope === 'structure' || rawScope === 'audit' ? rawScope : 'style';
+      const req: WriteRepoSkillRequest = {
+        type: 'WRITE_REPO_SKILL',
+        name,
+        description: typeof parsed.description === 'string' ? parsed.description : undefined,
+        scope,
+        trigger: typeof parsed.trigger === 'string' ? parsed.trigger : undefined,
+        instructions,
+        tokenConstraints: Array.isArray(parsed.tokenConstraints)
+          ? parsed.tokenConstraints.map(String).filter(Boolean)
+          : undefined,
+        autoMatch: Array.isArray(parsed.autoMatch)
+          ? parsed.autoMatch.map(String).filter(Boolean)
+          : undefined,
+      };
+      this.handlers.onWriteRepoSkill?.(req, (res) => {
+        if (socket.isOpen()) {
+          socket.send(JSON.stringify(res));
+        }
+      });
       return { handled: true, type };
     }
 

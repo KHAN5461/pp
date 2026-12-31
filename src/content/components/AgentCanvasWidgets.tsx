@@ -35,12 +35,27 @@ export interface AiTouchedElementItem {
   cssDeltas?: AiTouchedCssDelta[];
 }
 
+export interface MultiAgentCursorItem {
+  id: string;
+  role: 'Layout' | 'A11y' | 'Copy';
+  x: number;
+  y: number;
+  status: string;
+}
+
+const MULTI_AGENT_COLORS: Record<MultiAgentCursorItem['role'], string> = {
+  Layout: '#2563EB',
+  A11y: '#10B981',
+  Copy: '#F59E0B',
+};
+
 interface AgentCanvasWidgetsProps {
   agentStatus: AgentStatusState | null;
   agentQuestion: AgentQuestionState | null;
   agentVariants: AgentVariantProposal | null;
   activeVariantId: string | null;
   agentCursor?: AgentCursorState | null;
+  multiAgentCursors?: MultiAgentCursorItem[];
   agentHalo?: AgentHaloState | null;
   microDeltaBadges?: MicroDeltaBadge[];
   aiTouchedItems?: AiTouchedElementItem[];
@@ -71,6 +86,7 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
   agentVariants,
   activeVariantId,
   agentCursor = null,
+  multiAgentCursors = [],
   agentHalo = null,
   microDeltaBadges = [],
   aiTouchedItems = [],
@@ -139,6 +155,40 @@ export const AgentCanvasWidgets: React.FC<AgentCanvasWidgetsProps> = ({
 
   return (
     <div className="pointer-events-none fixed inset-0" style={{ zIndex: Z_LAYERS.AGENT_WIDGETS }}>
+      {/* Multi-Agent Live Cursors (Layout Cobalt, A11y Emerald, Copy Amber) */}
+      {multiAgentCursors.slice(0, 3).map((agent) => {
+        const color = MULTI_AGENT_COLORS[agent.role];
+        return (
+          <div
+            key={agent.id}
+            aria-hidden="true"
+            data-morph-multi-agent={agent.role.toLowerCase()}
+            className="pointer-events-none fixed left-0 top-0 transition-transform duration-300 ease-out"
+            style={{
+              transform: `translate3d(${Math.round(agent.x)}px, ${Math.round(agent.y)}px, 0)`,
+              zIndex: Z_LAYERS.AGENT_WIDGETS + 2,
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" className="drop-shadow-md">
+              <path
+                d="M2 2L6.5 14L8.5 8.5L14 6.5L2 2Z"
+                fill={color}
+                stroke="#FFFFFF"
+                strokeWidth="1.25"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span
+              className="ml-3 -mt-1 inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold leading-none text-white shadow-md"
+              style={{ backgroundColor: color }}
+            >
+              <span>{agent.role}</span>
+              <span className="font-normal opacity-90">· {agent.status}</span>
+            </span>
+          </div>
+        );
+      })}
+
       {/* 0a. Embodied Canva-AI "Editing by Morph AI" Halo (non-blocking) */}
       {agentHalo && haloRect && (
         <div

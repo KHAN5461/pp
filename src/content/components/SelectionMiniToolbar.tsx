@@ -39,6 +39,7 @@ import {
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
+  computeSelectionScrollTop,
   INTERACTIVE_STATE_OPTIONS,
   isInteractiveElement,
   type InteractiveStatePreview,
@@ -486,9 +487,13 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
         style={positionStyle}
         onClick={(e) => {
           e.stopPropagation();
-          safeQueryVreElement(selectedNode.vreId)?.scrollIntoView({
+          const el = safeQueryVreElement(selectedNode.vreId);
+          if (!el) return;
+          const r = el.getBoundingClientRect();
+          const topTarget = computeSelectionScrollTop(r.top, window.scrollY, window.innerHeight);
+          window.scrollTo({
+            top: topTarget,
             behavior: reducedMotion ? 'auto' : 'smooth',
-            block: 'center',
           });
         }}
         title={`Scroll back to <${selectedNode.componentName} />`}

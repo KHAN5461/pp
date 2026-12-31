@@ -27,6 +27,7 @@ import type {
 } from '../../types/editor';
 import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
 import {
+  PREFERRED_IDE_OPTIONS,
   PROMPT_PREAMBLE_OPTIONS,
   buildAgentPrompt,
   detectFramework,
@@ -44,6 +45,7 @@ import {
   loadMorphSettings,
   saveMorphSettings,
   subscribeMorphSettings,
+  type PreferredIde,
 } from '../../utils/settingsStore';
 
 export type ExportViewMode = 'prompt' | 'diff' | 'setup';
@@ -98,6 +100,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [viewMode, setViewMode] = useState<ExportViewMode>(initialViewMode);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [preamble, setPreamble] = useState<PromptTargetPreamble>('cursor-claude');
+  const [preferredIde, setPreferredIde] = useState<PreferredIde>('cursor');
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
@@ -113,6 +116,24 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     mcpConnected ? 'online' : 'offline'
   );
   const endpoints = buildMcpEndpoints(mcpPort);
+
+  useEffect(() => {
+    setViewMode(initialViewMode);
+  }, [initialViewMode]);
+
+  useEffect(() => {
+    let alive = true;
+    void loadMorphSettings().then((s) => {
+      if (alive) setPreferredIde(s.preferredIde);
+    });
+    const unsub = subscribeMorphSettings((s) => {
+      if (alive) setPreferredIde(s.preferredIde);
+    });
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     if (mcpConnected) setMcpHealth('online');
@@ -231,6 +252,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const promptText = buildAgentPrompt(manifest, detectedFw, {
     mode: 'compact',
     preamble,
+    preferredIde,
     acceptedCodePlans,
     designMdSummary,
     lockedMood,
@@ -536,6 +558,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     </button>
                   ))}
                 </div>
+                <select
+                  aria-label="Preferred IDE file reference format"
+                  value={preferredIde}
+                  onChange={(e) => {
+                    const next = e.target.value as PreferredIde;
+                    setPreferredIde(next);
+                    void saveMorphSettings({ preferredIde: next });
+                  }}
+                  className="h-6 rounded-full bg-surface-input px-2.5 text-[11px] font-medium text-ink outline-none ring-1 ring-outline-variant/60"
+                >
+                  {PREFERRED_IDE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-ink-muted">
                   {typeof scoreBefore === 'number' && typeof scoreAfter === 'number' && (
                     <span className="rounded-full bg-[#10B981]/15 px-2 py-0.5 font-semibold text-[var(--morph-emerald-fg)]">

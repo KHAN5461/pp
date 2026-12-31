@@ -101,6 +101,25 @@ export function isEventTyping(e: Pick<KeyboardEvent, 'composedPath' | 'target'>)
   return false;
 }
 
+/**
+ * Computes the next translate offset for arrow-key nudging (1px normal, 8px with Shift).
+ */
+export function computeArrowNudge(
+  curX: number,
+  curY: number,
+  key: string,
+  shiftKey: boolean
+): { nextX: number; nextY: number } {
+  const step = shiftKey ? 8 : 1;
+  let nextX = curX;
+  let nextY = curY;
+  if (key === 'ArrowLeft') nextX -= step;
+  else if (key === 'ArrowRight') nextX += step;
+  else if (key === 'ArrowUp') nextY -= step;
+  else if (key === 'ArrowDown') nextY += step;
+  return { nextX, nextY };
+}
+
 export function useShortcuts(opts: UseShortcutsOptions): void {
   const {
     active,
@@ -404,12 +423,10 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
 
       if (selectedNode && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
-        const step = e.shiftKey ? 10 : 1;
         const curReorder = activeEdit?.layoutReorder;
         const curX = curReorder?.mode === 'transform' ? (curReorder.translateX ?? 0) : 0;
         const curY = curReorder?.mode === 'transform' ? (curReorder.translateY ?? 0) : 0;
-        const nextX = curX + (e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0);
-        const nextY = curY + (e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0);
+        const { nextX, nextY } = computeArrowNudge(curX, curY, e.key, e.shiftKey);
         onMoveOffset(nextX, nextY);
         return;
       }
@@ -494,6 +511,12 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
           e.preventDefault();
           onSetTool('move');
           onToast('Move tool (M) — drag selected element');
+          return;
+        }
+        if (lower === 'h' && noModalOpen && !focusedMorphControl) {
+          e.preventDefault();
+          onSetTool('move');
+          onToast('Pan / Move tool (H)');
           return;
         }
         if (lower === 'v') {

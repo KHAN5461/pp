@@ -1,0 +1,244 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Copy,
+  FileCode2,
+  FileDiff,
+  Plug,
+  Send,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
+
+export type SmartExportActionId =
+  | 'smart-push'
+  | 'direct-patch'
+  | 'send-agent-prompt'
+  | 'review-diff'
+  | 'copy-prompt'
+  | 'copy-diff'
+  | 'copy-json'
+  | 'connect-ide';
+
+export interface SmartExportFlyoutItem {
+  id: SmartExportActionId;
+  label: string;
+  isDefault?: boolean;
+}
+
+export interface SmartExportConfig {
+  isOnline: boolean;
+  primaryLabel: string;
+  primaryActionId: SmartExportActionId;
+  flyoutItems: SmartExportFlyoutItem[];
+}
+
+export interface SmartExportConfigInput {
+  ideBridgeConnected: boolean;
+  ideName?: string;
+  editCount: number;
+  directPatchCount?: number;
+  aiPlanCount?: number;
+}
+
+/**
+ * Pure state resolver for the context-aware Export split-button and flyout menu.
+ */
+export function getSmartExportConfig(input: SmartExportConfigInput): SmartExportConfig {
+  const {
+    ideBridgeConnected,
+    ideName = 'IDE',
+    editCount,
+    directPatchCount = editCount,
+    aiPlanCount = 0,
+  } = input;
+
+  if (ideBridgeConnected) {
+    return {
+      isOnline: true,
+      primaryLabel: editCount > 0 ? `Push (${editCount})` : 'Push',
+      primaryActionId: 'smart-push',
+      flyoutItems: [
+        {
+          id: 'smart-push',
+          label: `Smart Push (${directPatchCount} direct · ${aiPlanCount} AI)`,
+          isDefault: true,
+        },
+        { id: 'direct-patch', label: 'Direct Patch Only' },
+        { id: 'send-agent-prompt', label: `Send Full Prompt to ${ideName} Agent` },
+        { id: 'review-diff', label: 'Review Diff & Export Modal' },
+      ],
+    };
+  }
+
+  return {
+    isOnline: false,
+    primaryLabel: editCount > 0 ? `Copy Prompt (${editCount})` : 'Copy Prompt',
+    primaryActionId: 'copy-prompt',
+    flyoutItems: [
+      { id: 'copy-prompt', label: 'Copy AI Prompt', isDefault: true },
+      { id: 'copy-diff', label: 'Copy CSS / Tailwind Diff' },
+      { id: 'copy-json', label: 'Copy JSON Patch' },
+      { id: 'connect-ide', label: 'Connect IDE Plugin…' },
+    ],
+  };
+}
+
+function renderActionIcon(id: SmartExportActionId): React.ReactNode {
+  switch (id) {
+    case 'smart-push':
+      return <Zap className="h-3.5 w-3.5 shrink-0 text-[#10B981]" strokeWidth={1.75} />;
+    case 'direct-patch':
+      return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />;
+    case 'send-agent-prompt':
+      return <Send className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />;
+    case 'review-diff':
+      return <FileDiff className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />;
+    case 'copy-prompt':
+      return <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />;
+    case 'copy-diff':
+      return <FileDiff className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />;
+    case 'copy-json':
+      return <Copy className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />;
+    case 'connect-ide':
+      return <Plug className="h-3.5 w-3.5 shrink-0 text-[#10B981]" strokeWidth={1.75} />;
+  }
+}
+
+export interface SmartExportSplitButtonProps {
+  ideBridgeConnected: boolean;
+  ideName?: string;
+  editCount: number;
+  directPatchCount?: number;
+  aiPlanCount?: number;
+  onAction: (action: SmartExportActionId) => void;
+  className?: string;
+}
+
+/**
+ * Context-aware Export split-button rendered in Morph's primary Studio action slot.
+ * Switches live between `Push (N) ▾` (IDE Plugin online) and `Copy Prompt (N) ▾` (offline).
+ * All inner button and flyout menu surfaces are 100% solid.
+ */
+export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = React.memo(({
+  ideBridgeConnected,
+  ideName = 'IDE',
+  editCount,
+  directPatchCount,
+  aiPlanCount,
+  onAction,
+  className = '',
+}) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const config = useMemo(
+    () =>
+      getSmartExportConfig({
+        ideBridgeConnected,
+        ideName,
+        editCount,
+        directPatchCount,
+        aiPlanCount,
+      }),
+    [ideBridgeConnected, ideName, editCount, directPatchCount, aiPlanCount]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const node = rootRef.current;
+      if (!node) return;
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (!path.includes(node) && !(e.target instanceof Node && node.contains(e.target))) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  const primaryBgClass = config.isOnline
+    ? 'bg-[#047857] hover:bg-[#065F46] text-white'
+    : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white';
+
+  return (
+    <div
+      ref={rootRef}
+      data-morph-smart-export={config.isOnline ? 'online' : 'offline'}
+      className={`relative inline-flex items-stretch rounded-[10px] shadow-sm ${className}`}
+    >
+      <button
+        type="button"
+        onClick={() => onAction(config.primaryActionId)}
+        className={`morph-press inline-flex h-8 items-center gap-1.5 rounded-l-[10px] px-3 text-[12px] font-medium whitespace-nowrap tabular-nums transition-colors duration-[120ms] ${primaryBgClass}`}
+      >
+        {config.isOnline ? (
+          <span
+            aria-hidden="true"
+            className="h-2 w-2 shrink-0 rounded-full bg-[#34D399]"
+          />
+        ) : (
+          <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+        )}
+        <span>{config.primaryLabel}</span>
+      </button>
+
+      <span
+        aria-hidden="true"
+        className={`w-px ${config.isOnline ? 'bg-[#065F46]' : 'bg-[#1D4ED8]'}`}
+      />
+
+      <button
+        type="button"
+        aria-label="Export options"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`morph-press inline-flex h-8 w-7 items-center justify-center rounded-r-[10px] transition-colors duration-[120ms] ${primaryBgClass}`}
+      >
+        <ChevronDown
+          className={`h-3.5 w-3.5 transition-transform duration-[120ms] ${open ? 'rotate-180' : ''}`}
+          strokeWidth={2}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Smart export actions"
+          className="absolute bottom-full right-0 z-50 mb-2 w-60 rounded-[12px] bg-surface-sc p-1.5 text-ink shadow-xl"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          {config.flyoutItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onAction(item.id);
+              }}
+              className={`flex h-8 w-full items-center gap-2 rounded-[8px] px-2.5 text-left text-[12px] transition-colors duration-[120ms] hover:bg-surface-sc-highest ${
+                item.isDefault ? 'bg-surface-sc-high font-semibold text-ink' : 'font-medium text-ink'
+              }`}
+            >
+              {renderActionIcon(item.id)}
+              <span className="truncate">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+});

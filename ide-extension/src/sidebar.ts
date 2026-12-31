@@ -4,6 +4,7 @@ import type { MorphProtocolRouter } from './protocol';
 import type { ConnectedTab, PendingEdit } from './types';
 import { resolveWorkspaceFile } from './sync';
 import { applyPendingEditsToSource } from './jsxPatchBridge';
+import type { PushSnapshotStore } from './snapshotStore';
 
 interface GitRepository {
   createBranch(name: string, checkout: boolean): Promise<void>;
@@ -76,9 +77,11 @@ export class MorphSidebarProvider
   >();
   readonly onDidChangeTreeData = this.onDidChangeTreeDataEmitter.event;
   private readonly router: MorphProtocolRouter;
+  private readonly snapshotStore: PushSnapshotStore | null;
 
-  constructor(router: MorphProtocolRouter) {
+  constructor(router: MorphProtocolRouter, snapshotStore?: PushSnapshotStore) {
     this.router = router;
+    this.snapshotStore = snapshotStore ?? null;
   }
 
   refresh(): void {
@@ -231,6 +234,7 @@ export class MorphSidebarProvider
 
     let appliedEdits = 0;
     const completedIds: string[] = [];
+    const originalFiles: Record<string, string> = {};
 
     for (const [file, edits] of byFile.entries()) {
       const uri = await resolveWorkspaceFile(file);
@@ -240,6 +244,7 @@ export class MorphSidebarProvider
       const relPath = vscode.workspace.asRelativePath(uri);
       const patched = await applyPendingEditsToSource(source, edits, relPath);
       if (patched.content !== source) {
+        originalFiles[relPath] = source;
         const wsEdit = new vscode.WorkspaceEdit();
         wsEdit.replace(
           uri,
@@ -254,6 +259,10 @@ export class MorphSidebarProvider
       }
     }
 
+    if (Object.keys(originalFiles).length > 0 && this.snapshotStore) {
+      this.snapshotStore.saveSnapshot(`branch-${Date.now().toString(36)}`, originalFiles);
+    }
+
     if (completedIds.length > 0) {
       this.router.removePendingEdits(completedIds);
     }
@@ -262,6 +271,52 @@ export class MorphSidebarProvider
     void vscode.window.showInformationMessage(
       `Morph applied ${appliedEdits} edit(s) on branch "${branchName}".`
     );
+  }
+
+  async revertLastPush(snapshotId?: string): Promise<{ snapshotId: string; restoredFiles: string[]; success: boolean }> {
+    if (!this.snapshotStore) {
+      void vscode.window.showWarningMessage('Morph snapshot store is not initialized.');
+      return { snapshotId: snapshotId ?? '', restoredFiles: [], success: false };
+    }
+    const entry = this.snapshotStore.popSnapshot(snapshotId);
+    if (!entry) {
+      void vscode.window.showInformationMessage('No Morph push snapshot available to revert.');
+      return { snapshotId: snapshotId ?? '', restoredFiles: [], success: false };
+    }
+
+    const restoredFiles: string[] = [];
+    for (const [relPath, originalContent] of Object.entries(entry.files)) {
+      const uri = await resolveWorkspaceFile(relPath);
+      if (!uri) continue;
+      const doc = await vscode.workspace.openTextDocument(uri);
+      const current = doc.getText();
+      if (current === originalContent) {
+        restoredFiles.push(relPath);
+        continue;
+      }
+      const wsEdit = new vscode.WorkspaceEdit();
+      wsEdit.replace(
+        uri,
+        new vscode.Range(doc.positionAt(0), doc.positionAt(current.length)),
+        originalContent
+      );
+      const ok = await vscode.workspace.applyEdit(wsEdit);
+      if (ok) {
+        restoredFiles.push(relPath);
+      }
+    }
+
+    this.refresh();
+    if (restoredFiles.length > 0) {
+      void vscode.window.showInformationMessage(
+        `Morph reverted ${restoredFiles.length} file(s) from snapshot ${entry.snapshotId}.`
+      );
+    }
+    return {
+      snapshotId: entry.snapshotId,
+      restoredFiles,
+      success: restoredFiles.length > 0,
+    };
   }
 
   async sendContextToAiChat(): Promise<void> {
