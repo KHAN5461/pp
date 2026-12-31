@@ -95,6 +95,10 @@ interface InspectorDockProps {
   onClearAllEdits: () => void;
   onSelectEdit: (vreId: string) => void;
   onReviewPage?: () => void;
+  ideBridgeConnected?: boolean;
+  ideBridgeName?: string;
+  onOpenIdeConnect?: () => void;
+  onPushEditsToIde?: () => void;
   theme?: 'dark' | 'light';
   onClose?: () => void;
 }
@@ -144,6 +148,10 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   onClearAllEdits,
   onSelectEdit,
   onReviewPage,
+  ideBridgeConnected = false,
+  ideBridgeName = 'IDE Bridge',
+  onOpenIdeConnect,
+  onPushEditsToIde,
   onClose,
 }) => {
   const [tab, setTab] = useState<InspectorTab>(() =>
@@ -761,6 +769,44 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               )}
             </div>
           )}
+          {/* Single <=32px IDE / MCP Status Footer Row */}
+          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-t border-[var(--morph-hairline)] bg-surface-sc-high px-3.5 text-[11px]">
+            <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-ink-muted">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: ideBridgeConnected ? '#10B981' : '#71717A',
+                }}
+              />
+              <span className="truncate">
+                {ideBridgeConnected
+                  ? `${ideBridgeName} · Connected`
+                  : 'IDE Bridge · Offline'}
+              </span>
+            </span>
+            {ideBridgeConnected ? (
+              onPushEditsToIde && (
+                <button
+                  type="button"
+                  onClick={onPushEditsToIde}
+                  className="morph-press inline-flex h-5 shrink-0 items-center rounded-[5px] bg-[#10B981]/15 px-2 text-[11px] font-medium text-[var(--morph-emerald-fg)] hover:bg-[#10B981]/25 tabular-nums"
+                >
+                  Push {activeEditsCount} edit{activeEditsCount === 1 ? '' : 's'}
+                </button>
+              )
+            ) : (
+              onOpenIdeConnect && (
+                <button
+                  type="button"
+                  onClick={onOpenIdeConnect}
+                  className="morph-press inline-flex h-5 shrink-0 items-center rounded-[5px] bg-surface-input px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                >
+                  Connect
+                </button>
+              )
+            )}
+          </div>
         </>
       )}
     </MorphWindowFrame>

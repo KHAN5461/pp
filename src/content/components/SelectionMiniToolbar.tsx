@@ -39,6 +39,11 @@ import {
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { buildIdeOpenUrl, formatIdeLabel, type IdeProtocol } from '../../utils/ideLinks';
 import {
+  INTERACTIVE_STATE_OPTIONS,
+  isInteractiveElement,
+  type InteractiveStatePreview,
+} from '../../core/dom/canvasChrome';
+import {
   FIT_CYCLE,
   FONT_SIZE_CYCLE,
   FONT_WEIGHT_CYCLE,
@@ -128,6 +133,8 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   onOpenInspector,
 }) => {
   const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'more'>('none');
+  const [statesOpen, setStatesOpen] = useState(false);
+  const [previewState, setPreviewState] = useState<InteractiveStatePreview>('default');
   const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
   const [isScrolling, setIsScrolling] = useState(false);
@@ -658,6 +665,59 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
             <MorphLogo size={16} variant="mono" title="Ask Morph" />
           </button>
         </KeycapTooltip>
+
+        {isInteractiveElement(selectedNode) && (
+          <div className="relative">
+            <button
+              type="button"
+              aria-expanded={statesOpen}
+              onClick={() => {
+                setOpenMenu('none');
+                setStatesOpen((v) => !v);
+              }}
+              className={`inline-flex h-8 items-center gap-1 rounded-[10px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                statesOpen || previewState !== 'default'
+                  ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
+                  : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
+              }`}
+            >
+              <span>{previewState === 'default' ? 'States' : previewState}</span>
+            </button>
+            {statesOpen && (
+              <div
+                role="group"
+                aria-label="Preview interactive state"
+                className="morph-glass morph-popover-enter absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-0.5 rounded-[10px] p-1 shadow-xl"
+                style={{ border: '1px solid var(--morph-hairline)' }}
+              >
+                {INTERACTIVE_STATE_OPTIONS.map((opt) => {
+                  const active = previewState === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setPreviewState(opt.id);
+                        const el = safeQueryVreElement(selectedNode.vreId);
+                        if (el) {
+                          if (opt.id === 'default') el.removeAttribute('data-morph-preview-state');
+                          else el.setAttribute('data-morph-preview-state', opt.id);
+                        }
+                        flashDelta(opt.id === 'default' ? 'Default state' : `Preview ${opt.tailwindPrefix || opt.label}`);
+                      }}
+                      className={`h-6 whitespace-nowrap rounded-[7px] px-2 text-[11px] font-medium transition-colors ${
+                        active ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <KeycapTooltip label="Inspector">
           <button

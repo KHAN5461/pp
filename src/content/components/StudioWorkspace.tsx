@@ -183,6 +183,10 @@ import {
   type SectionDnaBlueprint,
 } from '../../core/dom/sectionDna';
 import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
+import { isTopLevelLandmark } from '../../core/dom/canvasChrome';
+import { LandmarkQuickSwapBar } from './LandmarkQuickSwapBar';
+import { SectionMiniMapRail } from './SectionMiniMapRail';
+import { SpecXRayOverlay } from './SpecXRayOverlay';
 import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
 import {
   measureDirectorPatchBaseline,
@@ -389,10 +393,23 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const contextInvalidated = studioUiState.contextInvalidated;
   const crossOriginIframeNotice = studioUiState.crossOriginIframeNotice;
   const [sectionDna, setSectionDna] = useState<SectionDnaBlueprint | null>(() => loadSectionDna());
+  const [specModeOpen, setSpecModeOpen] = useState(false);
   useEffect(() => {
     const syncDna = () => setSectionDna(loadSectionDna());
+    const onSpecKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== 'd') return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+      setSpecModeOpen((prev) => !prev);
+    };
     window.addEventListener(SECTION_DNA_UPDATED_EVENT, syncDna);
-    return () => window.removeEventListener(SECTION_DNA_UPDATED_EVENT, syncDna);
+    window.addEventListener('keydown', onSpecKey);
+    return () => {
+      window.removeEventListener(SECTION_DNA_UPDATED_EVENT, syncDna);
+      window.removeEventListener('keydown', onSpecKey);
+    };
   }, []);
 
   const {
@@ -4020,8 +4037,79 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           inlineAiRecallNudgeSeen={seenTips.includes('inline-ai-recall-nudge')}
           onInlineAiRecallNudgeShown={() => retireTip('inline-ai-recall-nudge')}
           onGestureStart={pushGestureSnapshot}
+          onJumpToSource={(node) => {
+            if (node.sourceLocation?.fileName) {
+              setExportInitialMode('diff');
+              setShowExport(true);
+              onToast(`Opened source view for <${node.componentName} />`);
+            } else {
+              setExportInitialMode('diff');
+              setShowExport(true);
+            }
+          }}
+          onQuickInsertGhost={(preset, targetVreId) => {
+            if (preset.id === 'custom-ai') {
+              openCompanionFocus();
+              return;
+            }
+            onToast(`Staged Ghost Blueprint: ${preset.label}`);
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'SCROLL_TO_VRE_ID',
+              vreId: targetVreId,
+            });
+          }}
+          onSnapGap={(_vreId, px) => {
+            handleStyleChange('gap', `${px}px`);
+            onToast(`Snapped gap to ${px}px`);
+          }}
         />
         </SurfaceErrorBoundary>
+      )}
+
+      {!minimized && (
+        <SectionMiniMapRail edits={edits} />
+      )}
+
+      {!minimized && specModeOpen && (
+        <SpecXRayOverlay
+          active={specModeOpen}
+          onCopySpec={(text, label) => onCopyText(text, label)}
+        />
+      )}
+
+      {!minimized && selectedNode && isTopLevelLandmark(selectedNode) && (
+        <LandmarkQuickSwapBar
+          rect={selectedNode.computedBox.rect}
+          toolbarAvoidTop={selectedToolbarBounds?.top ?? null}
+          componentName={selectedNode.componentName}
+          onSwapLayout={(preset) => {
+            if (preset === 'hide') {
+              postToBridge({
+                source: 'morph-content-script',
+                type: 'APPLY_STRUCTURAL_OPS',
+                batchId: `landmark-hide-${selectedNode.vreId}`,
+                ops: [{ kind: 'hide', vreId: selectedNode.vreId, hidden: true }],
+              });
+              onToast(`Hidden <${selectedNode.componentName} />`);
+              return;
+            }
+            const styles: Record<string, string> =
+              preset === 'bento'
+                ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '16px' }
+                : preset === 'split-60-40'
+                  ? { display: 'grid', gridTemplateColumns: '3fr 2fr', gap: '24px', alignItems: 'center' }
+                  : { display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '720px' };
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'APPLY_STRUCTURAL_OPS',
+              batchId: `landmark-swap-${selectedNode.vreId}`,
+              ops: [{ kind: 'layout', vreId: selectedNode.vreId, styles }],
+            });
+            onToast(`Swapped <${selectedNode.componentName} /> to ${preset}`);
+          }}
+          onSkillChanged={(skill) => onToast(`Toggled skill: ${skill.name}`)}
+        />
       )}
 
       {/* Zone 5: Inline Floating Mini-Toolbar above selected element */}

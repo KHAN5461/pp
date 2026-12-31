@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  classifySelectionSemantic,
+  computeSnapGapSuggestion,
+  GHOST_QUICK_INSERT_PRESETS,
+  isTopLevelLandmark,
+  type GhostQuickInsertPreset,
+} from '../../core/dom/canvasChrome';
 import { Z_LAYERS } from '../zLayers';
-import { Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import { Code2, Move, ArrowLeftRight, Check, Diamond, Plus, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 import type {
   ElementComment,
@@ -107,6 +114,10 @@ interface CanvasOverlayProps {
   safeBounds?: SafeViewportBounds;
   highlightedInstanceRects?: Array<{ vreId?: string; top: number; left: number; width: number; height: number }>;
   selectedToolbarBounds?: SimpleRect | null;
+  agentActive?: boolean;
+  onJumpToSource?: (node: FiberNodeInfo) => void;
+  onQuickInsertGhost?: (preset: GhostQuickInsertPreset, targetVreId: string) => void;
+  onSnapGap?: (vreId: string, px: number) => void;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -197,7 +208,12 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   safeBounds,
   highlightedInstanceRects = [],
   selectedToolbarBounds = null,
+  agentActive = false,
+  onJumpToSource,
+  onQuickInsertGhost,
+  onSnapGap,
 }) => {
+  const [ghostMenuOpen, setGhostMenuOpen] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -1116,16 +1132,33 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                       height: isVert ? len : 1,
                     }}
                   >
-                    <span
-                      className="absolute whitespace-nowrap rounded bg-pink-600 px-1 py-[1px] font-mono text-[11px] font-semibold text-white shadow tabular-nums"
-                      style={
-                        isVert
-                          ? { top: Math.max(0, len / 2 - 8), left: 6 }
-                          : { top: -18, left: Math.max(-8, len / 2 - 14) }
-                      }
-                    >
-                      {g.label}
-                    </span>
+                    {(() => {
+                      const snap = computeSnapGapSuggestion(len, 'gap');
+                      return (
+                        <span
+                          className="pointer-events-auto absolute flex items-center gap-1 whitespace-nowrap rounded bg-pink-600 px-1.5 py-[1px] font-mono text-[11px] font-semibold text-white shadow tabular-nums"
+                          style={
+                            isVert
+                              ? { top: Math.max(0, len / 2 - 9), left: 6 }
+                              : { top: -20, left: Math.max(-8, len / 2 - 18) }
+                          }
+                        >
+                          <span>{snap.isOnScale ? g.label : snap.label}</span>
+                          {!snap.isOnScale && onSnapGap && selectedNode && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSnapGap(selectedNode.vreId, snap.nearestPx);
+                              }}
+                              className="rounded bg-white/20 px-1 text-[11px] font-semibold text-white hover:bg-white/35"
+                            >
+                              Snap
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </React.Fragment>
               );
@@ -1214,18 +1247,135 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               );
             })}
 
-          <div
-            onMouseDown={activeTool === 'move' ? startMove : undefined}
-            className={`group fixed border border-[#2563EB] ${
-              activeTool === 'move' ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''
-            }`}
-            style={{
-              top: rect.top,
-              left: rect.left,
-              width: rect.width,
-              height: rect.height,
-            }}
-          >
+          {(() => {
+            const sem = classifySelectionSemantic(selectedNode, agentActive);
+            const showLandmarkInsert = Boolean(onQuickInsertGhost && isTopLevelLandmark(selectedNode));
+            const padT = parseFloat(selectedNode.computedBox.padding.top) || 0;
+            const padR = parseFloat(selectedNode.computedBox.padding.right) || 0;
+            const padB = parseFloat(selectedNode.computedBox.padding.bottom) || 0;
+            const padL = parseFloat(selectedNode.computedBox.padding.left) || 0;
+            const marT = parseFloat(selectedNode.computedBox.margin.top) || 0;
+            const marR = parseFloat(selectedNode.computedBox.margin.right) || 0;
+            const marB = parseFloat(selectedNode.computedBox.margin.bottom) || 0;
+            const marL = parseFloat(selectedNode.computedBox.margin.left) || 0;
+            const hatchColor = sem.kind === 'component' ? 'rgba(139,92,246,0.22)' : 'rgba(37,99,235,0.22)';
+            const paddingHatch = `repeating-linear-gradient(-45deg, ${hatchColor}, ${hatchColor} 3px, transparent 3px, transparent 7px)`;
+            const marginHatch = 'repeating-linear-gradient(-45deg, rgba(245,158,11,0.24), rgba(245,158,11,0.24) 3px, transparent 3px, transparent 7px)';
+
+            return (
+              <div
+                onMouseDown={activeTool === 'move' ? startMove : undefined}
+                data-morph-selection-kind={sem.kind}
+                className={`group fixed ${sem.pulse ? 'animate-pulse' : ''} ${
+                  activeTool === 'move' ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : ''
+                }`}
+                style={{
+                  top: rect.top,
+                  left: rect.left,
+                  width: rect.width,
+                  height: rect.height,
+                  border: `${sem.borderWidthPx}px ${sem.borderStyle} ${sem.strokeColor}`,
+                }}
+              >
+                {/* Diagonal hatched padding overlays (visible on Alt/Option) */}
+                {altHeld && padT > 0 && (
+                  <div className="pointer-events-none absolute left-0 right-0 top-0" style={{ height: padT, backgroundImage: paddingHatch }} />
+                )}
+                {altHeld && padB > 0 && (
+                  <div className="pointer-events-none absolute bottom-0 left-0 right-0" style={{ height: padB, backgroundImage: paddingHatch }} />
+                )}
+                {altHeld && padL > 0 && (
+                  <div className="pointer-events-none absolute bottom-0 left-0 top-0" style={{ width: padL, backgroundImage: paddingHatch }} />
+                )}
+                {altHeld && padR > 0 && (
+                  <div className="pointer-events-none absolute bottom-0 right-0 top-0" style={{ width: padR, backgroundImage: paddingHatch }} />
+                )}
+                {/* Diagonal hatched margin overlays (Amber, visible on Alt/Option) */}
+                {altHeld && marT > 0 && (
+                  <div className="pointer-events-none absolute left-0 right-0" style={{ top: -marT, height: marT, backgroundImage: marginHatch }} />
+                )}
+                {altHeld && marB > 0 && (
+                  <div className="pointer-events-none absolute left-0 right-0" style={{ bottom: -marB, height: marB, backgroundImage: marginHatch }} />
+                )}
+                {altHeld && marL > 0 && (
+                  <div className="pointer-events-none absolute bottom-0 top-0" style={{ left: -marL, width: marL, backgroundImage: marginHatch }} />
+                )}
+                {altHeld && marR > 0 && (
+                  <div className="pointer-events-none absolute bottom-0 top-0" style={{ right: -marR, width: marR, backgroundImage: marginHatch }} />
+                )}
+
+                {/* Semantic top-left Component / DOM badge */}
+                <span
+                  className="pointer-events-none absolute -top-5 left-0 inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded-t-[4px] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm"
+                  style={{ backgroundColor: sem.strokeColor }}
+                >
+                  {sem.badgeLabel}
+                </span>
+
+                {/* Semantic top-right clickable </> source jump badge for React components */}
+                {sem.showJumpBadge && (
+                  <button
+                    type="button"
+                    aria-label={`Jump to ${selectedNode.componentName} source`}
+                    title="Jump to component source in IDE"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onJumpToSource?.(selectedNode);
+                    }}
+                    className="pointer-events-auto absolute -top-5 right-0 inline-flex h-[18px] items-center gap-0.5 rounded-t-[4px] bg-[#8B5CF6] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm hover:bg-[#7C3AED]"
+                  >
+                    <Code2 className="h-3 w-3" strokeWidth={1.75} />
+                    <span>&lt;/&gt;</span>
+                  </button>
+                )}
+
+                {/* Bottom centered W × H dimension pill (11px tabular-nums) */}
+                <div className="pointer-events-none absolute -bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1">
+                  <span
+                    className="inline-flex h-[18px] items-center whitespace-nowrap rounded-[4px] px-1.5 font-mono text-[11px] font-semibold leading-none text-white shadow-sm tabular-nums"
+                    style={{ backgroundColor: sem.strokeColor }}
+                  >
+                    {Math.round(rect.width)} × {Math.round(rect.height)}
+                  </span>
+                  {showLandmarkInsert && (
+                    <div className="pointer-events-auto relative">
+                      <button
+                        type="button"
+                        aria-expanded={ghostMenuOpen}
+                        aria-label="Insert Ghost Blueprint section below"
+                        title="Insert section below"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setGhostMenuOpen((v) => !v);
+                        }}
+                        className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-[#8B5CF6] text-white shadow-md transition-transform hover:scale-110 hover:bg-[#7C3AED]"
+                      >
+                        <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
+                      </button>
+                      {ghostMenuOpen && (
+                        <div
+                          className="morph-glass morph-popover-enter absolute left-1/2 top-full mt-1.5 w-44 -translate-x-1/2 rounded-[10px] p-1 text-left shadow-xl"
+                          style={{ border: '1px solid var(--morph-hairline)' }}
+                        >
+                          {GHOST_QUICK_INSERT_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onQuickInsertGhost?.(preset, selectedNode.vreId);
+                                setGhostMenuOpen(false);
+                              }}
+                              className="flex h-7 w-full items-center rounded-[7px] px-2 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
             {/* Hierarchy Breadcrumb Bar: hidden when SelectionMiniToolbar renders the unified pill */}
             {!isSmallForPath && !hideActionBar && (
               <div
@@ -1690,6 +1840,8 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
           </div>
+            );
+          })()}
         </>
       )}
 
