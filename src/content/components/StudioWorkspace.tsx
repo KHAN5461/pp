@@ -53,6 +53,7 @@ import { safeQuerySelector, safeQueryVreElement } from '../../core/dom/domHelper
 import { useStudioHistory } from '../hooks/useStudioHistory';
 import { useStudioState } from '../hooks/useStudioState';
 import { useStudioDrawers } from '../hooks/useStudioDrawers';
+import { useIdeBridgeActions } from '../hooks/useIdeBridgeActions';
 import { checkNodeStaleness } from '../hooks/useStudioSelection';
 import { isExtensionContextValid } from '../../utils/morphErrors';
 import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
@@ -79,7 +80,14 @@ import {
 import { CanvasOverlay } from './CanvasOverlay';
 import { InspectorDock } from './InspectorDock';
 import { LayersDrawer, type LayerNodeEntry } from './LayersDrawer';
-import { ContextMenu } from './ContextMenu';
+import { CanvasContextMenu } from './CanvasContextMenu';
+import {
+  extractStyleClipboard,
+  loadStyleClipboard,
+  saveStyleClipboard,
+  styleClipboardToPatch,
+} from '../../core/dom/styleClipboard';
+import { extractSectionDna, saveSectionDna } from '../../core/dom/sectionDna';
 import { CommandPalette } from './CommandPalette';
 import { EdgeLauncher } from './EdgeLauncher';
 import {
@@ -104,10 +112,8 @@ import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
 import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
 import {
   buildAgentPrompt,
-  buildHybridRemainderPrompt,
   detectFramework,
 } from '../../core/export/promptBuilder';
-import { classifySessionChanges } from '../../core/export/patchClassifier';
 import { copyToClipboardSafe } from '../../utils/download';
 import {
   ADAPTIVE_TIP_COPY,
@@ -3377,27 +3383,45 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]
   );
 
+  const { lastPushSnapshotId, handleUndoInIde, handleHybridPush } = useIdeBridgeActions({
+    edits,
+    acceptedCodePlans,
+    ideProtocol,
+    onToast,
+  });
+
   const handleCopyStyle = useCallback(() => {
     const node = selectedNodeRef.current;
     if (!node) return;
-    const styles = extractCopyableStyles(node.computedBox);
+    const el = safeQueryVreElement(node.vreId);
+    const styles = el && typeof window !== 'undefined'
+      ? styleClipboardToPatch(
+          (() => {
+            const clip = extractStyleClipboard(el, node.componentName, window);
+            saveStyleClipboard(clip);
+            return clip;
+          })()
+        )
+      : extractCopyableStyles(node.computedBox);
     setCopiedStyle(styles);
     setCopiedStyleSource(node.componentName);
-    onToast(`Copied style from <${node.componentName} /> (${formatShortcut('Alt+Mod+V')} to paste)`);
+    onToast(`Copied styles from <${node.componentName} /> (${formatShortcut('Alt+Mod+V')} to paste)`);
   }, [onToast]);
 
   const handlePasteStyle = useCallback(() => {
     const node = selectedNodeRef.current;
-    if (!node || !copiedStyle) return;
-    postToBridge({ source: 'morph-content-script', type: 'APPLY_STYLE_SNAPSHOT', vreId: node.vreId, styles: copiedStyle });
+    const activeClip = loadStyleClipboard();
+    const styles = activeClip ? styleClipboardToPatch(activeClip) : copiedStyle;
+    if (!node || !styles || Object.keys(styles).length === 0) return;
+    postToBridge({ source: 'morph-content-script', type: 'APPLY_STYLE_SNAPSHOT', vreId: node.vreId, styles });
     commitEdits((prev) => {
       let next = prev;
-      for (const [k, v] of Object.entries(copiedStyle)) {
+      for (const [k, v] of Object.entries(styles)) {
         next = upsertSessionStyle(next, node, k, v, viewportMode, snapToScale);
       }
       return next;
     });
-    onToast(`Pasted style onto <${node.componentName} />`);
+    onToast(`Pasted styles onto <${node.componentName} />`);
   }, [commitEdits, copiedStyle, onToast, postToBridge, snapToScale, viewportMode]);
 
   const handleAlign = useCallback(
@@ -4124,50 +4148,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             directPatchCount={edits.filter((e) => e.enabled && e.styleDeltas.length > 0).length}
             aiPlanCount={acceptedCodePlans.length}
             onAction={(action: SmartExportActionId) => {
-              const enabledEdits = edits.filter((e) => e.enabled);
-              const ideLabel = formatIdeLabel(ideProtocol);
-              const pushPayload = (mode: 'smart' | 'direct' | 'agent') => {
-                const classified = classifySessionChanges(enabledEdits, [], acceptedCodePlans);
-                const remainderPrompt =
-                  classified.agentItems.length > 0
-                    ? buildHybridRemainderPrompt(classified.agentItems, classified.summary.directCount)
-                    : undefined;
-                const snapshotId = `snap-${Date.now().toString(36)}`;
-                if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-                  void Promise.resolve(
-                    chrome.runtime.sendMessage({
-                      type: 'PUSH_WS_MCP',
-                      payload: {
-                        type: 'HYBRID_PUSH',
-                        snapshotId,
-                        mode,
-                        directEdits: classified.directEdits,
-                        agentItems: classified.agentItems,
-                        remainderPrompt,
-                      },
-                    })
-                  );
-                }
-                const firstFile = classified.directEdits[0]?.target.source_file?.split(/[\\/]/).pop();
-                const label =
-                  mode === 'agent'
-                    ? `Sent full prompt to ${ideLabel} Agent`
-                    : mode === 'direct'
-                      ? `Synced ${classified.summary.directCount} direct edit${classified.summary.directCount === 1 ? '' : 's'}${firstFile ? ` to ${firstFile}` : ''} ✓`
-                      : `Synced ${classified.summary.directCount} direct · ${classified.summary.agentCount} AI${firstFile ? ` (${firstFile})` : ''} ✓`;
-                onToast({ message: label, tone: 'success' });
-              };
-
               if (action === 'smart-push') {
-                pushPayload('smart');
+                handleHybridPush('smart');
                 return;
               }
               if (action === 'direct-patch') {
-                pushPayload('direct');
+                handleHybridPush('direct');
                 return;
               }
               if (action === 'send-agent-prompt') {
-                pushPayload('agent');
+                handleHybridPush('agent');
                 return;
               }
               if (action === 'review-diff') {
@@ -4352,6 +4342,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onSetViewportMode={onSetViewportMode}
           ideBridgeConnected={mcpConnected}
           ideBridgeName={formatIdeLabel(ideProtocol)}
+          lastPushSnapshotId={lastPushSnapshotId}
+          onUndoInIde={handleUndoInIde}
           onOpenIdeConnect={() => {
             closeOtherFloatingSurfaces('export');
             setExportInitialMode('setup');
@@ -5815,30 +5807,77 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {contextMenu && (
-        <ContextMenu
+        <CanvasContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
-          node={contextMenu.node}
-          hasEdits={Boolean(edits.find((e) => e.vreId === contextMenu.node.vreId))}
-          safeBounds={safeBounds}
-          ideProtocol={ideProtocol}
-          repoPath={repoPath}
-          onEditText={() => {
-            const el = safeQueryVreElement(contextMenu.node.vreId);
-            if (bridgeConnected) {
-              postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: contextMenu.node.vreId, mode: 'cursor' });
-            } else if (el) {
-              el.contentEditable = 'true';
-              el.focus();
-            }
-          }}
-          onFocusComment={() => setOpenCommentTrigger((t) => t + 1)}
-          onAskMorph={() => {
+          componentName={contextMenu.node.componentName}
+          hasCopiedStyle={Boolean(loadStyleClipboard() || copiedStyle)}
+          onSelectParent={() => {
             setSelectedNode(contextMenu.node);
-            openCompanionFocus();
+            selectedNodeRef.current = contextMenu.node;
+            handleSelectParent();
           }}
-          onCopyComponentInfo={() => onCopyText(`<${contextMenu.node.componentName} /> (${contextMenu.node.fallbackSelector})`, 'Copied component info')}
-          onResetElement={() => commitEdits((prev) => prev.filter((e) => e.vreId !== contextMenu.node.vreId))}
+          onCopyStyles={() => {
+            setSelectedNode(contextMenu.node);
+            selectedNodeRef.current = contextMenu.node;
+            handleCopyStyle();
+          }}
+          onPasteStyles={() => {
+            setSelectedNode(contextMenu.node);
+            selectedNodeRef.current = contextMenu.node;
+            handlePasteStyle();
+          }}
+          onCopySectionDna={() => {
+            const el = safeQueryVreElement(contextMenu.node.vreId);
+            if (!el) {
+              onToast('Element not found in live DOM');
+              return;
+            }
+            const dna = extractSectionDna(el, contextMenu.node.componentName);
+            saveSectionDna(dna);
+            setSectionDna(dna);
+            onToast(`Copied Section DNA from <${contextMenu.node.componentName} />`);
+          }}
+          onApplySkill={(skill) => {
+            setSelectedNode(contextMenu.node);
+            selectedNodeRef.current = contextMenu.node;
+            openCompanionFocus();
+            onToast(`Applied skill "${skill.name}" — ready in Stitch Companion`);
+          }}
+          onHideSection={() => {
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'APPLY_STRUCTURAL_OPS',
+              batchId: `hide-${contextMenu.node.vreId}-${Date.now().toString(36)}`,
+              ops: [
+                {
+                  kind: 'hide',
+                  vreId: contextMenu.node.vreId,
+                  hidden: true,
+                },
+              ],
+            });
+            onToast(`Hidden <${contextMenu.node.componentName} /> (undoable)`);
+          }}
+          onJumpToIde={() => {
+            const srcFile = contextMenu.node.sourceLocation?.fileName;
+            if (srcFile) {
+              const uri = buildIdeOpenUrl(
+                srcFile,
+                contextMenu.node.sourceLocation?.lineNumber ?? null,
+                ideProtocol,
+                repoPath
+              );
+              if (uri) {
+                window.open(uri, '_blank', 'noopener,noreferrer');
+                return;
+              }
+            }
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('diff');
+            setShowExport(true);
+            onToast(`Opened diff for <${contextMenu.node.componentName} />`);
+          }}
           onClose={() => setContextMenu(null)}
         />
       )}

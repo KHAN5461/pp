@@ -49,6 +49,7 @@ import { FrameSection } from './panels/design/FrameSection';
 import { TailwindTokenBar } from './panels/design/TailwindTokenBar';
 import { TypographySection } from './panels/design/TypographySection';
 import { getNodeStyleVal, stepCssValue, type NumericKeyDownHandler } from './panels/design/shared';
+import { ScrubNumberInput } from './ui/ScrubNumberInput';
 
 type InspectorTab = 'design' | 'changes';
 
@@ -100,6 +101,8 @@ interface InspectorDockProps {
   ideBridgeName?: string;
   onOpenIdeConnect?: () => void;
   onPushEditsToIde?: () => void;
+  lastPushSnapshotId?: string | null;
+  onUndoInIde?: (snapshotId: string) => void;
   theme?: 'dark' | 'light';
   onClose?: () => void;
 }
@@ -153,6 +156,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   ideBridgeName = 'IDE Bridge',
   onOpenIdeConnect,
   onPushEditsToIde,
+  lastPushSnapshotId = null,
+  onUndoInIde,
   onClose,
 }) => {
   const [tab, setTab] = useState<InspectorTab>(() =>
@@ -689,6 +694,70 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--morph-hairline)]">
+                  {/* Figma-style scrubbable quick numeric controls */}
+                  <div className="flex flex-wrap items-center gap-1.5 py-2.5">
+                    <ScrubNumberInput
+                      label="P"
+                      ariaLabel="Quick scrub padding"
+                      value={parseFloat(getVal('paddingTop', '0')) || 0}
+                      min={0}
+                      max={200}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          handleBoxSideChange('padding', 'paddingTop', `${next}px`, true);
+                        }
+                      }}
+                    />
+                    <ScrubNumberInput
+                      label="M"
+                      ariaLabel="Quick scrub margin"
+                      value={parseFloat(getVal('marginTop', '0')) || 0}
+                      min={-120}
+                      max={200}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          handleBoxSideChange('margin', 'marginTop', `${next}px`, true);
+                        }
+                      }}
+                    />
+                    <ScrubNumberInput
+                      label="G"
+                      ariaLabel="Quick scrub gap"
+                      value={parseFloat(getVal('gap', '0')) || 0}
+                      min={0}
+                      max={160}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          onStyleChange('gap', `${next}px`);
+                        }
+                      }}
+                    />
+                    <ScrubNumberInput
+                      label="Fs"
+                      ariaLabel="Quick scrub font size"
+                      value={parseFloat(getVal('fontSize', '14')) || 14}
+                      min={6}
+                      max={160}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          onStyleChange('fontSize', `${next}px`);
+                        }
+                      }}
+                    />
+                    <ScrubNumberInput
+                      label="R"
+                      ariaLabel="Quick scrub border radius"
+                      value={parseFloat(getVal('borderRadius', '0')) || 0}
+                      min={0}
+                      max={999}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          onStyleChange('borderRadius', `${next}px`);
+                        }
+                      }}
+                    />
+                  </div>
+
                   {/* 1. Tailwind Quick Bar */}
                   <TailwindTokenBar
                     open={Boolean(openSections.tailwind)}
@@ -832,15 +901,26 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               </span>
             </span>
             {ideBridgeConnected ? (
-              onPushEditsToIde && (
-                <button
-                  type="button"
-                  onClick={onPushEditsToIde}
-                  className="morph-press inline-flex h-5 shrink-0 items-center rounded-[5px] bg-[#10B981]/15 px-2 text-[11px] font-medium text-[var(--morph-emerald-fg)] hover:bg-[#10B981]/25 tabular-nums"
-                >
-                  Push {activeEditsCount} edit{activeEditsCount === 1 ? '' : 's'}
-                </button>
-              )
+              <span className="inline-flex shrink-0 items-center gap-1">
+                {lastPushSnapshotId && onUndoInIde && (
+                  <button
+                    type="button"
+                    onClick={() => onUndoInIde(lastPushSnapshotId)}
+                    className="morph-press inline-flex h-5 shrink-0 items-center rounded-[5px] bg-surface-input px-2 text-[11px] font-medium text-ink hover:bg-surface-hover"
+                  >
+                    Undo in IDE
+                  </button>
+                )}
+                {onPushEditsToIde && (
+                  <button
+                    type="button"
+                    onClick={onPushEditsToIde}
+                    className="morph-press inline-flex h-5 shrink-0 items-center rounded-[5px] bg-[#10B981]/15 px-2 text-[11px] font-medium text-[var(--morph-emerald-fg)] hover:bg-[#10B981]/25 tabular-nums"
+                  >
+                    Push {activeEditsCount} edit{activeEditsCount === 1 ? '' : 's'}
+                  </button>
+                )}
+              </span>
             ) : (
               onOpenIdeConnect && (
                 <button
