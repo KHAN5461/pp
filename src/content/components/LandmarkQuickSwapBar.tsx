@@ -64,12 +64,26 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
   const allSkills = getAllSkills(skillsState.customSkills);
   const activeSkill = allSkills.find((s) => skillsState.activeSkillIds.includes(s.id)) ?? null;
 
-  // Position top-left above the landmark, shifting cleanly below or away if colliding with SelectionMiniToolbar
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  let top = Math.max(12, rect.top - 42);
-  if (toolbarAvoidTop !== null && Math.abs(top - toolbarAvoidTop) < 42) {
-    top = Math.min(rect.top + 10, (typeof window !== 'undefined' ? window.innerHeight : 800) - 56);
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  let stickyHeaderBottom = 64;
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    const headers = document.querySelectorAll<HTMLElement>('header, nav');
+    for (const el of headers) {
+      if (el.closest('#visual-react-editor-root, [data-morph-ignore="true"]')) continue;
+      const cs = window.getComputedStyle(el);
+      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
+      const r = el.getBoundingClientRect();
+      if (r.top <= 4 && r.bottom > stickyHeaderBottom && r.bottom < vh * 0.25) {
+        stickyHeaderBottom = Math.ceil(r.bottom) + 8;
+      }
+    }
   }
+  let top = Math.max(stickyHeaderBottom, rect.top - 42);
+  if (toolbarAvoidTop !== null && Math.abs(top - toolbarAvoidTop) < 42) {
+    top = Math.min(Math.max(stickyHeaderBottom, rect.top + 10), vh - 56);
+  }
+  top = Math.min(top, vh - 56);
   const left = Math.max(12, Math.min(vw - 320, rect.left));
 
   return (

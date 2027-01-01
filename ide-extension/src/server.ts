@@ -17,6 +17,23 @@ export interface MorphBridgeServerOptions {
   backoffMs?: number;
 }
 
+export function isAllowedHostHeader(host: string | undefined): boolean {
+  if (!host) return false;
+  const trimmed = host.trim().toLowerCase();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(`http://${trimmed}`);
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '[::1]' ||
+      parsed.hostname === '::1'
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedOrigin(origin: string | undefined): boolean {
   if (!origin) return true;
   if (/^chrome-extension:\/\/[a-p]{32}$/.test(origin)) return true;
@@ -337,6 +354,11 @@ export class MorphBridgeServer {
   }
 
   private async handleHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (!isAllowedHostHeader(req.headers.host)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error: 'Forbidden host' }));
+      return;
+    }
     const origin = req.headers.origin;
     if (!isAllowedOrigin(origin)) {
       res.writeHead(403, { 'Content-Type': 'application/json' });
@@ -444,6 +466,11 @@ export class MorphBridgeServer {
   }
 
   private handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (!isAllowedHostHeader(req.headers.host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const origin = req.headers.origin;
     if (!isAllowedOrigin(origin)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
@@ -490,7 +517,11 @@ export class MorphBridgeServer {
     const protocolSocket: ProtocolSocket = {
       send: (data: string) => {
         if (!socket.destroyed && socket.writable) {
-          socket.write(encodeWsFrame(Buffer.from(data, 'utf8'), 0x1));
+          try {
+            socket.write(encodeWsFrame(Buffer.from(data, 'utf8'), 0x1));
+          } catch {
+            socket.destroy();
+          }
         }
       },
       close: () => {
@@ -513,9 +544,15 @@ export class MorphBridgeServer {
 
     let buffer: Buffer = head.length > 0 ? Buffer.from(head) : Buffer.alloc(0);
     let fragments: Buffer[] = [];
+    let fragmentBytes = 0;
     let fragOpcode: number | null = null;
+    let cleaned = false;
 
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      fragments = [];
+      fragmentBytes = 0;
       this.sockets.delete(socket);
       this.router.unregisterSocket(protocolSocket);
       if (this.status !== 'stopped' && this.status !== 'backoff') {
@@ -541,7 +578,13 @@ export class MorphBridgeServer {
           if (frame.opcode === 0x9) {
             // Ping -> Pong
             if (!socket.destroyed && socket.writable) {
-              socket.write(encodeWsFrame(frame.payload, 0xa));
+              try {
+                socket.write(encodeWsFrame(frame.payload, 0xa));
+              } catch {
+                socket.destroy();
+                cleanup();
+                return;
+              }
             }
             continue;
           }
@@ -551,10 +594,17 @@ export class MorphBridgeServer {
           }
 
           if (frame.opcode === 0x0 && fragOpcode !== null) {
+            fragmentBytes += frame.payload.length;
+            if (fragmentBytes > MAX_BODY_BYTES) {
+              socket.destroy();
+              cleanup();
+              return;
+            }
             fragments.push(frame.payload);
             if (frame.fin) {
               const full = Buffer.concat(fragments).toString('utf8');
               fragments = [];
+              fragmentBytes = 0;
               fragOpcode = null;
               this.router.handleRawMessage(protocolSocket, full);
             }
@@ -562,8 +612,14 @@ export class MorphBridgeServer {
             if (frame.fin) {
               this.router.handleRawMessage(protocolSocket, frame.payload.toString('utf8'));
             } else {
+              if (frame.payload.length > MAX_BODY_BYTES) {
+                socket.destroy();
+                cleanup();
+                return;
+              }
               fragOpcode = 0x1;
               fragments = [frame.payload];
+              fragmentBytes = frame.payload.length;
             }
           }
         }

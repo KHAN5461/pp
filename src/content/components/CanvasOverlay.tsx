@@ -3,14 +3,11 @@ import {
   classifySelectionSemantic,
   computeEdgePaddingDrag,
   computeSnapGapSuggestion,
-  GHOST_QUICK_INSERT_PRESETS,
-  isTopLevelLandmark,
   stepLayerInTree,
-  type GhostQuickInsertPreset,
   type PaddingEdge,
 } from '../../core/dom/canvasChrome';
 import { Z_LAYERS } from '../zLayers';
-import { Code2, Move, ArrowLeftRight, Check, Diamond, Plus, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
+import { Code2, Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 import type {
   ElementComment,
@@ -92,14 +89,6 @@ interface CanvasOverlayProps {
     onDecline: () => void;
     onToggleBlink?: () => void;
   } | null;
-  ghostPreviewSlot?: {
-    id: string;
-    title: string;
-    sectionLabel: string;
-    variant: 'split-hero' | 'bento-grid' | 'social-proof' | 'section';
-    targetVreId?: string;
-    targetFiles?: string[];
-  } | null;
   directPromptNode?: FiberNodeInfo | null;
   directPromptState?: DirectPromptState;
   directPromptScopeBadge?: string | null;
@@ -119,7 +108,6 @@ interface CanvasOverlayProps {
   selectedToolbarBounds?: SimpleRect | null;
   agentActive?: boolean;
   onJumpToSource?: (node: FiberNodeInfo) => void;
-  onQuickInsertGhost?: (preset: GhostQuickInsertPreset, targetVreId: string) => void;
   onSnapGap?: (vreId: string, px: number) => void;
 }
 
@@ -193,7 +181,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   onGestureStart,
   hideActionBar = false,
   stagedReviewPill = null,
-  ghostPreviewSlot = null,
   directPromptNode = null,
   directPromptState = { phase: 'idle', appliedCount: 0, errorMessage: null },
   directPromptScopeBadge = null,
@@ -213,13 +200,25 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   selectedToolbarBounds = null,
   agentActive = false,
   onJumpToSource,
-  onQuickInsertGhost,
   onSnapGap,
 }) => {
-  const [ghostMenuOpen, setGhostMenuOpen] = useState(false);
   const [edgePadReadout, setEdgePadReadout] = useState<string | null>(null);
+  const [spacingPreviewMode, setSpacingPreviewMode] = useState<'none' | 'padding' | 'margin'>('none');
+  const [draggingPadEdge, setDraggingPadEdge] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onSpacingHover = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ mode?: unknown }>).detail;
+      const mode = detail?.mode;
+      if (mode === 'padding' || mode === 'margin' || mode === 'none') {
+        setSpacingPreviewMode(mode);
+      }
+    };
+    window.addEventListener('morph:spacing-hover', onSpacingHover);
+    return () => window.removeEventListener('morph:spacing-hover', onSpacingHover);
+  }, []);
 
   // Shift + Wheel nested layer stepper (peel up/down DOM tree)
   useEffect(() => {
@@ -279,12 +278,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   const onRecallNudgeShownRef = useRef(onInlineAiRecallNudgeShown);
   onRecallNudgeShownRef.current = onInlineAiRecallNudgeShown;
   directDraftRef.current = directPromptDraft;
-  const [ghostSlotRect, setGhostSlotRect] = useState<{
-    top: number;
-    left: number;
-    width: number;
-    height: number;
-  } | null>(null);
   const [dragMode, setDragMode] = useState<'transform' | 'flex_grid'>('transform');
   const [dropPreviewIndex, setDropPreviewIndex] = useState<number | null>(null);
   const [commentOpen, setCommentOpen] = useState(false);
@@ -446,84 +439,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     }
     return undefined;
   }, [directPromptNode, directPromptState.phase, directPromptDraft, directPromptScopeBadge]);
-
-  useEffect(() => {
-    if (!ghostPreviewSlot) {
-      setGhostSlotRect(null);
-      return;
-    }
-    const resolveTargetSection = (): HTMLElement | null => {
-      if (ghostPreviewSlot.targetVreId) {
-        const direct = safeQueryVreElement(ghostPreviewSlot.targetVreId);
-        if (direct) return direct;
-      }
-      const hint = `${ghostPreviewSlot.sectionLabel} ${ghostPreviewSlot.title}`.toLowerCase();
-      const candidates = Array.from(
-        document.querySelectorAll<HTMLElement>('main section, section, header, main > div, [role="region"]')
-      ).filter(
-        (el) =>
-          !el.closest('#visual-react-editor-root, [data-morph-ignore="true"]') &&
-          el.getBoundingClientRect().height >= 48 &&
-          el.getBoundingClientRect().width >= 240
-      );
-      if (/hero|headline|above the fold|above-the-fold/.test(hint)) {
-        const h1 = document.querySelector<HTMLElement>('main h1, h1');
-        const heroWrap = h1?.closest('section, header, main > div') as HTMLElement | null;
-        if (heroWrap) return heroWrap;
-      }
-      if (/nav|header|top bar/.test(hint)) {
-        const nav = document.querySelector<HTMLElement>('header, nav');
-        if (nav) return nav;
-      }
-      if (/footer/.test(hint)) {
-        const footer = document.querySelector<HTMLElement>('footer');
-        if (footer) return footer;
-      }
-      if (/pricing|plan|tier/.test(hint)) {
-        const matched = candidates.find((el) => /pricing|plan|tier|month|annual/i.test(el.textContent || ''));
-        if (matched) return matched;
-      }
-      if (/proof|testimonial|logo|trust|customer/.test(hint)) {
-        const matched = candidates.find((el) => /trust|customer|logo|review|testimonial|rated/i.test(el.textContent || ''));
-        if (matched) return matched;
-      }
-      if (/bento|feature|grid|metric|stat|kpi/.test(hint)) {
-        const matched = candidates.find((el) => /feature|metric|stat|capability|grid|overview/i.test(el.textContent || ''));
-        if (matched) return matched;
-      }
-      return candidates[0] ?? document.querySelector<HTMLElement>('main') ?? null;
-    };
-
-    const measure = () => {
-      const target = resolveTargetSection();
-      if (!target) {
-        setGhostSlotRect(null);
-        return;
-      }
-      const r = target.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const height = Math.max(
-        112,
-        Math.min(
-          ghostPreviewSlot.variant === 'social-proof' ? 116 : 240,
-          Math.round(r.height > 80 ? r.height : 180)
-        )
-      );
-      const top = Math.max(56, Math.min(vh - height - 20, Math.round(r.top)));
-      const left = Math.max(16, Math.min(vw - 280, Math.round(r.left)));
-      const width = Math.max(240, Math.min(vw - left - 16, Math.round(r.width)));
-      setGhostSlotRect({ top, left, width, height });
-    };
-
-    measure();
-    window.addEventListener('scroll', measure, { passive: true, capture: true });
-    window.addEventListener('resize', measure, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', measure, { capture: true });
-      window.removeEventListener('resize', measure);
-    };
-  }, [ghostPreviewSlot]);
 
   const lastHandledTriggerRef = useRef(0);
   const lastCloseTriggerRef = useRef(0);
@@ -1271,7 +1186,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
           {(() => {
             const sem = classifySelectionSemantic(selectedNode, agentActive);
-            const showLandmarkInsert = Boolean(onQuickInsertGhost && isTopLevelLandmark(selectedNode));
             const padT = parseFloat(selectedNode.computedBox.padding.top) || 0;
             const padR = parseFloat(selectedNode.computedBox.padding.right) || 0;
             const padB = parseFloat(selectedNode.computedBox.padding.bottom) || 0;
@@ -1283,6 +1197,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             const hatchColor = sem.kind === 'component' ? 'rgba(139,92,246,0.22)' : 'rgba(37,99,235,0.22)';
             const paddingHatch = `repeating-linear-gradient(-45deg, ${hatchColor}, ${hatchColor} 3px, transparent 3px, transparent 7px)`;
             const marginHatch = 'repeating-linear-gradient(-45deg, rgba(245,158,11,0.24), rgba(245,158,11,0.24) 3px, transparent 3px, transparent 7px)';
+
+            const showPaddingHatch = altHeld || spacingPreviewMode === 'padding' || draggingPadEdge;
+            const showMarginHatch = altHeld || spacingPreviewMode === 'margin';
 
             return (
               <div
@@ -1299,31 +1216,31 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   border: `${sem.borderWidthPx}px ${sem.borderStyle} ${sem.strokeColor}`,
                 }}
               >
-                {/* Diagonal hatched padding overlays (visible on Alt/Option) */}
-                {altHeld && padT > 0 && (
-                  <div className="pointer-events-none absolute left-0 right-0 top-0" style={{ height: padT, backgroundImage: paddingHatch }} />
+                {/* Diagonal hatched padding overlays (visible on Alt/Option, Inspector spacing hover/focus, or edge drag) */}
+                {showPaddingHatch && padT > 0 && (
+                  <div data-morph-hatch="padding" className="pointer-events-none absolute left-0 right-0 top-0" style={{ height: padT, backgroundImage: paddingHatch }} />
                 )}
-                {altHeld && padB > 0 && (
-                  <div className="pointer-events-none absolute bottom-0 left-0 right-0" style={{ height: padB, backgroundImage: paddingHatch }} />
+                {showPaddingHatch && padB > 0 && (
+                  <div data-morph-hatch="padding" className="pointer-events-none absolute bottom-0 left-0 right-0" style={{ height: padB, backgroundImage: paddingHatch }} />
                 )}
-                {altHeld && padL > 0 && (
-                  <div className="pointer-events-none absolute bottom-0 left-0 top-0" style={{ width: padL, backgroundImage: paddingHatch }} />
+                {showPaddingHatch && padL > 0 && (
+                  <div data-morph-hatch="padding" className="pointer-events-none absolute bottom-0 left-0 top-0" style={{ width: padL, backgroundImage: paddingHatch }} />
                 )}
-                {altHeld && padR > 0 && (
-                  <div className="pointer-events-none absolute bottom-0 right-0 top-0" style={{ width: padR, backgroundImage: paddingHatch }} />
+                {showPaddingHatch && padR > 0 && (
+                  <div data-morph-hatch="padding" className="pointer-events-none absolute bottom-0 right-0 top-0" style={{ width: padR, backgroundImage: paddingHatch }} />
                 )}
-                {/* Diagonal hatched margin overlays (Amber, visible on Alt/Option) */}
-                {altHeld && marT > 0 && (
-                  <div className="pointer-events-none absolute left-0 right-0" style={{ top: -marT, height: marT, backgroundImage: marginHatch }} />
+                {/* Diagonal hatched margin overlays (Amber, visible on Alt/Option or Inspector margin hover/focus) */}
+                {showMarginHatch && marT > 0 && (
+                  <div data-morph-hatch="margin" className="pointer-events-none absolute left-0 right-0" style={{ top: -marT, height: marT, backgroundImage: marginHatch }} />
                 )}
-                {altHeld && marB > 0 && (
-                  <div className="pointer-events-none absolute left-0 right-0" style={{ bottom: -marB, height: marB, backgroundImage: marginHatch }} />
+                {showMarginHatch && marB > 0 && (
+                  <div data-morph-hatch="margin" className="pointer-events-none absolute left-0 right-0" style={{ bottom: -marB, height: marB, backgroundImage: marginHatch }} />
                 )}
-                {altHeld && marL > 0 && (
-                  <div className="pointer-events-none absolute bottom-0 top-0" style={{ left: -marL, width: marL, backgroundImage: marginHatch }} />
+                {showMarginHatch && marL > 0 && (
+                  <div data-morph-hatch="margin" className="pointer-events-none absolute bottom-0 top-0" style={{ left: -marL, width: marL, backgroundImage: marginHatch }} />
                 )}
-                {altHeld && marR > 0 && (
-                  <div className="pointer-events-none absolute bottom-0 top-0" style={{ right: -marR, width: marR, backgroundImage: marginHatch }} />
+                {showMarginHatch && marR > 0 && (
+                  <div data-morph-hatch="margin" className="pointer-events-none absolute bottom-0 top-0" style={{ right: -marR, width: marR, backgroundImage: marginHatch }} />
                 )}
 
                 {/* 4 Interactive Padding Edge Drag Pills (top, right, bottom, left) */}
@@ -1349,6 +1266,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                         e.stopPropagation();
                         e.preventDefault();
                         onGestureStart();
+                        setDraggingPadEdge(true);
                         const startX = e.clientX;
                         const startY = e.clientY;
                         let lastSnapped = startPad;
@@ -1363,11 +1281,14 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                           window.removeEventListener('pointerup', onUp);
                           onAdjustPadding?.(lastSnapped, false);
                           setEdgePadReadout(null);
+                          setDraggingPadEdge(false);
                         };
                         window.addEventListener('pointermove', onMove);
                         window.addEventListener('pointerup', onUp);
                       }}
-                      className={`pointer-events-auto absolute rounded-full opacity-0 transition-opacity group-hover:opacity-90 focus-visible:opacity-100 ${
+                      className={`pointer-events-auto absolute rounded-full transition-opacity focus-visible:opacity-100 ${
+                        showPaddingHatch ? 'opacity-95' : 'opacity-0 group-hover:opacity-90'
+                      } ${
                         isHoriz ? 'hover:scale-y-125' : 'hover:scale-x-125'
                       }`}
                       style={{
@@ -1386,15 +1307,23 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   </span>
                 )}
 
-                {/* Semantic top-left Component / DOM badge */}
-                <span
-                  className="pointer-events-none absolute -top-5 left-0 inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded-t-[4px] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm"
-                  style={{ backgroundColor: sem.strokeColor }}
-                >
-                  {sem.badgeLabel}
-                </span>
+                {/* Semantic top-left Component / DOM badge — hidden when SelectionMiniToolbar overlaps above */}
+                {!(
+                  selectedToolbarBounds &&
+                  selectedToolbarBounds.bottom >= rect.top - 30 &&
+                  selectedToolbarBounds.top <= rect.top &&
+                  selectedToolbarBounds.left < rect.left + 180 &&
+                  selectedToolbarBounds.right > rect.left
+                ) && (
+                  <span
+                    className="pointer-events-none absolute -top-5 left-0 inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded-t-[4px] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm"
+                    style={{ backgroundColor: sem.strokeColor }}
+                  >
+                    {sem.badgeLabel}
+                  </span>
+                )}
 
-                {/* Semantic top-right clickable </> source jump badge for React components */}
+                {/* Semantic top-right clickable source jump badge for React components */}
                 {sem.showJumpBadge && (
                   <button
                     type="button"
@@ -1404,10 +1333,9 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                       e.stopPropagation();
                       onJumpToSource?.(selectedNode);
                     }}
-                    className="pointer-events-auto absolute -top-5 right-0 inline-flex h-[18px] items-center gap-0.5 rounded-t-[4px] bg-[#8B5CF6] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm hover:bg-[#7C3AED]"
+                    className="pointer-events-auto absolute -top-5 right-0 inline-flex h-[18px] w-[22px] items-center justify-center rounded-t-[4px] bg-[#8B5CF6] text-white shadow-sm hover:bg-[#7C3AED]"
                   >
                     <Code2 className="h-3 w-3" strokeWidth={1.75} />
-                    <span>&lt;/&gt;</span>
                   </button>
                 )}
 
@@ -1419,44 +1347,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   >
                     {Math.round(rect.width)} × {Math.round(rect.height)}
                   </span>
-                  {showLandmarkInsert && (
-                    <div className="pointer-events-auto relative">
-                      <button
-                        type="button"
-                        aria-expanded={ghostMenuOpen}
-                        aria-label="Insert Ghost Blueprint section below"
-                        title="Insert section below"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setGhostMenuOpen((v) => !v);
-                        }}
-                        className="flex h-5 w-5 items-center justify-center rounded-[5px] bg-[#8B5CF6] text-white shadow-md transition-transform hover:scale-110 hover:bg-[#7C3AED]"
-                      >
-                        <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
-                      </button>
-                      {ghostMenuOpen && (
-                        <div
-                          className="morph-glass morph-popover-enter absolute left-1/2 top-full mt-1.5 w-44 -translate-x-1/2 rounded-[10px] p-1 text-left shadow-xl"
-                          style={{ border: '1px solid var(--morph-hairline)' }}
-                        >
-                          {GHOST_QUICK_INSERT_PRESETS.map((preset) => (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onQuickInsertGhost?.(preset, selectedNode.vreId);
-                                setGhostMenuOpen(false);
-                              }}
-                              className="flex h-7 w-full items-center rounded-[7px] px-2 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-                            >
-                              {preset.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
             {/* Hierarchy Breadcrumb Bar: hidden when SelectionMiniToolbar renders the unified pill */}
             {!isSmallForPath && !hideActionBar && (
@@ -1997,86 +1887,6 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
             >
               Blink
             </button>
-          )}
-        </div>
-      )}
-
-      {/* Wireframe Ghost Preview Slot for hovered Code Plan (zero JSX mutation) */}
-      {ghostPreviewSlot && ghostSlotRect && (
-        <div
-          aria-hidden="true"
-          data-morph-ghost-slot={ghostPreviewSlot.variant}
-          style={{
-            top: ghostSlotRect.top,
-            left: ghostSlotRect.left,
-            width: ghostSlotRect.width,
-            height: ghostSlotRect.height,
-            zIndex: Z_LAYERS.OVERLAY_MENUS - 1,
-          }}
-          className="morph-enter pointer-events-none fixed rounded-[16px] border border-dashed border-[#2563EB]/70 bg-[#2563EB]/[0.06] p-3"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#2563EB] px-2 py-0.5 font-mono text-[11px] font-medium text-white">
-              <span>Wireframe Ghost · {ghostPreviewSlot.sectionLabel}</span>
-            </span>
-            <span className="truncate rounded-[8px] bg-surface-sc px-2 py-0.5 text-[11px] font-medium text-ink">
-              {ghostPreviewSlot.title}
-            </span>
-          </div>
-
-          {ghostPreviewSlot.variant === 'split-hero' && (
-            <div className="grid h-[calc(100%-30px)] grid-cols-12 gap-2.5">
-              <div className="col-span-7 flex flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-3">
-                <div className="h-4 w-4/5 rounded bg-[#2563EB]/25" />
-                <div className="h-2.5 w-3/5 rounded bg-[#2563EB]/18" />
-                <div className="mt-1 flex gap-2">
-                  <div className="h-6 w-24 rounded-full bg-[#2563EB]/35" />
-                  <div className="h-6 w-20 rounded-full border border-dashed border-[#2563EB]/50" />
-                </div>
-              </div>
-              <div className="col-span-5 flex items-center justify-center rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.08]">
-                <span className="font-mono text-[11px] font-semibold uppercase tracking-wide text-[var(--morph-primary-fg)]">
-                  Visual Slot
-                </span>
-              </div>
-            </div>
-          )}
-
-          {ghostPreviewSlot.variant === 'bento-grid' && (
-            <div className="grid h-[calc(100%-30px)] grid-cols-3 grid-rows-2 gap-2">
-              <div className="col-span-2 row-span-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.06] p-2.5">
-                <div className="h-2.5 w-2/5 rounded bg-[#2563EB]/28" />
-                <div className="mt-2 h-12 rounded-lg bg-[#2563EB]/12" />
-              </div>
-              <div className="rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-2">
-                <div className="h-2 w-1/2 rounded bg-[#2563EB]/25" />
-              </div>
-              <div className="rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] p-2">
-                <div className="h-2 w-3/5 rounded bg-[#2563EB]/25" />
-              </div>
-            </div>
-          )}
-
-          {ghostPreviewSlot.variant === 'social-proof' && (
-            <div className="flex h-[calc(100%-30px)] flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/60 bg-[#2563EB]/[0.05] px-4">
-              <div className="flex items-center justify-between gap-3">
-                {[0, 1, 2, 3, 4].map((idx) => (
-                  <div
-                    key={idx}
-                    className="h-5 flex-1 rounded-md border border-dashed border-[#2563EB]/45 bg-[#2563EB]/15"
-                  />
-                ))}
-              </div>
-              <div className="mx-auto h-2 w-1/2 rounded bg-[#2563EB]/20" />
-            </div>
-          )}
-
-          {ghostPreviewSlot.variant === 'section' && (
-            <div className="flex h-[calc(100%-30px)] flex-col justify-center gap-2 rounded-xl border border-dashed border-[#2563EB]/55 bg-[#2563EB]/[0.05] p-3">
-              <div className="h-3 w-2/5 rounded bg-[#2563EB]/25" />
-              <div className="h-2 w-4/5 rounded bg-[#2563EB]/16" />
-              <div className="h-2 w-3/5 rounded bg-[#2563EB]/12" />
-            </div>
           )}
         </div>
       )}

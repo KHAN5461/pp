@@ -13,20 +13,36 @@ export function formatIdeLabel(protocol: IdeProtocol): string {
   return IDE_PROTOCOL_OPTIONS.find((p) => p.id === protocol)?.label ?? 'Cursor';
 }
 
+const VALID_IDE_PROTOCOLS: ReadonlySet<string> = new Set(['vscode', 'cursor', 'windsurf', 'zed']);
+
+function sanitizeIdePath(raw: string): string {
+  let cleaned = '';
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) continue;
+    const ch = raw[i];
+    if (ch === '?' || ch === '#') continue;
+    cleaned += ch;
+  }
+  return cleaned.replace(/\\/g, '/');
+}
+
 export function buildIdeOpenUrl(
   sourceFile: string,
   sourceLine?: number | null,
   protocol: IdeProtocol = 'vscode',
   repoRoot?: string
 ): string | null {
+  if (!VALID_IDE_PROTOCOLS.has(protocol)) return null;
   const raw = sourceFile.trim();
   if (!raw) return null;
 
-  const normalizedFile = raw.replace(/\\/g, '/');
-  const root = (repoRoot || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const normalizedFile = sanitizeIdePath(raw);
+  if (!normalizedFile) return null;
+  const root = sanitizeIdePath((repoRoot || '').trim()).replace(/\/+$/, '');
   const isAbsolute = normalizedFile.startsWith('/') || /^[a-zA-Z]:\//.test(normalizedFile);
   const fullPath = isAbsolute || !root ? normalizedFile : `${root}/${normalizedFile.replace(/^\/+/, '')}`;
-  const line = typeof sourceLine === 'number' && sourceLine > 0 ? `:${Math.floor(sourceLine)}` : '';
+  const line = typeof sourceLine === 'number' && Number.isFinite(sourceLine) && sourceLine > 0 ? `:${Math.floor(sourceLine)}` : '';
   const pathPart = fullPath.startsWith('/') ? fullPath : `/${fullPath}`;
   return `${protocol}://file${pathPart}${line}`;
 }

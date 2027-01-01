@@ -28,17 +28,36 @@ let inMemoryStyleClipboard: CopiedStyleTokens | null = null;
  * tokens from a live DOM element for Copy Styles (`⌘⌥C`).
  */
 export function extractStyleClipboard(
-  el: Pick<HTMLElement, 'tagName'>,
+  el: Pick<HTMLElement, 'tagName'> & { style?: Partial<CSSStyleDeclaration> },
   sourceLabel: string,
   win: Pick<Window, 'getComputedStyle'>
 ): CopiedStyleTokens {
   const cs = win.getComputedStyle(el as HTMLElement);
+  const inlineStyle = el.style;
   const tokens: Partial<Record<StyleClipboardKey, string>> = {};
+  const borderWidthRaw = (cs.borderWidth ?? '').trim();
+  const hasVisibleBorder = Boolean(borderWidthRaw && parseFloat(borderWidthRaw) > 0);
 
   for (const key of STYLE_CLIPBOARD_KEYS) {
     const raw = (cs[key] ?? '').trim();
     if (!raw || raw === 'none' || raw === 'normal') continue;
-    if (key === 'borderWidth' && raw === '0px') continue;
+
+    // Skip noisy inherited font-family stacks unless explicitly set inline on the source node.
+    if (key === 'fontFamily') {
+      const hasInlineFont = Boolean(inlineStyle?.fontFamily && inlineStyle.fontFamily.trim());
+      if (!hasInlineFont) continue;
+    }
+
+    // Skip border style/color when border width is 0px unless explicitly styled inline.
+    if (key === 'borderWidth' && parseFloat(raw) === 0) continue;
+    if (
+      (key === 'borderStyle' || key === 'borderColor') &&
+      !hasVisibleBorder &&
+      !(inlineStyle && typeof inlineStyle[key] === 'string' && inlineStyle[key]?.trim())
+    ) {
+      continue;
+    }
+    if (key === 'borderStyle' && raw === 'solid' && !hasVisibleBorder) continue;
     if (key === 'borderRadius' && raw === '0px') continue;
     if (key === 'backgroundColor' && (raw === 'rgba(0, 0, 0, 0)' || raw === 'transparent')) continue;
     tokens[key] = raw;

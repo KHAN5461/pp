@@ -53,6 +53,11 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
 }) => {
   const isFlex = getVal('display').includes('flex');
 
+  const emitSpacingHover = (mode: 'padding' | 'margin' | 'none') => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('morph:spacing-hover', { detail: { mode } }));
+  };
+
   return (
     <section className="py-3">
       <button
@@ -219,7 +224,17 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
           )}
 
           {/* Padding */}
-          <div className="space-y-1.5">
+          <div
+            className="space-y-1.5"
+            onMouseEnter={() => emitSpacingHover('padding')}
+            onMouseLeave={() => emitSpacingHover('none')}
+            onFocus={() => emitSpacingHover('padding')}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                emitSpacingHover('none');
+              }
+            }}
+          >
             <div className="flex items-center justify-between">
               <ScrubLabel
                 label="Padding"
@@ -284,7 +299,17 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
           </div>
 
           {/* Margin */}
-          <div className="space-y-1.5">
+          <div
+            className="space-y-1.5"
+            onMouseEnter={() => emitSpacingHover('margin')}
+            onMouseLeave={() => emitSpacingHover('none')}
+            onFocus={() => emitSpacingHover('margin')}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                emitSpacingHover('none');
+              }
+            }}
+          >
             <div className="flex items-center justify-between">
               <ScrubLabel
                 label="Margin"

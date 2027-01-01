@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
 import { getAllSkills, loadSkillsState, type MorphAgentSkill } from '../../core/ai/skillsStore';
+import { formatShortcut } from '../../utils/shortcuts';
 
 export interface CanvasContextMenuProps {
   x: number;
@@ -115,7 +116,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
           <ArrowUp className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
           <span>Select Parent</span>
         </span>
-        <kbd className="font-mono text-[11px] text-ink-subtle">⇧↵</kbd>
+        <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Shift+Enter')}</kbd>
       </button>
 
       <button
@@ -131,7 +132,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
           <Paintbrush className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
           <span>Copy Styles</span>
         </span>
-        <kbd className="font-mono text-[11px] text-ink-subtle">⌘⌥C</kbd>
+        <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Mod+Alt+C')}</kbd>
       </button>
 
       <button
@@ -148,7 +149,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
           <ClipboardPaste className="h-3.5 w-3.5 text-[#10B981]" strokeWidth={1.75} />
           <span>Paste Styles</span>
         </span>
-        <kbd className="font-mono text-[11px] text-ink-subtle">⌘⌥V</kbd>
+        <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Mod+Alt+V')}</kbd>
       </button>
 
       <button

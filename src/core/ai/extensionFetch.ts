@@ -162,6 +162,7 @@ export async function fetchGeminiViaBackgroundOrDirect(params: {
       method,
       headers: params.headers,
       body: params.body,
+      redirect: 'manual',
       signal: controller.signal,
     });
     const text =

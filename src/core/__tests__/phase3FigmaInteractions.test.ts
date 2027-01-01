@@ -66,7 +66,11 @@ describe('styleClipboard (Copy / Paste Styles)', () => {
         }) as unknown as CSSStyleDeclaration,
     };
 
-    const snapshot = extractStyleClipboard({ tagName: 'DIV' }, '  ', mockWin);
+    const snapshot = extractStyleClipboard(
+      { tagName: 'DIV', style: { fontFamily: 'Geist, sans-serif' } },
+      '  ',
+      mockWin
+    );
     expect(snapshot.sourceLabel).toBe('div');
     expect(snapshot.tokens.backgroundColor).toBeUndefined();
     expect(snapshot.tokens.borderRadius).toBeUndefined();

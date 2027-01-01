@@ -109,7 +109,7 @@ import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
-import { compileAgentJson, generateTailwindCssPatch } from '../../core/export/jsonCompiler';
+import { compileAgentJson } from '../../core/export/jsonCompiler';
 import {
   buildAgentPrompt,
   detectFramework,
@@ -195,14 +195,9 @@ import {
 } from '../../core/dom/sectionDna';
 import { buildMobileReflowPlan } from '../../core/audit/responsiveAudit';
 import { isTopLevelLandmark } from '../../core/dom/canvasChrome';
-import { generateGhostSectionStub } from '../../core/ai/structuralMorph';
 import { LandmarkQuickSwapBar } from './LandmarkQuickSwapBar';
 import { SectionMiniMapRail } from './SectionMiniMapRail';
 import { SpecXRayOverlay } from './SpecXRayOverlay';
-import {
-  SmartExportSplitButton,
-  type SmartExportActionId,
-} from './SmartExportSplitButton';
 import { autoHealCssOverrides } from '../../core/ai/aiAutoHeal';
 import {
   measureDirectorPatchBaseline,
@@ -288,6 +283,7 @@ interface StudioWorkspaceProps {
   onPeekChange?: (peeking: boolean) => void;
   onOverridePeekChange?: (peeking: boolean) => void;
   onCloseWorkspace: () => void;
+  onActiveEditCountChange?: (count: number) => void;
   onToast: (msg: ToastInput) => void;
 }
 
@@ -351,6 +347,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   onPeekChange,
   onOverridePeekChange,
   onCloseWorkspace,
+  onActiveEditCountChange,
   onToast,
 }) => {
   const [studioMode, setStudioMode] = useState<StudioMode>(initialMode);
@@ -391,6 +388,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   }, [active, freezeAnimations, peekMode]);
   const {
     state: studioUiState,
+    setInteractionMode,
     toggleInteractionMode,
     setBridgeStatus,
     setStaleNodeReason,
@@ -905,9 +903,14 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const [structuralCounts, setStructuralCounts] = useState({ undo: 0, redo: 0 });
   const structuralUndoRef = useRef<
     Array<{
-      action: 'ungroup' | 'group' | 'duplicate';
+      action: 'ungroup' | 'group' | 'duplicate' | 'landmark-swap' | 'landmark-hide';
       vreId: string;
       overridePastLen: number;
+      batchId?: string;
+      ops?: Array<
+        | { kind: 'hide'; vreId: string; hidden: boolean }
+        | { kind: 'layout'; vreId: string; styles: Record<string, string> }
+      >;
       fallback?:
         | { kind: 'unwrap-wrapper'; parent: HTMLElement; nextSibling: Node | null; wrapper: HTMLElement; children: Node[] }
         | { kind: 'unwrap-leaf'; target: HTMLElement; originalParent: HTMLElement; originalNextSibling: Node | null }
@@ -938,7 +941,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     setStagedReviewFocus,
     reviewBlinkActive,
     setReviewBlinkActive,
-    hoveredCodePlan,
     setHoveredCodePlan,
   } = useCompanionDirector({
     edits,
@@ -962,6 +964,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     verifyStorageKey,
     onToast,
   });
+
+  useEffect(() => {
+    if (!active) return;
+    onActiveEditCountChange?.(exportQueueCount);
+  }, [active, exportQueueCount, onActiveEditCountChange]);
 
   useEffect(() => {
     syncSurfaceTheme(theme);
@@ -1035,8 +1042,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       for (const vreId of allIds) {
         const prevEd = prevMap.get(vreId);
         const nextEd = nextMap.get(vreId);
-        const prevText = prevEd?.textDelta?.after ?? null;
-        const nextText = nextEd?.textDelta?.after ?? null;
+        const prevText = prevEd?.enabled && prevEd?.textDelta ? prevEd.textDelta.after : null;
+        const nextText = nextEd?.enabled && nextEd?.textDelta ? nextEd.textDelta.after : null;
         if (prevText === nextText) continue;
         const targetText = nextText ?? prevEd?.textDelta?.before;
         if (typeof targetText !== 'string') continue;
@@ -1574,9 +1581,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       if (nextTool === 'move') {
         markChecklistStep('measuredOrMoved');
       }
+      if (nextTool === 'select' && interactionMode === 'action') {
+        setInteractionMode('design');
+      }
       setActiveTool(nextTool);
     },
-    [markChecklistStep]
+    [interactionMode, markChecklistStep, setInteractionMode]
   );
 
   // Seed initial selected node & live Lens overrides into Studio sessions once upon entering Studio
@@ -1783,6 +1793,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         closeDirectPrompt();
         const node = selectedNodeRef.current;
         if (node && node.vreId === msg.vreId) {
+          const existingSession = editsRef.current.find((e) => e.vreId === msg.vreId);
+          const currentText = existingSession?.textDelta?.after ?? node.textContent ?? '';
+          if (msg.text === currentText) {
+            return;
+          }
           const prevText = node.textContent ?? '';
           setSelectedNode({ ...node, textContent: msg.text });
           pushTextOnlyHistory();
@@ -1878,6 +1893,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         setActiveTool('select');
       } else if (activeTool === 'text' && node.textContent !== null) {
         closeDirectPrompt();
+        const beforeTxt = el.textContent ?? '';
         inlineEditElRef.current = el;
         el.contentEditable = 'true';
         el.focus();
@@ -1886,7 +1902,46 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           if (inlineEditElRef.current === el) inlineEditElRef.current = null;
           el.removeEventListener('blur', finish);
           const nextTxt = el.textContent ?? '';
+          if (nextTxt === beforeTxt) return;
           setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, textContent: nextTxt } : prev));
+          pushTextOnlyHistory();
+          commitEdits((prev) => {
+            const idx = prev.findIndex((item) => item.vreId === node.vreId);
+            if (idx >= 0) {
+              const next = prev.slice();
+              next[idx] = {
+                ...next[idx],
+                enabled: true,
+                textDelta: { before: next[idx].textDelta?.before ?? beforeTxt, after: nextTxt },
+                updatedAt: Date.now(),
+              };
+              return next;
+            }
+            return [
+              ...prev,
+              {
+                id: `session_${node.vreId}_${Date.now()}`,
+                vreId: node.vreId,
+                enabled: true,
+                viewportContext: viewportMode,
+                target: {
+                  component_name: node.componentName,
+                  source_file: node.sourceLocation?.fileName ?? null,
+                  source_line: node.sourceLocation?.lineNumber ?? null,
+                  fallback_selector: node.fallbackSelector,
+                  props_context: node.propsSnapshot,
+                },
+                userIntentNote: '',
+                textDelta: { before: beforeTxt, after: nextTxt },
+                styleDeltas: [],
+                layoutReorder: null,
+                motionSpec: null,
+                overrides: {},
+                baselineBox: node.computedBox,
+                updatedAt: Date.now(),
+              },
+            ];
+          });
         };
         el.addEventListener('blur', finish);
       }
@@ -2025,6 +2080,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     (nextText: string) => {
       const node = selectedNodeRef.current;
       if (!node) return;
+      const existingSession = editsRef.current.find((e) => e.vreId === node.vreId);
+      const currentText = existingSession?.textDelta?.after ?? node.textContent ?? '';
+      if (nextText === currentText) return;
       const prevText = node.textContent ?? '';
       if (bridgeConnected) {
         postToBridge({ source: 'morph-content-script', type: 'APPLY_TEXT', vreId: node.vreId, text: nextText });
@@ -2388,13 +2446,29 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         undo: structuralUndoRef.current.length,
         redo: structuralRedoRef.current.length,
       });
+      if (structTop.batchId) {
+        popUndo();
+        if (bridgeConnected) {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'REVERT_STRUCTURAL_OPS',
+            batchId: structTop.batchId,
+          });
+        }
+        const refreshEl = safeQueryVreElement(structTop.vreId);
+        if (refreshEl) {
+          window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(refreshEl)));
+        }
+        onToast(structTop.action === 'landmark-hide' ? 'Undid hide section' : 'Undid layout swap');
+        return;
+      }
       skipNextSyncRef.current = true;
       popUndo();
       if (bridgeConnected) {
         postToBridge({
           source: 'morph-content-script',
           type: 'UNDO_STRUCTURAL_ACTION',
-          action: structTop.action,
+          action: structTop.action as 'ungroup' | 'group' | 'duplicate',
           vreId: structTop.vreId,
         });
       } else if (structTop.fallback) {
@@ -2435,14 +2509,20 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         return;
       }
     }
-    if (onUndoOverrideRef.current?.()) {
-      return;
-    }
     const res = popUndo();
     if (res) {
       restoreChangedTextDeltas(res.current, res.prev);
+      const currNode = selectedNodeRef.current;
+      if (currNode) {
+        const el = safeQueryVreElement(currNode.vreId);
+        if (el) {
+          window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(el)));
+        }
+      }
       onToast('Undid Studio change');
+      return;
     }
+    onUndoOverrideRef.current?.();
   }, [bridgeConnected, inspectElementFallback, onToast, popUndo, postToBridge, restoreChangedTextDeltas]);
 
   const resolveChoreographerLiveEl = useCallback(
@@ -3013,7 +3093,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       }
     );
     const copied = await copyToClipboardSafe(promptText);
-    const count = edits.filter((e) => e.enabled).length || exportQueueCount;
+    const count = exportQueueCount || edits.filter((e) => e.enabled).length;
     if (copied) {
       markChecklistStep('exportedPrompt');
       onToast({
@@ -3062,13 +3142,30 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         undo: structuralUndoRef.current.length,
         redo: structuralRedoRef.current.length,
       });
+      if (structTop.batchId && structTop.ops) {
+        popRedo();
+        if (bridgeConnected) {
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'APPLY_STRUCTURAL_OPS',
+            batchId: structTop.batchId,
+            ops: structTop.ops,
+          });
+        }
+        const refreshEl = safeQueryVreElement(structTop.vreId);
+        if (refreshEl) {
+          window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(refreshEl)));
+        }
+        onToast(structTop.action === 'landmark-hide' ? 'Redid hide section' : 'Redid layout swap');
+        return;
+      }
       skipNextSyncRef.current = true;
       popRedo();
       if (bridgeConnected) {
         postToBridge({
           source: 'morph-content-script',
           type: 'REDO_STRUCTURAL_ACTION',
-          action: structTop.action,
+          action: structTop.action as 'ungroup' | 'group' | 'duplicate',
           vreId: structTop.vreId,
         });
       } else if (structTop.fallback) {
@@ -3113,14 +3210,20 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         return;
       }
     }
-    if (onRedoOverrideRef.current?.()) {
-      return;
-    }
     const res = popRedo();
     if (res) {
       restoreChangedTextDeltas(res.current, res.next);
+      const currNode = selectedNodeRef.current;
+      if (currNode) {
+        const el = safeQueryVreElement(currNode.vreId);
+        if (el) {
+          window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(el)));
+        }
+      }
       onToast('Redid Studio change');
+      return;
     }
+    onRedoOverrideRef.current?.();
   }, [bridgeConnected, inspectElementFallback, onToast, popRedo, postToBridge, restoreChangedTextDeltas]);
 
   const recordStructuralIntent = useCallback(
@@ -3383,7 +3486,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]
   );
 
-  const { lastPushSnapshotId, handleUndoInIde, handleHybridPush } = useIdeBridgeActions({
+  const { lastPushSnapshotId, handleUndoInIde } = useIdeBridgeActions({
     edits,
     acceptedCodePlans,
     ideProtocol,
@@ -3413,7 +3516,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     const activeClip = loadStyleClipboard();
     const styles = activeClip ? styleClipboardToPatch(activeClip) : copiedStyle;
     if (!node || !styles || Object.keys(styles).length === 0) return;
-    postToBridge({ source: 'morph-content-script', type: 'APPLY_STYLE_SNAPSHOT', vreId: node.vreId, styles });
+    // Apply solely through the undoable override stylesheet so Undo never leaves orphaned inline styles.
     commitEdits((prev) => {
       let next = prev;
       for (const [k, v] of Object.entries(styles)) {
@@ -3421,8 +3524,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       }
       return next;
     });
+    const el = safeQueryVreElement(node.vreId);
+    if (el) {
+      window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(el)));
+    }
     onToast(`Pasted styles onto <${node.componentName} />`);
-  }, [commitEdits, copiedStyle, onToast, postToBridge, snapToScale, viewportMode]);
+  }, [commitEdits, copiedStyle, inspectElementFallback, onToast, snapToScale, viewportMode]);
 
   const handleAlign = useCallback(
     (align: 'left' | 'center' | 'right') => {
@@ -3738,6 +3845,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
   const showMiniToolbar =
     !minimized &&
+    interactionMode !== 'action' &&
     !directPromptNode &&
     Boolean(selectedNode) &&
     rightDrawer !== 'system' &&
@@ -3946,7 +4054,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         </div>
       )}
 
-      {!minimized && (
+      {!minimized && interactionMode !== 'action' && (
         <SurfaceErrorBoundary name="Canvas Overlay">
         <CanvasOverlay
           highlightedInstanceRects={highlightInstances ? instanceRects : []}
@@ -4025,28 +4133,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 }
               : null
           }
-          ghostPreviewSlot={
-            hoveredCodePlan
-              ? (() => {
-                  const text = `${hoveredCodePlan.blueprintId ?? ''} ${hoveredCodePlan.sectionLabel} ${hoveredCodePlan.title}`.toLowerCase();
-                  const variant: 'split-hero' | 'bento-grid' | 'social-proof' | 'section' =
-                    /split|hero/.test(text)
-                      ? 'split-hero'
-                      : /bento|grid|feature|metric/.test(text)
-                        ? 'bento-grid'
-                        : /proof|logo|trust|testimonial/.test(text)
-                          ? 'social-proof'
-                          : 'section';
-                  return {
-                    id: hoveredCodePlan.id,
-                    title: hoveredCodePlan.title,
-                    sectionLabel: hoveredCodePlan.sectionLabel,
-                    variant,
-                    targetFiles: hoveredCodePlan.targetFiles,
-                  };
-                })()
-              : null
-          }
           safeBounds={safeBounds}
           directPromptNode={directPromptNode}
           directPromptState={directPromptState}
@@ -4081,46 +4167,6 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               setShowExport(true);
             }
           }}
-          onQuickInsertGhost={(preset, targetVreId) => {
-            if (preset.id === 'custom-ai') {
-              openCompanionFocus();
-              return;
-            }
-            const jsxStub = generateGhostSectionStub(preset.variant, preset.title, preset.sectionLabel);
-            const planCard = {
-              id: `ghost-${preset.id}-${Date.now().toString(36)}`,
-              title: preset.title,
-              sectionLabel: preset.sectionLabel,
-              rationale: `Quick-insert ${preset.label} blueprint below selected section`,
-              beforeStructure: 'No section present',
-              afterStructure: preset.label,
-              tailwindHints: ['grid gap-4 md:grid-cols-3'],
-              targetFiles: selectedNode?.sourceLocation?.fileName
-                ? [selectedNode.sourceLocation.fileName]
-                : [],
-              targetVreId,
-              lawBadge: 'Visual Hierarchy',
-            };
-            setHoveredCodePlan(planCard);
-            handleAcceptCodePlan({
-              id: planCard.id,
-              title: planCard.title,
-              sectionLabel: planCard.sectionLabel,
-              lawBadge: planCard.lawBadge,
-              targetFiles: planCard.targetFiles,
-              blastRadiusLabel: 'New section below',
-              tailwindHints: planCard.tailwindHints,
-              beforeStructure: planCard.beforeStructure,
-              afterStructure: `${planCard.afterStructure}\n\n${jsxStub}`,
-              acceptedAt: Date.now(),
-            });
-            onToast(`Staged Ghost Blueprint: ${preset.label}`);
-            postToBridge({
-              source: 'morph-content-script',
-              type: 'SCROLL_TO_VRE_ID',
-              vreId: targetVreId,
-            });
-          }}
           onSnapGap={(_vreId, px) => {
             handleStyleChange('gap', `${px}px`);
             onToast(`Snapped gap to ${px}px`);
@@ -4129,106 +4175,48 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         </SurfaceErrorBoundary>
       )}
 
-      {!minimized && (
+      {!minimized && interactionMode !== 'action' && (
         <SectionMiniMapRail edits={edits} />
       )}
 
-      {!minimized && (
-        <div
-          className="pointer-events-auto fixed bottom-3 hidden sm:block"
-          style={{
-            right: rightDrawer !== 'none' && dockSide === 'right' ? 352 : 16,
-            zIndex: Z_LAYERS.DOCKED_CHROME,
-          }}
-        >
-          <SmartExportSplitButton
-            ideBridgeConnected={mcpConnected}
-            ideName={formatIdeLabel(ideProtocol)}
-            editCount={edits.filter((e) => e.enabled).length}
-            directPatchCount={edits.filter((e) => e.enabled && e.styleDeltas.length > 0).length}
-            aiPlanCount={acceptedCodePlans.length}
-            onAction={(action: SmartExportActionId) => {
-              if (action === 'smart-push') {
-                handleHybridPush('smart');
-                return;
-              }
-              if (action === 'direct-patch') {
-                handleHybridPush('direct');
-                return;
-              }
-              if (action === 'send-agent-prompt') {
-                handleHybridPush('agent');
-                return;
-              }
-              if (action === 'review-diff') {
-                closeOtherFloatingSurfaces('export');
-                setExportInitialMode('diff');
-                setShowExport(true);
-                return;
-              }
-              if (action === 'copy-prompt') {
-                void handleQuickCopyPrompt();
-                return;
-              }
-              if (action === 'copy-diff') {
-                const diffText = generateTailwindCssPatch(edits);
-                void copyToClipboardSafe(diffText).then((ok) => {
-                  onToast(
-                    ok
-                      ? { message: 'Copied CSS / Tailwind diff', tone: 'success' }
-                      : { message: 'Could not copy diff', tone: 'warning' }
-                  );
-                });
-                return;
-              }
-              if (action === 'copy-json') {
-                const manifest = compileAgentJson(
-                  edits,
-                  window.location.href,
-                  { width: window.innerWidth, height: window.innerHeight },
-                  'react-tailwind'
-                );
-                void copyToClipboardSafe(JSON.stringify(manifest, null, 2)).then((ok) => {
-                  onToast(
-                    ok
-                      ? { message: 'Copied JSON patch manifest', tone: 'success' }
-                      : { message: 'Could not copy JSON patch', tone: 'warning' }
-                  );
-                });
-                return;
-              }
-              if (action === 'connect-ide') {
-                closeOtherFloatingSurfaces('export');
-                setExportInitialMode('setup');
-                setShowExport(true);
-                onToast('Connect your IDE in Export → Connect IDE');
-              }
-            }}
-          />
-        </div>
-      )}
-
-      {!minimized && specModeOpen && (
+      {!minimized && interactionMode !== 'action' && specModeOpen && (
         <SpecXRayOverlay
           active={specModeOpen}
           onCopySpec={(text, label) => onCopyText(text, label)}
         />
       )}
 
-      {!minimized && selectedNode && isTopLevelLandmark(selectedNode) && (
+      {!minimized && interactionMode !== 'action' && selectedNode && isTopLevelLandmark(selectedNode) && (
         <LandmarkQuickSwapBar
           rect={selectedNode.computedBox.rect}
           toolbarAvoidTop={selectedToolbarBounds?.top ?? null}
           componentName={selectedNode.componentName}
           onSwapLayout={(preset) => {
+            const targetNode = selectedNode;
             if (preset === 'hide') {
+              const batchId = `landmark-hide-${targetNode.vreId}-${Date.now()}`;
+              const ops: Array<{ kind: 'hide'; vreId: string; hidden: boolean }> = [
+                { kind: 'hide', vreId: targetNode.vreId, hidden: true },
+              ];
+              pushStructuralHistory({
+                action: 'landmark-hide',
+                vreId: targetNode.vreId,
+                batchId,
+                ops,
+              });
               postToBridge({
                 source: 'morph-content-script',
                 type: 'APPLY_STRUCTURAL_OPS',
-                batchId: `landmark-hide-${selectedNode.vreId}`,
-                ops: [{ kind: 'hide', vreId: selectedNode.vreId, hidden: true }],
+                batchId,
+                ops,
               });
-              onToast(`Hidden <${selectedNode.componentName} />`);
+              commitEdits((prev) => {
+                const updated = upsertSessionStyle(prev, targetNode, 'display', 'none', viewportMode, snapToScale);
+                return updated.map((ed) =>
+                  ed.vreId === targetNode.vreId ? { ...ed, deleted: true, enabled: true } : ed
+                );
+              }, false, `hide <${targetNode.componentName} />`);
+              onToast(`Hidden <${targetNode.componentName} />`);
               return;
             }
             const styles: Record<string, string> =
@@ -4237,13 +4225,49 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 : preset === 'split-60-40'
                   ? { display: 'grid', gridTemplateColumns: '3fr 2fr', gap: '24px', alignItems: 'center' }
                   : { display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '720px' };
+            const batchId = `landmark-swap-${targetNode.vreId}-${Date.now()}`;
+            const ops: Array<{ kind: 'layout'; vreId: string; styles: Record<string, string> }> = [
+              { kind: 'layout', vreId: targetNode.vreId, styles },
+            ];
+            pushStructuralHistory({
+              action: 'landmark-swap',
+              vreId: targetNode.vreId,
+              batchId,
+              ops,
+            });
             postToBridge({
               source: 'morph-content-script',
               type: 'APPLY_STRUCTURAL_OPS',
-              batchId: `landmark-swap-${selectedNode.vreId}`,
-              ops: [{ kind: 'layout', vreId: selectedNode.vreId, styles }],
+              batchId,
+              ops,
             });
-            onToast(`Swapped <${selectedNode.componentName} /> to ${preset}`);
+            const intent = createStructuralIntent(
+              'swap-component',
+              [targetNode.vreId],
+              `Swap <${targetNode.componentName} /> layout to ${preset}`,
+              { preset }
+            );
+            commitEdits((prev) => {
+              let next = prev;
+              for (const [k, v] of Object.entries(styles)) {
+                next = upsertSessionStyle(next, targetNode, k, v, viewportMode, snapToScale);
+              }
+              return next.map((ed) =>
+                ed.vreId === targetNode.vreId
+                  ? {
+                      ...ed,
+                      enabled: true,
+                      structuralIntents: [...(ed.structuralIntents ?? []), intent],
+                      updatedAt: Date.now(),
+                    }
+                  : ed
+              );
+            }, false, `swap <${targetNode.componentName} /> to ${preset}`);
+            const el = safeQueryVreElement(targetNode.vreId);
+            if (el) {
+              window.requestAnimationFrame(() => setSelectedNode(inspectElementFallback(el)));
+            }
+            onToast(`Swapped <${targetNode.componentName} /> to ${preset}`);
           }}
           onSkillChanged={(skill) => onToast(`Toggled skill: ${skill.name}`)}
         />

@@ -34,6 +34,36 @@ export interface LensActionCardData {
   reactTailwindSnippet?: string;
 }
 
+/**
+ * Computes viewport-relative coordinates for an Audit numbered pin.
+ * For `position: fixed` targets (such as bottom-right badges), uses viewport coords
+ * directly clamped safely inside the viewport so pins never drift top-left.
+ */
+export function computeAuditPinPosition(
+  rect: Pick<RectBox, 'top' | 'left' | 'right' | 'bottom' | 'width' | 'height'>,
+  viewportWidth: number,
+  viewportHeight: number,
+  isFixed = false
+): { top: number; left: number } {
+  if (isFixed) {
+    const preferTop = rect.top > 36 ? rect.top - 26 : rect.bottom + 6;
+    const top = Math.max(8, Math.min(viewportHeight - 32, Math.round(preferTop)));
+    const left = Math.max(8, Math.min(viewportWidth - 32, Math.round(rect.left - 8)));
+    return { top, left };
+  }
+  const inTopBand = rect.top < 56;
+  const rawTop = inTopBand
+    ? Math.min(viewportHeight - 30, rect.bottom + 6)
+    : rect.top - 26;
+  const rawLeft = inTopBand
+    ? rect.left + rect.width / 2 - 12
+    : rect.left - 8;
+  return {
+    top: Math.max(8, Math.min(viewportHeight - 30, Math.round(rawTop))),
+    left: Math.max(8, Math.min(viewportWidth - 30, Math.round(rawLeft))),
+  };
+}
+
 interface VisualScanOverlayProps {
   scanning: boolean;
   theme?: 'dark' | 'light';
@@ -809,13 +839,17 @@ export const VisualScanOverlay: React.FC<VisualScanOverlayProps> = ({
             if (!rect) return null;
             if (!isRectInViewport(rect, window.innerWidth, window.innerHeight)) return null;
             const isSelected = issue.id === activeAuditIssueId;
-            const inTopBand = rect.top < 56;
-            const badgeTop = inTopBand
-              ? Math.min(window.innerHeight - 30, rect.bottom + 6)
-              : rect.top - 26;
-            const badgeLeft = inTopBand
-              ? Math.max(8, Math.min(window.innerWidth - 30, rect.left + rect.width / 2 - 12))
-              : Math.max(8, rect.left - 8);
+            const liveEl = issue.vreId ? safeQueryVreElement(issue.vreId) : null;
+            const isFixedTarget =
+              liveEl !== null && typeof window !== 'undefined'
+                ? window.getComputedStyle(liveEl).position === 'fixed'
+                : false;
+            const { top: badgeTop, left: badgeLeft } = computeAuditPinPosition(
+              rect,
+              window.innerWidth,
+              window.innerHeight,
+              isFixedTarget
+            );
             return (
               <button
                 key={issue.id}

@@ -9,6 +9,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
+import { Z_LAYERS } from '../zLayers';
 
 export type SmartExportActionId =
   | 'smart-push'
@@ -204,7 +205,10 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
         type="button"
         aria-label="Export options"
         aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
         className={`morph-press inline-flex h-8 w-7 items-center justify-center rounded-r-[10px] transition-colors duration-[120ms] ${primaryBgClass}`}
       >
         <ChevronDown
@@ -217,8 +221,8 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
         <div
           role="menu"
           aria-label="Smart export actions"
-          className="absolute bottom-full right-0 z-50 mb-2 w-60 rounded-[12px] bg-surface-sc p-1.5 text-ink shadow-xl"
-          style={{ border: '1px solid var(--morph-hairline)' }}
+          className="absolute bottom-full right-0 mb-2 w-60 rounded-[12px] bg-surface-sc p-1.5 text-ink shadow-xl"
+          style={{ border: '1px solid var(--morph-hairline)', zIndex: Z_LAYERS.OVERLAY_MENUS }}
         >
           {config.flyoutItems.map((item) => (
             <button

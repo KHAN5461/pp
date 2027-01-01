@@ -3,6 +3,7 @@ import { ChevronDown, Plus, X } from 'lucide-react';
 import type { DesignToken, EditSession, FiberNodeInfo, PseudoStateMode } from '../../../../types/editor';
 import {
   extractComputedTailwind,
+  isTailwindFontSizeClass,
   parseTailwindClassToCss,
   prefixTailwindForPseudoState,
   suggestTailwindTokens,
@@ -58,6 +59,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
   const chips = useMemo<TokenChipItem[]>(() => {
     const out: TokenChipItem[] = [];
     const seen = new Set<string>();
+    let hasEditedFontSize = false;
 
     if (activeEdit) {
       const relevantDeltas = activeEdit.styleDeltas.filter((d) =>
@@ -66,6 +68,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
           : d.pseudoState === pseudoState
       );
       for (const d of relevantDeltas) {
+        if (d.property === 'fontSize') hasEditedFontSize = true;
         const label = prefixTailwindForPseudoState(d.tailwindSuggestion, d.pseudoState);
         if (!label || seen.has(label)) continue;
         seen.add(label);
@@ -78,6 +81,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         .split(/\s+/)
         .filter(Boolean);
       for (const tok of computed) {
+        if (hasEditedFontSize && isTailwindFontSizeClass(tok)) continue;
         if (seen.has(tok)) continue;
         seen.add(tok);
         out.push({ label: tok, properties: [], editable: false });

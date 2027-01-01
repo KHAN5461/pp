@@ -896,14 +896,44 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     paletteEntries.push(entry);
   }
 
+  const parseHexTuple = (hex: string): [number, number, number, number] | null => {
+    const clean = hex.trim().replace(/^#/, '');
+    if (clean.length === 3) {
+      const r = parseInt(clean[0] + clean[0], 16);
+      const g = parseInt(clean[1] + clean[1], 16);
+      const b = parseInt(clean[2] + clean[2], 16);
+      return Number.isFinite(r + g + b) ? [r, g, b, 1] : null;
+    }
+    if (clean.length === 6) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      return Number.isFinite(r + g + b) ? [r, g, b, 1] : null;
+    }
+    return null;
+  };
+  const canvasTuple = parseHexTuple(canvasHex) ?? ([15, 23, 42, 1] as [number, number, number, number]);
+  const textCandidates = paletteEntries
+    .filter(([, info]) => info.isText)
+    .map(([hex]) => {
+      const tuple = parseHexTuple(hex);
+      return { hex, contrast: tuple ? wcagContrastRatio(tuple, canvasTuple) : 0 };
+    })
+    .sort((a, b) => b.contrast - a.contrast);
+  const primaryInkHex = textCandidates[0]?.hex ?? null;
+  const mutedInkCandidate = textCandidates.find(
+    (c) => primaryInkHex && c.hex !== primaryInkHex && c.contrast < textCandidates[0].contrast
+  );
+  const mutedInkHex = mutedInkCandidate?.hex ?? null;
+
   const palette: VisualColorSwatch[] = paletteEntries.map(([hex, info]) => {
     let role = 'Surface';
     if (hex === canvasHex && !usedRoles.has('Canvas')) role = 'Canvas';
+    else if (hex === primaryInkHex && !usedRoles.has('Primary Ink')) role = 'Primary Ink';
+    else if (hex === mutedInkHex && !usedRoles.has('Muted Ink')) role = 'Muted Ink';
     else if (info.isAccent && !usedRoles.has('Primary Accent')) role = 'Primary Accent';
     else if (info.isAccent && !usedRoles.has('Secondary Accent')) role = 'Secondary Accent';
     else if (info.isBg && !usedRoles.has('Elevated Surface')) role = 'Elevated Surface';
-    else if (info.isText && !usedRoles.has('Primary Ink')) role = 'Primary Ink';
-    else if (info.isText && !usedRoles.has('Muted Ink')) role = 'Muted Ink';
     else if (!usedRoles.has('Hairline Border')) role = 'Hairline Border';
     else role = 'Neutral Token';
     usedRoles.add(role);

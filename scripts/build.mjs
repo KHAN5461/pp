@@ -1,13 +1,14 @@
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { copyFileSync, mkdirSync, rmSync, existsSync } from 'fs';
-import { resolve } from 'path';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
 
 // Ensure Vite and @vitejs/plugin-react always emit production jsx transforms
 // even when invoked from a shell with NODE_ENV=development.
 process.env.NODE_ENV = 'production';
 
-const root = resolve(import.meta.dirname, '..');
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = resolve(root, 'dist');
 
 if (existsSync(dist)) {

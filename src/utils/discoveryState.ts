@@ -248,6 +248,7 @@ export interface SearchableCommand {
   id: string;
   label: string;
   category: string;
+  description?: string;
   shortcut?: string;
   keywords?: readonly string[];
 }
@@ -261,9 +262,10 @@ export function matchesCommandQuery(item: SearchableCommand, rawQuery: string): 
   const q = rawQuery.trim().toLowerCase();
   if (!q) return true;
   const tokens = q.split(/\s+/).filter(Boolean);
+  // Filter strictly against title/label, description, shortcut, and keywords — NOT group header category.
   const haystack = [
     item.label,
-    item.category,
+    item.description ?? '',
     item.shortcut ?? '',
     ...(item.keywords ?? []),
   ]

@@ -9,7 +9,7 @@ Morph uses a **lean 2-surface floating architecture** (Studio & Lens). Component
 - `VisualIntelligenceModal.tsx` — Morph Lens read-only design system, Grab DNA, and Audit modal (`lens-tabs/`).
 
 ## Canvas Overlays & Chrome
-- `CanvasOverlay.tsx` — Selection frames, corner handles, `Alt` hatched padding/margin redlines, padding edge drag pills, and Ghost Preview Slots.
+- `CanvasOverlay.tsx` — Selection frames, corner handles, `Alt` hatched padding/margin redlines, and padding edge drag pills.
 - `SpecXRayOverlay.tsx` — Non-blocking component/token/WCAG X-Ray overlay (`D` / `{}` flyout).
 - `VisualScanOverlay.tsx` — Live audit badges & quick-fix micro-pills.
 - `DesignDiffOverlay.tsx` — Visual before/after diff overlay.

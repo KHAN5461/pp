@@ -441,22 +441,45 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
           </KeycapTooltip>
         )}
 
-        {/* 3. Lens (Audit | System | Grab) */}
+        {/* 3. Recessed Studio | Lens mode capsule */}
         {onToggleSystem && (
-          <KeycapTooltip label={systemActive ? 'Close Lens' : 'Morph Lens (Audit · System · Grab)'} shortcut={formatShortcut('Shift+E')}>
-            <button
-              type="button"
-              onClick={onToggleSystem}
-              aria-label="Toggle Morph Lens [Shift+E]"
-              aria-pressed={systemActive}
-              className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium ${
-                systemActive ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-              }`}
-            >
-              <Layers className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-              <span className="hidden sm:inline">Lens</span>
-            </button>
-          </KeycapTooltip>
+          <div
+            role="group"
+            aria-label="Workspace mode"
+            data-morph-mode-capsule="true"
+            className="flex h-8 shrink-0 items-center gap-0.5 rounded-[12px] bg-surface-sc-high p-0.5 ring-1 ring-[var(--morph-hairline)]"
+          >
+            <KeycapTooltip label="Studio Canvas">
+              <button
+                type="button"
+                onClick={() => {
+                  if (systemActive) onToggleSystem();
+                }}
+                aria-pressed={!systemActive}
+                className={`morph-tool-btn flex h-7 shrink-0 items-center gap-1 rounded-[9px] px-2 text-[11px] font-medium whitespace-nowrap ${
+                  !systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <span>Studio</span>
+              </button>
+            </KeycapTooltip>
+            <KeycapTooltip label="Morph Lens (Audit · System · Grab)" shortcut={formatShortcut('Shift+E')}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!systemActive) onToggleSystem();
+                }}
+                aria-label="Toggle Morph Lens [Shift+E]"
+                aria-pressed={systemActive}
+                className={`morph-tool-btn flex h-7 shrink-0 items-center gap-1 rounded-[9px] px-2 text-[11px] font-medium whitespace-nowrap ${
+                  systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+                <span>Lens</span>
+              </button>
+            </KeycapTooltip>
+          </div>
         )}
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />

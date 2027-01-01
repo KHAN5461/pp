@@ -441,6 +441,14 @@ export const EditsQueueSection: React.FC<EditsQueueSectionProps> = ({
                       </div>
                     )}
 
+                    {ed.textDelta && (
+                      <p className="mt-1 truncate font-mono text-[11px] text-ink-muted">
+                        &ldquo;{ed.textDelta.before.slice(0, 22)}{ed.textDelta.before.length > 22 ? '…' : ''}&rdquo;
+                        {' → '}
+                        &ldquo;{ed.textDelta.after.slice(0, 22)}{ed.textDelta.after.length > 22 ? '…' : ''}&rdquo;
+                      </p>
+                    )}
+
                     {ed.userIntentNote && (
                       <p className="mt-1 line-clamp-1 text-[11px] italic text-ink-subtle">
                         &ldquo;{ed.userIntentNote}&rdquo;

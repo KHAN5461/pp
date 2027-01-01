@@ -12,6 +12,22 @@ import type { PendingEdit, ServerStatus } from './types';
 
 let activeServer: MorphBridgeServer | null = null;
 
+function sanitizeRelativeSourceFile(raw: string): string | null {
+  const normalized = raw.replace(/\\/g, '/').replace(/^\/+/, '').trim();
+  if (!normalized || normalized.length > 512) return null;
+  if (/^[a-zA-Z]:/.test(normalized)) return null;
+  if (/[*?{}\[\]]/.test(normalized)) return null;
+  const parts = normalized.split('/');
+  if (parts.some((p) => !p || p === '.' || p === '..')) return null;
+  return normalized;
+}
+
+function isWithinWorkspace(uri: vscode.Uri): boolean {
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  const target = uri.fsPath;
+  return folders.some((f) => target === f.uri.fsPath || target.startsWith(`${f.uri.fsPath}${target.includes('\\') ? '\\' : '/'}`));
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   statusBar.text = 'Morph: Starting…';
@@ -120,8 +136,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             byFile.set(edit.sourceFile, list);
           }
           for (const [sourceFile, fileEdits] of byFile.entries()) {
-            const uris = await vscode.workspace.findFiles(`**/${sourceFile.replace(/^\/+/, '')}`, '**/node_modules/**', 1);
-            if (uris.length === 0) {
+            const safeRelative = sanitizeRelativeSourceFile(sourceFile);
+            if (!safeRelative) {
+              for (const missed of fileEdits) {
+                promotedItems.push({
+                  label: missed.componentName || 'Component',
+                  reason: `Invalid or unsafe workspace path: ${sourceFile}`,
+                  fileName: sourceFile,
+                  lineNumber: missed.lineNumber,
+                });
+              }
+              continue;
+            }
+            const uris = await vscode.workspace.findFiles(`**/${safeRelative}`, '**/node_modules/**', 1);
+            const matchedUri = uris.find((u) => isWithinWorkspace(u));
+            if (!matchedUri) {
               for (const missed of fileEdits) {
                 promotedItems.push({
                   label: missed.componentName || 'Component',
@@ -132,9 +161,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
               }
               continue;
             }
-            const doc = await vscode.workspace.openTextDocument(uris[0]);
+            const doc = await vscode.workspace.openTextDocument(matchedUri);
             const beforeText = doc.getText();
-            const ok = await codeLensProvider.applyEdits(uris[0], fileEdits);
+            const ok = await codeLensProvider.applyEdits(matchedUri, fileEdits);
             if (ok) {
               originalFiles[sourceFile] = beforeText;
               appliedFiles.push(sourceFile);

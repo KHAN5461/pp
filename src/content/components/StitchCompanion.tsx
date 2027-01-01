@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CornerDownRight, User, X } from 'lucide-react';
+import { Check, ChevronDown, Code2, CornerDownRight, LayoutGrid, Sparkles, User, Wand2, X } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
 import { parseIdentitySeed, type IdentitySeed } from '../../core/ai/structuralMorph';
 import { parseContextMentions } from '../../core/ai/mentionParser';
@@ -343,6 +343,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   const [dragOver, setDragOver] = useState(false);
   const [eyesVerifiedFlash, setEyesVerifiedFlash] = useState(false);
   const [scanSweepKey, setScanSweepKey] = useState(0);
+  const [openIntentDrawer, setOpenIntentDrawer] = useState<'none' | 'tidy' | 'morph' | 'skill' | 'ship'>('none');
   const [isFocused, setIsFocused] = useState(false);
   const [panelPos, setPanelPos] = useState<FloatingPos | null>(() => loadSavedPos(PANEL_POS_KEY));
   const [skillsState, setSkillsState] = useState<MorphSkillsState>(() => loadSkillsState());
@@ -1449,49 +1450,202 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
             {(
               [
                 {
-                  id: 'tidy',
+                  id: 'tidy' as const,
                   title: 'Tidy & Polish',
-                  desc: 'Spacing/contrast cleanup + Auto-Reflow Mobile',
-                  prompt: 'Tidy spacing, sharpen contrast to WCAG AA, and prepare clean mobile reflow',
+                  desc: 'Spacing, contrast & mobile reflow',
+                  Icon: Sparkles,
+                  accent: 'text-[var(--morph-primary-fg)]',
+                  actions: [
+                    {
+                      id: 'tidy-cleanup',
+                      label: 'Spacing & Contrast Cleanup',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Tidy spacing, sharpen contrast to WCAG AA, and align sibling elements consistently'
+                        ),
+                    },
+                    {
+                      id: 'tidy-mobile',
+                      label: 'Auto-Reflow Mobile',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Auto-reflow this layout for mobile (390px) with zero horizontal overflow and comfortable tap targets'
+                        ),
+                    },
+                  ],
                 },
                 {
-                  id: 'morph',
+                  id: 'morph' as const,
                   title: 'Morph Page Structure',
-                  desc: 'Landing → Portfolio, Bento, Waitlist, Editorial',
-                  prompt: 'Morph this page into an asymmetric Bento layout with clear visual hierarchy',
+                  desc: 'Portfolio, Bento, Waitlist, Editorial',
+                  Icon: LayoutGrid,
+                  accent: 'text-[#8B5CF6]',
+                  actions: [
+                    {
+                      id: 'morph-bento',
+                      label: 'Bento Grid',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Morph this page into an asymmetric Bento layout with clear visual hierarchy'
+                        ),
+                    },
+                    {
+                      id: 'morph-portfolio',
+                      label: 'Portfolio Showcase',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Morph this section into a crisp editorial portfolio showcase with bold typography and breathing room'
+                        ),
+                    },
+                    {
+                      id: 'morph-waitlist',
+                      label: 'Focused Waitlist',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Morph this page into a clean, high-conversion waitlist hero with concise copy and single primary CTA'
+                        ),
+                    },
+                    {
+                      id: 'morph-editorial',
+                      label: 'Editorial Grid',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Morph this section into a balanced editorial layout with generous whitespace and clear type scale'
+                        ),
+                    },
+                  ],
                 },
                 {
-                  id: 'skill',
+                  id: 'skill' as const,
                   title: 'Apply Design Skill',
-                  desc: 'Activate built-in or Lens DESIGN.md skill',
-                  prompt: 'Apply the active Agent Skill rules consistently across this section',
+                  desc: 'Quick-pick skillsStore or Lens DESIGN.md',
+                  Icon: Wand2,
+                  accent: 'text-[#8B5CF6]',
+                  actions: [
+                    ...allSkills.slice(0, 4).map((skill) => {
+                      const isOn = skillsState.activeSkillIds.includes(skill.id);
+                      return {
+                        id: `skill-${skill.id}`,
+                        label: skill.name,
+                        badge: isOn ? 'On' : 'Off',
+                        active: isOn,
+                        run: () => {
+                          handleToggleSkill(skill.id);
+                        },
+                      };
+                    }),
+                    {
+                      id: 'skill-design-md',
+                      label: 'Apply Lens DESIGN.md Rules',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Apply the active Agent Skill and Lens DESIGN.md token rules consistently across this section'
+                        ),
+                    },
+                  ],
                 },
                 {
-                  id: 'ship',
+                  id: 'ship' as const,
                   title: 'Ship to IDE',
-                  desc: 'Generate JSX patch, push to IDE, or copy MCP prompt',
-                  prompt: 'Review and stage export-ready JSX patches for IDE handoff',
+                  desc: 'JSX patch, IDE bridge & MCP prompt',
+                  Icon: Code2,
+                  accent: 'text-[var(--morph-emerald-fg)]',
+                  actions: [
+                    {
+                      id: 'ship-export',
+                      label: 'Open Export / Diff / IDE',
+                      run: () => onOpenExport(),
+                    },
+                    {
+                      id: 'ship-patch',
+                      label: 'Stage JSX Patches for Handoff',
+                      run: () =>
+                        void dispatchPrompt(
+                          'Review and stage export-ready JSX patches for IDE handoff'
+                        ),
+                    },
+                  ],
                 },
-              ] as const
-            ).map((row) => (
-              <button
-                key={row.id}
-                type="button"
-                onClick={() => void dispatchPrompt(row.prompt)}
-                className="flex w-full items-center justify-between gap-2 rounded-[10px] bg-surface-sc-high px-3 py-2 text-left transition-colors hover:bg-surface-sc-highest"
-                style={{ border: '1px solid var(--morph-hairline)' }}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[12px] font-medium text-ink">
-                    {row.title}
-                  </span>
-                  <span className="block truncate text-[11px] text-ink-muted">
-                    {row.desc}
-                  </span>
-                </span>
-                <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
-              </button>
-            ))}
+              ] as Array<{
+                id: 'tidy' | 'morph' | 'skill' | 'ship';
+                title: string;
+                desc: string;
+                Icon: React.FC<{ className?: string; strokeWidth?: number }>;
+                accent: string;
+                actions: Array<{
+                  id: string;
+                  label: string;
+                  badge?: string;
+                  active?: boolean;
+                  run: () => void;
+                }>;
+              }>
+            ).map((drawer) => {
+              const isOpen = openIntentDrawer === drawer.id;
+              const DrawerIcon = drawer.Icon;
+              return (
+                <div
+                  key={drawer.id}
+                  data-morph-intent-drawer={drawer.id}
+                  className="overflow-hidden rounded-[10px] bg-surface-sc-high transition-colors"
+                  style={{ border: '1px solid var(--morph-hairline)' }}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpenIntentDrawer((prev) => (prev === drawer.id ? 'none' : drawer.id))
+                    }
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-sc-highest"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <DrawerIcon className={`h-3.5 w-3.5 shrink-0 ${drawer.accent}`} strokeWidth={1.75} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12px] font-medium text-ink">
+                          {drawer.title}
+                        </span>
+                        <span className="block truncate text-[11px] text-ink-muted">
+                          {drawer.desc}
+                        </span>
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform duration-200 morph-ease ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                  </button>
+                  <div
+                    className="morph-collapse"
+                    data-open={isOpen ? 'true' : 'false'}
+                    {...(!isOpen ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+                  >
+                    <div className="morph-collapse-inner">
+                      <div className="space-y-1 border-t border-[var(--morph-hairline)] bg-surface-input/60 p-1.5">
+                        {drawer.actions.map((act) => (
+                          <button
+                            key={act.id}
+                            type="button"
+                            onClick={act.run}
+                            className={`flex h-7 w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left text-[11px] font-medium transition-colors hover:bg-surface-sc-highest ${
+                              act.active ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]' : 'text-ink'
+                            }`}
+                          >
+                            <span className="truncate">{act.label}</span>
+                            {act.badge ? (
+                              <span className="shrink-0 text-[11px] text-ink-subtle">{act.badge}</span>
+                            ) : (
+                              <CornerDownRight className="h-3 w-3 shrink-0 text-ink-subtle" strokeWidth={1.75} />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <div className="flex items-center justify-center gap-2 pt-1">
             {starterPills.map((pill) => (

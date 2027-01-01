@@ -855,7 +855,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                             aria-label={`Include ${ed.target.component_name} in export`}
                           />
                         )}
-                        <span className="font-mono font-semibold text-[var(--morph-primary-fg)]">
+                        <span className="whitespace-nowrap font-mono font-semibold text-[var(--morph-primary-fg)]">
                           &lt;{ed.target.component_name} /&gt;
                         </span>
                       </label>
@@ -872,8 +872,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           : ed.target.source_file || ed.target.fallback_selector}
                       </span>
                     </div>
-                    {ed.styleDeltas.length > 0 || ed.textDelta ? (
+                    {ed.styleDeltas.length > 0 || ed.textDelta || ed.deleted || ed.overrides?.display === 'none' ? (
                       <div className="space-y-1 font-mono text-[11px]">
+                        {(ed.deleted || ed.overrides?.display === 'none') &&
+                          !ed.styleDeltas.some((d) => d.property === 'display' && d.after === 'none') && (
+                            <div className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1">
+                              <span className="text-ink-muted">visibility:</span>
+                              <span className="rounded bg-rose-500/12 px-1.5 py-0.5 text-[var(--morph-danger-fg)]">
+                                - visible
+                              </span>
+                              <span className="rounded bg-emerald-500/12 px-1.5 py-0.5 text-[var(--morph-emerald-fg)]">
+                                + display: none (hidden)
+                              </span>
+                            </div>
+                          )}
                         {ed.textDelta && (
                           <div className="flex flex-wrap items-center gap-1.5 rounded bg-surface-elevated px-2 py-1">
                             <span className="text-ink-muted">text:</span>

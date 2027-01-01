@@ -1113,7 +1113,10 @@ function startInlineEdit(
   el.focus();
   placeCaretAtEnd(el);
 
+  let finished = false;
   const cleanup = () => {
+    if (finished) return;
+    finished = true;
     el.removeAttribute('contenteditable');
     el.style.outline = prevOutline;
     el.removeEventListener('keydown', onKeyDown);
@@ -1121,21 +1124,28 @@ function startInlineEdit(
     inlineEditingEl = null;
   };
 
-  const onBlur = () => {
-    const nextText = el.textContent ?? '';
+  const commitOrCancel = (nextText: string) => {
+    if (finished) return;
     cleanup();
+    if (nextText === beforeText) {
+      postToContent({ source: 'morph-page-bridge', type: 'INLINE_EDIT_CANCEL', vreId });
+      return;
+    }
     postToContent({ source: 'morph-page-bridge', type: 'INLINE_EDIT_COMMIT', vreId, text: nextText });
+  };
+
+  const onBlur = () => {
+    commitOrCancel(el.textContent ?? '');
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      const nextText = el.textContent ?? '';
-      cleanup();
-      postToContent({ source: 'morph-page-bridge', type: 'INLINE_EDIT_COMMIT', vreId, text: nextText });
+      commitOrCancel(el.textContent ?? '');
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      if (finished) return;
       el.textContent = beforeText;
       cleanup();
       postToContent({ source: 'morph-page-bridge', type: 'INLINE_EDIT_CANCEL', vreId });
@@ -1315,7 +1325,7 @@ window.addEventListener('message', (event: MessageEvent<ContentToPageMessage>) =
     });
     return;
   }
-  if (sessionNonce !== null && msg.nonce !== sessionNonce) {
+  if (sessionNonce === null || msg.nonce !== sessionNonce) {
     return;
   }
   switch (msg.type) {

@@ -140,7 +140,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
       {hasTopStrip && (
         <div className="space-y-2">
           {(selectedNode || pinnedCommand || activeSkills.length > 0 || suggestedSkill) && !pendingImage && (
-            <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               {selectedNode && (
                 <>
                   <span

@@ -320,7 +320,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (props) => {
               id: 'system',
               label: props.systemOpen ? 'Hide Morph Lens' : 'Open Morph Lens',
               category: 'AI & Lens',
-              shortcut: formatShortcut('Shift+E'),
+              shortcut: formatShortcut('Alt+L'),
               active: props.systemOpen,
               keywords: ['lens', 'system', 'tokens', 'audit', 'assets', 'contrast', 'a11y', 'design.md'],
               icon: <FileCode2 className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />,

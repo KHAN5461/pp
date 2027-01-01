@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, Plus, Trash2, Upload, Wand2, X } from 'lucide-react';
+import { ArrowLeft, Check, Plus, Trash2, Upload, Wand2, X } from 'lucide-react';
 import {
   MAX_ACTIVE_SKILLS,
   parseMorphSkillMarkdown,
@@ -111,8 +111,17 @@ export const SkillsPopover: React.FC<SkillsPopoverProps> = ({
             }}
             className="morph-press inline-flex h-6 items-center gap-1 rounded-[7px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink hover:bg-surface-sc-highest"
           >
-            <Plus className="h-3 w-3" strokeWidth={1.75} />
-            <span>{adding ? 'List' : 'Add'}</span>
+            {adding ? (
+              <>
+                <ArrowLeft className="h-3 w-3" strokeWidth={1.75} />
+                <span>Back</span>
+              </>
+            ) : (
+              <>
+                <Plus className="h-3 w-3" strokeWidth={1.75} />
+                <span>Add</span>
+              </>
+            )}
           </button>
           <button
             type="button"

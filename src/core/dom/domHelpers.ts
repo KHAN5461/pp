@@ -246,7 +246,7 @@ export function escapeCssIdent(raw: string): string {
 const PRE_TRIM_UNSAFE_CSS_RE = /[\r\n\0\f]/;
 const UNSAFE_CSS_VALUE_RE = /[;{}\\\n\r\0\f]|\/\*|\*\//;
 const UNSAFE_CSS_DIRECTIVE_RE = /(?:expression\s*\(|javascript:|vbscript:|@import|<\/style)/i;
-const UNSAFE_CSS_URL_RE = /url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data\s*:\s*(?:text\/html|image\/svg\+xml))/i;
+const UNSAFE_CSS_URL_RE = /url\s*\(\s*['"]?\s*(?:javascript:|vbscript:|data\s*:\s*(?:text\/html|application\/xhtml\+xml|text\/javascript|application\/javascript|image\/svg\+xml))/i;
 const SAFE_CSS_PROP_RE = /^(?:--[a-zA-Z0-9-]+|[a-zA-Z-]+)$/;
 
 export const FORBIDDEN_CSS_KEYS: ReadonlySet<string> = new Set([

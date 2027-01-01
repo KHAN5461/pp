@@ -680,19 +680,19 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
                 setOpenMenu('none');
                 setStatesOpen((v) => !v);
               }}
-              className={`inline-flex h-8 items-center gap-1 rounded-[10px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`inline-flex h-8 min-w-[82px] items-center justify-center gap-1 whitespace-nowrap rounded-[10px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
                 statesOpen || previewState !== 'default'
                   ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                   : 'text-ink-muted hover:bg-surface-sc-high hover:text-ink'
               }`}
             >
-              <span>{previewState === 'default' ? 'States' : previewState}</span>
+              <span>{previewState === 'default' ? 'States' : previewState === 'focus-visible' ? 'Focus' : previewState.charAt(0).toUpperCase() + previewState.slice(1)}</span>
             </button>
             {statesOpen && (
               <div
                 role="group"
                 aria-label="Preview interactive state"
-                className="morph-glass morph-popover-enter absolute bottom-full left-1/2 mb-1.5 flex -translate-x-1/2 items-center gap-0.5 rounded-[10px] p-1 shadow-xl"
+                className="morph-glass morph-popover-enter absolute bottom-full left-0 mb-1.5 flex items-center gap-0.5 rounded-[10px] p-1 shadow-xl"
                 style={{ border: '1px solid var(--morph-hairline)' }}
               >
                 {INTERACTIVE_STATE_OPTIONS.map((opt) => {

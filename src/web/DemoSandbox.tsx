@@ -10,6 +10,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { Popup } from '../popup/Popup';
+import { Z_LAYERS } from '../content/zLayers';
 
 type SandboxPreset = 'saas' | 'paper' | 'audit';
 
@@ -413,7 +414,8 @@ export const DemoSandbox: React.FC = () => {
       {popupOpen && (
         <div
           data-morph-ignore="true"
-          className="fixed left-3 right-3 top-16 z-40 max-h-[calc(100vh-84px)] overflow-y-auto rounded-2xl border border-zinc-700/80 shadow-2xl sm:left-auto sm:right-6"
+          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+          className="fixed left-3 right-3 top-16 max-h-[calc(100vh-84px)] overflow-y-auto rounded-2xl border border-zinc-700/80 shadow-2xl sm:left-auto sm:right-6"
         >
           <Popup onActionTriggered={() => setPopupOpen(false)} />
         </div>

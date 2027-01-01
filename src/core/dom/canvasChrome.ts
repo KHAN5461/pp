@@ -1,5 +1,4 @@
 import type { FiberNodeInfo } from '../../types/editor';
-import type { StructuralGhostVariant } from '../ai/structuralMorph';
 
 export type SelectionSemanticKind = 'agent' | 'component' | 'dom';
 
@@ -178,16 +177,58 @@ export function computePaddingSnapReadout(rawPx: number, axis: 'x' | 'y' | 'all'
   return `${prefix}-${snap.step} · ${snap.nearestPx}px`;
 }
 
+const NON_LANDMARK_LEAF_TAGS = new Set([
+  'button',
+  'a',
+  'input',
+  'select',
+  'textarea',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'p',
+  'span',
+  'label',
+  'img',
+  'svg',
+]);
+
+function extractLeafTag(selector: string): string | null {
+  const parts = selector.toLowerCase().split(/\s*>\s*|\s+/).filter(Boolean);
+  const last = parts[parts.length - 1] ?? '';
+  const match = last.match(/^([a-z][a-z0-9]*)/);
+  return match ? match[1] : null;
+}
+
 /**
  * Detects whether a selected node is a top-level page landmark (`header`, `footer`,
  * `main > section`, or semantic section component name).
+ * Excludes leaf interactive/text elements and small boxes (`< 320×100`).
  */
 export function isTopLevelLandmark(
-  node: Pick<FiberNodeInfo, 'componentName' | 'fallbackSelector'> | null | undefined
+  node:
+    | (Pick<FiberNodeInfo, 'componentName' | 'fallbackSelector'> & {
+        computedBox?: { rect?: { width: number; height: number } };
+      })
+    | null
+    | undefined
 ): boolean {
   if (!node) return false;
-  const sel = (node.fallbackSelector || '').toLowerCase();
-  if (/(^|\s|>)(header|footer|section|main|nav|article)(\b|[.#:\[])/.test(sel)) {
+  const sel = (node.fallbackSelector || '').toLowerCase().trim();
+  const leafTag = sel ? extractLeafTag(sel) : null;
+  if (leafTag && NON_LANDMARK_LEAF_TAGS.has(leafTag)) {
+    return false;
+  }
+
+  const rect = node.computedBox?.rect;
+  if (rect && (rect.width < 320 || rect.height < 100)) {
+    return false;
+  }
+
+  if (leafTag && /^(header|footer|section|main|nav|article)$/.test(leafTag)) {
     return true;
   }
   const name = node.componentName || '';
@@ -238,52 +279,6 @@ export function stepLayerInTree(
   }
   return null;
 }
-
-export interface GhostQuickInsertPreset {
-  id: string;
-  label: string;
-  sectionLabel: string;
-  title: string;
-  variant: StructuralGhostVariant;
-}
-
-export const GHOST_QUICK_INSERT_PRESETS: readonly GhostQuickInsertPreset[] = [
-  {
-    id: 'bento-grid',
-    label: 'Bento Grid',
-    sectionLabel: 'Bento Grid',
-    title: 'Featured Showcase Bento',
-    variant: 'bento-grid',
-  },
-  {
-    id: 'testimonials',
-    label: 'Testimonials',
-    sectionLabel: 'Testimonials',
-    title: 'Customer Stories',
-    variant: 'social-proof',
-  },
-  {
-    id: 'timeline',
-    label: 'Timeline',
-    sectionLabel: 'Timeline',
-    title: 'Experience & Milestones',
-    variant: 'section',
-  },
-  {
-    id: 'cta-band',
-    label: 'CTA Band',
-    sectionLabel: 'CTA Band',
-    title: 'Ready to get started?',
-    variant: 'split-hero',
-  },
-  {
-    id: 'custom-ai',
-    label: 'Custom AI Section',
-    sectionLabel: 'Custom Section',
-    title: 'Describe section for AI',
-    variant: 'section',
-  },
-];
 
 export type InteractiveStatePreview = 'default' | 'hover' | 'focus-visible' | 'active' | 'disabled';
 

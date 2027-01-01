@@ -39,6 +39,42 @@ const KNOWN_AI_STREAM_HOSTS = new Set([
   'openrouter.ai',
 ]);
 
+const ALLOWED_FETCH_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const FORBIDDEN_SESSION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isTrustedExtensionSender(sender: chrome.runtime.MessageSender | undefined): boolean {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id && sender?.id) {
+    return sender.id === chrome.runtime.id;
+  }
+  return true;
+}
+
+function isValidSessionKey(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 256) return false;
+  if (FORBIDDEN_SESSION_KEYS.has(trimmed)) return false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+function normalizeHttpMethod(raw: unknown, fallback = 'POST'): string {
+  if (typeof raw !== 'string') return fallback;
+  const upper = raw.trim().toUpperCase();
+  return ALLOWED_FETCH_METHODS.has(upper) ? upper : fallback;
+}
+
+function resolveMessageTabId(
+  messageTabId: number | undefined,
+  sender: chrome.runtime.MessageSender
+): number | undefined {
+  // Content scripts should only target their own tab; popup/extension pages may pass an explicit tabId.
+  return sender.tab?.id ?? messageTabId;
+}
+
 function isLoopbackHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase();
   return lower === '127.0.0.1' || lower === 'localhost' || lower === '::1' || lower === '[::1]';
@@ -123,6 +159,7 @@ function safePostToStudioChannel(
     channel.port.postMessage(message);
     return true;
   } catch {
+    clearChannelKeepalive(channel);
     if (channel.ws) {
       try {
         channel.ws.close();
@@ -149,6 +186,15 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
   }
   const channel = studioChannels.get(tabId);
   if (!channel) return;
+  if (!isAllowedLoopbackWsUrl(wsUrl)) {
+    channel.ws = null;
+    safePostToStudioChannel(tabId, channel, {
+      type: 'WS_STUDIO_STATUS',
+      connected: false,
+      error: 'Disallowed MCP WebSocket URL',
+    });
+    return;
+  }
   const settings = await loadMorphSettings();
   if (!settings.mcpEnabled) {
     channel.ws = null;
@@ -294,6 +340,14 @@ interface AiStreamPortMessage {
 }
 
 chrome.runtime.onConnect.addListener((port) => {
+  if (!isTrustedExtensionSender(port.sender)) {
+    try {
+      port.disconnect();
+    } catch {
+      // Ignore disconnect error
+    }
+    return;
+  }
   if (port.name === 'morph-ai-stream') {
     const streamControllers = new Map<string, AbortController>();
     const safePostStream = (payload: Record<string, unknown>) => {
@@ -326,6 +380,7 @@ chrome.runtime.onConnect.addListener((port) => {
         }
         const controller = new AbortController();
         streamControllers.set(requestId, controller);
+        const streamTimer = setTimeout(() => controller.abort(), 60_000);
 
         (async () => {
           try {
@@ -340,7 +395,7 @@ chrome.runtime.onConnect.addListener((port) => {
               return;
             }
             const res = await fetch(targetUrl, {
-              method: msg.init?.method ?? 'POST',
+              method: normalizeHttpMethod(msg.init?.method, 'POST'),
               headers: msg.init?.headers,
               body: msg.init?.body,
               redirect: 'manual',
@@ -387,6 +442,7 @@ chrome.runtime.onConnect.addListener((port) => {
               error: err instanceof Error ? err.message : 'AI stream failed',
             });
           } finally {
+            clearTimeout(streamTimer);
             if (streamControllers.get(requestId) === controller) {
               streamControllers.delete(requestId);
             }
@@ -760,7 +816,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
           const tab = await chrome.tabs.get(tabId).catch(() => null);
           if (
             tab?.url &&
-            (tab.url.startsWith('http://localhost') || tab.url.startsWith('http://127.0.0.1')) &&
+            isAllowedLoopbackHttpUrl(tab.url) &&
             !isHostBlocked(tab.url, settings.blockedHosts)
           ) {
             active = true;
@@ -779,11 +835,14 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
 });
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendResponse) => {
+  if (!isTrustedExtensionSender(sender)) {
+    return false;
+  }
   (async () => {
     try {
     switch (message.type) {
       case 'PING_CONTENT': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -798,7 +857,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'GET_EDITOR_STATE': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -813,7 +872,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'GET_TAB_STATE': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         let tabMeta: chrome.tabs.Tab | undefined;
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -866,7 +925,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'TOGGLE_EDITOR': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -892,7 +951,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'OPEN_SURFACE': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -934,7 +993,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'SET_STUDIO_MODE': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -963,7 +1022,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'RUN_QUICK_ACTION': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -990,7 +1049,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'CLEAR_SITE_OVERRIDES': {
-        let tabId = message.tabId ?? sender.tab?.id;
+        let tabId = resolveMessageTabId(message.tabId, sender);
         if (!tabId) {
           const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
           tabId = tab?.id;
@@ -1009,6 +1068,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'SAVE_SESSION': {
+        if (!isValidSessionKey(message.sessionKey)) {
+          sendResponse({ ok: false, error: 'Invalid session key' });
+          break;
+        }
         try {
           const key = `${SESSION_PREFIX}${message.sessionKey}`;
           await chrome.storage.local.set({
@@ -1023,6 +1086,10 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
       }
 
       case 'LOAD_SESSION': {
+        if (!isValidSessionKey(message.sessionKey)) {
+          sendResponse({ edits: [] });
+          break;
+        }
         try {
           const key = `${SESSION_PREFIX}${message.sessionKey}`;
           const data = await chrome.storage.local.get(key);
@@ -1051,6 +1118,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           });
           break;
         }
+        const pushController = new AbortController();
+        const pushTimer = setTimeout(() => pushController.abort(), 5000);
         try {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
           if (message.token) {
@@ -1061,6 +1130,7 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
             headers,
             body: JSON.stringify(message.payload),
             redirect: 'manual',
+            signal: pushController.signal,
           });
           if (!res.ok) {
             const errMsg = res.status === 401 ? 'HTTP 401 Unauthorized — check Morph MCP token' : `HTTP ${res.status} ${res.statusText}`;
@@ -1070,6 +1140,8 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
           }
         } catch (err) {
           sendResponse({ ok: false, error: err instanceof Error ? err.message : 'Network error' });
+        } finally {
+          clearTimeout(pushTimer);
         }
         break;
       }
@@ -1129,10 +1201,11 @@ chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender, sendRes
         if (requestId) {
           activeAiRequests.set(requestId, controller);
         }
-        const timer = setTimeout(() => controller.abort(), message.timeoutMs ?? 20000);
+        const clampedTimeout = Math.min(60_000, Math.max(1000, typeof message.timeoutMs === 'number' ? message.timeoutMs : 20_000));
+        const timer = setTimeout(() => controller.abort(), clampedTimeout);
         try {
           const res = await fetch(message.url, {
-            method: message.method ?? 'POST',
+            method: normalizeHttpMethod(message.method, 'POST'),
             headers: message.headers,
             body: message.body,
             redirect: 'manual',

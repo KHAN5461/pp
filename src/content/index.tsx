@@ -54,7 +54,6 @@ import {
   GLOBAL_PREVIEW_STYLE_ID,
   HOST_ID,
   OVERRIDE_STYLE_ID,
-  ROUTE_OVERRIDE_PREFIX,
   VIEWPORT_STYLE_ID,
   applyGlobalCssDirect,
   applyOverridesDirect,
@@ -122,6 +121,31 @@ function createMorphSessionNonce(): string {
 
 const MORPH_SESSION_NONCE = createMorphSessionNonce();
 const POST_SCAN_AUTO_CLEAR_MS = 4200;
+const OVERRIDE_ORIGINS_KEY = 'morph_override_origins';
+
+function updateOverrideOriginsIndex(origin: string, hasOverrides: boolean): void {
+  try {
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+    chrome.storage.local.get(OVERRIDE_ORIGINS_KEY, (data) => {
+      if (chrome.runtime?.lastError) return;
+      const existing = Array.isArray(data?.[OVERRIDE_ORIGINS_KEY])
+        ? (data[OVERRIDE_ORIGINS_KEY] as unknown[]).filter((v): v is string => typeof v === 'string')
+        : [];
+      const set = new Set(existing);
+      const had = set.has(origin);
+      if (hasOverrides) {
+        if (had) return;
+        set.add(origin);
+      } else {
+        if (!had) return;
+        set.delete(origin);
+      }
+      void safeChromeStorageSet({ [OVERRIDE_ORIGINS_KEY]: Array.from(set) });
+    });
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 let getEditorPingState: (() => { editsCount: number; hasSnapshot: boolean }) | null = null;
 let editorMessageHandler: ((msg: ExtensionMessage) => void) | null = null;
@@ -311,6 +335,8 @@ const EditorApp: React.FC = () => {
   const [showAttentionHeatmap, setShowAttentionHeatmap] = useState(false);
   const [attentionHeatmap, setAttentionHeatmap] = useState<AttentionHeatmapResult | null>(null);
   const [compareOriginal, setCompareOriginal] = useState(false);
+  const suppressOverridesRef = useRef(false);
+  suppressOverridesRef.current = compareOriginal || overridePeek;
   // Default to Calm Canvas (unified 3-zone workspace)
   const [workspaceMode, setWorkspaceMode] = useState<'lens' | 'studio'>('studio');
   const workspaceModeRef = useRef<'lens' | 'studio'>('studio');
@@ -333,6 +359,7 @@ const EditorApp: React.FC = () => {
   const toastTimerRef = useRef<number | null>(null);
   const hasHydratedRouteOverridesRef = useRef(false);
   const pendingRestoredCountRef = useRef(0);
+  const studioEditsCountRef = useRef<number | null>(null);
   const textOriginalsRef = useRef<Map<string, string>>(new Map());
   const lastFallbackHoverElRef = useRef<HTMLElement | null>(null);
 
@@ -348,9 +375,13 @@ const EditorApp: React.FC = () => {
   // Expose live ping state to the single authoritative top-level PING_CONTENT listener
   useEffect(() => {
     getEditorPingState = () => {
-      const editsCount = previewOverridesRef.current.filter(
+      const overrideCount = previewOverridesRef.current.filter(
         (r) => r.styles && Object.keys(r.styles).length > 0
       ).length;
+      const editsCount =
+        activeSurfaceRef.current === 'studio' && studioEditsCountRef.current !== null
+          ? studioEditsCountRef.current
+          : overrideCount;
       return {
         editsCount,
         hasSnapshot: Boolean(snapshotRef.current),
@@ -699,7 +730,7 @@ const EditorApp: React.FC = () => {
 
       scanTimersRef.current.push(cspFallbackTimer, safetyTimer);
     },
-    [clearScanTimers, completeRealScan, finishScanSequence]
+    [clearScanTimers, completeRealScan, finishScanSequence, showToast]
   );
 
   const handleSelectAction = useCallback(
@@ -867,9 +898,11 @@ const EditorApp: React.FC = () => {
         if (persisted.length > 0) {
           safeLocalStorageSet(key, JSON.stringify(persisted));
           void safeChromeStorageSet({ [key]: persisted });
+          updateOverrideOriginsIndex(window.location.origin, true);
         } else {
           localStorage.removeItem(key);
           chrome.storage?.local?.remove(key);
+          updateOverrideOriginsIndex(window.location.origin, false);
           setSavedEditsBannerCount(0);
         }
       } catch {
@@ -895,6 +928,7 @@ const EditorApp: React.FC = () => {
       const key = getRouteStorageKey();
       localStorage.removeItem(key);
       chrome.storage?.local?.remove(key);
+      updateOverrideOriginsIndex(window.location.origin, false);
     } catch {
       // Ignore storage errors
     }
@@ -1226,6 +1260,11 @@ const EditorApp: React.FC = () => {
           setBridgeConnected(true);
           postToBridge({ source: 'morph-content-script', type: 'SET_ACTIVE', active });
           postToBridge({ source: 'morph-content-script', type: 'SET_PICK_MODE', enabled: active && pickMode });
+          postToBridge({
+            source: 'morph-content-script',
+            type: 'APPLY_OVERRIDES',
+            rules: suppressOverridesRef.current ? [] : previewOverridesRef.current,
+          });
           postToBridge({ source: 'morph-content-script', type: 'REQUEST_DESIGN_TOKENS' });
           return;
         }
@@ -1239,7 +1278,7 @@ const EditorApp: React.FC = () => {
         });
         return;
       }
-      if (handshakeConfirmedRef.current && msg.nonce !== MORPH_SESSION_NONCE) {
+      if (msg.nonce !== MORPH_SESSION_NONCE) {
         return;
       }
       bridgeConnectedRef.current = true;
@@ -1347,6 +1386,7 @@ const EditorApp: React.FC = () => {
       try {
         localStorage.removeItem(getRouteStorageKey());
         chrome.storage?.local?.remove(getRouteStorageKey());
+        updateOverrideOriginsIndex(window.location.origin, false);
       } catch {
         // Ignore
       }
@@ -1873,6 +1913,9 @@ const EditorApp: React.FC = () => {
             inspectElementFallback={inspectElementFallback}
             postToBridge={postToBridge}
             onSyncOverrideRules={handleSyncStudioOverrides}
+            onActiveEditCountChange={(count) => {
+              studioEditsCountRef.current = count;
+            }}
             onUndoOverride={handleUndo}
             onRedoOverride={handleRedo}
             onPushUndoSnapshot={handlePushUndoSnapshot}
@@ -2268,12 +2311,12 @@ const EditorApp: React.FC = () => {
         />
       )}
 
-      {/* Unified non-overlapping top-center notification rail (overridePeek > toast > savedEdits) */}
+      {/* Unified non-overlapping bottom notification rail above dock (overridePeek > toast > savedEdits) */}
       {!peekMode && (overridePeek || toast || savedEditsBannerCount > 0) && (
         <div
           data-morph-notification-rail="true"
           style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="pointer-events-none fixed inset-x-3 top-3 flex flex-col items-center gap-2"
+          className="pointer-events-none fixed inset-x-3 bottom-[76px] flex flex-col items-center gap-2"
         >
           {overridePeek && (
             <div
@@ -2511,9 +2554,9 @@ try {
       });
 
       if (chrome.storage?.local) {
-        const originPrefix = `${ROUTE_OVERRIDE_PREFIX}${window.location.origin}`;
+        const currentOrigin = window.location.origin;
         const routeKey = getRouteStorageKey();
-        chrome.storage.local.get(routeKey, (data) => {
+        chrome.storage.local.get([routeKey, OVERRIDE_ORIGINS_KEY], (data) => {
           try {
             if (chrome.runtime?.lastError) return;
             const entries = data?.[routeKey];
@@ -2521,15 +2564,10 @@ try {
               ensureMounted();
               return;
             }
-            chrome.storage.local.get(null, (allData) => {
-              if (chrome.runtime?.lastError || !allData) return;
-              for (const [k, v] of Object.entries(allData)) {
-                if (k.startsWith(originPrefix) && Array.isArray(v) && v.length > 0) {
-                  ensureMounted();
-                  break;
-                }
-              }
-            });
+            const origins = data?.[OVERRIDE_ORIGINS_KEY];
+            if (Array.isArray(origins) && origins.includes(currentOrigin)) {
+              ensureMounted();
+            }
           } catch {
             // Ignore storage errors
           }

@@ -368,7 +368,14 @@ function hasChromeStorageLocal(): boolean {
   );
 }
 
-function readLegacyFromLocalStorage(): Partial<MorphSettings> {
+function isUntrustedHostPageContext(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  const proto = window.location.protocol;
+  return proto === 'http:' || proto === 'https:';
+}
+
+function readLegacyFromLocalStorage(options?: { includeSensitive?: boolean }): Partial<MorphSettings> {
+  const includeSensitive = options?.includeSensitive ?? true;
   const patch: Partial<MorphSettings> = {};
   if (typeof localStorage === 'undefined') return patch;
   try {
@@ -384,10 +391,12 @@ function readLegacyFromLocalStorage(): Partial<MorphSettings> {
     if (legacyIde && VALID_IDES.has(legacyIde as IdeProtocol)) {
       patch.ideProtocol = legacyIde as IdeProtocol;
     }
-    const legacyRepo = localStorage.getItem(LEGACY_STORAGE_KEYS.repoPath);
-    if (legacyRepo) patch.repoPath = legacyRepo;
-    const legacyToken = localStorage.getItem(LEGACY_STORAGE_KEYS.mcpToken);
-    if (legacyToken) patch.mcpToken = legacyToken;
+    if (includeSensitive) {
+      const legacyRepo = localStorage.getItem(LEGACY_STORAGE_KEYS.repoPath);
+      if (legacyRepo) patch.repoPath = legacyRepo;
+      const legacyToken = localStorage.getItem(LEGACY_STORAGE_KEYS.mcpToken);
+      if (legacyToken) patch.mcpToken = legacyToken;
+    }
     const legacyTasteRaw = localStorage.getItem(LEGACY_STORAGE_KEYS.tasteProfile);
     if (legacyTasteRaw) {
       const parsed = JSON.parse(legacyTasteRaw) as { preset?: unknown };
@@ -403,6 +412,7 @@ function readLegacyFromLocalStorage(): Partial<MorphSettings> {
 
 async function readMorphSettings(persistMigration: boolean): Promise<MorphSettings> {
   if (hasChromeStorageLocal()) {
+    const includeSensitive = !isUntrustedHostPageContext();
     try {
       const data = await chrome.storage.local.get([
         MORPH_SETTINGS_KEY,
@@ -414,9 +424,9 @@ async function readMorphSettings(persistMigration: boolean): Promise<MorphSettin
         return normalizeMorphSettings(existing);
       }
 
-      // First-time migration from legacy chrome.storage + localStorage keys
+      // First-time migration from legacy chrome.storage + safe localStorage keys
       const migratedPatch: Partial<MorphSettings> = {
-        ...readLegacyFromLocalStorage(),
+        ...readLegacyFromLocalStorage({ includeSensitive }),
       };
       if (typeof data?.[LEGACY_STORAGE_KEYS.autoAttach] === 'boolean') {
         migratedPatch.autoAttach = data[LEGACY_STORAGE_KEYS.autoAttach];
@@ -437,7 +447,7 @@ async function readMorphSettings(persistMigration: boolean): Promise<MorphSettin
     } catch {
       return normalizeMorphSettings({
         ...DEFAULT_MORPH_SETTINGS,
-        ...readLegacyFromLocalStorage(),
+        ...readLegacyFromLocalStorage({ includeSensitive }),
       });
     }
   }

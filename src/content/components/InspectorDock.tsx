@@ -597,7 +597,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
 
           {/* Body */}
           {tab === 'changes' ? (
-            <div className="flex-1 overflow-y-auto px-4 pb-10 pt-3">
+            <div className="flex-1 overflow-y-auto px-4 pb-16 pt-3">
               {edits.length > 0 && (
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-ink-muted tabular-nums">
@@ -650,7 +650,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               />
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto px-4 pb-10">
+            <div className="flex-1 overflow-y-auto px-4 pb-16">
               {!selectedNode ? (
                 <div className="py-6">
                   <MorphEmptyState
@@ -854,8 +854,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               : null;
             if (!blast || blast.affectedCount <= 1) return null;
             return (
-              <div className="flex h-7 shrink-0 items-center justify-between gap-2 border-t border-[var(--morph-hairline)] bg-surface-sc px-3.5 text-[11px]">
-                <span className="truncate font-mono text-ink-muted tabular-nums">
+              <div className="flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-[var(--morph-hairline)] bg-surface-sc px-3.5 py-1 text-[11px]">
+                <span className="whitespace-nowrap font-mono text-ink-muted tabular-nums">
                   Affects {blast.affectedCount} elements
                 </span>
                 <div className="inline-flex shrink-0 rounded-[6px] bg-surface-input p-0.5">
@@ -863,7 +863,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                     type="button"
                     aria-pressed={tokenBlastScope === 'element'}
                     onClick={() => setTokenBlastScope('element')}
-                    className={`rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
+                    className={`whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
                       tokenBlastScope === 'element' ? 'bg-[#2563EB] text-white' : 'text-ink-muted hover:text-ink'
                     }`}
                   >
@@ -873,7 +873,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                     type="button"
                     aria-pressed={tokenBlastScope === 'token'}
                     onClick={() => setTokenBlastScope('token')}
-                    className={`rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
+                    className={`whitespace-nowrap rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium ${
                       tokenBlastScope === 'token' ? 'bg-[#8B5CF6] text-white' : 'text-ink-muted hover:text-ink'
                     }`}
                   >

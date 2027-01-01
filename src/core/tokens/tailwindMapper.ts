@@ -813,3 +813,29 @@ export function suggestTailwindTokens(
   }
   return [...prefixMatches, ...subMatches].slice(0, 8);
 }
+
+const TAILWIND_FONT_SIZE_RE =
+  /^(?:[a-z0-9-]+:)*text-(?:xs|sm|base|lg|xl|[2-9]xl|\[\d+(?:\.\d+)?(?:px|rem|em|vw|vh|ch|%)\])$/i;
+
+/**
+ * Returns true if a Tailwind class token sets font-size (e.g. `text-xs`, `text-3xl`, `text-[18px]`),
+ * while leaving text-color (`text-white`) and alignment (`text-center`) classes untouched.
+ */
+export function isTailwindFontSizeClass(token: string): boolean {
+  return TAILWIND_FONT_SIZE_RE.test(token.trim());
+}
+
+/**
+ * Replaces all existing Tailwind font-size classes in a token list with `nextToken`
+ * so stale classes like `text-xs` never remain alongside `text-2xl`/`text-3xl`.
+ */
+export function replaceTailwindFontSizeClass(
+  tokens: readonly string[],
+  nextToken: string
+): string[] {
+  const clean = tokens.filter((t) => t.trim() && !isTailwindFontSizeClass(t));
+  const next = nextToken.trim();
+  if (next) clean.push(next);
+  return clean;
+}
+
