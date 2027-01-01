@@ -24,6 +24,16 @@ import {
   loadSkillsState,
   upsertCustomSkill,
 } from '../../../core/ai/skillsStore';
+import {
+  applyThemeRemixToDocument,
+  DEFAULT_THEME_REMIX,
+  DENSITY_PRESETS,
+  exportThemeRemixDiff,
+  FONT_PAIRINGS,
+  PALETTE_PRESETS,
+  RADIUS_MOODS,
+  type ThemeRemixConfig,
+} from '../../../core/tokens/themeRemix';
 
 interface ImportedDesignMdPayload {
   fileName: string;
@@ -73,8 +83,25 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
     originalHex: string;
     nextHex: string;
   } | null>(null);
+  const [remixConfig, setRemixConfig] = useState<ThemeRemixConfig>(DEFAULT_THEME_REMIX);
+  const [remixActive, setRemixActive] = useState(false);
 
   const isLight = theme === 'light';
+
+  const updateRemix = (patch: Partial<ThemeRemixConfig>) => {
+    setRemixConfig((prev) => {
+      const next: ThemeRemixConfig = { ...prev, ...patch };
+      applyThemeRemixToDocument(document, next);
+      return next;
+    });
+    setRemixActive(true);
+  };
+
+  const resetRemix = () => {
+    applyThemeRemixToDocument(document, null);
+    setRemixConfig(DEFAULT_THEME_REMIX);
+    setRemixActive(false);
+  };
 
   const applyTokenCascadePreview = (role: string, originalHex: string, nextHex: string) => {
     setCascadePreview({ role, originalHex, nextHex });
@@ -285,6 +312,176 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* 1b. Theme & Vibe Remix */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-ink">
+            Theme &amp; Vibe Remix
+          </h3>
+          {remixActive && (
+            <button
+              type="button"
+              onClick={resetRemix}
+              className="inline-flex h-6 items-center gap-1 rounded-[8px] bg-surface-sc-high px-2 text-[11px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+            >
+              <RotateCcw className="h-3 w-3" strokeWidth={1.75} />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+
+        <div
+          className="space-y-3 rounded-[12px] bg-surface-sc-high p-3"
+          style={{ border: '1px solid var(--morph-hairline)' }}
+        >
+          {/* Palette Preset */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-ink-muted">Palette Preset</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {PALETTE_PRESETS.map((preset) => {
+                const active = remixActive && remixConfig.palette === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => updateRemix({ palette: preset.id })}
+                    style={{
+                      border: active
+                        ? '1px solid #2563EB'
+                        : '1px solid var(--morph-hairline)',
+                    }}
+                    className={`flex h-7 items-center gap-2 rounded-[8px] px-2 text-left text-[11px] font-medium transition-colors duration-[120ms] ${
+                      active
+                        ? 'bg-[#2563EB]/12 text-ink'
+                        : 'bg-surface-input text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 rounded-[4px]"
+                      style={{
+                        backgroundColor: preset.swatch,
+                        border: '1px solid var(--morph-hairline)',
+                      }}
+                    />
+                    <span className="truncate">{preset.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Font Pairing */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-medium text-ink-muted">Font Pairing</div>
+            <div className="grid grid-cols-3 gap-1">
+              {FONT_PAIRINGS.map((pairing) => {
+                const active = remixActive && remixConfig.fontPairing === pairing.id;
+                return (
+                  <button
+                    key={pairing.id}
+                    type="button"
+                    aria-pressed={active}
+                    title={pairing.label}
+                    onClick={() => updateRemix({ fontPairing: pairing.id })}
+                    className={`flex h-7 items-center justify-center rounded-[8px] px-1.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] ${
+                      active
+                        ? 'bg-[#2563EB] text-white'
+                        : 'bg-surface-input text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    <span className="truncate">{pairing.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Radius Mood & Density */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-ink-muted">Radius Mood</div>
+              <div className="grid grid-cols-3 gap-1">
+                {RADIUS_MOODS.map((mood) => {
+                  const active = remixActive && remixConfig.radiusMood === mood.id;
+                  const shortText =
+                    mood.id === 'sharp' ? '0px' : mood.id === 'soft' ? '8px' : '16px';
+                  return (
+                    <button
+                      key={mood.id}
+                      type="button"
+                      aria-pressed={active}
+                      title={mood.label}
+                      onClick={() => updateRemix({ radiusMood: mood.id })}
+                      className={`flex h-7 items-center justify-center rounded-[8px] px-1 font-mono text-[11px] font-medium tabular-nums transition-colors duration-[120ms] ${
+                        active
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-surface-input text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      {shortText}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-ink-muted">Density</div>
+              <div className="grid grid-cols-3 gap-1">
+                {DENSITY_PRESETS.map((density) => {
+                  const active = remixActive && remixConfig.density === density.id;
+                  return (
+                    <button
+                      key={density.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updateRemix({ density: density.id })}
+                      className={`flex h-7 items-center justify-center rounded-[8px] px-1 text-[11px] font-medium transition-colors duration-[120ms] ${
+                        active
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-surface-input text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <span className="truncate">{density.label.slice(0, 4)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Export Tokens / Tailwind Config Diff */}
+          <div className="flex items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                const diff = exportThemeRemixDiff(remixConfig);
+                onCopyText(diff.tokensCss, 'Copied tokens.css diff');
+              }}
+              className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-[8px] bg-surface-input px-2 text-[11px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              <Copy className="h-3 w-3 shrink-0 text-ink-muted" strokeWidth={1.75} />
+              <span className="truncate">tokens.css</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const diff = exportThemeRemixDiff(remixConfig);
+                onCopyText(diff.tailwindExtend, 'Copied Tailwind theme diff');
+              }}
+              className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-[8px] bg-surface-input px-2 text-[11px] font-medium text-ink transition-colors duration-[120ms] hover:bg-surface-sc-highest"
+              style={{ border: '1px solid var(--morph-hairline)' }}
+            >
+              <Code2 className="h-3 w-3 shrink-0 text-ink-muted" strokeWidth={1.75} />
+              <span className="truncate">Tailwind diff</span>
+            </button>
+          </div>
         </div>
       </section>
 

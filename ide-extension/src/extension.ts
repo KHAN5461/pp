@@ -188,7 +188,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         // Stage 2: Agent Remainder prompt when structural or promoted items remain
         const remaining = [...req.agentItems, ...promotedItems];
         let agentDispatched = false;
-        if (req.mode !== 'direct' && remaining.length > 0) {
+        if (req.targetBranch) {
+          await sidebarProvider.applyToNewBranch(req.targetBranch);
+        } else if (req.mode !== 'direct' && remaining.length > 0) {
           const lines = [
             req.remainderPrompt?.trim() || '## Morph Hybrid Push — Remaining Agent Items',
             '',
@@ -215,6 +217,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           appliedEditIds,
           promotedCount: promotedItems.length,
           agentDispatched,
+          targetBranch: req.targetBranch,
         });
       })();
     },

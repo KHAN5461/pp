@@ -43,3 +43,64 @@ export function getContrastRatio(fg: string, bg: string): ContrastResult | null 
   else if (ratio >= 3) label = 'AA Large';
   return { ratio, label };
 }
+
+export function isTransparentColor(color: string | null | undefined): boolean {
+  if (!color) return true;
+  const c = color.trim().toLowerCase();
+  if (c === 'transparent' || c === 'none' || c === 'inherit' || c === 'initial') return true;
+  const rgba = c.match(/^rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([0-9.]+)\s*\)$/);
+  if (rgba && parseFloat(rgba[1]) <= 0.01) return true;
+  return false;
+}
+
+/**
+ * Walks up the DOM ancestor chain to resolve the real painted background color
+ * behind `el`, falling back to `#FFFFFF` if every ancestor is transparent.
+ */
+export function resolveEffectiveBackgroundColor(el: Element | null): string {
+  if (!el || typeof window === 'undefined' || typeof getComputedStyle !== 'function') {
+    return '#FFFFFF';
+  }
+  let curr: Element | null = el;
+  let depth = 0;
+  while (curr && depth < 16) {
+    const bg = getComputedStyle(curr).backgroundColor;
+    if (!isTransparentColor(bg)) return bg;
+    curr = curr.parentElement;
+    depth += 1;
+  }
+  return '#FFFFFF';
+}
+
+export interface FormattedContrastBadge extends ContrastResult {
+  text: string;
+  passes: boolean;
+}
+
+/**
+ * Formats a concise Figma-style live contrast badge string (`4.8:1 AA ✓` or `2.6:1 Fail`).
+ */
+export function formatContrastBadge(fg: string, bg: string): FormattedContrastBadge | null {
+  const result = getContrastRatio(fg, bg);
+  if (!result) return null;
+  const ratioStr = result.ratio.toFixed(1);
+  if (result.label === 'AAA' || result.label === 'AA') {
+    return {
+      ...result,
+      text: `${ratioStr}:1 ${result.label} ✓`,
+      passes: true,
+    };
+  }
+  if (result.label === 'AA Large') {
+    return {
+      ...result,
+      text: `${ratioStr}:1 AA Lg`,
+      passes: false,
+    };
+  }
+  return {
+    ...result,
+    text: `${ratioStr}:1 Fail`,
+    passes: false,
+  };
+}

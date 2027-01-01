@@ -58,7 +58,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
     >
       <div className="morph-collapse-inner">
         <div className="mt-2.5 space-y-2">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-[6px]">
           <select
             aria-label="Font family"
             value={getVal('fontFamily', '')}
@@ -69,7 +69,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
                 onStyleChange('fontFamily', `'${font}', sans-serif`);
               }
             }}
-            className="morph-field-tonal col-span-2 h-8 rounded-[10px] bg-surface-input px-2.5 text-[12px] text-ink outline-none"
+            className="morph-field-tonal col-span-2 h-7 rounded-[7px] bg-[var(--morph-input-well)] px-2 text-[12px] text-ink outline-none ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
           >
             <option value="">Font (Current)</option>
             {['Plus Jakarta Sans', 'Manrope', 'DM Sans', 'JetBrains Mono', 'Inter'].map((f) => (
@@ -81,7 +81,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
 
           <label
             title="Font Weight"
-            className="morph-field-tonal flex h-8 items-center gap-1 rounded-[10px] bg-surface-input px-2"
+            className="group morph-field-tonal flex h-7 items-center gap-1 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
           >
             <Bold className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
             <select
@@ -99,10 +99,10 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
           </label>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-[6px]">
           <label
             title="Font Size (drag T or ↑/↓)"
-            className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
+            className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
           >
             <ScrubLabel
               label="T"
@@ -126,7 +126,7 @@ export const TypographySection: React.FC<TypographySectionProps> = ({
 
           <label
             title="Line Height (drag icon or type value)"
-            className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
+            className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
           >
             <ScrubLabel
               label={<MoveVertical className="h-3.5 w-3.5" strokeWidth={1.75} />}

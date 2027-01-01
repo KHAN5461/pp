@@ -5,7 +5,8 @@
   "description": "In-situ visual React editor and deterministic JSON prompt generator (Manifest V3)",
   "type": "module",
   "bin": {
-    "morph-mcp": "./mcp-server/morph-mcp.mjs"
+    "morph-mcp": "./mcp-server/morph-mcp.mjs",
+    "morph": "./cli/morph-cli.mjs"
   },
   "scripts": {
     "dev": "tsx server.ts",

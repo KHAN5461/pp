@@ -8,5 +8,7 @@ export * from './distanceGuides';
 export * from './domHelpers';
 export * from './domScanner';
 export * from './geometry';
+export * from './instanceSync';
+export * from './multiSelect';
 export * from './sectionDna';
 export * from './styleClipboard';

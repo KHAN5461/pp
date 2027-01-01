@@ -34,7 +34,12 @@ import type {
   StudioMode,
 } from '../../types/editor';
 import type { HmrVerifyStatus } from '../../state/SessionStore';
-import { getContrastRatio } from '../../core/tokens/contrast';
+import {
+  formatContrastBadge,
+  isTransparentColor,
+  resolveEffectiveBackgroundColor,
+} from '../../core/tokens/contrast';
+import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import {
   hasActiveBoxEffect,
   shouldShowTypography,
@@ -67,6 +72,8 @@ interface InspectorDockProps {
   snapToScale: boolean;
   viewportMode?: 'full' | 'tablet' | 'mobile';
   onSetViewportMode?: (mode: 'full' | 'tablet' | 'mobile') => void;
+  splitPreview390?: boolean;
+  onToggleSplitPreview390?: () => void;
   onAutoReflowMobile?: () => void;
   mobileReflowCount?: number;
   pseudoState?: PseudoStateMode;
@@ -121,6 +128,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   snapToScale,
   viewportMode = 'full',
   onSetViewportMode,
+  splitPreview390 = false,
+  onToggleSplitPreview390,
   onAutoReflowMobile,
   mobileReflowCount: propMobileReflowCount,
   pseudoState = 'default',
@@ -166,8 +175,15 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   const [effectsUserOpen, setEffectsUserOpen] = useState<boolean | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(() =>
     selectedNode
-      ? { tailwind: true, ...getDefaultInspectorSections(classifyElementKind(selectedNode)) }
-      : { tailwind: true, frame: true, layout: false, typography: false, fill: true }
+      ? {
+          ...getDefaultInspectorSections(classifyElementKind(selectedNode)),
+          tailwind: false,
+          frame: true,
+          layout: true,
+          typography: true,
+          fill: true,
+        }
+      : { tailwind: false, frame: true, layout: true, typography: true, fill: true }
   );
   const toggleSection = (key: string) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -190,7 +206,14 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
     setEffectsUserOpen(null);
     if (selectedNode) {
       const defaults = getDefaultInspectorSections(classifyElementKind(selectedNode));
-      setOpenSections({ tailwind: true, ...defaults });
+      setOpenSections({
+        ...defaults,
+        tailwind: false,
+        frame: true,
+        layout: true,
+        typography: true,
+        fill: true,
+      });
     }
   }, [selectedNode?.vreId]);
 
@@ -233,11 +256,16 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
     }
   };
 
+  const [eyedropperNotice, setEyedropperNotice] = useState<string | null>(null);
   const handleEyedropper = async (prop: string) => {
     const EyeDropperCtor = (
       window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }
     ).EyeDropper;
-    if (!EyeDropperCtor) return;
+    if (!EyeDropperCtor) {
+      setEyedropperNotice('Eyedropper unavailable in this browser — use the color swatch or hex input.');
+      window.setTimeout(() => setEyedropperNotice(null), 2600);
+      return;
+    }
     try {
       const res = await new EyeDropperCtor().open();
       if (res?.sRGBHex) onStyleChange(prop, res.sRGBHex);
@@ -250,7 +278,16 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
   const totalCommentsCount = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
   const changesBadge = activeEditsCount + totalCommentsCount + acceptedCodePlans.length;
   const stackEdits = edits.slice().reverse();
-  const contrast = selectedNode ? getContrastRatio(getVal('color'), getVal('backgroundColor')) : null;
+  const contrast = selectedNode
+    ? (() => {
+        const fg = getVal('color');
+        const rawBg = getVal('backgroundColor');
+        const effectiveBg = isTransparentColor(rawBg)
+          ? resolveEffectiveBackgroundColor(safeQueryVreElement(selectedNode.vreId))
+          : rawBg;
+        return formatContrastBadge(fg, effectiveBg);
+      })()
+    : null;
   const hasEyeDropper = Boolean((window as unknown as { EyeDropper?: unknown }).EyeDropper);
   const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 640;
   const mobileReflowCount =
@@ -509,6 +546,23 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 </div>
               )}
 
+              {onToggleSplitPreview390 && (
+                <button
+                  type="button"
+                  aria-pressed={splitPreview390}
+                  title="Side-by-side desktop + 390px mobile preview"
+                  onClick={onToggleSplitPreview390}
+                  className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                    splitPreview390
+                      ? 'bg-[#2563EB] text-white'
+                      : 'bg-surface-input text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Smartphone className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                  <span>Split 390</span>
+                </button>
+              )}
+
               {onChangePseudoState && (
                 <div
                   role="group"
@@ -694,8 +748,32 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--morph-hairline)]">
-                  {/* Figma-style scrubbable quick numeric controls */}
-                  <div className="flex flex-wrap items-center gap-1.5 py-2.5">
+                  {/* Figma-style uniform 28px scrubbable numeric grid (6px gap) */}
+                  <div className="grid grid-cols-4 gap-[6px] py-3">
+                    <ScrubNumberInput
+                      label="W"
+                      ariaLabel="Quick scrub width"
+                      value={parseFloat(getVal('width', '0')) || 0}
+                      min={0}
+                      max={2400}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          onStyleChange('width', `${next}px`);
+                        }
+                      }}
+                    />
+                    <ScrubNumberInput
+                      label="H"
+                      ariaLabel="Quick scrub height"
+                      value={parseFloat(getVal('height', '0')) || 0}
+                      min={0}
+                      max={2400}
+                      onChange={(next, transient) => {
+                        if (!transient || next % 1 === 0) {
+                          onStyleChange('height', `${next}px`);
+                        }
+                      }}
+                    />
                     <ScrubNumberInput
                       label="P"
                       ariaLabel="Quick scrub padding"
@@ -826,6 +904,11 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                     onEyedropper={handleEyedropper}
                     onNumericKeyDown={handleNumericKeyDown}
                   >
+                    {eyedropperNotice && (
+                      <p role="status" className="rounded-[7px] bg-surface-input px-2 py-1 text-[11px] text-ink-muted">
+                        {eyedropperNotice}
+                      </p>
+                    )}
                     <EffectsSection
                       open={effectsOpen}
                       hasEffect={hasEffect}

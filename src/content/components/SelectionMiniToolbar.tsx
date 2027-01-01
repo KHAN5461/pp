@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
   ArrowDown,
@@ -30,6 +30,12 @@ import { MorphLogo } from '../../components/MorphLogo';
 import { formatShortcut } from '../../utils/shortcuts';
 import { KeycapTooltip } from './ui/KeycapTooltip';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import {
+  clearGlobalActivePopover,
+  getCanvasUiStateSnapshot,
+  isQuietGestureMode,
+  useCanvasUiState,
+} from '../hooks/useCanvasUiState';
 import {
   buildCleanAncestors,
   clampFloatingToolbarRect,
@@ -90,6 +96,8 @@ interface SelectionMiniToolbarProps {
   onToggleLock?: () => void;
   onToggleHide?: () => void;
   onGroupInFlex?: (direction?: 'row' | 'col') => void;
+  onMatchStyles?: () => void;
+  onEqualizeGap?: () => void;
   onAddNote?: () => void;
   onMorphIntoDna?: () => void;
   sectionDnaName?: string | null;
@@ -105,7 +113,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   hasCopiedStyle = false,
   copiedStyleSource = null,
   inspectorOpen = false,
-  companionOpen = false,
+  companionOpen: _companionOpen = false,
   closePopoverTrigger = 0,
   onPopoverOpenChange,
   editScope = 'instance',
@@ -127,14 +135,37 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   onToggleLock,
   onToggleHide,
   onGroupInFlex,
+  onMatchStyles,
+  onEqualizeGap,
   onAddNote,
   onMorphIntoDna,
   sectionDnaName = null,
   onAskAgent,
   onOpenInspector,
 }) => {
-  const [openMenu, setOpenMenu] = useState<'none' | 'style' | 'more'>('none');
-  const [statesOpen, setStatesOpen] = useState(false);
+  const { activePopover, setActivePopover, interactionMode } = useCanvasUiState();
+  const openMenu: 'none' | 'style' | 'more' =
+    activePopover === 'mini-style' ? 'style' : activePopover === 'mini-more' ? 'more' : 'none';
+  const statesOpen = activePopover === 'mini-states';
+  const setOpenMenu = useCallback(
+    (next: 'none' | 'style' | 'more') => {
+      if (next === 'none') {
+        const cur = getCanvasUiStateSnapshot().activePopover;
+        if (cur === 'mini-style' || cur === 'mini-more') {
+          clearGlobalActivePopover(cur);
+        }
+        return;
+      }
+      setActivePopover(next === 'style' ? 'mini-style' : 'mini-more');
+    },
+    [setActivePopover]
+  );
+  const closeToolbarPopovers = useCallback(() => {
+    const cur = getCanvasUiStateSnapshot().activePopover;
+    if (cur === 'mini-style' || cur === 'mini-more' || cur === 'mini-states') {
+      clearGlobalActivePopover(cur);
+    }
+  }, []);
   const [previewState, setPreviewState] = useState<InteractiveStatePreview>('default');
   const [deltaFlash, setDeltaFlash] = useState<string | null>(null);
   const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number } | null>(null);
@@ -201,24 +232,24 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   }, []);
 
   useEffect(() => {
-    setOpenMenu('none');
+    closeToolbarPopovers();
     setDeltaFlash(null);
-  }, [selectedNode.vreId]);
+  }, [closeToolbarPopovers, selectedNode.vreId]);
 
   useEffect(() => {
-    if (inspectorOpen) setOpenMenu('none');
-  }, [inspectorOpen]);
+    if (inspectorOpen) closeToolbarPopovers();
+  }, [closeToolbarPopovers, inspectorOpen]);
 
   useEffect(() => {
-    if (closePopoverTrigger > 0) setOpenMenu('none');
-  }, [closePopoverTrigger]);
+    if (closePopoverTrigger > 0) closeToolbarPopovers();
+  }, [closePopoverTrigger, closeToolbarPopovers]);
 
   useEffect(() => {
-    onPopoverOpenChange?.(openMenu !== 'none');
-  }, [onPopoverOpenChange, openMenu]);
+    onPopoverOpenChange?.(openMenu !== 'none' || statesOpen);
+  }, [onPopoverOpenChange, openMenu, statesOpen]);
 
   useEffect(() => {
-    if (openMenu === 'none') return;
+    if (openMenu === 'none' && !statesOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       const root = rootRef.current;
       if (!root) return;
@@ -226,14 +257,14 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
         ? e.composedPath().includes(root)
         : Boolean(e.target instanceof Node && root.contains(e.target));
       if (!inside) {
-        setOpenMenu('none');
+        closeToolbarPopovers();
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setOpenMenu('none');
+        closeToolbarPopovers();
       }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
@@ -242,10 +273,11 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [openMenu]);
+  }, [closeToolbarPopovers, openMenu, statesOpen]);
 
   const toggleMenu = (target: 'style' | 'more') => {
-    setOpenMenu((prev) => (prev === target ? 'none' : target));
+    const mapped = target === 'style' ? 'mini-style' : 'mini-more';
+    setActivePopover(activePopover === mapped ? 'none' : mapped);
   };
 
   const rect = selectedNode.computedBox.rect;
@@ -278,9 +310,12 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   const popoverPlacement: 'above' | 'below' =
     spaceBelowToolbar >= 260 || spaceBelowToolbar >= spaceAboveToolbar ? 'below' : 'above';
 
+  const quietGestureHidden = isQuietGestureMode(interactionMode) || interactionMode === 'editing-text';
+  const toolbarHidden = isScrolling || quietGestureHidden;
+
   useEffect(() => {
     if (!onBoundsChange) return;
-    if (isOffscreen || isScrolling) {
+    if (isOffscreen || toolbarHidden) {
       onBoundsChange(null);
       return;
     }
@@ -292,7 +327,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
       width: toolbarSize.width,
       height: toolbarSize.height,
     });
-  }, [clampedLeft, isOffscreen, isScrolling, onBoundsChange, toolbarSize.height, toolbarSize.width, top]);
+  }, [clampedLeft, isOffscreen, onBoundsChange, toolbarHidden, toolbarSize.height, toolbarSize.width, top]);
 
   const elementKind = classifyElementKind(selectedNode);
   const showEditTextButton = elementKind === 'text' || elementKind === 'button';
@@ -427,19 +462,22 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
         )}
       </nav>
 
-      {instanceCount > 1 && (
+      {instanceCount >= 2 && (
         <div className="morph-glass flex shrink-0 items-center gap-0.5 rounded-full px-1 py-0.5 text-[11px] ring-1 ring-outline-variant/75">
           <button
             type="button"
+            aria-pressed={editScope === 'all-instances'}
             onClick={onToggleEditScope}
-            title="Toggle editing this instance vs all matching instances"
-            className={`rounded-full px-1.5 py-0.5 font-mono font-semibold transition-colors ${
+            title={`Toggle editing this instance vs all ${instanceCount} <${selectedNode.componentName} /> instances`}
+            className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap transition-colors ${
               editScope === 'all-instances'
                 ? 'bg-[#2563EB] text-white'
                 : 'text-ink-muted hover:text-ink'
             }`}
           >
-            {editScope === 'all-instances' ? `All ${instanceCount}` : `1/${instanceCount}`}
+            {editScope === 'all-instances'
+              ? `All ${instanceCount} instances`
+              : `1/${instanceCount} instances`}
           </button>
         </div>
       )}
@@ -455,9 +493,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
     </div>
   );
 
-  const fadeClass = isScrolling
-    ? 'pointer-events-none opacity-0 transition-opacity duration-[100ms]'
-    : 'pointer-events-auto opacity-100 transition-opacity duration-[100ms]';
+  const fadeClass = toolbarHidden
+    ? 'pointer-events-none opacity-0 transition-opacity duration-[120ms]'
+    : 'pointer-events-auto opacity-100 transition-opacity duration-[120ms]';
 
   // Off-screen auto-hide: replace floating toolbar/breadcrumb with a single directional return pill
   if (isOffscreen) {
@@ -536,47 +574,64 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
           aria-label={`${multiSelectedCount} elements selected`}
           className="morph-surface morph-enter morph-glass flex w-fit items-center gap-1 rounded-full px-2 py-1 text-[11px] text-ink ring-1 ring-outline-variant/85"
         >
-          <span className="rounded-full bg-primary-container/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary-on-container">
+          <span className="rounded-full bg-primary-container/70 px-2 py-0.5 font-mono text-[11px] font-semibold whitespace-nowrap text-primary-on-container tabular-nums">
             {multiSelectedCount} selected
           </span>
+          {(onMatchStyles || (hasCopiedStyle && onPasteStyle)) && (
+            <KeycapTooltip label="Copy active element styles to all selected">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onMatchStyles) onMatchStyles();
+                  else onPasteStyle?.();
+                }}
+                aria-label="Match Styles"
+                className="morph-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+              >
+                <Paintbrush className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
+                <span>Match Styles</span>
+              </button>
+            </KeycapTooltip>
+          )}
+          {(onEqualizeGap || onTidyUp) && (
+            <KeycapTooltip label="Equalize spacing across selected elements">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onEqualizeGap) onEqualizeGap();
+                  else onTidyUp?.(12);
+                }}
+                aria-label="Equalize Gap"
+                className="morph-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
+                <span>Equalize Gap</span>
+              </button>
+            </KeycapTooltip>
+          )}
           {onGroupInFlex && (
             <KeycapTooltip label="Group in Flex" shortcut={formatShortcut('Shift+A')}>
               <button
                 type="button"
                 onClick={() => onGroupInFlex('row')}
                 aria-label="Group in Flex [Shift+A]"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
+                className="morph-press inline-flex h-7 w-7 items-center justify-center rounded-full bg-surface-sc-high text-ink transition-colors hover:bg-surface-sc-highest"
               >
-                <Group className="h-3.5 w-3.5 text-[var(--morph-primary-fg)]" />
-                <span>Group</span>
+                <Group className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
               </button>
             </KeycapTooltip>
           )}
-          {onTidyUp && (
-            <KeycapTooltip label="Tidy sibling spacing">
-              <button
-                type="button"
-                onClick={() => onTidyUp(12)}
-                aria-label="Tidy sibling spacing"
-                className="inline-flex h-7 items-center gap-1 rounded-full bg-surface-sc-high px-2.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-sc-highest"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" strokeWidth={1.5} />
-                <span>Tidy</span>
-              </button>
-            </KeycapTooltip>
-          )}
-          {!companionOpen && (
-            <KeycapTooltip label="Ask Morph" shortcut="/">
-              <button
-                type="button"
-                onClick={onAskAgent}
-                aria-label="Ask Morph about selection [/]"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-ink text-surface-sc-lowest transition-opacity hover:opacity-90"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-              </button>
-            </KeycapTooltip>
-          )}
+          <KeycapTooltip label="Ask Morph about selection" shortcut="/">
+            <button
+              type="button"
+              onClick={onAskAgent}
+              aria-label={`Ask Morph (${multiSelectedCount} selected)`}
+              className="morph-press inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full bg-[#2563EB] px-2.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span>Ask Morph ({multiSelectedCount} selected)</span>
+            </button>
+          </KeycapTooltip>
         </div>
         </div>
       </div>
@@ -584,10 +639,17 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
   }
 
   const stackAbove = clampedPos.placement === 'above';
+  const toolbarCenterX = clampedLeft + toolbarSize.width / 2;
+  const popoverAlignClass =
+    toolbarCenterX - 144 < resolvedSafeBounds.left
+      ? 'left-0'
+      : toolbarCenterX + 144 > resolvedSafeBounds.right
+        ? 'right-0'
+        : 'left-1/2 -translate-x-1/2';
   const popoverPositionClass =
     popoverPlacement === 'above'
-      ? 'absolute bottom-full left-1/2 mb-1.5 -translate-x-1/2'
-      : 'absolute top-full left-1/2 mt-1.5 -translate-x-1/2';
+      ? `absolute bottom-full mb-1.5 ${popoverAlignClass}`
+      : `absolute top-full mt-1.5 ${popoverAlignClass}`;
 
   const actionToolbarPill = (
     <div
@@ -677,8 +739,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
               type="button"
               aria-expanded={statesOpen}
               onClick={() => {
-                setOpenMenu('none');
-                setStatesOpen((v) => !v);
+                setActivePopover(activePopover === 'mini-states' ? 'none' : 'mini-states');
               }}
               className={`inline-flex h-8 min-w-[82px] items-center justify-center gap-1 whitespace-nowrap rounded-[10px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
                 statesOpen || previewState !== 'default'
@@ -692,7 +753,9 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
               <div
                 role="group"
                 aria-label="Preview interactive state"
-                className="morph-glass morph-popover-enter absolute bottom-full left-0 mb-1.5 flex items-center gap-0.5 rounded-[10px] p-1 shadow-xl"
+                className={`morph-glass morph-popover-enter absolute left-0 flex items-center gap-0.5 rounded-[10px] p-1 shadow-xl ${
+                  popoverPlacement === 'above' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                }`}
                 style={{ border: '1px solid var(--morph-hairline)' }}
               >
                 {INTERACTIVE_STATE_OPTIONS.map((opt) => {

@@ -291,6 +291,11 @@ async function openStudioWebSocket(tabId: number, wsUrl: string, pageKey: string
             type: 'SYNC_REPO_SKILLS',
             skills: Array.isArray(msg.skills) ? msg.skills : [],
           });
+        } else if (msg.type === 'SYNC_CODE_ANCHORS') {
+          safePostToStudioChannel(tabId, channel, {
+            type: 'SYNC_CODE_ANCHORS',
+            anchors: Array.isArray(msg.anchors) ? msg.anchors : [],
+          });
         } else if (msg.type === 'RESOLVE_COMMENT_PIN') {
           safePostToStudioChannel(tabId, channel, {
             type: 'RESOLVE_COMMENT_PIN',

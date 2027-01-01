@@ -1,4 +1,5 @@
 import React, { useRef } from 'react';
+import { setGlobalInteractionMode } from '../../hooks/useCanvasUiState';
 
 export interface ScrubNumberInputProps {
   label: string;
@@ -26,14 +27,14 @@ export function computeScrubValue(
 }
 
 /**
- * Reusable Figma-style scrubbable numeric input for InspectorDock.
- * Hovering the label displays `cursor: ew-resize`; dragging scrubs live and commits
- * a single undoable edit on pointer-up.
+ * Reusable Figma-style 28px scrubbable numeric input for InspectorDock.
+ * Hovering the label displays `cursor: ew-resize` and highlights Cobalt; dragging scrubs live
+ * and commits a single undoable edit on pointer-up while fading overlapping canvas chrome.
  */
 export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
   label,
   value,
-  unit = 'px',
+  unit = '',
   min = 0,
   max = 999,
   onChange,
@@ -46,6 +47,7 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
     e.preventDefault();
     e.stopPropagation();
     scrubbingRef.current = true;
+    setGlobalInteractionMode('scrubbing');
     const startX = e.clientX;
     const startVal = Number.isFinite(value) ? value : 0;
     let lastVal = startVal;
@@ -58,6 +60,7 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
 
     const onUp = () => {
       scrubbingRef.current = false;
+      setGlobalInteractionMode('selected');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       onChange(lastVal, false);
@@ -69,13 +72,13 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
 
   return (
     <label
-      className={`inline-flex h-7 items-center gap-1.5 rounded-[7px] bg-surface-input px-2 text-[11px] ${className}`}
+      className={`group flex h-7 min-w-0 items-center gap-1 rounded-[7px] bg-[var(--morph-input-well)] px-2 text-[11px] transition-shadow duration-[120ms] focus-within:ring-[1.5px] focus-within:ring-[#2563EB] ${className}`}
       style={{ border: '1px solid var(--morph-hairline)' }}
     >
       <span
         onPointerDown={handleLabelPointerDown}
         title="Drag horizontally to scrub (Shift = 8px steps)"
-        className="select-none font-medium text-ink-subtle hover:text-ink"
+        className="shrink-0 select-none font-mono text-[11px] font-medium text-ink-subtle transition-colors duration-[120ms] hover:text-[var(--morph-primary-fg)] group-focus-within:text-[var(--morph-primary-fg)]"
         style={{ cursor: 'ew-resize' }}
       >
         {label}
@@ -92,9 +95,9 @@ export const ScrubNumberInput: React.FC<ScrubNumberInputProps> = ({
             onChange(Math.max(min, Math.min(max, Math.round(parsed))), false);
           }
         }}
-        className="w-12 bg-transparent text-right font-mono text-[11px] text-ink outline-none tabular-nums"
+        className="min-w-0 flex-1 bg-transparent text-right font-mono text-[11px] text-ink outline-none tabular-nums"
       />
-      {unit && <span className="font-mono text-[11px] text-ink-subtle">{unit}</span>}
+      {unit && <span className="shrink-0 font-mono text-[11px] text-ink-subtle">{unit}</span>}
     </label>
   );
 };

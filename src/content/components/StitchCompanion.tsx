@@ -238,6 +238,7 @@ interface StitchCompanionProps {
   onDismissAiState?: () => void;
   aiApiKey?: string;
   onAiApiKeySaved?: (apiKey: string) => void;
+  onTryThreeDirections?: () => void;
 }
 
 export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
@@ -298,6 +299,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
   onDismissAiState,
   aiApiKey,
   onAiApiKeySaved,
+  onTryThreeDirections,
 }) => {
   const [retryCountdownSec, setRetryCountdownSec] = useState(0);
   const [pendingKeyRun, setPendingKeyRun] = useState<{
@@ -1852,7 +1854,20 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
             />
           </div>
         ) : (
-          <div className="mb-1 flex items-center justify-end">
+          <div className="mb-1 flex items-center justify-between gap-1.5">
+            {selectedNode && onTryThreeDirections ? (
+              <button
+                type="button"
+                onClick={onTryThreeDirections}
+                className="inline-flex h-6 items-center gap-1 rounded-full bg-[#2563EB]/12 px-2 text-[11px] font-medium text-[var(--morph-pill-active-fg)] transition-colors hover:bg-[#2563EB]/20"
+                style={{ border: '1px solid var(--morph-hairline)' }}
+              >
+                <Sparkles className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                <span>Try 3 Directions</span>
+              </button>
+            ) : (
+              <span />
+            )}
             <button
               type="button"
               onClick={() => setIdentitySeedOpen(true)}
@@ -1930,7 +1945,8 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
         onImageFile={handleImageFile}
         onBorrowStyleFromImage={() =>
           void dispatchPrompt(
-            draft.trim() || 'Borrow palette, radius, shadow, and mood only without mutating DOM structure',
+            draft.trim() ||
+              'Match this vibe: extract layout geometry, spacing rhythm, border radius, and surface contrast from the reference image while strictly preserving all existing copy and real data.',
             null,
             { borrowStyleOnly: true }
           )

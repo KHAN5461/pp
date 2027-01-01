@@ -14,6 +14,7 @@
   --morph-bg: 20 21 24;         /* #141518 panel base */
   --morph-panel: 20 21 24;      /* #141518 panel base */
   --morph-input: 28 29 34;      /* #1C1D22 solid recessed composer/sheets/code */
+  --morph-input-well: #24262D;  /* solid numeric well inside dark Inspector */
   --morph-hover: 37 39 46;      /* #25272E hover/active */
   --morph-border: 42 44 52;
   --morph-hairline: rgba(255, 255, 255, 0.08);
@@ -57,6 +58,7 @@
   --morph-bg: 241 240 236;      /* #F1F0EC solid recessed */
   --morph-panel: 250 249 246;   /* #FAF9F6 panel base */
   --morph-input: 241 240 236;   /* #F1F0EC solid recessed composer/sheets/code */
+  --morph-input-well: #FFFFFF;  /* solid numeric well inside light Inspector */
   --morph-hover: 230 228 222;   /* #E6E4DE hover/active */
   --morph-border: 218 215 208;
   --morph-hairline: rgba(15, 23, 42, 0.08);
@@ -248,7 +250,7 @@
 }
 
 .morph-press:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 /* Crisp UI3 transitions for StitchToolRail icon buttons */
@@ -495,8 +497,8 @@
 }
 
 .morph-composer-pill:focus-within {
-  border-color: rgba(37, 99, 235, 0.72) !important;
-  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.45);
+  border-color: rgba(37, 99, 235, 0.9) !important;
+  box-shadow: 0 0 0 1.5px rgba(37, 99, 235, 0.52);
 }
 
 .morph-collapse {
@@ -841,6 +843,26 @@
   animation: morphAppliedShimmer 720ms var(--morph-ease-expressive) both;
 }
 
+@keyframes morphEmeraldPerimeterGlow {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1.5px rgba(16, 185, 129, 0.55),
+      0 0 14px rgba(16, 185, 129, 0.22);
+    opacity: 0.92;
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(16, 185, 129, 0.85),
+      0 0 24px rgba(16, 185, 129, 0.34);
+    opacity: 1;
+  }
+}
+
+.morph-emerald-perimeter-glow {
+  pointer-events: none;
+  animation: morphEmeraldPerimeterGlow 1.5s var(--morph-ease-expressive) infinite;
+}
+
 @keyframes morphViewEnterForward {
   from {
     opacity: 0;
@@ -896,6 +918,7 @@
   .morph-check-draw,
   .morph-popover-enter,
   .morph-applied-shimmer,
+  .morph-emerald-perimeter-glow,
   .morph-view-enter {
     animation: none !important;
   }

@@ -1,18 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   ChevronDown,
   Copy,
   FileCode2,
   FileDiff,
+  GitBranch,
   Plug,
   Send,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
+import { useCanvasUiState } from '../hooks/useCanvasUiState';
 
 export type SmartExportActionId =
   | 'smart-push'
+  | 'push-branch'
   | 'direct-patch'
   | 'send-agent-prompt'
   | 'review-diff'
@@ -55,20 +58,29 @@ export function getSmartExportConfig(input: SmartExportConfigInput): SmartExport
   } = input;
 
   if (ideBridgeConnected) {
+    const flyoutItems: SmartExportFlyoutItem[] = [
+      {
+        id: 'smart-push',
+        label: `Smart Push (${directPatchCount} direct · ${aiPlanCount} AI)`,
+        isDefault: true,
+      },
+      ...(aiPlanCount > 0
+        ? [
+            {
+              id: 'push-branch' as const,
+              label: 'Push to Branch (morph/ui-polish)',
+            },
+          ]
+        : []),
+      { id: 'direct-patch', label: 'Direct Patch Only' },
+      { id: 'send-agent-prompt', label: `Send Full Prompt to ${ideName} Agent` },
+      { id: 'review-diff', label: 'Review Diff & Export Modal' },
+    ];
     return {
       isOnline: true,
       primaryLabel: editCount > 0 ? `Push (${editCount})` : 'Push',
       primaryActionId: 'smart-push',
-      flyoutItems: [
-        {
-          id: 'smart-push',
-          label: `Smart Push (${directPatchCount} direct · ${aiPlanCount} AI)`,
-          isDefault: true,
-        },
-        { id: 'direct-patch', label: 'Direct Patch Only' },
-        { id: 'send-agent-prompt', label: `Send Full Prompt to ${ideName} Agent` },
-        { id: 'review-diff', label: 'Review Diff & Export Modal' },
-      ],
+      flyoutItems,
     };
   }
 
@@ -89,6 +101,8 @@ function renderActionIcon(id: SmartExportActionId): React.ReactNode {
   switch (id) {
     case 'smart-push':
       return <Zap className="h-3.5 w-3.5 shrink-0 text-[#10B981]" strokeWidth={1.75} />;
+    case 'push-branch':
+      return <GitBranch className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" strokeWidth={1.75} />;
     case 'direct-patch':
       return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />;
     case 'send-agent-prompt':
@@ -112,6 +126,9 @@ export interface SmartExportSplitButtonProps {
   editCount: number;
   directPatchCount?: number;
   aiPlanCount?: number;
+  wcagIssues?: number;
+  mobileOverflows?: number;
+  snapshotArmed?: boolean;
   onAction: (action: SmartExportActionId) => void;
   className?: string;
 }
@@ -127,10 +144,14 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
   editCount,
   directPatchCount,
   aiPlanCount,
+  wcagIssues = 0,
+  mobileOverflows = 0,
+  snapshotArmed = true,
   onAction,
   className = '',
 }) => {
-  const [open, setOpen] = useState(false);
+  const { activePopover, setActivePopover } = useCanvasUiState();
+  const open = activePopover === 'export-flyout';
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   const config = useMemo(
@@ -152,14 +173,14 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
       if (!node) return;
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
       if (!path.includes(node) && !(e.target instanceof Node && node.contains(e.target))) {
-        setOpen(false);
+        setActivePopover('none');
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        setOpen(false);
+        setActivePopover('none');
       }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
@@ -168,7 +189,7 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [open]);
+  }, [open, setActivePopover]);
 
   const primaryBgClass = config.isOnline
     ? 'bg-[#047857] hover:bg-[#065F46] text-white'
@@ -207,7 +228,7 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((v) => !v);
+          setActivePopover(open ? 'none' : 'export-flyout');
         }}
         className={`morph-press inline-flex h-8 w-7 items-center justify-center rounded-r-[10px] transition-colors duration-[120ms] ${primaryBgClass}`}
       >
@@ -221,16 +242,52 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
         <div
           role="menu"
           aria-label="Smart export actions"
-          className="absolute bottom-full right-0 mb-2 w-60 rounded-[12px] bg-surface-sc p-1.5 text-ink shadow-xl"
+          className="morph-popover-enter absolute bottom-full right-0 mb-2 w-72 rounded-[12px] bg-surface-sc p-1.5 text-ink shadow-xl"
           style={{ border: '1px solid var(--morph-hairline)', zIndex: Z_LAYERS.OVERLAY_MENUS }}
         >
+          {/* Ready to Ship 4-chip pre-push quality gate */}
+          <div
+            data-morph-ready-gate="true"
+            className="mb-1.5 flex flex-wrap items-center gap-1 border-b border-[var(--morph-hairline)] px-1 pb-1.5"
+          >
+            <span
+              className={`inline-flex items-center rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                wcagIssues === 0
+                  ? 'bg-emerald-500/12 text-[var(--morph-emerald-fg)]'
+                  : 'bg-amber-500/12 text-[var(--morph-warning-fg)]'
+              }`}
+            >
+              {wcagIssues === 0 ? 'WCAG AA ✓' : `WCAG ${wcagIssues}!`}
+            </span>
+            <span
+              className={`inline-flex items-center rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                mobileOverflows === 0
+                  ? 'bg-emerald-500/12 text-[var(--morph-emerald-fg)]'
+                  : 'bg-amber-500/12 text-[var(--morph-warning-fg)]'
+              }`}
+            >
+              {mobileOverflows === 0 ? 'Mobile 390px ✓' : `390px ${mobileOverflows}!`}
+            </span>
+            <span className="inline-flex items-center rounded-[6px] bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+              {directPatchCount ?? editCount} Direct / {aiPlanCount ?? 0} AI
+            </span>
+            <span
+              className={`inline-flex items-center rounded-[6px] px-1.5 py-0.5 font-mono text-[11px] font-medium ${
+                snapshotArmed
+                  ? 'bg-emerald-500/12 text-[var(--morph-emerald-fg)]'
+                  : 'bg-surface-sc-high text-ink-subtle'
+              }`}
+            >
+              {snapshotArmed ? 'Snapshot Armed' : 'No Snapshot'}
+            </span>
+          </div>
           {config.flyoutItems.map((item) => (
             <button
               key={item.id}
               type="button"
               role="menuitem"
               onClick={() => {
-                setOpen(false);
+                setActivePopover('none');
                 onAction(item.id);
               }}
               className={`flex h-8 w-full items-center gap-2 rounded-[8px] px-2.5 text-left text-[12px] transition-colors duration-[120ms] hover:bg-surface-sc-highest ${

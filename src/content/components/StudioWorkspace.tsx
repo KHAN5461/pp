@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Loader2 } from 'lucide-react';
 import type {
   AgentQuestionState,
   AgentStatusState,
@@ -44,6 +45,25 @@ import {
 } from '../../core/export/studioBridge';
 import type { SafeViewportBounds, SimpleRect } from '../../core/dom/geometry';
 import {
+  computeViewportSafeArea,
+  getStickyHeaderBottom,
+} from '../../core/dom/floatingLayout';
+import {
+  consolidateInstancePatch,
+  discoverDomComponentInstances,
+} from '../../core/dom/instanceSync';
+import {
+  buildMatchStylesPlan,
+  computeEqualizedGap,
+  toggleMultiSelectId,
+} from '../../core/dom/multiSelect';
+import { computePreExportGuardrails } from '../../core/export/preExportGuardrails';
+import {
+  setGlobalActivePopover,
+  setGlobalInteractionMode,
+  setGlobalSafeArea,
+} from '../hooks/useCanvasUiState';
+import {
   buildIdeOpenUrl,
   formatIdeLabel,
   type IdeProtocol,
@@ -54,6 +74,7 @@ import { useStudioHistory } from '../hooks/useStudioHistory';
 import { useStudioState } from '../hooks/useStudioState';
 import { useStudioDrawers } from '../hooks/useStudioDrawers';
 import { useIdeBridgeActions } from '../hooks/useIdeBridgeActions';
+import { useParallelAgentQueue } from '../hooks/useParallelAgentQueue';
 import { checkNodeStaleness } from '../hooks/useStudioSelection';
 import { isExtensionContextValid } from '../../utils/morphErrors';
 import { useResponsiveAudit } from '../hooks/useResponsiveAudit';
@@ -105,9 +126,23 @@ import { toAcceptedCodePlan } from './companion/ApprovalDeck';
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
+import type { SmartExportActionId } from './SmartExportSplitButton';
 import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
+import { SplitResponsivePreview } from './SplitResponsivePreview';
+import { VariantStripOverlay } from './VariantStripOverlay';
+import {
+  applyVariantStylesToElement,
+  captureBaselineStyles,
+  discardVariantExploration,
+  getActiveVariant,
+  keepWinningVariant,
+  startVariantExploration,
+  switchVariantDirection,
+  type VariantExplorationState,
+  type VariantIndex,
+} from '../../core/ai/variantExplorer';
 import { SurfaceErrorBoundary } from './ui/SurfaceErrorBoundary';
 import { compileAgentJson } from '../../core/export/jsonCompiler';
 import {
@@ -185,6 +220,7 @@ import {
   getActiveSkills,
   loadSkillsState,
   parseMorphSkillMarkdown,
+  saveSkillsState,
   upsertCustomSkill,
 } from '../../core/ai/skillsStore';
 import {
@@ -408,6 +444,52 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const crossOriginIframeNotice = studioUiState.crossOriginIframeNotice;
   const [sectionDna, setSectionDna] = useState<SectionDnaBlueprint | null>(() => loadSectionDna());
   const [specModeOpen, setSpecModeOpen] = useState(false);
+  const [isInlineEditing, setIsInlineEditing] = useState(false);
+  const [splitPreview390, setSplitPreview390] = useState(false);
+  const [variantState, setVariantState] = useState<VariantExplorationState | null>(null);
+  const [viewportMetrics, setViewportMetrics] = useState(() => {
+    const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+    return { vw: w, vh: h, stickyHeaderBottom: getStickyHeaderBottom(h, 12) };
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const refresh = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setViewportMetrics((prev) => {
+        const sticky = getStickyHeaderBottom(h, 12);
+        if (prev.vw === w && prev.vh === h && prev.stickyHeaderBottom === sticky) return prev;
+        return { vw: w, vh: h, stickyHeaderBottom: sticky };
+      });
+    };
+    window.addEventListener('resize', refresh, { passive: true });
+    return () => window.removeEventListener('resize', refresh);
+  }, []);
+
+  useEffect(() => {
+    if (!isInlineEditing) return;
+    const onFocusOut = () => {
+      window.setTimeout(() => {
+        const activeEl = document.activeElement;
+        if (!(activeEl instanceof HTMLElement) || !activeEl.isContentEditable) {
+          setIsInlineEditing(false);
+        }
+      }, 0);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsInlineEditing(false);
+      }
+    };
+    document.addEventListener('focusout', onFocusOut, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('focusout', onFocusOut, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [isInlineEditing]);
   useEffect(() => {
     const syncDna = () => setSectionDna(loadSectionDna());
     const onSpecKey = (e: KeyboardEvent) => {
@@ -470,6 +552,37 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const directPromptAbortRef = useRef<AbortController | null>(null);
   const directPromptAltTargetRef = useRef<string | null>(null);
   const keepDirectPromptOnNextUndoRef = useRef(false);
+  const [inlineStatus, setInlineStatus] = useState<{
+    phase: 'working' | 'applied';
+    text: string;
+  } | null>(null);
+  const [mutatedGlowVreId, setMutatedGlowVreId] = useState<string | null>(null);
+  const inlineStatusTimerRef = useRef<number | null>(null);
+
+  const flashAppliedStatus = useCallback((text: string, glowVreId?: string) => {
+    if (inlineStatusTimerRef.current !== null) {
+      window.clearTimeout(inlineStatusTimerRef.current);
+      inlineStatusTimerRef.current = null;
+    }
+    setInlineStatus({ phase: 'applied', text });
+    if (glowVreId) {
+      setMutatedGlowVreId(glowVreId);
+    }
+    inlineStatusTimerRef.current = window.setTimeout(() => {
+      inlineStatusTimerRef.current = null;
+      setInlineStatus(null);
+      setMutatedGlowVreId(null);
+    }, 1500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (inlineStatusTimerRef.current !== null) {
+        window.clearTimeout(inlineStatusTimerRef.current);
+        inlineStatusTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const closeDirectPrompt = useCallback(() => {
     directPromptAbortRef.current?.abort();
@@ -482,6 +595,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const closeOtherFloatingSurfaces = useCallback(
     (keep: 'context' | 'palette' | 'shortcuts' | 'export' | 'toolbar' | 'directPrompt' | 'none') => {
       closeBaseFloatingSurfaces(keep);
+      if (keep === 'context') {
+        setGlobalActivePopover('context-menu');
+      } else if (keep !== 'toolbar') {
+        setGlobalActivePopover('none');
+      }
       if (keep !== 'directPrompt') {
         closeDirectPrompt();
       }
@@ -1250,6 +1368,31 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           if (synced > 0) {
             onToast(`Synced ${synced} repo skill${synced === 1 ? '' : 's'} from IDE`);
           }
+        } else if (msg.type === 'SYNC_CODE_ANCHORS') {
+          if (msg.anchors.length > 0) {
+            const anchorSkills = new Set(msg.anchors.flatMap((a) => a.skills));
+            const lockedCount = msg.anchors.filter((a) => a.lockTokens).length;
+            let state = loadSkillsState();
+            let activated = 0;
+            for (const skill of state.customSkills) {
+              if (anchorSkills.has(skill.name) && !state.activeSkillIds.includes(skill.id)) {
+                state = {
+                  ...state,
+                  activeSkillIds: [...state.activeSkillIds, skill.id],
+                };
+                activated += 1;
+              }
+            }
+            if (activated > 0) {
+              saveSkillsState(state);
+            }
+            if (activated > 0 || lockedCount > 0) {
+              const parts: string[] = [];
+              if (activated > 0) parts.push(`activated ${activated} skill${activated === 1 ? '' : 's'}`);
+              if (lockedCount > 0) parts.push(`${lockedCount} token-locked`);
+              onToast(`Code anchors: ${parts.join(' · ')}`);
+            }
+          }
         } else if (msg.type === 'RESOLVE_COMMENT_PIN') {
           commitEdits((prev) =>
             prev.map((ed) => {
@@ -1790,6 +1933,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             : prev
         );
       } else if (msg.type === 'INLINE_EDIT_COMMIT') {
+        setIsInlineEditing(false);
         closeDirectPrompt();
         const node = selectedNodeRef.current;
         if (node && node.vreId === msg.vreId) {
@@ -1896,9 +2040,11 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         const beforeTxt = el.textContent ?? '';
         inlineEditElRef.current = el;
         el.contentEditable = 'true';
+        setIsInlineEditing(true);
         el.focus();
         const finish = () => {
           el.contentEditable = 'false';
+          setIsInlineEditing(false);
           if (inlineEditElRef.current === el) inlineEditElRef.current = null;
           el.removeEventListener('blur', finish);
           const nextTxt = el.textContent ?? '';
@@ -1969,21 +2115,44 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     };
   }, [active, activeTool, bridgeConnected, inspectElementFallback, minimized]);
 
-  // Works in both live React bridge and fallback modes: Alt+Click opens the inline Point & Direct pill
+  // Works in both live React bridge and fallback modes: Alt+Click opens the inline Point & Direct pill,
+  // Shift+Click toggles Figma-style multi-selection.
   useEffect(() => {
-    if (!active || minimized || !bridgeConnected) return;
-    const onAltClick = (e: MouseEvent) => {
-      if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!active || minimized) return;
+    const onModifierClick = (e: MouseEvent) => {
+      if (e.metaKey || e.ctrlKey) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (!target || target.closest('#visual-react-editor-root, [data-morph-ignore="true"]')) return;
       if (target === document.body || target === document.documentElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const node = inspectElementFallback(target);
-      openDirectPrompt(node, true);
+
+      if (e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const node = inspectElementFallback(target);
+        setMultiSelectedVreIds((prev) => {
+          const result = toggleMultiSelectId(
+            prev,
+            selectedNodeRef.current?.vreId ?? null,
+            node.vreId,
+            true
+          );
+          if (result.primaryId === node.vreId) {
+            setSelectedNode(node);
+          }
+          return result.selectedIds;
+        });
+        return;
+      }
+
+      if (bridgeConnected && e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const node = inspectElementFallback(target);
+        openDirectPrompt(node, true);
+      }
     };
-    document.addEventListener('click', onAltClick, true);
-    return () => document.removeEventListener('click', onAltClick, true);
+    document.addEventListener('click', onModifierClick, true);
+    return () => document.removeEventListener('click', onModifierClick, true);
   }, [active, bridgeConnected, inspectElementFallback, minimized, openDirectPrompt]);
 
   const activeEdit = selectedNode ? edits.find((e) => e.vreId === selectedNode.vreId) ?? null : null;
@@ -2002,11 +2171,23 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       if (!transient) {
         markChecklistStep('tweakedStyle');
       }
-      commitEdits(
-        (prev) =>
-          upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale, activePseudo),
-        transient
-      );
+      commitEdits((prev) => {
+        let next = upsertSessionStyle(prev, node, property, value, viewportMode, snapToScale, activePseudo);
+        if (editScope === 'all-instances' && typeof document !== 'undefined') {
+          const primaryEl = safeQueryVreElement(node.vreId);
+          const group = discoverDomComponentInstances(document, primaryEl, node.componentName, node.vreId);
+          if (group.count >= 2) {
+            for (const instId of group.instanceVreIds) {
+              if (instId === node.vreId) continue;
+              const instEl = safeQueryVreElement(instId);
+              if (!instEl) continue;
+              const instNode = inspectElementFallback(instEl);
+              next = upsertSessionStyle(next, instNode, property, value, viewportMode, snapToScale, activePseudo);
+            }
+          }
+        }
+        return next;
+      }, transient);
       if (
         !transient &&
         typeof window !== 'undefined' &&
@@ -2028,7 +2209,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         });
       }
     },
-    [bridgeConnected, commitEdits, inspectElementFallback, markChecklistStep, postToBridge, pulseManipulating, snapToScale, viewportMode]
+    [bridgeConnected, commitEdits, editScope, inspectElementFallback, markChecklistStep, postToBridge, pulseManipulating, snapToScale, viewportMode]
   );
 
   const handleResetProperty = useCallback(
@@ -2057,7 +2238,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     async (target: 'auto' | 'color' = 'auto') => {
       const node = selectedNodeRef.current;
       if (!node) return;
-      if (typeof window === 'undefined' || !('EyeDropper' in window)) return;
+      if (typeof window === 'undefined' || !('EyeDropper' in window)) {
+        onToast('Eyedropper isn’t supported in this browser — use the color swatch or hex input');
+        return;
+      }
       try {
         const Dropper = (
           window as unknown as { EyeDropper: new () => { open: () => Promise<{ sRGBHex: string }> } }
@@ -2911,6 +3095,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       const controller = new AbortController();
       directPromptAbortRef.current = controller;
       setDirectPromptState({ phase: 'thinking', appliedCount: 0, errorMessage: null });
+      if (inlineStatusTimerRef.current !== null) {
+        window.clearTimeout(inlineStatusTimerRef.current);
+        inlineStatusTimerRef.current = null;
+      }
+      setInlineStatus({
+        phase: 'working',
+        text: /spac|pad|gap|margin/i.test(prompt)
+          ? 'Refining spacing…'
+          : `Refining <${node.componentName} />…`,
+      });
 
       const resolvedKey = apiKeyOverride || effectiveAiApiKey;
       const resolvedProvider =
@@ -2957,9 +3151,9 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           });
           if (controller.signal.aborted) return;
           if (variantRes.fallbackReason) {
-            onToast({
-              message: `Used local fallback: ${variantRes.fallbackReason}`,
-              tone: 'warning',
+            setInlineStatus({
+              phase: 'working',
+              text: 'Applying local style refinement…',
             });
           }
           const best = variantRes.variants[0];
@@ -2972,12 +3166,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           }
         } catch (err) {
           if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+            setInlineStatus(null);
             return;
           }
-          const errMsg = err instanceof Error ? err.message : 'AI request failed';
-          onToast({
-            message: `Used local fallback: ${errMsg}`,
-            tone: 'warning',
+          setInlineStatus({
+            phase: 'working',
+            text: 'Applying local style refinement…',
           });
         }
       }
@@ -2995,6 +3189,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       const overrideKeys = Object.keys(cssOverrides);
       if (overrideKeys.length === 0) {
         if (directPromptAbortRef.current === controller) directPromptAbortRef.current = null;
+        setInlineStatus(null);
         setDirectPromptState({
           phase: 'error',
           appliedCount: 0,
@@ -3022,6 +3217,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       if (controller.signal.aborted) return;
 
       if (!result.ok) {
+        setInlineStatus(null);
         setDirectPromptState({
           phase: 'error',
           appliedCount: 0,
@@ -3053,6 +3249,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         appliedCount: overrideKeys.length,
         errorMessage: null,
       });
+      flashAppliedStatus('Applied', node.vreId);
     },
     [
       effectiveAiApiKey,
@@ -3061,6 +3258,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       aiProvider,
       applyDirectorPatchVerified,
       designTokens,
+      flashAppliedStatus,
       pushLocalGestureSnapshot,
       pushMicroDeltaBadge,
       tasteProfile,
@@ -3486,11 +3684,38 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     [bridgeConnected, inspectElementFallback, multiSelectedVreIds, onToast, postToBridge, pushStructuralHistory, recordStructuralIntent]
   );
 
-  const { lastPushSnapshotId, handleUndoInIde } = useIdeBridgeActions({
+  const { lastPushSnapshotId, handleUndoInIde, handleHybridPush } = useIdeBridgeActions({
     edits,
     acceptedCodePlans,
     ideProtocol,
     onToast,
+  });
+
+  const parallelQueue = useParallelAgentQueue({
+    onAcceptJob: (job) => {
+      const el = safeQueryVreElement(job.vreId);
+      const targetNode = el ? inspectElementFallback(el) : selectedNodeRef.current;
+      if (targetNode && Object.keys(job.cssOverrides).length > 0) {
+        commitEdits((prev) => {
+          let next = prev;
+          for (const [prop, val] of Object.entries(job.cssOverrides)) {
+            next = upsertSessionStyle(next, targetNode, prop, val, viewportMode, snapToScale);
+          }
+          return next;
+        }, false, `apply queued edit to <${job.componentName} />`);
+      }
+      flashAppliedStatus(`Accepted <${job.componentName} />`, job.vreId);
+    },
+    onDiscardJob: (job) => {
+      flashAppliedStatus(`Discarded <${job.componentName} />`);
+    },
+    onPreviewJob: (job) => {
+      if (!job) {
+        setMutatedGlowVreId(null);
+        return;
+      }
+      setMutatedGlowVreId(job.vreId);
+    },
   });
 
   const handleCopyStyle = useCallback(() => {
@@ -3828,6 +4053,207 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     },
   });
 
+  // Live React component instance sync discovery (works with both bridge rects and DOM/Fiber fallback)
+  const domInstanceGroup = useMemo(() => {
+    if (!selectedNode || typeof document === 'undefined') return null;
+    const el = safeQueryVreElement(selectedNode.vreId);
+    return discoverDomComponentInstances(document, el, selectedNode.componentName, selectedNode.vreId);
+  }, [selectedNode?.vreId, selectedNode?.componentName]);
+
+  const effectiveInstanceRects = useMemo(() => {
+    if (instanceRects.length >= 2) return instanceRects;
+    if (domInstanceGroup && domInstanceGroup.count >= 2) return domInstanceGroup.rects;
+    return instanceRects;
+  }, [domInstanceGroup, instanceRects]);
+
+  // Multi-select live bounding boxes for unified union frame
+  const multiSelectedRects = useMemo(() => {
+    if (multiSelectedVreIds.length < 2 || typeof document === 'undefined') return [];
+    const out: Array<{ vreId: string; rect: { top: number; left: number; width: number; height: number } }> = [];
+    for (const id of multiSelectedVreIds) {
+      const el = safeQueryVreElement(id);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      out.push({ vreId: id, rect: { top: r.top, left: r.left, width: r.width, height: r.height } });
+    }
+    return out;
+  }, [multiSelectedVreIds, selectedNode?.computedBox.rect.top, selectedNode?.computedBox.rect.left]);
+
+  const handleMatchStyles = useCallback(() => {
+    const source = selectedNodeRef.current;
+    if (!source || multiSelectedVreIds.length < 2) return;
+    const el = safeQueryVreElement(source.vreId);
+    const rawStyles =
+      el && typeof window !== 'undefined'
+        ? styleClipboardToPatch(extractStyleClipboard(el, source.componentName, window))
+        : extractCopyableStyles(source.computedBox);
+    const plan = buildMatchStylesPlan(rawStyles, multiSelectedVreIds, source.vreId);
+    if (plan.length === 0) return;
+    commitEdits((prev) => {
+      let next = prev;
+      for (const item of plan) {
+        const targetEl = safeQueryVreElement(item.vreId);
+        if (!targetEl) continue;
+        const targetNode = inspectElementFallback(targetEl);
+        for (const [prop, val] of Object.entries(item.styles)) {
+          next = upsertSessionStyle(next, targetNode, prop, val, viewportMode, snapToScale);
+        }
+      }
+      return next;
+    });
+    flashAppliedStatus(`Matched styles across ${plan.length + 1} elements`);
+  }, [commitEdits, flashAppliedStatus, inspectElementFallback, multiSelectedVreIds, snapToScale, viewportMode]);
+
+  const handleEqualizeGap = useCallback(() => {
+    if (multiSelectedRects.length < 2) {
+      handleTidyUp(12);
+      return;
+    }
+    const eq = computeEqualizedGap(multiSelectedRects.map((m) => m.rect));
+    handleTidyUp(eq.snappedPx);
+    flashAppliedStatus(`Equalized gap to ${eq.snappedPx}px (${eq.tailwindClass})`);
+  }, [flashAppliedStatus, handleTidyUp, multiSelectedRects]);
+
+  const handleStartThreeDirections = useCallback(() => {
+    if (!selectedNode) {
+      onToast('Select a section first to try 3 directions');
+      return;
+    }
+    const el = safeQueryVreElement(selectedNode.vreId);
+    if (!el) {
+      onToast('Selected element not found in live DOM');
+      return;
+    }
+    // If an exploration is already running, restore its baseline first
+    if (variantState) {
+      const prevEl = safeQueryVreElement(variantState.targetVreId);
+      if (prevEl) {
+        const res = discardVariantExploration(variantState);
+        applyVariantStylesToElement(prevEl, res.restoreStyles);
+      }
+    }
+    const initial = startVariantExploration(
+      { vreId: selectedNode.vreId, componentName: selectedNode.componentName },
+      {},
+      { isDarkTheme: theme !== 'light' }
+    );
+    const baseline = captureBaselineStyles(el, initial.variants);
+    const nextState: VariantExplorationState = { ...initial, baselineStyles: baseline };
+    applyVariantStylesToElement(el, getActiveVariant(nextState).cssOverrides);
+    setVariantState(nextState);
+    flashAppliedStatus(`Previewing 3 directions for <${selectedNode.componentName} />`, selectedNode.vreId);
+  }, [flashAppliedStatus, onToast, selectedNode, theme, variantState]);
+
+  const handleSelectVariantIndex = useCallback((index: VariantIndex) => {
+    setVariantState((prev) => {
+      if (!prev) return prev;
+      const next = switchVariantDirection(prev, index);
+      const el = safeQueryVreElement(next.targetVreId);
+      if (el) {
+        applyVariantStylesToElement(el, prev.baselineStyles);
+        applyVariantStylesToElement(el, getActiveVariant(next).cssOverrides);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleKeepWinningVariant = useCallback(() => {
+    if (!variantState) return;
+    const winner = keepWinningVariant(variantState);
+    const el = safeQueryVreElement(winner.targetVreId);
+    const targetNode = el ? inspectElementFallback(el) : selectedNode;
+    if (targetNode) {
+      commitEdits((prev) => {
+        let next = prev;
+        for (const [prop, val] of Object.entries(winner.cssOverrides)) {
+          next = upsertSessionStyle(next, targetNode, prop, val, viewportMode, snapToScale);
+        }
+        return next;
+      }, false, `apply ${winner.label} direction to <${winner.componentName} />`);
+    }
+    setVariantState(null);
+    flashAppliedStatus(`Kept ${winner.label} on <${winner.componentName} />`, winner.targetVreId);
+  }, [commitEdits, flashAppliedStatus, inspectElementFallback, selectedNode, snapToScale, variantState, viewportMode]);
+
+  const handleDiscardVariantExploration = useCallback(() => {
+    if (!variantState) return;
+    const res = discardVariantExploration(variantState);
+    const el = safeQueryVreElement(res.targetVreId);
+    if (el) {
+      applyVariantStylesToElement(el, res.restoreStyles);
+    }
+    setVariantState(null);
+    flashAppliedStatus('Discarded variant preview');
+  }, [flashAppliedStatus, variantState]);
+
+  const readyGateStats = useMemo(() => {
+    const guardrails = computePreExportGuardrails(edits, responsiveOverflows.length, (id) =>
+      safeQueryVreElement(id)
+    );
+    return {
+      wcagIssues: guardrails.contrastIssues,
+      mobileOverflows: guardrails.overflowIssues,
+      snapshotArmed: true,
+    };
+  }, [edits, responsiveOverflows.length]);
+
+  const { vw, vh, stickyHeaderBottom } = viewportMetrics;
+  const isRightDocked = rightDrawer !== 'none' && panelWindowMode !== 'floating';
+  const rightDrawerReserve = isRightDocked
+    ? rightDrawer === 'system'
+      ? 356
+      : dockSide === 'left'
+        ? 0
+        : (compactMode ? 280 : 380) + 28
+    : 0;
+  const leftDrawerReserve =
+    (showLayers ? 276 : 0) +
+    (partnerOpen ? 344 : 0) +
+    (isRightDocked && rightDrawer === 'inspector' && dockSide === 'left'
+      ? (compactMode ? 280 : 380) + 28
+      : 0);
+  const safeArea = useMemo(
+    () =>
+      computeViewportSafeArea({
+        vw,
+        vh,
+        stickyHeaderBottom,
+        leftReserve: leftDrawerReserve,
+        rightReserve: rightDrawerReserve,
+        bottomReserve: 72,
+      }),
+    [leftDrawerReserve, rightDrawerReserve, stickyHeaderBottom, vh, vw]
+  );
+  const safeBounds: SafeViewportBounds = {
+    left: safeArea.left,
+    top: safeArea.top,
+    right: safeArea.right,
+    bottom: safeArea.bottom,
+  };
+
+  useEffect(() => {
+    setIsInlineEditing(false);
+  }, [selectedNode?.vreId]);
+
+  useEffect(() => {
+    setGlobalSafeArea(safeArea);
+  }, [safeArea]);
+
+  useEffect(() => {
+    if (minimized || interactionMode === 'action') {
+      setGlobalInteractionMode('play');
+    } else if (isInlineEditing) {
+      setGlobalInteractionMode('editing-text');
+    } else if (specModeOpen) {
+      setGlobalInteractionMode('spec-xray');
+    } else if (selectedNode) {
+      setGlobalInteractionMode('selected');
+    } else {
+      setGlobalInteractionMode('idle');
+    }
+  }, [interactionMode, isInlineEditing, minimized, selectedNode, specModeOpen]);
+
   if (!active) return null;
 
   const allPins = edits.flatMap((ed) => {
@@ -3961,32 +4387,10 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const isRightDocked = rightDrawer !== 'none' && panelWindowMode !== 'floating';
-  const rightDrawerReserve = isRightDocked
-    ? rightDrawer === 'system'
-      ? 356
-      : dockSide === 'left'
-        ? 0
-        : (compactMode ? 280 : 380) + 28
-    : 0;
-  const leftDrawerReserve =
-    (showLayers ? 276 : 0) +
-    (partnerOpen ? 344 : 0) +
-    (isRightDocked && rightDrawer === 'inspector' && dockSide === 'left'
-      ? (compactMode ? 280 : 380) + 28
-      : 0);
-  const safeBounds: SafeViewportBounds = {
-    left: Math.min(vw - 260, 12 + leftDrawerReserve),
-    top: 12,
-    right: Math.max(260, vw - 12 - rightDrawerReserve),
-    bottom: Math.max(180, vh - 72),
-  };
-
   const startInlineEditOnSelected = () => {
     if (!selectedNode) return;
     closeDirectPrompt();
+    setIsInlineEditing(true);
     if (bridgeConnected) {
       postToBridge({ source: 'morph-content-script', type: 'START_INLINE_EDIT', vreId: selectedNode.vreId, mode: 'cursor' });
     } else {
@@ -4057,7 +4461,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       {!minimized && interactionMode !== 'action' && (
         <SurfaceErrorBoundary name="Canvas Overlay">
         <CanvasOverlay
-          highlightedInstanceRects={highlightInstances ? instanceRects : []}
+          highlightedInstanceRects={
+            highlightInstances || editScope === 'all-instances'
+              ? effectiveInstanceRects
+              : []
+          }
+          multiSelectedRects={multiSelectedRects}
           selectedToolbarBounds={selectedToolbarBounds}
           studioMode={studioMode}
           viewportMode={viewportMode}
@@ -4134,6 +4543,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               : null
           }
           safeBounds={safeBounds}
+          mutatedGlowVreId={mutatedGlowVreId}
           directPromptNode={directPromptNode}
           directPromptState={directPromptState}
           directPromptScopeBadge={formatDirectPromptScopeBadge(
@@ -4176,7 +4586,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {!minimized && interactionMode !== 'action' && (
-        <SectionMiniMapRail edits={edits} />
+        <SectionMiniMapRail edits={edits} safeArea={safeArea} />
       )}
 
       {!minimized && interactionMode !== 'action' && specModeOpen && (
@@ -4189,7 +4599,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       {!minimized && interactionMode !== 'action' && selectedNode && isTopLevelLandmark(selectedNode) && (
         <LandmarkQuickSwapBar
           rect={selectedNode.computedBox.rect}
-          toolbarAvoidTop={selectedToolbarBounds?.top ?? null}
+          toolbarRect={selectedToolbarBounds}
+          safeArea={safeArea}
           componentName={selectedNode.componentName}
           onSwapLayout={(preset) => {
             const targetNode = selectedNode;
@@ -4269,6 +4680,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             }
             onToast(`Swapped <${targetNode.componentName} /> to ${preset}`);
           }}
+          onTryThreeDirections={handleStartThreeDirections}
           onSkillChanged={(skill) => onToast(`Toggled skill: ${skill.name}`)}
         />
       )}
@@ -4293,8 +4705,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           safeBounds={safeBounds}
           ideProtocol={ideProtocol}
           repoPath={repoPath}
-          instanceCount={instanceRects.length}
-          highlightInstances={highlightInstances}
+          instanceCount={effectiveInstanceRects.length}
+          highlightInstances={highlightInstances || editScope === 'all-instances'}
           onToggleHighlightInstances={() => setHighlightInstances((h) => !h)}
           onEditText={startInlineEditOnSelected}
           onApplyQuickStyle={handleStyleChange}
@@ -4308,6 +4720,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           onCopyStyle={handleCopyStyle}
           onPasteStyle={handlePasteStyle}
           onTidyUp={handleTidyUp}
+          onMatchStyles={handleMatchStyles}
+          onEqualizeGap={handleEqualizeGap}
           onToggleLock={handleToggleLock}
           onToggleHide={handleToggleHide}
           onGroupInFlex={handleGroupInFlex}
@@ -4364,6 +4778,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           snapToScale={snapToScale}
           viewportMode={viewportMode}
           onSetViewportMode={onSetViewportMode}
+          splitPreview390={splitPreview390}
+          onToggleSplitPreview390={() => setSplitPreview390((v) => !v)}
           ideBridgeConnected={mcpConnected}
           ideBridgeName={formatIdeLabel(ideProtocol)}
           lastPushSnapshotId={lastPushSnapshotId}
@@ -4524,6 +4940,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             aiProvider={aiProvider}
             aiApiKey={effectiveAiApiKey}
             onAiApiKeySaved={(key) => setLocalAiApiKey(key)}
+            onTryThreeDirections={handleStartThreeDirections}
             generating={generatingVariants}
             designDiff={designDiff}
             openReviewTrigger={openReviewTrigger}
@@ -5322,7 +5739,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                   }
                   const variantRes = await generateLiveStyleVariants({
                     prompt: borrowStyleOnly
-                      ? `${cleanedPrompt || 'Borrow palette, border-radius, shadow, and tonal mood only.'} Strictly preserve existing DOM structure and layout.`
+                      ? `${cleanedPrompt || 'Match this vibe: extract layout geometry, spacing rhythm, border radius, and surface contrast from the reference image.'} Strictly preserve all existing copy and real data.`
                       : cleanedPrompt ||
                         (referenceRestyle
                           ? 'match the reference screenshot style'
@@ -5703,7 +6120,45 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Zone 3: Lean 5-Item Bottom Rail (Select, Ask Morph, Lens, Undo/Redo, Export) */}
+          {/* Side-by-Side 390px Responsive Split Frame */}
+          {!minimized && splitPreview390 && selectedNode && (
+            <SplitResponsivePreview
+              vreId={selectedNode.vreId}
+              componentName={selectedNode.componentName}
+              syncKey={`${selectedNode.vreId}-${edits.length}-${activeEdit?.updatedAt ?? 0}-${variantState?.activeIndex ?? 0}`}
+              onClose={() => setSplitPreview390(false)}
+            />
+          )}
+
+          {/* 3-Up Variant Exploration Switcher Strip */}
+          {!minimized && variantState && (
+            <VariantStripOverlay
+              state={variantState}
+              onSelectIndex={handleSelectVariantIndex}
+              onKeepWinner={handleKeepWinningVariant}
+              onDiscard={handleDiscardVariantExploration}
+            />
+          )}
+
+          {/* Calm in-place status pill anchored right above the bottom rail */}
+          {inlineStatus && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-morph-inline-status="true"
+              style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+              className="morph-pill-surface morph-popover-enter pointer-events-none fixed bottom-[68px] left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-medium text-ink shadow-lg"
+            >
+              {inlineStatus.phase === 'working' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
+              ) : (
+                <Check className="h-3.5 w-3.5 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
+              )}
+              <span>{inlineStatus.text}</span>
+            </div>
+          )}
+
+          {/* Zone 3: Figma UI3 3-Zone Bottom Floating Rail */}
           <StitchToolRail
             theme={theme}
             activeTool={activeTool}
@@ -5717,6 +6172,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             companionOpen={partnerOpen}
             activeCount={exportQueueCount}
             exportPulse={exportPulse}
+            ideName={formatIdeLabel(ideProtocol)}
+            directPatchCount={edits.filter((e) => e.enabled).length}
+            aiPlanCount={acceptedCodePlans.length}
+            wcagIssues={readyGateStats.wcagIssues}
+            mobileOverflows={readyGateStats.mobileOverflows}
+            snapshotArmed={readyGateStats.snapshotArmed}
             activeCountTitle={(() => {
               const editCnt = edits.filter((e) => e.enabled).length;
               const commentCnt = edits.reduce((acc, ed) => acc + (ed.comments?.length ?? 0), 0);
@@ -5731,6 +6192,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               return `Export · ${parts.join(', ')}`;
             })()}
             mcpConnected={mcpConnected}
+            parallelQueue={{
+              jobs: parallelQueue.jobs,
+              summary: parallelQueue.summary,
+              onPreview: parallelQueue.previewJob,
+              onAccept: parallelQueue.acceptJob,
+              onDiscard: parallelQueue.discardJob,
+            }}
             onSelectTool={(tool) => {
               switchTool(tool);
               if (tool === 'comment') onToast('Click any element to pin note');
@@ -5752,6 +6220,98 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               markChecklistStep('exportedPrompt');
             }}
             onQuickCopyPrompt={() => {
+              void handleQuickCopyPrompt();
+            }}
+            onSmartExportAction={(action: SmartExportActionId) => {
+              const enabledEdits = edits.filter((e) => e.enabled);
+              if (action === 'copy-prompt') {
+                void handleQuickCopyPrompt();
+                return;
+              }
+              if (action === 'copy-diff') {
+                const diffLines = enabledEdits
+                  .flatMap((ed) =>
+                    ed.styleDeltas.map(
+                      (d) => `<${ed.target.component_name} /> ${d.property}: ${d.before} -> ${d.after} (${d.tailwindSuggestion})`
+                    )
+                  )
+                  .join('\n');
+                if (diffLines) {
+                  void copyToClipboardSafe(diffLines).then((ok) => {
+                    if (ok) flashAppliedStatus('Copied CSS / Tailwind diff');
+                    else {
+                      closeOtherFloatingSurfaces('export');
+                      setExportInitialMode('diff');
+                      setShowExport(true);
+                    }
+                  });
+                } else {
+                  closeOtherFloatingSurfaces('export');
+                  setExportInitialMode('diff');
+                  setShowExport(true);
+                }
+                return;
+              }
+              if (action === 'copy-json') {
+                const manifest = compileAgentJson(
+                  edits,
+                  window.location.href,
+                  { width: window.innerWidth, height: window.innerHeight },
+                  'react-tailwind'
+                );
+                void copyToClipboardSafe(JSON.stringify(manifest, null, 2)).then((ok) => {
+                  if (ok) flashAppliedStatus('Copied Agent JSON patch');
+                  else {
+                    closeOtherFloatingSurfaces('export');
+                    setExportInitialMode('prompt');
+                    setShowExport(true);
+                  }
+                });
+                return;
+              }
+              if (action === 'review-diff') {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('diff');
+                setShowExport(true);
+                return;
+              }
+              if (action === 'connect-ide') {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('setup');
+                setShowExport(true);
+                return;
+              }
+              if (action === 'push-branch') {
+                handleHybridPush('smart', 'morph/ui-polish');
+                markChecklistStep('exportedPrompt');
+                return;
+              }
+              if (mcpConnected && enabledEdits.length > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                const consolidated =
+                  editScope === 'all-instances' && selectedNode && domInstanceGroup && domInstanceGroup.count >= 2
+                    ? consolidateInstancePatch(enabledEdits, selectedNode.componentName, domInstanceGroup.instanceVreIds)
+                    : null;
+                const payloadEdits = consolidated ? [consolidated] : enabledEdits;
+                void Promise.resolve(
+                  chrome.runtime.sendMessage({
+                    type: 'PUSH_WS_MCP',
+                    payload: { type: 'EDITS_PUSH', edits: payloadEdits },
+                  })
+                );
+                flashAppliedStatus(
+                  consolidated
+                    ? `Pushed 1 synced <${selectedNode?.componentName} /> patch to ${formatIdeLabel(ideProtocol)}`
+                    : `Pushed ${payloadEdits.length} edit${payloadEdits.length === 1 ? '' : 's'} to ${formatIdeLabel(ideProtocol)}`
+                );
+                markChecklistStep('exportedPrompt');
+                return;
+              }
+              if (enabledEdits.length === 0 && acceptedCodePlans.length === 0) {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('prompt');
+                setShowExport(true);
+                return;
+              }
               void handleQuickCopyPrompt();
             }}
             onCloseStudio={handleRequestCloseStudio}
@@ -5830,12 +6390,51 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         />
       )}
 
-      {contextMenu && (
+      {contextMenu && (() => {
+        const ctxKind = classifyElementKind(contextMenu.node);
+        const ctxTagName =
+          safeQueryVreElement(contextMenu.node.vreId)?.tagName?.toLowerCase() ?? '';
+        const ctxIsReact = Boolean(
+          contextMenu.node.sourceLocation?.fileName || /^[A-Z]/.test(contextMenu.node.componentName)
+        );
+        const ctxIsText =
+          ctxKind === 'text' || ctxKind === 'button' || contextMenu.node.textContent !== null;
+        const ctxIsContainer =
+          ctxKind === 'container' || isTopLevelLandmark(contextMenu.node);
+        return (
         <CanvasContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
           componentName={contextMenu.node.componentName}
+          tagName={ctxTagName}
+          isReactComponent={ctxIsReact}
+          isTextNode={ctxIsText}
+          isContainer={ctxIsContainer}
+          safeArea={safeArea}
           hasCopiedStyle={Boolean(loadStyleClipboard() || copiedStyle)}
+          onEditText={
+            ctxIsText
+              ? () => {
+                  setSelectedNode(contextMenu.node);
+                  selectedNodeRef.current = contextMenu.node;
+                  setIsInlineEditing(true);
+                  if (bridgeConnected) {
+                    postToBridge({
+                      source: 'morph-content-script',
+                      type: 'START_INLINE_EDIT',
+                      vreId: contextMenu.node.vreId,
+                      mode: 'cursor',
+                    });
+                  } else {
+                    const el = safeQueryVreElement(contextMenu.node.vreId);
+                    if (el) {
+                      el.contentEditable = 'true';
+                      el.focus();
+                    }
+                  }
+                }
+              : undefined
+          }
           onSelectParent={() => {
             setSelectedNode(contextMenu.node);
             selectedNodeRef.current = contextMenu.node;
@@ -5904,7 +6503,8 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           }}
           onClose={() => setContextMenu(null)}
         />
-      )}
+        );
+      })()}
 
       {showCommandPalette && (
         <CommandPalette

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, LayoutGrid, Wand2 } from 'lucide-react';
+import { ChevronDown, LayoutGrid, Sparkles, Wand2 } from 'lucide-react';
 import { Z_LAYERS } from '../zLayers';
 import {
   getAllSkills,
@@ -7,14 +7,25 @@ import {
   toggleActiveSkill,
   type MorphAgentSkill,
 } from '../../core/ai/skillsStore';
+import {
+  computeViewportSafeArea,
+  getStickyHeaderBottom,
+  placeFloatingSurface,
+  type FloatingPlacement,
+  type ViewportSafeArea,
+} from '../../core/dom/floatingLayout';
+import type { SimpleRect } from '../../core/dom/geometry';
+import { isQuietGestureMode, useCanvasUiState } from '../hooks/useCanvasUiState';
 
 export type LandmarkSwapPreset = 'bento' | 'split-60-40' | 'minimal-stack' | 'hide';
 
 interface LandmarkQuickSwapBarProps {
   rect: { top: number; left: number; width: number; height: number };
-  toolbarAvoidTop?: number | null;
+  toolbarRect?: SimpleRect | null;
+  safeArea?: ViewportSafeArea;
   componentName: string;
   onSwapLayout: (preset: LandmarkSwapPreset) => void;
+  onTryThreeDirections?: () => void;
   onSkillChanged?: (skill: MorphAgentSkill) => void;
 }
 
@@ -27,19 +38,33 @@ const LAYOUT_OPTIONS: ReadonlyArray<{ id: LandmarkSwapPreset; label: string }> =
 
 /**
  * Floating dual-dropdown Landmark Quick-Swap pill bar for selected top-level landmarks.
- * Left dropdown: structural layout swap (wired to `structuralMorph.ts`).
- * Right dropdown: active Agent Skill switcher (wired to `skillsStore.ts`).
+ * Uses `placeFloatingSurface()` to sit on the opposite edge from `SelectionMiniToolbar`
+ * with zero overlap inside `safeArea`, and syncs with the unified One Active Popover bus.
  */
 export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
   rect,
-  toolbarAvoidTop = null,
+  toolbarRect = null,
+  safeArea: safeAreaProp,
   componentName,
   onSwapLayout,
+  onTryThreeDirections,
   onSkillChanged,
 }) => {
-  const [openMenu, setOpenMenu] = useState<'none' | 'layout' | 'skill'>('none');
+  const { activePopover, setActivePopover, interactionMode } = useCanvasUiState();
   const [skillsState, setSkillsState] = useState(() => loadSkillsState());
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const openMenu: 'none' | 'layout' | 'skill' =
+    activePopover === 'landmark-layout'
+      ? 'layout'
+      : activePopover === 'landmark-skill'
+        ? 'skill'
+        : 'none';
+
+  const quietHidden =
+    isQuietGestureMode(interactionMode) ||
+    interactionMode === 'editing-text' ||
+    interactionMode === 'play';
 
   useEffect(() => {
     const sync = () => setSkillsState(loadSkillsState());
@@ -54,47 +79,74 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
       if (!node) return;
       const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
       if (!path.includes(node) && !(e.target instanceof Node && node.contains(e.target))) {
-        setOpenMenu('none');
+        setActivePopover('none');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setActivePopover('none');
       }
     };
     window.addEventListener('pointerdown', onPointerDown, true);
-    return () => window.removeEventListener('pointerdown', onPointerDown, true);
-  }, [openMenu]);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [openMenu, setActivePopover]);
 
   const allSkills = getAllSkills(skillsState.customSkills);
   const activeSkill = allSkills.find((s) => skillsState.activeSkillIds.includes(s.id)) ?? null;
 
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  let stickyHeaderBottom = 64;
-  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
-    const headers = document.querySelectorAll<HTMLElement>('header, nav');
-    for (const el of headers) {
-      if (el.closest('#visual-react-editor-root, [data-morph-ignore="true"]')) continue;
-      const cs = window.getComputedStyle(el);
-      if (cs.position !== 'sticky' && cs.position !== 'fixed') continue;
-      const r = el.getBoundingClientRect();
-      if (r.top <= 4 && r.bottom > stickyHeaderBottom && r.bottom < vh * 0.25) {
-        stickyHeaderBottom = Math.ceil(r.bottom) + 8;
-      }
-    }
-  }
-  let top = Math.max(stickyHeaderBottom, rect.top - 42);
-  if (toolbarAvoidTop !== null && Math.abs(top - toolbarAvoidTop) < 42) {
-    top = Math.min(Math.max(stickyHeaderBottom, rect.top + 10), vh - 56);
-  }
-  top = Math.min(top, vh - 56);
-  const left = Math.max(12, Math.min(vw - 320, rect.left));
+  const safeArea =
+    safeAreaProp ??
+    computeViewportSafeArea({
+      vw,
+      vh,
+      stickyHeaderBottom: getStickyHeaderBottom(vh, 64),
+    });
+
+  const anchorRect: SimpleRect = {
+    top: rect.top,
+    left: rect.left,
+    right: rect.left + rect.width,
+    bottom: rect.top + rect.height,
+    width: rect.width,
+    height: rect.height,
+  };
+
+  // Prefer the opposite vertical edge from SelectionMiniToolbar to eliminate collisions
+  const toolbarIsAbove =
+    toolbarRect !== null && toolbarRect.top < anchorRect.top + anchorRect.height * 0.4;
+  const preferredPlacements: FloatingPlacement[] = toolbarIsAbove
+    ? ['bottom-start', 'bottom-center', 'top-start', 'top-center', 'right-start', 'left-start']
+    : ['top-start', 'top-center', 'bottom-start', 'bottom-center', 'right-start', 'left-start'];
+
+  const placed = placeFloatingSurface({
+    anchorRect,
+    surfaceSize: { width: onTryThreeDirections ? 364 : 256, height: 32 },
+    safeArea,
+    preferredPlacements,
+    avoidRects: toolbarRect ? [toolbarRect] : [],
+    gap: 10,
+  });
 
   return (
     <div
       ref={rootRef}
       data-morph-ignore="true"
+      data-placement={placed.placement}
       aria-label={`Landmark quick-swap for ${componentName}`}
-      className="morph-glass pointer-events-auto fixed flex h-8 items-center gap-0.5 rounded-[10px] p-1 text-[11px] text-ink shadow-xl"
+      className={`morph-glass fixed flex h-8 items-center gap-0.5 rounded-[10px] p-1 text-[11px] text-ink shadow-xl transition-opacity duration-150 ${
+        quietHidden ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
+      }`}
       style={{
-        top,
-        left,
+        top: placed.rect.top,
+        left: placed.rect.left,
         zIndex: Z_LAYERS.MINI_TOOLBAR - 1,
         border: '1px solid var(--morph-hairline)',
       }}
@@ -104,7 +156,9 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
         <button
           type="button"
           aria-expanded={openMenu === 'layout'}
-          onClick={() => setOpenMenu((m) => (m === 'layout' ? 'none' : 'layout'))}
+          onClick={() =>
+            setActivePopover(openMenu === 'layout' ? 'none' : 'landmark-layout')
+          }
           className="inline-flex h-6 items-center gap-1 rounded-[7px] bg-surface-sc-high px-2 font-medium text-ink transition-colors hover:bg-surface-sc-highest"
         >
           <LayoutGrid className="h-3 w-3 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
@@ -122,7 +176,7 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
                 type="button"
                 onClick={() => {
                   onSwapLayout(opt.id);
-                  setOpenMenu('none');
+                  setActivePopover('none');
                 }}
                 className={`flex h-7 w-full items-center rounded-[7px] px-2 text-left text-[11px] font-medium transition-colors hover:bg-surface-sc-highest ${
                   opt.id === 'hide' ? 'text-[var(--morph-warning-fg)]' : 'text-ink'
@@ -142,7 +196,9 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
         <button
           type="button"
           aria-expanded={openMenu === 'skill'}
-          onClick={() => setOpenMenu((m) => (m === 'skill' ? 'none' : 'skill'))}
+          onClick={() =>
+            setActivePopover(openMenu === 'skill' ? 'none' : 'landmark-skill')
+          }
           className="inline-flex h-6 items-center gap-1 rounded-[7px] bg-surface-sc-high px-2 font-medium text-ink transition-colors hover:bg-surface-sc-highest"
         >
           <Wand2 className="h-3 w-3 shrink-0 text-[#8B5CF6]" strokeWidth={1.75} />
@@ -164,7 +220,7 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
                     const next = toggleActiveSkill(loadSkillsState(), skill.id);
                     setSkillsState(next);
                     onSkillChanged?.(skill);
-                    setOpenMenu('none');
+                    setActivePopover('none');
                   }}
                   className={`flex h-7 w-full items-center justify-between gap-2 rounded-[7px] px-2 text-left text-[11px] font-medium transition-colors hover:bg-surface-sc-highest ${
                     active ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]' : 'text-ink'
@@ -178,6 +234,23 @@ export const LandmarkQuickSwapBar: React.FC<LandmarkQuickSwapBarProps> = ({
           </div>
         )}
       </div>
+
+      {onTryThreeDirections && (
+        <>
+          <span className="mx-0.5 h-3.5 w-px bg-[var(--morph-hairline)]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => {
+              setActivePopover('none');
+              onTryThreeDirections();
+            }}
+            className="inline-flex h-6 items-center gap-1 rounded-[7px] bg-[#2563EB] px-2 font-medium whitespace-nowrap text-white transition-colors hover:bg-[#1D4ED8]"
+          >
+            <Sparkles className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+            <span>Try 3 Directions</span>
+          </button>
+        </>
+      )}
     </div>
   );
 };

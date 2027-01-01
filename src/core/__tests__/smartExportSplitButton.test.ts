@@ -20,6 +20,7 @@ describe('SmartExportSplitButton state resolver', () => {
         label: 'Smart Push (3 direct · 2 AI)',
         isDefault: true,
       },
+      { id: 'push-branch', label: 'Push to Branch (morph/ui-polish)' },
       { id: 'direct-patch', label: 'Direct Patch Only' },
       { id: 'send-agent-prompt', label: 'Send Full Prompt to Cursor Agent' },
       { id: 'review-diff', label: 'Review Diff & Export Modal' },

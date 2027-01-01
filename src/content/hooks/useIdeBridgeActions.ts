@@ -49,7 +49,7 @@ export function useIdeBridgeActions({
   );
 
   const handleHybridPush = useCallback(
-    (mode: 'smart' | 'direct' | 'agent'): HybridPushResult => {
+    (mode: 'smart' | 'direct' | 'agent', targetBranch?: string): HybridPushResult => {
       const enabledEdits = edits.filter((e) => e.enabled);
       const ideLabel = formatIdeLabel(ideProtocol);
       const classified = classifySessionChanges(enabledEdits, [], acceptedCodePlans);
@@ -71,14 +71,16 @@ export function useIdeBridgeActions({
               directEdits: classified.directEdits,
               agentItems: classified.agentItems,
               remainderPrompt,
+              ...(targetBranch ? { targetBranch } : {}),
             },
           })
         );
       }
 
       const firstFile = classified.directEdits[0]?.target.source_file?.split(/[\\/]/).pop();
-      const label =
-        mode === 'agent'
+      const label = targetBranch
+        ? `Pushed ${classified.summary.directCount} direct · ${classified.summary.agentCount} AI to ${targetBranch}`
+        : mode === 'agent'
           ? `Sent full prompt to ${ideLabel} Agent`
           : mode === 'direct'
             ? `Synced ${classified.summary.directCount} direct edit${classified.summary.directCount === 1 ? '' : 's'}${firstFile ? ` to ${firstFile}` : ''} ✓`

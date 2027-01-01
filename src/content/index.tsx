@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 import shadowCss from './styles.css?inline';
 import { Z_LAYERS } from './zLayers';
+import { useCanvasUiState } from './hooks/useCanvasUiState';
 import type {
   ActiveSurface,
   ContentToPageMessage,
@@ -351,6 +352,7 @@ const EditorApp: React.FC = () => {
     sectionScope?: SiteSectionItem | null;
   } | null>(null);
   const [toast, setToast] = useState<ToastActionPayload | null>(null);
+  const { safeArea: canvasSafeArea } = useCanvasUiState();
 
   const [bridgeConnected, setBridgeConnected] = useState(false);
   const bridgeConnectedRef = useRef(false);
@@ -2312,11 +2314,25 @@ const EditorApp: React.FC = () => {
       )}
 
       {/* Unified non-overlapping bottom notification rail above dock (overridePeek > toast > savedEdits) */}
-      {!peekMode && (overridePeek || toast || savedEditsBannerCount > 0) && (
+      {!peekMode && (overridePeek || toast || savedEditsBannerCount > 0) && (() => {
+        const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+        const hasDockedReserve =
+          activeSurface === 'studio' &&
+          (canvasSafeArea.left > 12 || canvasSafeArea.right < vw - 12);
+        const railStyle: React.CSSProperties = hasDockedReserve
+          ? {
+              zIndex: Z_LAYERS.OVERLAY_MENUS,
+              left: canvasSafeArea.left,
+              width: Math.max(160, canvasSafeArea.width),
+            }
+          : { zIndex: Z_LAYERS.OVERLAY_MENUS };
+        return (
         <div
           data-morph-notification-rail="true"
-          style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-          className="pointer-events-none fixed inset-x-3 bottom-[76px] flex flex-col items-center gap-2"
+          style={railStyle}
+          className={`pointer-events-none fixed bottom-[76px] flex flex-col items-center gap-2 ${
+            hasDockedReserve ? '' : 'inset-x-3'
+          }`}
         >
           {overridePeek && (
             <div
@@ -2382,7 +2398,8 @@ const EditorApp: React.FC = () => {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

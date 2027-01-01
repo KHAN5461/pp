@@ -154,7 +154,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         }`}
       >
         <span className="flex items-center gap-1.5">
-          <span>Tailwind</span>
+          <span>Tailwind Classes</span>
           {pseudoState !== 'default' && (
             <span className="font-mono text-[11px] font-medium text-[var(--morph-primary-fg)]">
               {pseudoState === 'hover' ? ':hover' : ':focus'}
@@ -187,7 +187,7 @@ export const TailwindTokenBar: React.FC<TailwindTokenBarProps> = ({
         >
         <div className="mt-2.5 space-y-2">
           <div className="relative">
-            <div className="flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-2 focus-within:ring-[#2563EB]">
+            <div className="flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]">
               <Plus className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
               <input
                 type="text"

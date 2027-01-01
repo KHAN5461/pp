@@ -50,8 +50,8 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
       {...(!open ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
     >
       <div className="morph-collapse-inner">
-        <div className="mt-2.5 grid grid-cols-2 gap-2">
-        <label className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5">
+        <div className="mt-2.5 grid grid-cols-2 gap-[6px]">
+        <label className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]">
           <ScrubLabel
             label="W"
             value={getVal('width')}
@@ -71,7 +71,7 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
           />
         </label>
 
-        <label className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5">
+        <label className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]">
           <ScrubLabel
             label="H"
             value={getVal('height')}
@@ -93,7 +93,7 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
 
         <label
           title="Corner Radius (drag R or ↑/↓)"
-          className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
+          className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
         >
           <ScrubLabel
             label="R"
@@ -117,7 +117,7 @@ export const FrameSection: React.FC<FrameSectionProps> = ({
 
         <label
           title="Opacity (drag icon or 0 – 1)"
-          className="morph-field-tonal flex h-8 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
+          className="group morph-field-tonal flex h-7 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
         >
           <ScrubLabel
             label={<Droplet className="h-3.5 w-3.5" strokeWidth={1.75} />}

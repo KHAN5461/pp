@@ -8,6 +8,7 @@ import {
   parseTailwindConfigToTokens,
 } from './tokenParser';
 import { extractDesignRulesSection } from './skillsSync';
+import { parseCodeAnchors, type CodeDesignAnchor } from './anchorParser';
 
 const TOKEN_GLOBS = [
   '**/tailwind.config.{js,ts,mjs,cjs}',
@@ -15,6 +16,7 @@ const TOKEN_GLOBS = [
   '**/index.css',
 ];
 const SKILL_GLOB = '.morph/skills/*.md';
+const ANCHOR_GLOB = '**/*.{tsx,jsx}';
 const EXCLUDE_GLOB = '{**/node_modules/**,**/.git/**,**/dist/**,**/.next/**}';
 
 /**
@@ -26,8 +28,10 @@ export class RepoContextWatcher implements vscode.Disposable {
   private readonly router: MorphProtocolRouter;
   private cachedTokens: DesignToken[] = [];
   private cachedSkills: RepoSkillPayload[] = [];
+  private cachedAnchors: CodeDesignAnchor[] = [];
   private tokenTimer: NodeJS.Timeout | null = null;
   private skillTimer: NodeJS.Timeout | null = null;
+  private anchorTimer: NodeJS.Timeout | null = null;
 
   constructor(router: MorphProtocolRouter) {
     this.router = router;
@@ -62,6 +66,8 @@ export class RepoContextWatcher implements vscode.Disposable {
           this.scheduleSync('tokens');
         } else if (/\.morph\/skills\/[^/]+\.md$/i.test(fsPath)) {
           this.scheduleSync('skills');
+        } else if (/\.(tsx|jsx)$/i.test(fsPath)) {
+          this.scheduleSync('anchors');
         }
       })
     );
@@ -69,7 +75,7 @@ export class RepoContextWatcher implements vscode.Disposable {
     void this.refreshAndPushAll();
   }
 
-  private scheduleSync(kind: 'tokens' | 'skills' | 'all'): void {
+  private scheduleSync(kind: 'tokens' | 'skills' | 'anchors' | 'all'): void {
     if (kind === 'tokens' || kind === 'all') {
       if (this.tokenTimer) clearTimeout(this.tokenTimer);
       this.tokenTimer = setTimeout(() => {
@@ -84,10 +90,21 @@ export class RepoContextWatcher implements vscode.Disposable {
         void this.refreshAndPushSkills();
       }, 150);
     }
+    if (kind === 'anchors' || kind === 'all') {
+      if (this.anchorTimer) clearTimeout(this.anchorTimer);
+      this.anchorTimer = setTimeout(() => {
+        this.anchorTimer = null;
+        void this.refreshAndPushAnchors();
+      }, 250);
+    }
   }
 
   async pushCachedToClient(send: (payload: unknown) => void): Promise<void> {
-    if (this.cachedTokens.length === 0 && this.cachedSkills.length === 0) {
+    if (
+      this.cachedTokens.length === 0 &&
+      this.cachedSkills.length === 0 &&
+      this.cachedAnchors.length === 0
+    ) {
       await this.scanAll();
     }
     if (this.cachedTokens.length > 0) {
@@ -103,6 +120,12 @@ export class RepoContextWatcher implements vscode.Disposable {
         skills: this.cachedSkills,
       });
     }
+    if (this.cachedAnchors.length > 0) {
+      send({
+        type: 'SYNC_CODE_ANCHORS',
+        anchors: this.cachedAnchors,
+      });
+    }
   }
 
   async refreshAndPushAll(): Promise<void> {
@@ -112,6 +135,9 @@ export class RepoContextWatcher implements vscode.Disposable {
     }
     if (this.cachedSkills.length > 0) {
       this.router.sendRepoSkills(this.cachedSkills);
+    }
+    if (this.cachedAnchors.length > 0) {
+      this.router.sendCodeAnchors(this.cachedAnchors);
     }
   }
 
@@ -125,10 +151,39 @@ export class RepoContextWatcher implements vscode.Disposable {
     this.router.sendRepoSkills(this.cachedSkills);
   }
 
+  async refreshAndPushAnchors(): Promise<void> {
+    this.cachedAnchors = await this.scanAnchors();
+    this.router.sendCodeAnchors(this.cachedAnchors);
+  }
+
   private async scanAll(): Promise<void> {
-    const [tokens, skills] = await Promise.all([this.scanTokens(), this.scanSkills()]);
+    const [tokens, skills, anchors] = await Promise.all([
+      this.scanTokens(),
+      this.scanSkills(),
+      this.scanAnchors(),
+    ]);
     this.cachedTokens = tokens;
     this.cachedSkills = skills;
+    this.cachedAnchors = anchors;
+  }
+
+  private async scanAnchors(): Promise<CodeDesignAnchor[]> {
+    const uris = await vscode.workspace.findFiles(ANCHOR_GLOB, EXCLUDE_GLOB, 120);
+    const anchors: CodeDesignAnchor[] = [];
+    for (const uri of uris) {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(uri);
+        const content = Buffer.from(bytes).toString('utf8');
+        if (!content.includes('@morph-skill') && !content.includes('@morph-tokens')) {
+          continue;
+        }
+        const relPath = vscode.workspace.asRelativePath(uri);
+        anchors.push(...parseCodeAnchors(content, relPath));
+      } catch {
+        // Skip unreadable component files
+      }
+    }
+    return anchors;
   }
 
   private async scanTokens(): Promise<DesignToken[]> {
@@ -209,6 +264,10 @@ export class RepoContextWatcher implements vscode.Disposable {
     if (this.skillTimer) {
       clearTimeout(this.skillTimer);
       this.skillTimer = null;
+    }
+    if (this.anchorTimer) {
+      clearTimeout(this.anchorTimer);
+      this.anchorTimer = null;
     }
     for (const d of this.disposables) {
       d.dispose();

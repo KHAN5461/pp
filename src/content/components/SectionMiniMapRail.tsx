@@ -2,23 +2,34 @@ import React, { useMemo } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import type { EditSession } from '../../types/editor';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import { computeMiniMapPlacement, type ViewportSafeArea } from '../../core/dom/floatingLayout';
 
 interface SectionMiniMapRailProps {
   edits: readonly EditSession[];
   agentActiveVreIds?: ReadonlySet<string>;
+  safeArea?: ViewportSafeArea;
 }
 
 /**
  * Slim 10px right-edge viewport scrub rail mapping modified sections to Cobalt / Emerald dots.
- * Renders only when >= 2 sections have active edits.
+ * Renders only when >= 2 sections have active edits and hides automatically when a right drawer is open.
  */
 export const SectionMiniMapRail: React.FC<SectionMiniMapRailProps> = ({
   edits,
   agentActiveVreIds,
+  safeArea,
 }) => {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const placement = computeMiniMapPlacement(vw, safeArea);
+
   const markers = useMemo(() => {
     const active = edits.filter((e) => e.enabled);
-    if (active.length < 2 || typeof window === 'undefined' || typeof document === 'undefined') {
+    if (
+      !placement.visible ||
+      active.length < 2 ||
+      typeof window === 'undefined' ||
+      typeof document === 'undefined'
+    ) {
       return [];
     }
     const docHeight = Math.max(
@@ -42,16 +53,19 @@ export const SectionMiniMapRail: React.FC<SectionMiniMapRailProps> = ({
         };
       })
       .filter((m): m is NonNullable<typeof m> => m !== null);
-  }, [edits, agentActiveVreIds]);
+  }, [edits, agentActiveVreIds, placement.visible]);
 
-  if (markers.length < 2) return null;
+  if (!placement.visible || markers.length < 2) return null;
 
   return (
     <nav
       data-morph-ignore="true"
       aria-label="Modified sections mini-map"
-      className="pointer-events-auto fixed bottom-16 right-1 top-16 flex w-[10px] flex-col items-center rounded-full"
+      className="pointer-events-auto fixed flex w-[10px] flex-col items-center rounded-full"
       style={{
+        right: placement.rightPx,
+        top: placement.topPx,
+        bottom: placement.bottomPx,
         zIndex: Z_LAYERS.CANVAS_OVERLAY + 1,
         backgroundColor: 'rgba(20, 21, 24, 0.28)',
       }}

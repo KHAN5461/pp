@@ -8,6 +8,7 @@ import type {
   SelectNodeMessage,
   SpotlightSourceLocationMessage,
 } from './types';
+import type { CodeDesignAnchor } from './anchorParser';
 
 export interface ProtocolSocket {
   send(data: string): void;
@@ -31,6 +32,7 @@ export interface HybridPushRequest {
   directEdits: PendingEdit[];
   agentItems: HybridPushAgentItem[];
   remainderPrompt?: string;
+  targetBranch?: string;
 }
 
 export interface PushSyncAck {
@@ -40,6 +42,7 @@ export interface PushSyncAck {
   appliedEditIds: string[];
   promotedCount: number;
   agentDispatched: boolean;
+  targetBranch?: string;
 }
 
 export interface RevertPushSnapshotRequest {
@@ -409,6 +412,13 @@ export class MorphProtocolRouter {
     });
   }
 
+  sendCodeAnchors(anchors: CodeDesignAnchor[]): number {
+    return this.broadcast({
+      type: 'SYNC_CODE_ANCHORS',
+      anchors,
+    });
+  }
+
   sendResolveCommentPin(vreId: string, commentId: string, resolved: boolean): number {
     for (const [pageKey, pins] of this.commentPinsByPage.entries()) {
       let updated = false;
@@ -592,6 +602,11 @@ export class MorphProtocolRouter {
         : [];
       const remainderPrompt =
         typeof parsed.remainderPrompt === 'string' ? parsed.remainderPrompt : undefined;
+      const rawBranch = typeof parsed.targetBranch === 'string' ? parsed.targetBranch.trim() : '';
+      const targetBranch =
+        rawBranch && /^[a-zA-Z0-9._/-]{1,100}$/.test(rawBranch) && !rawBranch.includes('..')
+          ? rawBranch
+          : undefined;
       if (directEdits.length > 0) {
         this.upsertPendingEdits(directEdits);
       }
@@ -602,6 +617,7 @@ export class MorphProtocolRouter {
         directEdits,
         agentItems,
         remainderPrompt,
+        targetBranch,
       };
       this.handlers.onHybridPush?.(req, (ack) => {
         if (socket.isOpen()) {

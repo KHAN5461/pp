@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignEndHorizontal,
@@ -19,7 +19,14 @@ import {
   Link2,
   Square,
   Unlink2,
+  WrapText,
 } from 'lucide-react';
+import {
+  buildAlignmentMatrix,
+  resolveSizingMode,
+  sizingModeToCss,
+  type SizingMode,
+} from '../../../../core/dom/multiSelect';
 import { ScrubLabel, type NumericKeyDownHandler } from './shared';
 
 interface AutoLayoutSectionProps {
@@ -51,7 +58,17 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
   onBoxSideChange,
   onNumericKeyDown,
 }) => {
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const isFlex = getVal('display').includes('flex');
+  const flexDir = getVal('flexDirection', 'row');
+  const flexWrap = getVal('flexWrap', 'nowrap');
+  const alignItemsVal = getVal('alignItems', 'flex-start');
+  const justifyContentVal = getVal('justifyContent', 'flex-start');
+  const alignmentCells = buildAlignmentMatrix(flexDir);
+  const widthMode = resolveSizingMode(getVal('width', 'auto'));
+  const heightMode = resolveSizingMode(getVal('height', 'auto'));
+  const widthPx = parseFloat(getVal('width', '120')) || 120;
+  const heightPx = parseFloat(getVal('height', '40')) || 40;
 
   const emitSpacingHover = (mode: 'padding' | 'margin' | 'none') => {
     if (typeof window === 'undefined') return;
@@ -68,7 +85,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
       >
         <span className="flex items-center gap-1.5">
           <Layers className="h-3.5 w-3.5 shrink-0 text-ink-subtle" strokeWidth={1.75} />
-          <span>Layout</span>
+          <span>Spacing</span>
         </span>
         <ChevronDown
           className={`h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform duration-200 morph-ease ${
@@ -111,28 +128,107 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
             ))}
           </div>
 
-          {/* Direction + Gap */}
+          {/* Hug / Fill / Fixed Width & Height pills */}
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { axis: 'width' as const, label: 'W', mode: widthMode, px: widthPx },
+                { axis: 'height' as const, label: 'H', mode: heightMode, px: heightPx },
+              ] as const
+            ).map(({ axis, label, mode, px }) => (
+              <div key={axis} className="space-y-1">
+                <span className="block font-mono text-[11px] font-medium text-ink-subtle">
+                  {label} Sizing
+                </span>
+                <div
+                  role="group"
+                  aria-label={`${axis} sizing mode`}
+                  className="grid grid-cols-3 gap-0.5 rounded-[8px] bg-surface-input p-0.5 ring-1 ring-[var(--morph-hairline)]"
+                >
+                  {(['hug', 'fill', 'fixed'] as SizingMode[]).map((m) => {
+                    const active = mode === m;
+                    const title =
+                      m === 'hug'
+                        ? axis === 'width'
+                          ? 'Hug contents (w-fit)'
+                          : 'Hug contents (h-fit)'
+                        : m === 'fill'
+                          ? axis === 'width'
+                            ? 'Fill container (w-full)'
+                            : 'Fill container (h-full)'
+                          : `Fixed ${axis} (${Math.round(px)}px)`;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={active}
+                        title={title}
+                        onClick={() => {
+                          const next = sizingModeToCss(m, axis, px);
+                          onStyleChange(axis, next.value);
+                        }}
+                        className={`morph-press h-6 rounded-[6px] text-[11px] font-medium capitalize transition-colors ${
+                          active ? 'morph-pill-active font-semibold' : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Direction (→ / ↓ / Wrap) + Gap */}
           {isFlex && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <div className="grid flex-1 grid-cols-4 gap-0.5 rounded-[10px] bg-surface-input p-1">
+                <div
+                  role="group"
+                  aria-label="Flex direction and wrap"
+                  className="grid flex-1 grid-cols-3 gap-0.5 rounded-[10px] bg-surface-input p-1"
+                >
                   {[
-                    { v: 'row', Icon: ArrowRight, title: 'Row' },
-                    { v: 'column', Icon: ArrowDown, title: 'Column' },
-                    { v: 'row-reverse', Icon: ArrowLeft, title: 'Row Reverse' },
-                    { v: 'column-reverse', Icon: ArrowUp, title: 'Column Reverse' },
-                  ].map(({ v, Icon, title }) => (
+                    {
+                      id: 'row',
+                      Icon: ArrowRight,
+                      title: 'Row (flex-row)',
+                      active: flexDir.startsWith('row') && flexWrap !== 'wrap',
+                      onClick: () => {
+                        onStyleChange('flexDirection', 'row');
+                        onStyleChange('flexWrap', 'nowrap');
+                      },
+                    },
+                    {
+                      id: 'column',
+                      Icon: ArrowDown,
+                      title: 'Column (flex-col)',
+                      active: flexDir.startsWith('column') && flexWrap !== 'wrap',
+                      onClick: () => {
+                        onStyleChange('flexDirection', 'column');
+                        onStyleChange('flexWrap', 'nowrap');
+                      },
+                    },
+                    {
+                      id: 'wrap',
+                      Icon: WrapText,
+                      title: 'Wrap (flex-wrap)',
+                      active: flexWrap === 'wrap',
+                      onClick: () => {
+                        onStyleChange('flexWrap', flexWrap === 'wrap' ? 'nowrap' : 'wrap');
+                      },
+                    },
+                  ].map(({ id, Icon, title, active, onClick }) => (
                     <button
-                      key={v}
+                      key={id}
                       type="button"
                       title={title}
-                      aria-label={`Flex direction: ${title}`}
-                      aria-pressed={getVal('flexDirection', 'row') === v}
-                      onClick={() => onStyleChange('flexDirection', v)}
+                      aria-label={title}
+                      aria-pressed={active}
+                      onClick={onClick}
                       className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
-                        getVal('flexDirection', 'row') === v
-                          ? 'morph-pill-active'
-                          : 'text-ink-muted hover:text-ink'
+                        active ? 'morph-pill-active' : 'text-ink-muted hover:text-ink'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -141,7 +237,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                 </div>
                 <label
                   title="Flex Gap (drag G or ↑/↓)"
-                  className="morph-field-tonal flex h-8 w-24 shrink-0 items-center gap-1.5 rounded-[10px] bg-surface-input px-2.5"
+                  className="group morph-field-tonal flex h-7 w-24 shrink-0 items-center gap-1.5 rounded-[7px] bg-[var(--morph-input-well)] px-2 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
                 >
                   <ScrubLabel
                     label="G"
@@ -163,60 +259,172 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                 </label>
               </div>
 
-              {/* Align & Justify */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <span className="block text-[11px] font-medium text-ink-subtle">Align</span>
-                  <div className="grid grid-cols-3 gap-0.5 rounded-[10px] bg-surface-input p-1">
-                    {[
-                      { v: 'flex-start', Icon: AlignStartHorizontal, title: 'Align Start' },
-                      { v: 'center', Icon: AlignCenterHorizontal, title: 'Align Center' },
-                      { v: 'flex-end', Icon: AlignEndHorizontal, title: 'Align End' },
-                    ].map(({ v, Icon, title }) => (
+              {/* 3×3 Figma Auto-Layout Alignment Matrix + Space Between */}
+              <div className="flex items-start gap-2.5 border-t border-[var(--morph-hairline)] pt-2">
+                <div
+                  role="grid"
+                  aria-label="3x3 auto-layout alignment matrix"
+                  className="grid shrink-0 grid-cols-3 gap-0.5 rounded-[8px] bg-[var(--morph-input-well)] p-1 ring-1 ring-[var(--morph-hairline)]"
+                >
+                  {alignmentCells.map((cell) => {
+                    const isSelected =
+                      (alignItemsVal === cell.alignItems ||
+                        (cell.alignItems === 'flex-start' && (alignItemsVal === 'normal' || alignItemsVal === 'stretch' || alignItemsVal === 'start'))) &&
+                      (justifyContentVal === cell.justifyContent ||
+                        (cell.justifyContent === 'flex-start' && (justifyContentVal === 'normal' || justifyContentVal === 'start')));
+                    return (
                       <button
-                        key={v}
+                        key={cell.id}
                         type="button"
-                        title={title}
-                        aria-label={title}
-                        aria-pressed={getVal('alignItems') === v}
-                        onClick={() => onStyleChange('alignItems', v)}
-                        className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
-                          getVal('alignItems') === v
-                            ? 'morph-pill-active'
-                            : 'text-ink-muted hover:text-ink'
+                        role="gridcell"
+                        aria-label={`${cell.label} (${cell.tailwindClasses})`}
+                        aria-pressed={isSelected}
+                        title={`${cell.label} · ${cell.tailwindClasses}`}
+                        onClick={() => {
+                          onStyleChange('alignItems', cell.alignItems);
+                          onStyleChange('justifyContent', cell.justifyContent);
+                        }}
+                        className={`morph-press flex h-6 w-6 items-center justify-center rounded-[5px] transition-colors ${
+                          isSelected
+                            ? 'bg-[#2563EB]/20 ring-1 ring-[#2563EB]/60'
+                            : 'hover:bg-surface-hover'
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <span
+                          aria-hidden="true"
+                          className={`rounded-full transition-colors duration-[120ms] ${
+                            isSelected
+                              ? 'h-2.5 w-2.5 bg-[#2563EB]'
+                              : 'h-1.5 w-1.5 bg-ink-subtle/60'
+                          }`}
+                        />
                       </button>
-                    ))}
-                  </div>
+                    );
+                  })}
                 </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={justifyContentVal === 'space-between'}
+                    onClick={() =>
+                      onStyleChange(
+                        'justifyContent',
+                        justifyContentVal === 'space-between' ? 'flex-start' : 'space-between'
+                      )
+                    }
+                    className={`morph-press inline-flex h-7 w-full items-center justify-center gap-1.5 rounded-[7px] px-2 text-[11px] font-medium ring-1 transition-colors ${
+                      justifyContentVal === 'space-between'
+                        ? 'morph-pill-active ring-[#2563EB]/50'
+                        : 'bg-[var(--morph-input-well)] text-ink-muted ring-[var(--morph-hairline)] hover:text-ink'
+                    }`}
+                  >
+                    <AlignHorizontalSpaceBetween className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Space Between</span>
+                  </button>
+                  <p className="truncate font-mono text-[11px] text-ink-subtle">
+                    {alignmentCells.find(
+                      (c) => c.alignItems === alignItemsVal && c.justifyContent === justifyContentVal
+                    )?.tailwindClasses ?? `${alignItemsVal} · ${justifyContentVal}`}
+                  </p>
+                </div>
+              </div>
 
-                <div className="space-y-1">
-                  <span className="block text-[11px] font-medium text-ink-subtle">Justify</span>
-                  <div className="grid grid-cols-4 gap-0.5 rounded-[10px] bg-surface-input p-1">
-                    {[
-                      { v: 'flex-start', Icon: AlignHorizontalJustifyStart, title: 'Start' },
-                      { v: 'center', Icon: AlignHorizontalJustifyCenter, title: 'Center' },
-                      { v: 'flex-end', Icon: AlignHorizontalJustifyEnd, title: 'End' },
-                      { v: 'space-between', Icon: AlignHorizontalSpaceBetween, title: 'Space Between' },
-                    ].map(({ v, Icon, title }) => (
-                      <button
-                        key={v}
-                        type="button"
-                        title={title}
-                        aria-label={`Justify: ${title}`}
-                        aria-pressed={getVal('justifyContent') === v}
-                        onClick={() => onStyleChange('justifyContent', v)}
-                        className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
-                          getVal('justifyContent') === v
-                            ? 'morph-pill-active'
-                            : 'text-ink-muted hover:text-ink'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                      </button>
-                    ))}
+              {/* Progressive disclosure: Advanced Layout (reverse directions & fine align) */}
+              <div className="border-t border-[var(--morph-hairline)] pt-2">
+                <button
+                  type="button"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                  className="flex w-full items-center justify-between text-[11px] font-medium text-ink-muted transition-colors duration-[120ms] hover:text-ink"
+                >
+                  <span>Advanced Layout</span>
+                  <ChevronDown
+                    className={`h-3 w-3 text-ink-subtle transition-transform duration-150 morph-ease ${
+                      advancedOpen ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                </button>
+                <div
+                  className="morph-collapse"
+                  data-open={advancedOpen ? 'true' : 'false'}
+                  {...(!advancedOpen ? ({ inert: '' } as React.HTMLAttributes<HTMLDivElement>) : {})}
+                >
+                  <div className="morph-collapse-inner">
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-medium text-ink-subtle">Reverse</span>
+                        <div className="grid grid-cols-2 gap-0.5 rounded-[8px] bg-surface-input p-0.5">
+                          {[
+                            { v: 'row-reverse', Icon: ArrowLeft, title: 'Row Reverse' },
+                            { v: 'column-reverse', Icon: ArrowUp, title: 'Column Reverse' },
+                          ].map(({ v, Icon, title }) => (
+                            <button
+                              key={v}
+                              type="button"
+                              title={title}
+                              aria-label={`Flex direction: ${title}`}
+                              aria-pressed={flexDir === v}
+                              onClick={() => onStyleChange('flexDirection', v)}
+                              className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
+                                flexDir === v ? 'morph-pill-active' : 'text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-medium text-ink-subtle">Align</span>
+                        <div className="grid grid-cols-3 gap-0.5 rounded-[8px] bg-surface-input p-0.5">
+                          {[
+                            { v: 'flex-start', Icon: AlignStartHorizontal, title: 'Align Start' },
+                            { v: 'center', Icon: AlignCenterHorizontal, title: 'Align Center' },
+                            { v: 'flex-end', Icon: AlignEndHorizontal, title: 'Align End' },
+                          ].map(({ v, Icon, title }) => (
+                            <button
+                              key={v}
+                              type="button"
+                              title={title}
+                              aria-label={title}
+                              aria-pressed={alignItemsVal === v}
+                              onClick={() => onStyleChange('alignItems', v)}
+                              className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
+                                alignItemsVal === v ? 'morph-pill-active' : 'text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="col-span-2 space-y-1">
+                        <span className="block text-[11px] font-medium text-ink-subtle">Justify</span>
+                        <div className="grid grid-cols-4 gap-0.5 rounded-[8px] bg-surface-input p-0.5">
+                          {[
+                            { v: 'flex-start', Icon: AlignHorizontalJustifyStart, title: 'Start' },
+                            { v: 'center', Icon: AlignHorizontalJustifyCenter, title: 'Center' },
+                            { v: 'flex-end', Icon: AlignHorizontalJustifyEnd, title: 'End' },
+                            { v: 'space-between', Icon: AlignHorizontalSpaceBetween, title: 'Space Between' },
+                          ].map(({ v, Icon, title }) => (
+                            <button
+                              key={v}
+                              type="button"
+                              title={title}
+                              aria-label={`Justify: ${title}`}
+                              aria-pressed={justifyContentVal === v}
+                              onClick={() => onStyleChange('justifyContent', v)}
+                              className={`morph-press flex h-6 items-center justify-center rounded-[6px] ${
+                                justifyContentVal === v ? 'morph-pill-active' : 'text-ink-muted hover:text-ink'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -262,7 +470,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                 )}
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-[6px]">
               {[
                 { label: 'T', prop: 'paddingTop' },
                 { label: 'R', prop: 'paddingRight' },
@@ -271,7 +479,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               ].map(({ label, prop }) => (
                 <label
                   key={prop}
-                  className="morph-field-tonal flex h-8 items-center gap-1 rounded-[10px] bg-surface-input px-1.5"
+                  className="group morph-field-tonal flex h-7 items-center gap-1 rounded-[7px] bg-[var(--morph-input-well)] px-1.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
                 >
                   <ScrubLabel
                     label={label}
@@ -338,7 +546,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
                 )}
               </button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-4 gap-[6px]">
               {[
                 { label: 'T', prop: 'marginTop' },
                 { label: 'R', prop: 'marginRight' },
@@ -347,7 +555,7 @@ export const AutoLayoutSection: React.FC<AutoLayoutSectionProps> = ({
               ].map(({ label, prop }) => (
                 <label
                   key={prop}
-                  className="morph-field-tonal flex h-8 items-center gap-1 rounded-[10px] bg-surface-input px-1.5"
+                  className="group morph-field-tonal flex h-7 items-center gap-1 rounded-[7px] bg-[var(--morph-input-well)] px-1.5 ring-1 ring-[var(--morph-hairline)] focus-within:ring-[1.5px] focus-within:ring-[#2563EB]"
                 >
                   <ScrubLabel
                     label={label}

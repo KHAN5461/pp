@@ -7,6 +7,7 @@ import {
   Download,
   Hand,
   Layers,
+  Loader2,
   MousePointer2,
   Pause,
   Play,
@@ -19,8 +20,17 @@ import {
 import { MorphLogo } from '../../components/MorphLogo';
 import { classifyEnvironmentHost } from '../../utils/hardening';
 import { formatShortcut } from '../../utils/shortcuts';
+import { useCanvasUiState } from '../hooks/useCanvasUiState';
+import type {
+  ParallelAgentJob,
+  ParallelQueueSummary,
+} from '../hooks/useParallelAgentQueue';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
 import { KeycapTooltip } from './ui/KeycapTooltip';
+import {
+  SmartExportSplitButton,
+  type SmartExportActionId,
+} from './SmartExportSplitButton';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
@@ -44,6 +54,13 @@ interface StitchToolRailProps {
   onToggleSystem?: () => void;
   onOpenExport: () => void;
   onQuickCopyPrompt?: () => void;
+  ideName?: string;
+  directPatchCount?: number;
+  aiPlanCount?: number;
+  wcagIssues?: number;
+  mobileOverflows?: number;
+  snapshotArmed?: boolean;
+  onSmartExportAction?: (action: SmartExportActionId) => void;
   onCloseStudio?: () => void;
   /** Contextual AI review bar rendered in-place inside the single bottom rail */
   reviewContext?: {
@@ -82,6 +99,14 @@ interface StitchToolRailProps {
     onUndoAll: () => void;
     onExport: () => void;
   } | null;
+  /** Non-blocking parallel agent queue status chip ("N working · M to review") */
+  parallelQueue?: {
+    jobs: ParallelAgentJob[];
+    summary: ParallelQueueSummary;
+    onPreview: (job: ParallelAgentJob | null) => void;
+    onAccept: (jobId: string) => void;
+    onDiscard: (jobId: string) => void;
+  } | null;
 }
 
 type RailMode = 'primary' | 'agentRun' | 'agentSummary' | 'review' | 'multiSelect';
@@ -118,12 +143,22 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   onToggleSystem,
   onOpenExport,
   onQuickCopyPrompt,
+  ideName = 'IDE',
+  directPatchCount,
+  aiPlanCount,
+  wcagIssues,
+  mobileOverflows,
+  snapshotArmed,
+  onSmartExportAction,
   onCloseStudio,
   reviewContext = null,
   multiSelectContext = null,
   agentRunContext = null,
   agentSummaryContext = null,
+  parallelQueue = null,
 }) => {
+  const { activePopover, setActivePopover } = useCanvasUiState();
+  const queuePopoverOpen = activePopover === 'parallel-queue';
   const envInfo = React.useMemo(() => classifyEnvironmentHost(), []);
   const reducedMotion = usePrefersReducedMotion();
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -178,6 +213,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
     };
   }, [modeKey, reducedMotion]);
 
+  const activeToolBtn = 'bg-[#2563EB] text-white shadow-sm';
   const activeCircle = 'morph-pill-active';
   const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
   const dividerClass = 'bg-[var(--morph-hairline)]';
@@ -381,110 +417,111 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   } else {
     content = (
       <>
-        {/* 1. Select (V) — click selects, drag moves/nudges */}
-        <KeycapTooltip label="Select & Move" shortcut="V">
-          <button
-            type="button"
-            onClick={() => {
-              if (systemActive && onToggleSystem) onToggleSystem();
-              onSelectTool('select');
-            }}
-            aria-label="Select and move tool [V]"
-            aria-pressed={selectActive && interactionMode === 'design'}
-            className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium ${
-              selectActive && interactionMode === 'design' ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-            }`}
-          >
-            <MousePointer2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-            <span className="hidden sm:inline">Select</span>
-          </button>
-        </KeycapTooltip>
-
-        {/* Design vs. Action Mode toggle (Onlook-inspired) */}
-        {onToggleInteractionMode && (
-          <KeycapTooltip
-            label={interactionMode === 'action' ? 'Action Mode (click through page)' : 'Switch to Action Mode'}
-            shortcut={formatShortcut('Shift+A')}
-          >
+        {/* Zone 1: Left 32×32 icon tools (Select, Play, Ask Morph) */}
+        <div className="flex items-center gap-0.5">
+          <KeycapTooltip label="Select & Move" shortcut="V">
             <button
               type="button"
-              onClick={onToggleInteractionMode}
-              aria-label={interactionMode === 'action' ? 'Switch to Design mode [Shift+A]' : 'Switch to Action mode [Shift+A]'}
-              aria-pressed={interactionMode === 'action'}
-              className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1 rounded-[12px] px-2 text-[11px] font-medium whitespace-nowrap ${
-                interactionMode === 'action'
-                  ? 'bg-amber-500/18 text-amber-400 ring-1 ring-amber-500/35'
-                  : idleBtn
+              onClick={() => {
+                if (systemActive && onToggleSystem) onToggleSystem();
+                onSelectTool('select');
+              }}
+              aria-label="Select and move tool [V]"
+              aria-pressed={selectActive && interactionMode === 'design'}
+              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
+                selectActive && interactionMode === 'design' ? `${activeToolBtn} morph-tool-pill-spring` : idleBtn
               }`}
             >
-              <Hand className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span className="hidden sm:inline">{interactionMode === 'action' ? 'Action' : 'Play'}</span>
+              <MousePointer2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             </button>
           </KeycapTooltip>
-        )}
 
-        {/* 2. Ask Morph (/) */}
-        {onToggleCompanion && (
-          <KeycapTooltip label={companionOpen ? 'Hide Ask Morph' : 'Ask Morph'} shortcut="/">
-            <button
-              type="button"
-              onClick={onToggleCompanion}
-              aria-label="Toggle Ask Morph [/]"
-              aria-pressed={companionOpen}
-              className={`morph-tool-btn flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-2.5 text-[12px] font-medium whitespace-nowrap ${
-                companionOpen ? `${activeCircle} morph-tool-pill-spring` : idleBtn
-              }`}
+          {onToggleInteractionMode && (
+            <KeycapTooltip
+              label={interactionMode === 'action' ? 'Play Mode active (click through page)' : 'Play Mode (interact with page)'}
+              shortcut={formatShortcut('Shift+A')}
             >
-              <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-              <span className="hidden sm:inline">Ask Morph</span>
-            </button>
-          </KeycapTooltip>
-        )}
+              <button
+                type="button"
+                onClick={onToggleInteractionMode}
+                aria-label={interactionMode === 'action' ? 'Switch to Design mode [Shift+A]' : 'Switch to Action mode [Shift+A]'}
+                aria-pressed={interactionMode === 'action'}
+                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
+                  interactionMode === 'action'
+                    ? `${activeToolBtn} morph-tool-pill-spring`
+                    : idleBtn
+                }`}
+              >
+                <Hand className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              </button>
+            </KeycapTooltip>
+          )}
 
-        {/* 3. Recessed Studio | Lens mode capsule */}
-        {onToggleSystem && (
-          <div
-            role="group"
-            aria-label="Workspace mode"
-            data-morph-mode-capsule="true"
-            className="flex h-8 shrink-0 items-center gap-0.5 rounded-[12px] bg-surface-sc-high p-0.5 ring-1 ring-[var(--morph-hairline)]"
-          >
-            <KeycapTooltip label="Studio Canvas">
+          {onToggleCompanion && (
+            <KeycapTooltip label={companionOpen ? 'Hide Ask Morph' : 'Ask Morph'} shortcut="/">
               <button
                 type="button"
-                onClick={() => {
-                  if (systemActive) onToggleSystem();
-                }}
-                aria-pressed={!systemActive}
-                className={`morph-tool-btn flex h-7 shrink-0 items-center gap-1 rounded-[9px] px-2 text-[11px] font-medium whitespace-nowrap ${
-                  !systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
+                onClick={onToggleCompanion}
+                aria-label="Toggle Ask Morph [/]"
+                aria-pressed={companionOpen}
+                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
+                  companionOpen ? `${activeToolBtn} morph-tool-pill-spring` : idleBtn
                 }`}
               >
-                <span>Studio</span>
+                <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               </button>
             </KeycapTooltip>
-            <KeycapTooltip label="Morph Lens (Audit · System · Grab)" shortcut={formatShortcut('Shift+E')}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!systemActive) onToggleSystem();
-                }}
-                aria-label="Toggle Morph Lens [Shift+E]"
-                aria-pressed={systemActive}
-                className={`morph-tool-btn flex h-7 shrink-0 items-center gap-1 rounded-[9px] px-2 text-[11px] font-medium whitespace-nowrap ${
-                  systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-                <span>Lens</span>
-              </button>
-            </KeycapTooltip>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-        {/* 4. Undo / Redo */}
+        {/* Zone 2: Center-right recessed Studio | Lens mode capsule */}
+        {onToggleSystem && (
+          <>
+            <div
+              role="group"
+              aria-label="Workspace mode"
+              data-morph-mode-capsule="true"
+              className="flex h-8 shrink-0 items-center gap-0.5 rounded-[10px] bg-surface-sc-high p-0.5 ring-1 ring-[var(--morph-hairline)]"
+            >
+              <KeycapTooltip label="Studio Canvas">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (systemActive) onToggleSystem();
+                  }}
+                  aria-pressed={!systemActive}
+                  className={`morph-tool-btn morph-press flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap ${
+                    !systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <span>Studio</span>
+                </button>
+              </KeycapTooltip>
+              <KeycapTooltip label="Morph Lens (Audit · System · Grab)" shortcut={formatShortcut('Shift+E')}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!systemActive) onToggleSystem();
+                  }}
+                  aria-label="Toggle Morph Lens [Shift+E]"
+                  aria-pressed={systemActive}
+                  className={`morph-tool-btn morph-press flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap ${
+                    systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>Lens</span>
+                </button>
+              </KeycapTooltip>
+            </div>
+
+            <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
+          </>
+        )}
+
+        {/* Zone 3: Undo / Redo + single docked adaptive SmartExportSplitButton */}
         <div className="flex items-center gap-0.5">
           <KeycapTooltip
             label={lastUndoLabel ? `Undo: ${lastUndoLabel}` : 'Undo'}
@@ -499,9 +536,9 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                   ? `Undo: ${lastUndoLabel} (${formatShortcut('Mod+Z')})`
                   : `Undo (${formatShortcut('Mod+Z')})`
               }
-              className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] disabled:opacity-30 ${idleBtn}`}
+              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] disabled:opacity-30 ${idleBtn}`}
             >
-              <Undo2 className="h-4 w-4" strokeWidth={1.5} />
+              <Undo2 className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </KeycapTooltip>
           <KeycapTooltip
@@ -517,20 +554,121 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                   ? `Redo: ${lastRedoLabel} (${formatShortcut('Mod+Shift+Z')})`
                   : `Redo (${formatShortcut('Mod+Shift+Z')})`
               }
-              className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] disabled:opacity-30 ${idleBtn}`}
+              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] disabled:opacity-30 ${idleBtn}`}
             >
-              <Redo2 className="h-4 w-4" strokeWidth={1.5} />
+              <Redo2 className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </KeycapTooltip>
         </div>
 
+        {parallelQueue && parallelQueue.summary.totalCount > 0 && (
+          <>
+            <div className="relative">
+              <button
+                type="button"
+                aria-expanded={queuePopoverOpen}
+                onClick={() => setActivePopover(queuePopoverOpen ? 'none' : 'parallel-queue')}
+                data-morph-parallel-chip="true"
+                className="morph-press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-surface-sc-high px-2.5 text-[11px] font-medium whitespace-nowrap text-ink tabular-nums ring-1 ring-[var(--morph-hairline)] hover:bg-surface-sc-highest"
+              >
+                {parallelQueue.summary.workingCount > 0 ? (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
+                )}
+                <span>{parallelQueue.summary.label}</span>
+              </button>
+
+              {queuePopoverOpen && (
+                <div
+                  role="dialog"
+                  aria-label="Parallel agent queue"
+                  className="morph-popover-enter absolute bottom-full right-0 mb-2 w-72 space-y-1.5 rounded-[12px] bg-surface-sc p-2 text-ink shadow-2xl ring-1 ring-[var(--morph-hairline)]"
+                  style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
+                >
+                  <div className="flex items-center justify-between px-1 pb-1 text-[11px] font-semibold text-ink">
+                    <span>Parallel Queue</span>
+                    <button
+                      type="button"
+                      aria-label="Close queue popover"
+                      onClick={() => setActivePopover('none')}
+                      className="flex h-5 w-5 items-center justify-center rounded-[6px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
+                    >
+                      <X className="h-3 w-3" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                  <div className="max-h-56 space-y-1.5 overflow-y-auto">
+                    {parallelQueue.jobs.map((job) => (
+                      <div
+                        key={job.id}
+                        onMouseEnter={() => {
+                          if (job.status === 'ready') parallelQueue.onPreview(job);
+                        }}
+                        onMouseLeave={() => parallelQueue.onPreview(null)}
+                        className="space-y-1.5 rounded-[10px] bg-surface-sc-high p-2 ring-1 ring-[var(--morph-hairline)]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-mono text-[11px] font-medium text-ink">
+                            &lt;{job.componentName} /&gt;
+                          </span>
+                          <span className="shrink-0 text-[11px] text-ink-muted">
+                            {job.status === 'working'
+                              ? 'Working'
+                              : job.status === 'ready'
+                                ? 'Ready'
+                                : 'Failed'}
+                          </span>
+                        </div>
+                        <p className="line-clamp-2 text-[11px] leading-snug text-ink-subtle">
+                          {job.status === 'working' ? job.prompt : job.summary}
+                        </p>
+                        <div className="flex items-center gap-1.5">
+                          {job.status === 'ready' && (
+                            <button
+                              type="button"
+                              onClick={() => parallelQueue.onAccept(job.id)}
+                              className="morph-press inline-flex h-6 items-center gap-1 rounded-[7px] bg-[var(--morph-emerald-btn)] px-2 text-[11px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
+                            >
+                              <Check className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                              <span>Accept</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => parallelQueue.onDiscard(job.id)}
+                            className="morph-press inline-flex h-6 items-center gap-1 rounded-[7px] bg-surface-sc px-2 text-[11px] font-medium text-ink-muted hover:text-ink"
+                          >
+                            <span>Discard</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
         <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
 
-        {/* 5. Export — quiet neutral at 0; 1-click Copy Prompt split pill at ≥ 1 queued item */}
-        {hasQueuedItems && onQuickCopyPrompt ? (
+        {onSmartExportAction ? (
+          <SmartExportSplitButton
+            ideBridgeConnected={mcpConnected}
+            ideName={ideName}
+            editCount={activeCount}
+            directPatchCount={directPatchCount}
+            aiPlanCount={aiPlanCount}
+            wcagIssues={wcagIssues}
+            mobileOverflows={mobileOverflows}
+            snapshotArmed={snapshotArmed}
+            onAction={onSmartExportAction}
+            className={exportPulse ? 'morph-export-pulse' : ''}
+          />
+        ) : hasQueuedItems && onQuickCopyPrompt ? (
           <div
             data-morph-export-split="true"
-            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[12px] bg-[var(--morph-emerald-btn)] text-white ${
+            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[10px] bg-[var(--morph-emerald-btn)] text-white ${
               exportPulse ? 'morph-export-pulse' : ''
             }`}
           >
@@ -563,7 +701,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                 aria-label={`Open full Export modal (${formatShortcut('Mod+E')})`}
                 className="morph-tool-btn flex h-8 w-7 shrink-0 items-center justify-center transition-colors hover:bg-[var(--morph-emerald-btn-hover)]"
               >
-                <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+                <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
               </button>
             </KeycapTooltip>
           </div>
@@ -573,7 +711,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
               type="button"
               onClick={onOpenExport}
               aria-label="Export edits [Cmd+E]"
-              className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
+              className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 hasQueuedItems
                   ? 'bg-[var(--morph-emerald-btn)] text-white hover:bg-[var(--morph-emerald-btn-hover)]'
                   : 'bg-surface-sc-high text-ink ring-1 ring-outline-variant/60 hover:bg-surface-sc-highest'
@@ -588,7 +726,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
                   }`}
                 />
               )}
-              <Download className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
               <span>Export</span>
               {hasQueuedItems && (
                 <span className="rounded-[8px] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
@@ -607,15 +745,15 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
 
         {onCloseStudio && (
           <>
-            <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
+            <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
             <KeycapTooltip label="Close Morph Studio" shortcut="Alt+M">
               <button
                 type="button"
                 onClick={onCloseStudio}
                 aria-label="Close Morph Studio [Alt+M]"
-                className={`morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] ${idleBtn}`}
+                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${idleBtn}`}
               >
-                <X className="h-4 w-4" strokeWidth={1.5} />
+                <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </KeycapTooltip>
           </>
@@ -635,7 +773,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         aria-live={role === 'status' ? 'polite' : undefined}
         aria-label={ariaLabel}
         data-morph-rail-mode={modeKey}
-        className="morph-pill-surface morph-enter pointer-events-auto flex w-fit max-w-full items-center overflow-x-auto rounded-[16px] p-1 text-ink [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="morph-pill-surface morph-enter pointer-events-auto flex w-fit max-w-full items-center overflow-visible rounded-[16px] p-1 text-ink"
       >
         <div
           key={modeKey}

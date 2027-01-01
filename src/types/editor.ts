@@ -707,6 +707,7 @@ export type ExtensionMessage =
   | { type: 'SPOTLIGHT_SOURCE_LOCATION'; fileName: string; lineNumber: number; columnNumber?: number; componentName?: string }
   | { type: 'SYNC_REPO_DESIGN_TOKENS'; tokens: DesignToken[]; source?: string }
   | { type: 'SYNC_REPO_SKILLS'; skills: Array<{ fileName: string; content: string }> }
+  | { type: 'SYNC_CODE_ANCHORS'; anchors: Array<{ fileName: string; componentName: string; lineNumber: number; skills: string[]; lockTokens: boolean }> }
   | { type: 'SYNC_COMMENT_PINS'; pageKey: string; pins: Array<{ vreId: string; componentName: string; sourceLocation: SourceLocation | null; fallbackSelector: string; comment: ElementComment }> }
   | { type: 'RESOLVE_COMMENT_PIN'; vreId: string; commentId: string; resolved: boolean }
   | { type: 'PENDING_EDITS_SYNC'; pageKey?: string; edits: Array<{ id: string; vreId: string; pageKey?: string; componentName: string; sourceFile: string; lineNumber: number; columnNumber?: number; fallbackSelector?: string; addClasses: string[]; removeClasses: string[]; textDelta?: { before: string; after: string } | null; userIntentNote?: string; structural?: boolean; styleDeltas?: Array<{ property: string; from: string; to: string; tailwind?: string }>; updatedAt: number }> }

@@ -37,6 +37,7 @@ import { copyToClipboardSafe, downloadFile } from '../../utils/download';
 import { compileResponsiveSummary } from '../../core/export/studioBridge';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
 import { computePreExportGuardrails } from '../../core/export/preExportGuardrails';
+import { buildReviewSnapshotHtml } from '../../core/export/reviewSnapshot';
 import { captureHudFreeTab, cropDataUrl } from '../utils/snapshot';
 import {
   DEFAULT_MCP_PORT,
@@ -777,31 +778,45 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
         </div>
 
-        {/* Pre-Export Guardrail Strip (WCAG AA + Mobile Overflow Gate) */}
+        {/* Ready to Ship Pre-Push Quality Gate (4-chip readiness bar) */}
         <div
           role="status"
           aria-live="polite"
-          className={`flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 px-5 py-1.5 text-[11px] font-medium ${
-            guardrails.allClear
-              ? 'bg-emerald-500/10 text-emerald-400'
-              : 'bg-amber-500/10 text-amber-400'
+          data-morph-ready-gate="true"
+          className={`flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 px-5 py-2 text-[11px] font-medium ${
+            guardrails.allClear ? 'bg-emerald-500/[0.06]' : 'bg-amber-500/[0.07]'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span
-              aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                guardrails.allClear ? 'bg-[#10B981]' : 'bg-amber-400'
+              className={`inline-flex items-center rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                guardrails.contrastIssues === 0
+                  ? 'bg-emerald-500/15 text-[var(--morph-emerald-fg)]'
+                  : 'bg-amber-500/15 text-[var(--morph-warning-fg)]'
               }`}
-            />
-            {guardrails.allClear ? (
-              <span>WCAG AA pass · 0 mobile overflows</span>
-            ) : (
-              <span>
-                {guardrails.contrastIssues} contrast / {guardrails.overflowIssues} overflow warning
-                {guardrails.contrastIssues + guardrails.overflowIssues === 1 ? '' : 's'}
-              </span>
-            )}
+            >
+              {guardrails.contrastIssues === 0
+                ? 'WCAG AA ✓'
+                : `WCAG AA · ${guardrails.contrastIssues} issue${guardrails.contrastIssues === 1 ? '' : 's'}`}
+            </span>
+            <span
+              className={`inline-flex items-center rounded-[6px] px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
+                guardrails.overflowIssues === 0
+                  ? 'bg-emerald-500/15 text-[var(--morph-emerald-fg)]'
+                  : 'bg-amber-500/15 text-[var(--morph-warning-fg)]'
+              }`}
+            >
+              {guardrails.overflowIssues === 0
+                ? 'Mobile 390px ✓'
+                : `Mobile 390px · ${guardrails.overflowIssues} overflow${guardrails.overflowIssues === 1 ? '' : 's'}`}
+            </span>
+            <span className="inline-flex items-center rounded-[6px] bg-surface-sc-high px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+              {edits.filter((e) => e.enabled).length} Direct / {acceptedCodePlans.length} AI
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-[6px] bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--morph-emerald-fg)]">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+              Snapshot Armed
+            </span>
           </div>
           {!guardrails.allClear && onAutoFixGuardrails && (
             <button
@@ -1019,6 +1034,25 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   role="menu"
                   className="morph-surface morph-popover-enter absolute bottom-full right-0 z-50 mb-1.5 w-44 overflow-hidden rounded-[12px] py-1 shadow-2xl"
                 >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      const html = buildReviewSnapshotHtml({
+                        pageUrl: window.location.href,
+                        pageTitle: document.title || 'Morph Review Snapshot',
+                        edits,
+                        acceptedCodePlans,
+                        beforeSnapshots,
+                      });
+                      downloadFile('morph-review-snapshot.html', html, 'text/html;charset=utf-8');
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] text-ink hover:bg-surface-hover"
+                  >
+                    <FileDiff className="h-3.5 w-3.5 text-ink-muted" />
+                    Download Review Snapshot (.html)
+                  </button>
                   <button
                     type="button"
                     role="menuitem"

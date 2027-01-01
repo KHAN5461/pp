@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { EditSession, FiberNodeInfo } from '../../../../types/editor';
 import { mapCssToTailwind } from '../../../../core/tokens/tailwindMapper';
 import { Z_LAYERS } from '../../../zLayers';
+import { setGlobalInteractionMode } from '../../../hooks/useCanvasUiState';
 
 export function stepCssValue(raw: string, delta: number, min = 0, fallbackUnit = 'px'): string {
   const m = raw.trim().match(/^(-?\d+(?:\.\d+)?)([a-z%]*)$/i);
@@ -166,9 +167,11 @@ export const ScrubLabel: React.FC<{
     };
 
     setHud({ x: e.clientX, y: e.clientY, text: formatHud(baseVal) });
+    setGlobalInteractionMode('scrubbing');
 
     const cleanup = () => {
       setHud(null);
+      setGlobalInteractionMode('selected');
       try {
         target.releasePointerCapture?.(e.pointerId);
       } catch {
@@ -212,7 +215,7 @@ export const ScrubLabel: React.FC<{
       <span
         onPointerDown={startScrub}
         title={fullTitle}
-        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 text-[11px] font-medium transition-colors hover:text-[var(--morph-primary-fg)] active:text-[var(--morph-primary-fg)] ${
+        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 font-mono text-[11px] font-medium transition-colors duration-[120ms] hover:text-[var(--morph-primary-fg)] group-focus-within:text-[var(--morph-primary-fg)] active:text-[var(--morph-primary-fg)] ${
           modified ? 'text-[var(--morph-primary-fg)]' : 'text-ink-subtle'
         } ${className}`}
       >

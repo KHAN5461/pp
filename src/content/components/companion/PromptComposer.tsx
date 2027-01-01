@@ -3,8 +3,8 @@ import {
   ArrowUp,
   AtSign,
   Check,
-  Image as ImageIcon,
   Loader2,
+  Plus,
   ScanSearch,
   Sparkles,
   Square,
@@ -140,7 +140,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
       {hasTopStrip && (
         <div className="space-y-2">
           {(selectedNode || pinnedCommand || activeSkills.length > 0 || suggestedSkill) && !pendingImage && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {selectedNode && (
                 <>
                   <span
@@ -173,7 +173,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                     onClick={onClearCommand}
                     className="hover:opacity-75"
                   >
-                    <X className="h-3 w-3" strokeWidth={1.5} />
+                    <X className="h-3 w-3" strokeWidth={1.75} />
                   </button>
                 </span>
               )}
@@ -240,7 +240,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                     {pendingImage.fileName || 'Reference screenshot'}
                   </p>
                   <p className="text-[11px] leading-snug text-ink-subtle">
-                    Borrow style only — layout stays intact.
+                    Match layout geometry, spacing &amp; contrast — keep real copy.
                   </p>
                 </div>
                 <button
@@ -260,7 +260,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                   className="morph-press inline-flex h-6 items-center gap-1 rounded-[8px] bg-[#2563EB] px-2 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>Borrow Style</span>
+                  <span>Match This Vibe</span>
                 </button>
                 {canSaveDesignMd && (
                   <button
@@ -349,6 +349,15 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
           )}
           <button
             type="button"
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Attach reference screenshot"
+            title="Attach image"
+            className="morph-press flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
+          >
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
             onClick={onToggleMentionMenu}
             aria-label="Open @ command menu"
             title="Commands (@review, @diff)"
@@ -358,7 +367,7 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
             }`}
           >
-            <AtSign className="h-4 w-4" strokeWidth={1.5} />
+            <AtSign className="h-4 w-4" strokeWidth={1.75} />
           </button>
           {onToggleSkillsPopover && (
             <button
@@ -373,22 +382,13 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
                   : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
               }`}
             >
-              <Wand2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.6} />
+              <Wand2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span>Skills</span>
               {activeSkills.length > 0 && (
                 <span className="font-mono text-[11px] tabular-nums">{activeSkills.length}</span>
               )}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            aria-label="Attach reference screenshot"
-            title="Attach image"
-            className="morph-press flex h-8 w-8 items-center justify-center rounded-full text-ink-muted transition-colors duration-[120ms] hover:bg-surface-sc-highest hover:text-ink"
-          >
-            <ImageIcon className="h-4 w-4" strokeWidth={1.5} />
-          </button>
         </div>
 
         <button
@@ -402,9 +402,9 @@ export const PromptComposer: React.FC<PromptComposerProps> = ({
           }`}
         >
           {isBusy ? (
-            <Square className="h-3 w-3 fill-current" strokeWidth={1.5} />
+            <Square className="h-3 w-3 fill-current" strokeWidth={1.75} />
           ) : (
-            <ArrowUp className="h-4 w-4" strokeWidth={2} />
+            <ArrowUp className="h-4 w-4" strokeWidth={1.75} />
           )}
         </button>
       </div>

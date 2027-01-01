@@ -7,6 +7,7 @@ import {
   type PaddingEdge,
 } from '../../core/dom/canvasChrome';
 import { Z_LAYERS } from '../zLayers';
+import { setGlobalInteractionMode, useCanvasUiState } from '../hooks/useCanvasUiState';
 import { Code2, Move, ArrowLeftRight, Check, Diamond, Type, Trash2, Copy, MessageSquarePlus, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
 import type {
@@ -37,6 +38,7 @@ import {
 } from '../../utils/directPrompt';
 import { classifyElementKind } from '../../utils/quickStyle';
 import { safeQueryVreElement } from '../../core/dom/domHelpers';
+import { computeUnionBoundingBox } from '../../core/dom/multiSelect';
 import { QuickGeminiKeySetup } from './ui/QuickGeminiKeySetup';
 import { snapGapToTailwind, snapRadiusToTailwind } from '../../core/dom/canvasMath';
 import {
@@ -109,6 +111,7 @@ interface CanvasOverlayProps {
   agentActive?: boolean;
   onJumpToSource?: (node: FiberNodeInfo) => void;
   onSnapGap?: (vreId: string, px: number) => void;
+  mutatedGlowVreId?: string | null;
 }
 
 type ResizeDir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -201,12 +204,34 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
   agentActive = false,
   onJumpToSource,
   onSnapGap,
+  mutatedGlowVreId = null,
 }) => {
+  const canvasUiState = useCanvasUiState();
+  const isEditingText = canvasUiState.interactionMode === 'editing-text';
   const [edgePadReadout, setEdgePadReadout] = useState<string | null>(null);
   const [spacingPreviewMode, setSpacingPreviewMode] = useState<'none' | 'padding' | 'margin'>('none');
   const [draggingPadEdge, setDraggingPadEdge] = useState(false);
   const [isScrolling, setIsScrolling] = useState(false);
+  const [mutatedGlowRect, setMutatedGlowRect] = useState<DOMRect | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!mutatedGlowVreId) {
+      setMutatedGlowRect(null);
+      return;
+    }
+    const update = () => {
+      const el = safeQueryVreElement(mutatedGlowVreId);
+      setMutatedGlowRect(el ? el.getBoundingClientRect() : null);
+    };
+    update();
+    window.addEventListener('scroll', update, { capture: true, passive: true });
+    window.addEventListener('resize', update, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+    };
+  }, [mutatedGlowVreId]);
 
   useEffect(() => {
     const onSpacingHover = (ev: Event) => {
@@ -450,6 +475,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       dragClearTimerRef.current = null;
     }
     setLocalDragging(true);
+    setGlobalInteractionMode('resizing');
   };
 
   const endDragPulse = () => {
@@ -459,6 +485,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     dragClearTimerRef.current = window.setTimeout(() => {
       dragClearTimerRef.current = null;
       setLocalDragging(false);
+      setGlobalInteractionMode('selected');
     }, 150);
   };
 
@@ -662,6 +689,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
     }
     onGestureStart();
     startDragPulse();
+    setGlobalInteractionMode('resizing');
 
     const { width, height } = selectedNode.computedBox.rect;
     const aspect = height > 0 ? width / height : 1;
@@ -704,6 +732,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
       dragRef.current = null;
       setCursorHud(null);
       endDragPulse();
+      setGlobalInteractionMode('selected');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -1103,32 +1132,17 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           </>
         )}
 
-      {/* Hover Bounding Box (hidden while Alt-hover shows the pink target outline) */}
+      {/* Hover Bounding Box — Quiet Chrome: crisp 1px solid outline only */}
       {!altHeld && hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
         <div
-          className="fixed border border-dashed border-figma-blue bg-figma-blue/5 transition-[transform,opacity] duration-75"
+          className="fixed border border-figma-blue transition-[transform,opacity] duration-[120ms] morph-ease"
           style={{
             top: hoveredNode.computedBox.rect.top,
             left: hoveredNode.computedBox.rect.left,
             width: hoveredNode.computedBox.rect.width,
             height: hoveredNode.computedBox.rect.height,
           }}
-        >
-          {hoverTagPlacement !== 'hidden' && (
-            <div
-              style={{ left: hoverTagOffsetX }}
-              className={`absolute flex items-center gap-1 whitespace-nowrap rounded bg-figma-violet px-1.5 py-0.5 text-[11px] font-medium text-white shadow-md transition-opacity duration-[100ms] ${
-                hoverPlaceBelow ? 'top-full mt-1' : '-top-6'
-              } ${isScrolling ? 'opacity-0' : 'opacity-100'}`}
-            >
-              <Diamond className="h-2.5 w-2.5 fill-current" />
-              <span>{hoveredNode.componentName}</span>
-              <span className="font-mono text-[11px] text-white/80">
-                {Math.round(hoveredNode.computedBox.rect.width)} × {Math.round(hoveredNode.computedBox.rect.height)}
-              </span>
-            </div>
-          )}
-        </div>
+        />
       )}
 
       {/* Active Selection Box (completely hidden when scrolled off-screen) */}
@@ -1267,6 +1281,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                         e.preventDefault();
                         onGestureStart();
                         setDraggingPadEdge(true);
+                        setGlobalInteractionMode('dragging-padding');
                         const startX = e.clientX;
                         const startY = e.clientY;
                         let lastSnapped = startPad;
@@ -1282,6 +1297,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                           onAdjustPadding?.(lastSnapped, false);
                           setEdgePadReadout(null);
                           setDraggingPadEdge(false);
+                          setGlobalInteractionMode('selected');
                         };
                         window.addEventListener('pointermove', onMove);
                         window.addEventListener('pointerup', onUp);
@@ -1307,13 +1323,12 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   </span>
                 )}
 
-                {/* Semantic top-left Component / DOM badge — hidden when SelectionMiniToolbar overlaps above */}
+                {/* Single Top-Left Badge Rule: hide badge whenever SelectionMiniToolbar is above or in editing-text mode */}
                 {!(
-                  selectedToolbarBounds &&
-                  selectedToolbarBounds.bottom >= rect.top - 30 &&
-                  selectedToolbarBounds.top <= rect.top &&
-                  selectedToolbarBounds.left < rect.left + 180 &&
-                  selectedToolbarBounds.right > rect.left
+                  isEditingText ||
+                  (selectedToolbarBounds &&
+                    selectedToolbarBounds.top < rect.top &&
+                    selectedToolbarBounds.bottom >= rect.top - 48)
                 ) && (
                   <span
                     className="pointer-events-none absolute -top-5 left-0 inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded-t-[4px] px-1.5 font-mono text-[11px] font-medium leading-none text-white shadow-sm"
@@ -1598,7 +1613,27 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               </div>
             )}
 
-            {/* Multi-select subtle outlines on additional selected nodes */}
+            {/* Multi-select individual outlines + unified union bounding box */}
+            {multiSelectedRects.length >= 2 && (() => {
+              const union = computeUnionBoundingBox(multiSelectedRects.map((m) => m.rect));
+              if (!union) return null;
+              return (
+                <div
+                  data-morph-multi-union="true"
+                  className="pointer-events-none fixed rounded-[4px] border-[1.5px] border-[#2563EB] bg-[#2563EB]/[0.03]"
+                  style={{
+                    top: union.top - 2,
+                    left: union.left - 2,
+                    width: union.width + 4,
+                    height: union.height + 4,
+                  }}
+                >
+                  <span className="absolute -top-5 left-0 inline-flex h-[18px] items-center rounded-t-[4px] bg-[#2563EB] px-1.5 font-mono text-[11px] font-semibold leading-none text-white tabular-nums">
+                    {multiSelectedRects.length} selected
+                  </span>
+                </div>
+              );
+            })()}
             {multiSelectedRects.map((m) => (
               <div
                 key={`multi-${m.vreId}`}
@@ -1607,28 +1642,34 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
               />
             ))}
 
-            {/* 8-Point Figma Resize Handles (20x20px invisible hit target around crisp 8x8px dot) */}
-            {(Object.keys(HANDLE_POSITIONS) as ResizeDir[]).map((dir) => (
-              <div
-                key={dir}
-                role="separator"
-                tabIndex={0}
-                aria-label={HANDLE_LABELS[dir]}
-                aria-orientation={dir === 'n' || dir === 's' ? 'horizontal' : 'vertical'}
-                onPointerDown={(e) => startResize(dir, e)}
-                onKeyDown={(e) => handleResizeKeyDown(dir, e)}
-                style={{
-                  ...HANDLE_POSITIONS[dir],
-                  cursor: HANDLE_CURSORS[dir],
-                }}
-                className="pointer-events-auto absolute flex h-5 w-5 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <span
-                  aria-hidden="true"
-                  className="block h-2 w-2 rounded-[1px] border-[1.5px] border-figma-blue bg-white shadow-sm"
-                />
-              </div>
-            ))}
+            {/* 8-Point Resize Handles: crisp 6px white corner squares + invisible accessible edge hit targets */}
+            {!isEditingText && (Object.keys(HANDLE_POSITIONS) as ResizeDir[]).map((dir) => {
+              const isCorner = dir.length === 2;
+              return (
+                <div
+                  key={dir}
+                  role="separator"
+                  tabIndex={0}
+                  aria-label={HANDLE_LABELS[dir]}
+                  aria-orientation={dir === 'n' || dir === 's' ? 'horizontal' : 'vertical'}
+                  onPointerDown={(e) => startResize(dir, e)}
+                  onKeyDown={(e) => handleResizeKeyDown(dir, e)}
+                  style={{
+                    ...HANDLE_POSITIONS[dir],
+                    cursor: HANDLE_CURSORS[dir],
+                  }}
+                  className="pointer-events-auto absolute flex h-5 w-5 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`block h-1.5 w-1.5 rounded-[1px] border-[1.5px] bg-white shadow-sm transition-opacity duration-[120ms] ${
+                      isCorner ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100'
+                    }`}
+                    style={{ borderColor: sem.strokeColor }}
+                  />
+                </div>
+              );
+            })}
 
             {/* Direct Corner Radius Drag Dot (only on padded card/container boxes so it never covers text) */}
             {onAdjustRadius &&
@@ -2201,6 +2242,22 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           </div>
         );
       })()}
+
+      {/* Subtle breathing Emerald perimeter glow on the mutated DOM node after AI apply */}
+      {mutatedGlowRect && (
+        <div
+          aria-hidden="true"
+          data-morph-mutated-glow="true"
+          className="morph-emerald-perimeter-glow pointer-events-none fixed rounded-[6px]"
+          style={{
+            top: mutatedGlowRect.top,
+            left: mutatedGlowRect.left,
+            width: mutatedGlowRect.width,
+            height: mutatedGlowRect.height,
+            zIndex: Z_LAYERS.CANVAS_OVERLAY,
+          }}
+        />
+      )}
 
       {/* Live Cursor HUD Pill during Drag, Resize, Radius & Gap */}
       {cursorHud && (() => {

@@ -191,16 +191,17 @@ export class MorphSidebarProvider
     });
   }
 
-  async applyToNewBranch(): Promise<void> {
+  async applyToNewBranch(overrideBranchName?: string): Promise<void> {
     const byFile = this.router.getPendingEditsByFile();
     if (byFile.size === 0) {
       void vscode.window.showInformationMessage('No pending Morph edits to apply.');
       return;
     }
 
-    const branchName = vscode.workspace
+    const configuredBranch = vscode.workspace
       .getConfiguration('morph')
       .get<string>('branchName', 'morph/ui-polish');
+    const branchName = (overrideBranchName && overrideBranchName.trim()) || configuredBranch;
 
     const gitExt = vscode.extensions.getExtension('vscode.git');
     if (!gitExt) {
