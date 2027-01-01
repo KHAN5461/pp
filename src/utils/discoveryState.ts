@@ -178,7 +178,7 @@ export interface FirstRunChecklistStep {
 export const FIRST_RUN_CHECKLIST_STEPS: readonly FirstRunChecklistStep[] = [
   { key: 'tweakedStyle', label: 'Click any element & tweak a style' },
   { key: 'measuredOrMoved', label: 'Hold Alt for redlines · Shift+A to interact with menus' },
-  { key: 'exportedPrompt', label: 'Click Export to copy an AI prompt' },
+  { key: 'exportedPrompt', label: 'Click Copy Prompt to copy an AI prompt' },
 ];
 
 export const DEFAULT_CHECKLIST_STATE: FirstRunChecklistState = {

@@ -31,7 +31,7 @@ export const CompanionMentionMenu: React.FC<CompanionMentionMenuProps> = ({
     <div
       role="listbox"
       aria-label="Companion commands"
-      className="morph-surface absolute bottom-full left-0 right-0 z-20 mb-2 space-y-0.5 overflow-hidden rounded-[20px] bg-surface-sc p-1.5 text-ink"
+      className="absolute bottom-full left-0 right-0 z-20 mb-2 space-y-0.5 overflow-hidden rounded-[20px] border border-[var(--morph-hairline)] bg-surface-sc p-1.5 text-ink shadow-2xl"
     >
       {items.map((item, idx) => {
         const Icon = commandIcon(item.id);

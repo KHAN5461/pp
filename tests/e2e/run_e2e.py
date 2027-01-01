@@ -23,6 +23,7 @@ from tests.e2e import (
     tier2_boundaries_a11y,
     tier3_cross_feature,
     tier4_scenarios,
+    tier5_uiux_and_states,
 )
 from tests.e2e.helpers import (
     DistStaticServer,
@@ -40,11 +41,12 @@ _TIER_MODULES = {
     2: tier2_boundaries_a11y,
     3: tier3_cross_feature,
     4: tier4_scenarios,
+    5: tier5_uiux_and_states,
 }
 
 
 def discover_tests(selected_tier: str) -> list[tuple[dict[str, Any], TestFn]]:
-    tiers = [1, 2, 3, 4] if selected_tier == "all" else [int(selected_tier)]
+    tiers = [1, 2, 3, 4, 5] if selected_tier == "all" else [int(selected_tier)]
     discovered: list[tuple[dict[str, Any], TestFn]] = []
     for tier_num in tiers:
         mod = _TIER_MODULES[tier_num]
@@ -68,9 +70,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--tier",
-        choices=("1", "2", "3", "4", "all"),
+        choices=("1", "2", "3", "4", "5", "all"),
         default="all",
-        help="Select a single tier (1-4) or 'all' (default: all).",
+        help="Select a single tier (1-5) or 'all' (default: all).",
     )
     parser.add_argument(
         "--json-report",

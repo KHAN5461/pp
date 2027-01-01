@@ -21,6 +21,11 @@
   --morph-shell-bg: rgba(20, 21, 24, 0.92);
   --morph-shell-rim: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --morph-shell-blur: blur(14px) saturate(135%);
+  --morph-dock-shell: rgba(24, 25, 30, 0.92);
+  --morph-dock-elevated: #1C1D22;
+  --morph-dock-recessed: #121317;
+  --morph-dock-border: rgba(255, 255, 255, 0.10);
+  --morph-dock-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   --morph-text: 236 237 240;    /* #ECEDF0 */
   --morph-muted: 184 191 204;
   --morph-subtle: 150 158 175;
@@ -65,6 +70,11 @@
   --morph-shell-bg: rgba(250, 249, 246, 0.92);
   --morph-shell-rim: inset 0 1px 0 rgba(255, 255, 255, 0.75);
   --morph-shell-blur: blur(14px) saturate(135%);
+  --morph-dock-shell: rgba(250, 249, 246, 0.94);
+  --morph-dock-elevated: #FFFFFF;
+  --morph-dock-recessed: #E7E5DF;
+  --morph-dock-border: rgba(17, 24, 39, 0.12);
+  --morph-dock-rim: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --morph-text: 26 26 29;       /* #1A1A1D */
   --morph-muted: 56 62 72;
   --morph-subtle: 82 88 99;
@@ -253,18 +263,64 @@
   transform: scale(0.97);
 }
 
+/* Figma UI3 48px floating bottom dock shell */
+.morph-dock-surface {
+  background-color: var(--morph-dock-shell);
+  isolation: isolate;
+  opacity: 1;
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid var(--morph-dock-border);
+  box-shadow:
+    var(--morph-dock-rim),
+    0 12px 32px rgba(0, 0, 0, 0.36);
+}
+
+[data-theme='light'] .morph-dock-surface {
+  box-shadow:
+    var(--morph-dock-rim),
+    0 10px 28px rgba(15, 23, 42, 0.12);
+}
+
+.morph-dock-elevated {
+  background-color: var(--morph-dock-elevated);
+  border: 1px solid var(--morph-dock-border);
+  box-shadow:
+    var(--morph-dock-rim),
+    0 16px 40px rgba(0, 0, 0, 0.42);
+}
+
+[data-theme='light'] .morph-dock-elevated {
+  box-shadow:
+    var(--morph-dock-rim),
+    0 12px 32px rgba(15, 23, 42, 0.14);
+}
+
+.morph-dock-recessed {
+  background-color: var(--morph-dock-recessed);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Crisp UI3 transitions for StitchToolRail icon buttons */
 .morph-tool-btn {
   transition:
-    background-color var(--morph-dur-fast) var(--morph-ease-expressive),
-    color var(--morph-dur-fast) var(--morph-ease-expressive),
-    opacity var(--morph-dur-fast) var(--morph-ease-expressive),
-    box-shadow var(--morph-dur-fast) var(--morph-ease-expressive),
-    transform var(--morph-dur-fast) var(--morph-ease-spring);
+    background-color 110ms cubic-bezier(0.2, 0, 0, 1),
+    color 110ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 110ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 110ms cubic-bezier(0.2, 0, 0, 1),
+    transform 110ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .morph-tool-btn:active:not(:disabled) {
-  opacity: 0.88;
+  opacity: 0.9;
   transform: scale(0.96);
 }
 
@@ -350,16 +406,16 @@
 @keyframes morphEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    translate: 0 8px;
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    translate: 0 0;
   }
 }
 
 .morph-enter {
-  animation: morphEnter 180ms var(--morph-ease-expressive) both;
+  animation: morphEnter 180ms var(--morph-ease-expressive) backwards;
 }
 
 @keyframes morphCardRise {
@@ -790,27 +846,30 @@
 @keyframes morphPopoverEnter {
   from {
     opacity: 0;
-    transform: scale(0.96) translate3d(0, 2px, 0);
+    scale: 0.96;
+    translate: 0 2px;
   }
   to {
     opacity: 1;
-    transform: scale(1) translate3d(0, 0, 0);
+    scale: 1;
+    translate: 0 0;
   }
 }
 
 .morph-popover-enter {
   opacity: 1;
-  transform: scale(1) translate3d(0, 0, 0);
   transition:
     opacity var(--morph-dur-fast) var(--morph-ease-expressive),
-    transform var(--morph-dur-fast) var(--morph-ease-spring);
-  animation: morphPopoverEnter var(--morph-dur-fast) var(--morph-ease-spring) both;
+    scale var(--morph-dur-fast) var(--morph-ease-spring),
+    translate var(--morph-dur-fast) var(--morph-ease-spring);
+  animation: morphPopoverEnter var(--morph-dur-fast) var(--morph-ease-spring) backwards;
 }
 
 @starting-style {
   .morph-popover-enter {
     opacity: 0;
-    transform: scale(0.96) translate3d(0, 2px, 0);
+    scale: 0.96;
+    translate: 0 2px;
   }
 }
 

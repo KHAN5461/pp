@@ -22,6 +22,7 @@ export type SmartExportActionId =
   | 'copy-prompt'
   | 'copy-diff'
   | 'copy-json'
+  | 'review-snapshot'
   | 'connect-ide';
 
 export interface SmartExportFlyoutItem {
@@ -203,8 +204,9 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
     >
       <button
         type="button"
+        aria-label={config.primaryLabel}
         onClick={() => onAction(config.primaryActionId)}
-        className={`morph-press inline-flex h-8 items-center gap-1.5 rounded-l-[10px] px-3 text-[12px] font-medium whitespace-nowrap tabular-nums transition-colors duration-[120ms] ${primaryBgClass}`}
+        className={`morph-press inline-flex h-8 items-center gap-1 rounded-l-[10px] px-2 text-[12px] font-medium whitespace-nowrap tabular-nums transition-colors duration-[120ms] sm:gap-1.5 sm:px-3 ${primaryBgClass}`}
       >
         {config.isOnline ? (
           <span
@@ -214,7 +216,12 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
         ) : (
           <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
         )}
-        <span>{config.primaryLabel}</span>
+        <span className="hidden sm:inline">{config.primaryLabel}</span>
+        {editCount > 0 && (
+          <span className="inline-flex rounded-[6px] bg-black/20 px-1 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums sm:hidden">
+            {editCount}
+          </span>
+        )}
       </button>
 
       <span
@@ -230,7 +237,7 @@ export const SmartExportSplitButton: React.FC<SmartExportSplitButtonProps> = Rea
           e.stopPropagation();
           setActivePopover(open ? 'none' : 'export-flyout');
         }}
-        className={`morph-press inline-flex h-8 w-7 items-center justify-center rounded-r-[10px] transition-colors duration-[120ms] ${primaryBgClass}`}
+        className={`morph-press inline-flex h-8 w-6 items-center justify-center rounded-r-[10px] transition-colors duration-[120ms] sm:w-7 ${primaryBgClass}`}
       >
         <ChevronDown
           className={`h-3.5 w-3.5 transition-transform duration-[120ms] ${open ? 'rotate-180' : ''}`}

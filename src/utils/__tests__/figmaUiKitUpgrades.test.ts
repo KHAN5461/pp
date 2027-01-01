@@ -39,15 +39,19 @@ describe('Figma UI Kit & AI-Agent Workspace upgrades', () => {
     expect(companionSrc).toContain('handleToggleSkill(skill.id)');
   });
 
-  it('renders recessed Studio | Lens mode capsule inside StitchToolRail without breaking existing rail modes', () => {
+  it('renders the ultra-lean Figma UI3 floating dock without left +, Frame/Box slots, or 3-mode capsule', () => {
     const railSrc = readProjectFile('src/content/components/StitchToolRail.tsx');
 
     expect(railSrc).toContain("type RailMode = 'primary' | 'agentRun' | 'agentSummary' | 'review' | 'multiSelect'");
-    expect(railSrc).toContain('data-morph-mode-capsule="true"');
-    expect(railSrc).toContain('aria-label="Workspace mode"');
-    expect(railSrc).toContain('>Studio<');
-    expect(railSrc).toContain('>Lens<');
-    expect(railSrc).toContain('aria-label="Toggle Morph Lens [Shift+E]"');
+    expect(railSrc).toContain('data-morph-dock-slot="interact"');
+    expect(railSrc).toContain('data-morph-dock-slot="draw"');
+    expect(railSrc).toContain('data-morph-skills-trigger="true"');
+    expect(railSrc).toContain('data-morph-export-split="true"');
+    expect(railSrc).toContain('data-morph-primary-cta');
+    expect(railSrc).not.toContain('data-morph-mode-capsule="true"');
+    expect(railSrc).not.toContain('data-morph-dock-slot="frame"');
+    expect(railSrc).not.toContain('data-morph-dock-slot="layout"');
+    expect(railSrc).toContain('Playing live site · Exit Play');
   });
 
   it('preserves semantic dual-color selection frames, LandmarkQuickSwapBar, and MCP footer row while removing the + ghost trigger', () => {

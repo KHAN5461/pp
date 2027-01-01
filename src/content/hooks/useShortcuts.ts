@@ -235,9 +235,7 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
           else if (commentPopoverOpen && onCloseCommentPopover) onCloseCommentPopover();
           else if (hasContextMenu) onCloseContextMenu();
           else if (showExport) onCloseExport();
-          else if (showLayers && onCloseLayers) onCloseLayers();
-          else if (companionOpen && onCloseCompanion) onCloseCompanion();
-          else if (rightDrawerOpen && onCloseRightDrawer) onCloseRightDrawer();
+          else if (onToggleInteractionMode) onToggleInteractionMode();
           else onDeselect();
           return;
         }
@@ -515,8 +513,12 @@ export function useShortcuts(opts: UseShortcutsOptions): void {
         }
         if (lower === 'h' && noModalOpen && !focusedMorphControl) {
           e.preventDefault();
-          onSetTool('move');
-          onToast('Pan / Move tool (H)');
+          if (onToggleInteractionMode) {
+            onToggleInteractionMode();
+          } else {
+            onSetTool('move');
+            onToast('Pan / Move tool (H)');
+          }
           return;
         }
         if (lower === 'v') {

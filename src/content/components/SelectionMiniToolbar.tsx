@@ -1053,7 +1053,7 @@ export const SelectionMiniToolbar: React.FC<SelectionMiniToolbarProps> = React.m
               >
                 <span className="flex items-center gap-2">
                   <Paintbrush className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.75} />
-                  <span>Copy Style</span>
+                  <span>Copy Styles</span>
                 </span>
                 <kbd className="font-mono text-[11px] text-ink-subtle">{formatShortcut('Alt+Mod+C')}</kbd>
               </button>

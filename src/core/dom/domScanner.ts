@@ -926,6 +926,7 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
   );
   const mutedInkHex = mutedInkCandidate?.hex ?? null;
 
+  let neutralIdx = 0;
   const palette: VisualColorSwatch[] = paletteEntries.map(([hex, info]) => {
     let role = 'Surface';
     if (hex === canvasHex && !usedRoles.has('Canvas')) role = 'Canvas';
@@ -935,7 +936,10 @@ export function runUniversalVisualScan(callbacks: UniversalScanCallbacks): Visua
     else if (info.isAccent && !usedRoles.has('Secondary Accent')) role = 'Secondary Accent';
     else if (info.isBg && !usedRoles.has('Elevated Surface')) role = 'Elevated Surface';
     else if (!usedRoles.has('Hairline Border')) role = 'Hairline Border';
-    else role = 'Neutral Token';
+    else {
+      neutralIdx += 1;
+      role = `Neutral ${neutralIdx}`;
+    }
     usedRoles.add(role);
     return { hex, rgb: info.rgb, role, usageCount: info.count };
   });

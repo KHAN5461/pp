@@ -65,6 +65,42 @@ export interface PromptBuildOptions {
   scoreBefore?: number | null;
   /** Session audit score after applying accepted fixes. */
   scoreAfter?: number | null;
+  /** Numbered spatial prompt comments pinned directly on live elements. */
+  promptComments?: PromptCommentLike[];
+}
+
+export interface PromptCommentLike {
+  pinNumber: number;
+  componentName: string;
+  filePath?: string | null;
+  selector: string;
+  text: string;
+}
+
+/**
+ * Formats numbered spatial prompt comments (`#1`, `#2`, ...) with component name,
+ * source file path, selector, and instruction text for AI prompts / IDE patches.
+ */
+export function formatPromptCommentsSection(
+  comments: readonly PromptCommentLike[],
+  preferredIde?: PreferredIde
+): string[] {
+  const valid = comments.filter((c) => c.text.trim().length > 0);
+  if (valid.length === 0) return [];
+  const lines: string[] = [`### Spatial Prompt Comments (${valid.length})`, ''];
+  for (const c of valid) {
+    const loc = c.filePath
+      ? preferredIde
+        ? formatFileReferenceForIde(c.filePath, null, preferredIde)
+        : c.filePath
+      : c.selector;
+    lines.push(
+      `${c.pinNumber}. **#${c.pinNumber} \`<${c.componentName} />\`** — \`${loc}\` (selector: \`${c.selector}\`)`
+    );
+    lines.push(`   - Instruction: ${c.text.trim()}`);
+  }
+  lines.push('');
+  return lines;
 }
 
 function buildPreambleHeader(preamble: PromptTargetPreamble, fw: string): string[] {
@@ -404,6 +440,16 @@ export function buildAgentPrompt(
       `- [ ] Existing interactions, routes, and TypeScript build pass cleanly.`,
       ''
     );
+  }
+
+  if (options?.promptComments && options.promptComments.length > 0) {
+    const commentLines = formatPromptCommentsSection(
+      options.promptComments,
+      options?.preferredIde
+    );
+    if (commentLines.length > 0) {
+      lines.push(...commentLines);
+    }
   }
 
   if (mode === 'json') {

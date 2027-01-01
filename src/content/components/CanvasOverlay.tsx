@@ -885,7 +885,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
 
   // Hover-vs-Selection tag anti-collision: flip or hide hover tag when it intersects the active toolbar/breadcrumb
   const hoverTagPlacement: 'above' | 'below' | 'hidden' = (() => {
-    if (!hoveredNode) return 'hidden';
+    if (!hoveredNode || canvasUiState.activePopover !== 'none') return 'hidden';
     const hr = hoveredNode.computedBox.rect;
     const tagWidth = Math.max(96, Math.min(260, hoveredNode.componentName.length * 7.2 + 76));
     const tagHeight = 22;
@@ -1133,7 +1133,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
         )}
 
       {/* Hover Bounding Box — Quiet Chrome: crisp 1px solid outline only */}
-      {!altHeld && hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
+      {!altHeld && canvasUiState.activePopover === 'none' && hoveredNode && hoveredNode.vreId !== selectedNode?.vreId && (
         <div
           className="fixed border border-figma-blue transition-[transform,opacity] duration-[120ms] morph-ease"
           style={{
@@ -1323,9 +1323,10 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                   </span>
                 )}
 
-                {/* Single Top-Left Badge Rule: hide badge whenever SelectionMiniToolbar is above or in editing-text mode */}
+                {/* Single Top-Left Badge Rule: hide badge whenever SelectionMiniToolbar is above, popover open, or in editing-text mode */}
                 {!(
                   isEditingText ||
+                  canvasUiState.activePopover !== 'none' ||
                   (selectedToolbarBounds &&
                     selectedToolbarBounds.top < rect.top &&
                     selectedToolbarBounds.bottom >= rect.top - 48)
@@ -1792,7 +1793,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
                     window.addEventListener('mouseup', onUp);
                     window.addEventListener('pointerup', onUp);
                   }}
-                  className={`pointer-events-auto absolute left-1/2 top-2 inline-flex h-4 -translate-x-1/2 cursor-ew-resize items-center rounded-full border border-[#2563EB]/60 bg-surface-sc px-1.5 font-mono text-[11px] leading-none font-medium text-[var(--morph-primary-fg)] shadow-sm tabular-nums transition-opacity duration-150 hover:opacity-100 ${
+                  className={`pointer-events-auto absolute left-1/2 top-0 inline-flex h-4 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize items-center rounded-full border border-[#2563EB]/60 bg-surface-sc px-1.5 font-mono text-[11px] leading-none font-medium text-[var(--morph-primary-fg)] shadow-sm tabular-nums transition-opacity duration-150 hover:opacity-100 ${
                     showDirectHandles ? 'opacity-100' : 'opacity-0'
                   }`}
                 >
@@ -1972,7 +1973,7 @@ export const CanvasOverlay: React.FC<CanvasOverlayProps> = ({
           { width: pillWidth, height: directPillSize.height },
           resolvedSafeBounds,
           {
-            gap: 10,
+            gap: 36,
             align: 'center',
             preferPlacement: 'above',
             viewportWidth: winW,

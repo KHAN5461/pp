@@ -305,7 +305,7 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                   type="button"
                   onClick={() => onCopyText(formatted, `Copied ${formatted}`)}
                   aria-label={`Copy ${formatted}`}
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px] text-ink-muted opacity-0 transition-opacity duration-[120ms] hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
+                  className="absolute right-1.5 top-1/2 flex h-6 w-6 shrink-0 -translate-y-1/2 items-center justify-center rounded-[8px] bg-surface-sc-highest text-ink-muted opacity-0 transition-opacity duration-[120ms] hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
                 >
                   <Copy className="h-3 w-3" strokeWidth={1.5} />
                 </button>
@@ -388,6 +388,11 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                     aria-pressed={active}
                     title={pairing.label}
                     onClick={() => updateRemix({ fontPairing: pairing.id })}
+                    style={{
+                      border: active
+                        ? '1px solid #2563EB'
+                        : '1px solid var(--morph-hairline)',
+                    }}
                     className={`flex h-7 items-center justify-center rounded-[8px] px-1.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] ${
                       active
                         ? 'bg-[#2563EB] text-white'
@@ -402,14 +407,14 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
           </div>
 
           {/* Radius Mood & Density */}
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2.5">
             <div className="space-y-1.5">
               <div className="text-[11px] font-medium text-ink-muted">Radius Mood</div>
               <div className="grid grid-cols-3 gap-1">
                 {RADIUS_MOODS.map((mood) => {
                   const active = remixActive && remixConfig.radiusMood === mood.id;
                   const shortText =
-                    mood.id === 'sharp' ? '0px' : mood.id === 'soft' ? '8px' : '16px';
+                    mood.id === 'sharp' ? 'Sharp · 0px' : mood.id === 'soft' ? 'Soft · 8px' : 'Pill · 16px';
                   return (
                     <button
                       key={mood.id}
@@ -417,7 +422,12 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       aria-pressed={active}
                       title={mood.label}
                       onClick={() => updateRemix({ radiusMood: mood.id })}
-                      className={`flex h-7 items-center justify-center rounded-[8px] px-1 font-mono text-[11px] font-medium tabular-nums transition-colors duration-[120ms] ${
+                      style={{
+                        border: active
+                          ? '1px solid #2563EB'
+                          : '1px solid var(--morph-hairline)',
+                      }}
+                      className={`flex h-7 items-center justify-center rounded-[8px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors duration-[120ms] ${
                         active
                           ? 'bg-[#2563EB] text-white'
                           : 'bg-surface-input text-ink-muted hover:text-ink'
@@ -441,13 +451,18 @@ export const DesignMdTab: React.FC<DesignMdTabProps> = ({
                       type="button"
                       aria-pressed={active}
                       onClick={() => updateRemix({ density: density.id })}
-                      className={`flex h-7 items-center justify-center rounded-[8px] px-1 text-[11px] font-medium transition-colors duration-[120ms] ${
+                      style={{
+                        border: active
+                          ? '1px solid #2563EB'
+                          : '1px solid var(--morph-hairline)',
+                      }}
+                      className={`flex h-7 items-center justify-center rounded-[8px] px-1.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] ${
                         active
                           ? 'bg-[#2563EB] text-white'
                           : 'bg-surface-input text-ink-muted hover:text-ink'
                       }`}
                     >
-                      <span className="truncate">{density.label.slice(0, 4)}</span>
+                      <span className="whitespace-nowrap">{density.label}</span>
                     </button>
                   );
                 })}

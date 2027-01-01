@@ -1,36 +1,63 @@
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Z_LAYERS } from '../zLayers';
 import {
+  ArrowUpRight,
   Check,
-  ChevronUp,
+  ChevronDown,
   Copy,
   Download,
-  Hand,
+  FileCode2,
+  HelpCircle,
+  ImagePlus,
   Layers,
-  Loader2,
+  MessageSquare,
   MousePointer2,
+  Palette,
   Pause,
+  PenTool,
   Play,
-  Redo2,
+  ScanSearch,
   Sparkles,
   Square,
+  Trash2,
+  Type,
   Undo2,
-  X,
+  Upload,
 } from 'lucide-react';
 import { MorphLogo } from '../../components/MorphLogo';
-import { classifyEnvironmentHost } from '../../utils/hardening';
+import {
+  computeViewportSafeArea,
+  placeFloatingSurface,
+} from '../../core/dom/floatingLayout';
+import type { SimpleRect } from '../../core/dom/geometry';
 import { formatShortcut } from '../../utils/shortcuts';
-import { useCanvasUiState } from '../hooks/useCanvasUiState';
+import {
+  type DockActiveTool,
+  type DockFlyoutId,
+  type DockMode,
+  type DockSlotId,
+  type DockSubToolId,
+  type DrawSubTool,
+  useCanvasUiState,
+} from '../hooks/useCanvasUiState';
 import type {
   ParallelAgentJob,
   ParallelQueueSummary,
 } from '../hooks/useParallelAgentQueue';
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
-import { KeycapTooltip } from './ui/KeycapTooltip';
 import {
-  SmartExportSplitButton,
-  type SmartExportActionId,
-} from './SmartExportSplitButton';
+  AI_SKILLS_FLYOUT_ITEMS,
+  DOCK_SHORTCUT_HELP_ROWS,
+  DRAW_FLYOUT_ITEMS,
+  EXPORT_FLYOUT_ITEMS,
+  INTERACT_FLYOUT_ITEMS,
+  getPrimaryActionDescriptor,
+  shouldShowProgressiveUndo,
+  type AiSkillsFlyoutItem,
+  type ExportFlyoutItem,
+} from './dockConfig';
+import type { SmartExportActionId } from './SmartExportSplitButton';
+import { KeycapTooltip } from './ui/KeycapTooltip';
 
 interface StitchToolRailProps {
   theme: 'dark' | 'light';
@@ -57,12 +84,19 @@ interface StitchToolRailProps {
   ideName?: string;
   directPatchCount?: number;
   aiPlanCount?: number;
+  affectedFilesCount?: number;
+  promptCommentCount?: number;
   wcagIssues?: number;
   mobileOverflows?: number;
   snapshotArmed?: boolean;
   onSmartExportAction?: (action: SmartExportActionId) => void;
   onCloseStudio?: () => void;
-  /** Contextual AI review bar rendered in-place inside the single bottom rail */
+  onDockSubToolAction?: (slot: DockSlotId, subTool: DockSubToolId) => void;
+  onClearSketch?: () => void;
+  onOpenSkillsSpotlight?: () => void;
+  onAiSkillAction?: (action: AiSkillsFlyoutItem['id']) => void;
+  onDockModeChange?: (mode: DockMode) => void;
+  onPlayModeChange?: (enabled: boolean) => void;
   reviewContext?: {
     label: string;
     blinking?: boolean;
@@ -71,7 +105,6 @@ interface StitchToolRailProps {
     onToggleBlink?: () => void;
     onDone: () => void;
   } | null;
-  /** Contextual multi-select bar rendered in-place inside the single bottom rail */
   multiSelectContext?: {
     count: number;
     onAlignCenter: () => void;
@@ -79,7 +112,6 @@ interface StitchToolRailProps {
     onGroup: () => void;
     onDone: () => void;
   } | null;
-  /** Contextual embodied agent progress bar while useAgentChoreographer is running */
   agentRunContext?: {
     current: number;
     total: number;
@@ -89,7 +121,6 @@ interface StitchToolRailProps {
     onResume: () => void;
     onStop: () => void;
   } | null;
-  /** Contextual autopilot summary bar once the sweep completes */
   agentSummaryContext?: {
     appliedCount: number;
     queuedCount?: number;
@@ -99,7 +130,6 @@ interface StitchToolRailProps {
     onUndoAll: () => void;
     onExport: () => void;
   } | null;
-  /** Non-blocking parallel agent queue status chip ("N working · M to review") */
   parallelQueue?: {
     jobs: ParallelAgentJob[];
     summary: ParallelQueueSummary;
@@ -111,59 +141,136 @@ interface StitchToolRailProps {
 
 type RailMode = 'primary' | 'agentRun' | 'agentSummary' | 'review' | 'multiSelect';
 
+function getInteractIcon(tool: DockActiveTool) {
+  switch (tool) {
+    case 'text':
+      return Type;
+    case 'comment':
+      return MessageSquare;
+    default:
+      return MousePointer2;
+  }
+}
+
+function getInteractLabel(tool: DockActiveTool): { label: string; shortcut: string } {
+  switch (tool) {
+    case 'text':
+      return { label: 'Edit Text', shortcut: 'T' };
+    case 'comment':
+      return { label: 'Comment for Prompt', shortcut: 'C' };
+    default:
+      return { label: 'Select / Move', shortcut: 'V' };
+  }
+}
+
+function getDrawIcon(subTool: DrawSubTool) {
+  switch (subTool) {
+    case 'sketch-box':
+      return Square;
+    case 'sketch-arrow':
+      return ArrowUpRight;
+    default:
+      return PenTool;
+  }
+}
+
+function getAiSkillIcon(id: AiSkillsFlyoutItem['id']) {
+  switch (id) {
+    case 'try-3-directions':
+      return Layers;
+    case 'theme-remix':
+      return Palette;
+    case 'spec-xray':
+      return ScanSearch;
+    case 'paste-screenshot':
+      return ImagePlus;
+  }
+}
+
+function getExportItemIcon(id: ExportFlyoutItem['id']) {
+  switch (id) {
+    case 'push-ide':
+      return Upload;
+    case 'copy-prompt':
+      return Copy;
+    case 'copy-diff':
+      return FileCode2;
+    case 'review-snapshot':
+      return Download;
+  }
+}
+
 /**
- * Lean 5-item primary rail:
- * 1. Select (V) — click to select, drag to move/nudge (M acts as alias)
- * 2. Ask Morph (/)
- * 3. Lens (Audit | System | Grab)
- * 4. Undo / Redo
- * 5. Export (Mod+E) — quiet neutral at 0 items; Agent Emerald at ≥ 1 queued item
+ * Morph's Ultra-Lean 48px Figma UI3 Floating Dock Pill (~285px–320px wide):
+ * `[ ▸ Interact ▾ ] [ ✎ Draw ▾ ] [ ✦ AI / Skills ] | [ ↩ ] [ ● Push · N | ▾ ] [ ? ]`
  *
- * Contextual rail morphs smoothly across 5 modes inside one persistent .morph-pill-surface shell.
+ * - No far-left `+` button, no Frame (`#`), no Box (`□`), no 3-mode switcher capsule.
+ * - Slot 1: Unified Interact tool (Select / Move · Edit Text · Comment for Prompt · Play).
+ * - Slot 2: Draw-to-Morph toggle + Pen / Box / Arrow / Clear flyout.
+ * - Slot 3: AI & Skills popover (Try 3 Directions · Theme Remix · Spec X-Ray · Paste Screenshot).
+ * - Progressive Undo (`⌘Z`) visible only when `stagedEdits > 0`.
+ * - Context-aware merged `Push / Copy` split pill with hover readiness peek card.
+ * - Far right `?` circular Shortcuts Help button.
+ * - Play mode collapses the dock into a quiet bottom pill.
  */
 export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   theme: _theme,
-  activeTool,
-  canUndo,
-  canRedo,
-  lastUndoLabel,
-  lastRedoLabel,
-  systemActive = false,
-  companionOpen = false,
   activeCount = 0,
-  activeCountTitle,
-  exportPulse = false,
+  canUndo,
+  lastUndoLabel,
   mcpConnected = false,
-  interactionMode = 'design',
-  onToggleInteractionMode,
+  ideName = 'IDE',
+  directPatchCount = 0,
+  affectedFilesCount = 0,
+  promptCommentCount,
+  wcagIssues = 0,
+  mobileOverflows = 0,
+  snapshotArmed = true,
   onSelectTool,
   onUndo,
-  onRedo,
-  onToggleCompanion,
-  onToggleSystem,
-  onOpenExport,
   onQuickCopyPrompt,
-  ideName = 'IDE',
-  directPatchCount,
-  aiPlanCount,
-  wcagIssues,
-  mobileOverflows,
-  snapshotArmed,
   onSmartExportAction,
-  onCloseStudio,
+  onClearSketch,
+  onAiSkillAction,
+  onDockModeChange,
+  onPlayModeChange,
   reviewContext = null,
   multiSelectContext = null,
   agentRunContext = null,
   agentSummaryContext = null,
-  parallelQueue = null,
 }) => {
-  const { activePopover, setActivePopover } = useCanvasUiState();
-  const queuePopoverOpen = activePopover === 'parallel-queue';
-  const envInfo = React.useMemo(() => classifyEnvironmentHost(), []);
+  const {
+    activeTool,
+    drawSubTool,
+    promptComments,
+    stagedCount,
+    openFlyout,
+    playMode,
+    safeArea,
+    setActiveTool,
+    setDrawSubTool,
+    setDockFlyout,
+    setPlayMode,
+  } = useCanvasUiState();
+
   const reducedMotion = usePrefersReducedMotion();
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const flyoutRef = useRef<HTMLDivElement | null>(null);
+  const triggerRefs = useRef<Record<string, HTMLElement | null>>({});
   const prevWidthRef = useRef<number | null>(null);
   const animRef = useRef<Animation | null>(null);
+  const [flyoutLeft, setFlyoutLeft] = useState<number>(12);
+  const [copiedFlash, setCopiedFlash] = useState(false);
+  const [peekOpen, setPeekOpen] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  const effectivePromptComments = promptCommentCount ?? promptComments.length;
+  const effectiveStagedCount = Math.max(stagedCount, activeCount);
+  const showUndo = shouldShowProgressiveUndo(effectiveStagedCount) && canUndo;
+  const primaryAction = getPrimaryActionDescriptor({
+    mcpConnected,
+    stagedCount: effectiveStagedCount,
+  });
 
   const modeKey: RailMode = agentRunContext
     ? 'agentRun'
@@ -176,6 +283,14 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
           : 'primary';
 
   const prevModeRef = useRef<RailMode>(modeKey);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const el = shellRef.current;
@@ -213,13 +328,187 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
     };
   }, [modeKey, reducedMotion]);
 
-  const activeToolBtn = 'bg-[#2563EB] text-white shadow-sm';
-  const activeCircle = 'morph-pill-active';
-  const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
-  const dividerClass = 'bg-[var(--morph-hairline)]';
+  // Clamp every flyout inside viewport bounds & clear of right-hand docked panels
+  useLayoutEffect(() => {
+    if (openFlyout === 'none') return;
+    const triggerEl = triggerRefs.current[openFlyout];
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const flyoutWidth =
+      openFlyout === 'help' ? 316 : openFlyout === 'export' ? 256 : 228;
+    const flyoutHeight = openFlyout === 'help' ? 228 : 156;
 
-  const selectActive = (activeTool === 'select' || activeTool === 'move') && !systemActive;
-  const hasQueuedItems = activeCount > 0;
+    const anchorDomRect = triggerEl?.getBoundingClientRect();
+    const anchorRect: SimpleRect = anchorDomRect
+      ? {
+          left: anchorDomRect.left,
+          top: anchorDomRect.top,
+          right: anchorDomRect.right,
+          bottom: anchorDomRect.bottom,
+          width: anchorDomRect.width,
+          height: anchorDomRect.height,
+        }
+      : {
+          left: vw / 2 - 20,
+          top: vh - 64,
+          right: vw / 2 + 20,
+          bottom: vh - 16,
+          width: 40,
+          height: 48,
+        };
+
+    const rightReserve = vw >= 640 ? Math.max(0, vw - safeArea.right) : 0;
+    const viewportSafe = computeViewportSafeArea({
+      vw,
+      vh,
+      stickyHeaderBottom: safeArea.top,
+      rightReserve,
+      bottomReserve: 58,
+    });
+    const placed = placeFloatingSurface({
+      anchorRect,
+      surfaceSize: { width: flyoutWidth, height: flyoutHeight },
+      safeArea: viewportSafe,
+      preferredPlacements: ['top-center', 'top-start'],
+      gap: 8,
+    });
+    const maxLeft = Math.max(12, Math.min(vw - flyoutWidth - 12, viewportSafe.right - flyoutWidth));
+    setFlyoutLeft(Math.max(12, Math.min(maxLeft, placed.rect.left)));
+  }, [openFlyout, safeArea.right, safeArea.top]);
+
+  // Dismiss flyouts on outside pointerdown or Escape
+  useEffect(() => {
+    if (openFlyout === 'none') return;
+    const onPointerDown = (e: PointerEvent) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const insideFlyout = flyoutRef.current ? path.includes(flyoutRef.current) : false;
+      const insideDock = shellRef.current ? path.includes(shellRef.current) : false;
+      if (!insideFlyout && !insideDock) {
+        setDockFlyout('none');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setDockFlyout('none');
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [openFlyout, setDockFlyout]);
+
+  const handleToggleFlyout = useCallback(
+    (id: DockFlyoutId) => {
+      setPeekOpen(false);
+      setDockFlyout(openFlyout === id ? 'none' : id);
+    },
+    [openFlyout, setDockFlyout]
+  );
+
+  const handlePickInteractItem = useCallback(
+    (itemId: 'select' | 'text' | 'comment' | 'play') => {
+      if (itemId === 'play') {
+        setPlayMode(true);
+        onPlayModeChange?.(true);
+        return;
+      }
+      setActiveTool(itemId);
+      onDockModeChange?.('design');
+      onSelectTool(itemId);
+    },
+    [setPlayMode, onPlayModeChange, setActiveTool, onDockModeChange, onSelectTool]
+  );
+
+  const handlePickDrawItem = useCallback(
+    (itemId: DrawSubTool | 'clear') => {
+      if (itemId === 'clear') {
+        setDockFlyout('none');
+        onClearSketch?.();
+        return;
+      }
+      setDrawSubTool(itemId);
+      onDockModeChange?.('sketch');
+    },
+    [setDockFlyout, onClearSketch, setDrawSubTool, onDockModeChange]
+  );
+
+  const handlePrimaryExportClick = useCallback(() => {
+    setDockFlyout('none');
+    setPeekOpen(false);
+    if (primaryAction.mode === 'push') {
+      onSmartExportAction?.('smart-push');
+      return;
+    }
+    onQuickCopyPrompt?.();
+    setCopiedFlash(true);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedFlash(false);
+      copiedTimerRef.current = null;
+    }, 1500);
+  }, [primaryAction.mode, onSmartExportAction, onQuickCopyPrompt, setDockFlyout]);
+
+  const handleExportFlyoutItem = useCallback(
+    (itemId: ExportFlyoutItem['id']) => {
+      setDockFlyout('none');
+      if (itemId === 'push-ide') {
+        if (!mcpConnected) return;
+        onSmartExportAction?.('smart-push');
+        return;
+      }
+      if (itemId === 'copy-prompt') {
+        onQuickCopyPrompt?.();
+        return;
+      }
+      if (itemId === 'copy-diff') {
+        onSmartExportAction?.('copy-diff');
+        return;
+      }
+      onSmartExportAction?.('review-snapshot');
+    },
+    [mcpConnected, onSmartExportAction, onQuickCopyPrompt, setDockFlyout]
+  );
+
+  // Play Mode collapses the entire dock to a quiet bottom pill
+  if (playMode && modeKey === 'primary') {
+    return (
+      <div
+        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[96vw] -translate-x-1/2 justify-center"
+      >
+        <button
+          type="button"
+          data-morph-play-pill="true"
+          data-morph-rail-mode="play"
+          onClick={() => {
+            setPlayMode(false);
+            onPlayModeChange?.(false);
+          }}
+          className="morph-dock-surface morph-pill-surface morph-tool-btn pointer-events-auto flex h-10 items-center gap-2 rounded-full px-4 text-[12px] font-medium text-ink"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#10B981]" aria-hidden="true" />
+          <span>Playing live site · Exit Play</span>
+          <kbd className="rounded bg-black/20 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+            Esc
+          </kbd>
+        </button>
+      </div>
+    );
+  }
+
+  const dividerClass = 'bg-[var(--morph-dock-border)]';
+  const idleBtn = 'text-ink-muted hover:bg-surface-sc-high hover:text-ink';
+  const InteractIcon = getInteractIcon(activeTool);
+  const interactMeta = getInteractLabel(activeTool);
+  const DrawIcon = getDrawIcon(drawSubTool);
+  const isInteractActive = activeTool !== 'draw';
+  const isDrawActive = activeTool === 'draw';
 
   let role: 'toolbar' | 'status' = 'toolbar';
   let ariaLabel = 'Morph Canvas Controls';
@@ -230,7 +519,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
     ariaLabel = 'Morph AI editing progress';
     content = (
       <>
-        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-[#10B981]/14 text-[var(--morph-emerald-fg)]">
+        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#10B981]/14 text-[var(--morph-emerald-fg)]">
           <MorphLogo
             size={16}
             variant="mono"
@@ -245,12 +534,12 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             <span className="text-ink-muted"> · {agentRunContext.targetLabel}</span>
           ) : null}
         </span>
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={agentRunContext.paused ? agentRunContext.onResume : agentRunContext.onPause}
           aria-label={agentRunContext.paused ? 'Resume Morph AI' : 'Pause Morph AI'}
-          className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+          className="morph-tool-btn inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
           {agentRunContext.paused ? (
             <>
@@ -268,7 +557,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
           type="button"
           onClick={agentRunContext.onStop}
           aria-label="Stop Morph AI"
-          className="morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-rose-400"
+          className="morph-tool-btn inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-rose-400"
         >
           <Square className="h-3 w-3 shrink-0" strokeWidth={1.75} />
           <span>Stop</span>
@@ -287,11 +576,11 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             Applied {totalUpdates} update{totalUpdates === 1 ? '' : 's'}
           </span>
         </span>
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={agentSummaryContext.onKeepAll}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
         >
           Keep all
         </button>
@@ -301,7 +590,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             onClick={agentSummaryContext.onToggleBlink}
             aria-pressed={Boolean(agentSummaryContext.blinking)}
             title="Toggle original CSS comparison (\)"
-            className={`morph-press inline-flex h-8 items-center gap-1 rounded-[12px] px-2.5 text-[12px] font-medium ${
+            className={`morph-tool-btn inline-flex h-8 items-center gap-1 rounded-[9px] px-2.5 text-[12px] font-medium ${
               agentSummaryContext.blinking
                 ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
@@ -314,14 +603,14 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         <button
           type="button"
           onClick={agentSummaryContext.onUndoAll}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
           Undo all
         </button>
         <button
           type="button"
           onClick={agentSummaryContext.onExport}
-          className="morph-press inline-flex h-8 items-center gap-1.5 rounded-[12px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
+          className="morph-tool-btn inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
         >
           <Download className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
           <span>Export</span>
@@ -336,18 +625,18 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         <span className="max-w-[240px] truncate px-2 text-[11px] font-medium tabular-nums text-ink-muted">
           {reviewContext.label}
         </span>
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={reviewContext.onDecline}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
           Decline
         </button>
         <button
           type="button"
           onClick={reviewContext.onAccept}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] bg-[var(--morph-emerald-btn)] px-3 text-[12px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
         >
           Accept
         </button>
@@ -356,7 +645,7 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             type="button"
             onClick={reviewContext.onToggleBlink}
             aria-pressed={Boolean(reviewContext.blinking)}
-            className={`morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium ${
+            className={`morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium ${
               reviewContext.blinking
                 ? 'bg-[#2563EB]/15 text-[var(--morph-pill-active-fg)]'
                 : 'text-ink-muted hover:bg-surface-sc-highest hover:text-ink'
@@ -365,11 +654,11 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
             Blink
           </button>
         )}
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={reviewContext.onDone}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink-muted hover:bg-surface-sc-highest hover:text-ink"
         >
           Done
         </button>
@@ -382,33 +671,33 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
         <span className="px-2 text-[11px] font-medium tabular-nums text-ink-muted">
           {multiSelectContext.count} selected
         </span>
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={multiSelectContext.onAlignCenter}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
         >
           Align
         </button>
         <button
           type="button"
           onClick={multiSelectContext.onTidyGap}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
         >
           Tidy gap
         </button>
         <button
           type="button"
           onClick={multiSelectContext.onGroup}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] px-2.5 text-[12px] font-medium text-ink hover:bg-surface-sc-highest"
         >
           Group
         </button>
-        <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
+        <div className={`mx-0.5 h-6 w-px shrink-0 ${dividerClass}`} />
         <button
           type="button"
           onClick={multiSelectContext.onDone}
-          className="morph-press inline-flex h-8 items-center rounded-[12px] bg-[#2563EB] px-3 text-[12px] font-medium text-white hover:opacity-90"
+          className="morph-tool-btn inline-flex h-8 items-center rounded-[9px] bg-[#2563EB] px-3 text-[12px] font-medium text-white hover:opacity-90"
         >
           Done
         </button>
@@ -417,371 +706,500 @@ export const StitchToolRail: React.FC<StitchToolRailProps> = React.memo(({
   } else {
     content = (
       <>
-        {/* Zone 1: Left 32×32 icon tools (Select, Play, Ask Morph) */}
-        <div className="flex items-center gap-0.5">
-          <KeycapTooltip label="Select & Move" shortcut="V">
+        {/* Slot 1 · Unified Interact Tool (Select / Move · Edit Text · Comment for Prompt · Play) */}
+        <div
+          ref={(el) => {
+            triggerRefs.current.interact = el;
+          }}
+          data-morph-dock-slot="interact"
+          className="flex shrink-0 items-center"
+        >
+          <KeycapTooltip label={interactMeta.label} shortcut={interactMeta.shortcut}>
             <button
               type="button"
+              aria-label={`Interact: ${interactMeta.label} [${interactMeta.shortcut}]`}
+              aria-pressed={isInteractActive}
               onClick={() => {
-                if (systemActive && onToggleSystem) onToggleSystem();
-                onSelectTool('select');
+                if (activeTool === 'draw') {
+                  handlePickInteractItem('select');
+                } else {
+                  handleToggleFlyout('interact');
+                }
               }}
-              aria-label="Select and move tool [V]"
-              aria-pressed={selectActive && interactionMode === 'design'}
-              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
-                selectActive && interactionMode === 'design' ? `${activeToolBtn} morph-tool-pill-spring` : idleBtn
+              className={`morph-tool-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-l-[9px] rounded-r-[4px] ${
+                isInteractActive ? 'bg-[#2563EB] text-white shadow-sm' : idleBtn
               }`}
             >
-              <MousePointer2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              <InteractIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             </button>
           </KeycapTooltip>
-
-          {onToggleInteractionMode && (
-            <KeycapTooltip
-              label={interactionMode === 'action' ? 'Play Mode active (click through page)' : 'Play Mode (interact with page)'}
-              shortcut={formatShortcut('Shift+A')}
-            >
-              <button
-                type="button"
-                onClick={onToggleInteractionMode}
-                aria-label={interactionMode === 'action' ? 'Switch to Design mode [Shift+A]' : 'Switch to Action mode [Shift+A]'}
-                aria-pressed={interactionMode === 'action'}
-                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
-                  interactionMode === 'action'
-                    ? `${activeToolBtn} morph-tool-pill-spring`
-                    : idleBtn
-                }`}
-              >
-                <Hand className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              </button>
-            </KeycapTooltip>
-          )}
-
-          {onToggleCompanion && (
-            <KeycapTooltip label={companionOpen ? 'Hide Ask Morph' : 'Ask Morph'} shortcut="/">
-              <button
-                type="button"
-                onClick={onToggleCompanion}
-                aria-label="Toggle Ask Morph [/]"
-                aria-pressed={companionOpen}
-                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${
-                  companionOpen ? `${activeToolBtn} morph-tool-pill-spring` : idleBtn
-                }`}
-              >
-                <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              </button>
-            </KeycapTooltip>
-          )}
+          <button
+            type="button"
+            aria-label="Open Interact menu"
+            aria-expanded={openFlyout === 'interact'}
+            aria-haspopup="menu"
+            onClick={() => handleToggleFlyout('interact')}
+            className={`morph-tool-btn flex h-9 w-4 shrink-0 items-center justify-center rounded-l-[4px] rounded-r-[9px] ${
+              openFlyout === 'interact'
+                ? 'bg-surface-sc-highest text-ink'
+                : 'text-ink-subtle hover:bg-surface-sc-high hover:text-ink'
+            }`}
+          >
+            <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2} />
+          </button>
         </div>
 
-        <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
-
-        {/* Zone 2: Center-right recessed Studio | Lens mode capsule */}
-        {onToggleSystem && (
-          <>
-            <div
-              role="group"
-              aria-label="Workspace mode"
-              data-morph-mode-capsule="true"
-              className="flex h-8 shrink-0 items-center gap-0.5 rounded-[10px] bg-surface-sc-high p-0.5 ring-1 ring-[var(--morph-hairline)]"
+        {/* Slot 2 · Draw-to-Morph (P) */}
+        <div
+          ref={(el) => {
+            triggerRefs.current.draw = el;
+          }}
+          data-morph-dock-slot="draw"
+          className="flex shrink-0 items-center"
+        >
+          <KeycapTooltip label="Draw-to-Morph" shortcut="P">
+            <button
+              type="button"
+              aria-label="Draw-to-Morph [P]"
+              aria-pressed={isDrawActive}
+              onClick={() => {
+                if (isDrawActive) {
+                  handlePickInteractItem('select');
+                } else {
+                  handlePickDrawItem(drawSubTool);
+                }
+              }}
+              className={`morph-tool-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-l-[9px] rounded-r-[4px] ${
+                isDrawActive ? 'bg-[#8B5CF6] text-white shadow-sm' : idleBtn
+              }`}
             >
-              <KeycapTooltip label="Studio Canvas">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (systemActive) onToggleSystem();
-                  }}
-                  aria-pressed={!systemActive}
-                  className={`morph-tool-btn morph-press flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap ${
-                    !systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <span>Studio</span>
-                </button>
-              </KeycapTooltip>
-              <KeycapTooltip label="Morph Lens (Audit · System · Grab)" shortcut={formatShortcut('Shift+E')}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!systemActive) onToggleSystem();
-                  }}
-                  aria-label="Toggle Morph Lens [Shift+E]"
-                  aria-pressed={systemActive}
-                  className={`morph-tool-btn morph-press flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-2.5 text-[11px] font-medium whitespace-nowrap ${
-                    systemActive ? `${activeCircle} morph-tool-pill-spring` : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                  <span>Lens</span>
-                </button>
-              </KeycapTooltip>
-            </div>
+              <DrawIcon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            </button>
+          </KeycapTooltip>
+          <button
+            type="button"
+            aria-label="Open Draw menu"
+            aria-expanded={openFlyout === 'draw'}
+            aria-haspopup="menu"
+            onClick={() => handleToggleFlyout('draw')}
+            className={`morph-tool-btn flex h-9 w-4 shrink-0 items-center justify-center rounded-l-[4px] rounded-r-[9px] ${
+              openFlyout === 'draw'
+                ? 'bg-surface-sc-highest text-ink'
+                : 'text-ink-subtle hover:bg-surface-sc-high hover:text-ink'
+            }`}
+          >
+            <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2} />
+          </button>
+        </div>
 
-            <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
-          </>
-        )}
+        {/* Slot 3 · AI & Skills (⌘K) */}
+        <KeycapTooltip label="AI & Skills" shortcut={formatShortcut('Mod+K')}>
+          <button
+            ref={(el) => {
+              triggerRefs.current.skills = el;
+            }}
+            type="button"
+            data-morph-skills-trigger="true"
+            aria-label={`AI & Skills [${formatShortcut('Mod+K')}]`}
+            aria-expanded={openFlyout === 'skills'}
+            aria-haspopup="menu"
+            onClick={() => handleToggleFlyout('skills')}
+            className={`morph-tool-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] ${
+              openFlyout === 'skills' ? 'bg-[#2563EB] text-white shadow-sm' : idleBtn
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          </button>
+        </KeycapTooltip>
 
-        {/* Zone 3: Undo / Redo + single docked adaptive SmartExportSplitButton */}
-        <div className="flex items-center gap-0.5">
+        {/* 1px × 24px divider */}
+        <div className={`mx-1 h-6 w-px shrink-0 ${dividerClass}`} aria-hidden="true" />
+
+        {/* Progressive Undo (only rendered when staged edits > 0) */}
+        {showUndo && (
           <KeycapTooltip
-            label={lastUndoLabel ? `Undo: ${lastUndoLabel}` : 'Undo'}
+            label={lastUndoLabel ? `Undo ${lastUndoLabel}` : 'Undo'}
             shortcut={formatShortcut('Mod+Z')}
           >
             <button
               type="button"
+              data-morph-undo-btn="true"
+              aria-label="Undo staged edit"
               onClick={onUndo}
-              disabled={!canUndo}
-              aria-label={
-                lastUndoLabel
-                  ? `Undo: ${lastUndoLabel} (${formatShortcut('Mod+Z')})`
-                  : `Undo (${formatShortcut('Mod+Z')})`
-              }
-              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] disabled:opacity-30 ${idleBtn}`}
+              className="morph-tool-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-[9px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
             >
-              <Undo2 className="h-4 w-4" strokeWidth={1.75} />
+              <Undo2 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             </button>
           </KeycapTooltip>
-          <KeycapTooltip
-            label={lastRedoLabel ? `Redo: ${lastRedoLabel}` : 'Redo'}
-            shortcut={formatShortcut('Mod+Shift+Z')}
-          >
-            <button
-              type="button"
-              onClick={onRedo}
-              disabled={!canRedo}
-              aria-label={
-                lastRedoLabel
-                  ? `Redo: ${lastRedoLabel} (${formatShortcut('Mod+Shift+Z')})`
-                  : `Redo (${formatShortcut('Mod+Shift+Z')})`
-              }
-              className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] disabled:opacity-30 ${idleBtn}`}
-            >
-              <Redo2 className="h-4 w-4" strokeWidth={1.75} />
-            </button>
-          </KeycapTooltip>
-        </div>
-
-        {parallelQueue && parallelQueue.summary.totalCount > 0 && (
-          <>
-            <div className="relative">
-              <button
-                type="button"
-                aria-expanded={queuePopoverOpen}
-                onClick={() => setActivePopover(queuePopoverOpen ? 'none' : 'parallel-queue')}
-                data-morph-parallel-chip="true"
-                className="morph-press inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-surface-sc-high px-2.5 text-[11px] font-medium whitespace-nowrap text-ink tabular-nums ring-1 ring-[var(--morph-hairline)] hover:bg-surface-sc-highest"
-              >
-                {parallelQueue.summary.workingCount > 0 ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--morph-emerald-fg)]" strokeWidth={1.75} />
-                )}
-                <span>{parallelQueue.summary.label}</span>
-              </button>
-
-              {queuePopoverOpen && (
-                <div
-                  role="dialog"
-                  aria-label="Parallel agent queue"
-                  className="morph-popover-enter absolute bottom-full right-0 mb-2 w-72 space-y-1.5 rounded-[12px] bg-surface-sc p-2 text-ink shadow-2xl ring-1 ring-[var(--morph-hairline)]"
-                  style={{ zIndex: Z_LAYERS.OVERLAY_MENUS }}
-                >
-                  <div className="flex items-center justify-between px-1 pb-1 text-[11px] font-semibold text-ink">
-                    <span>Parallel Queue</span>
-                    <button
-                      type="button"
-                      aria-label="Close queue popover"
-                      onClick={() => setActivePopover('none')}
-                      className="flex h-5 w-5 items-center justify-center rounded-[6px] text-ink-muted hover:bg-surface-sc-high hover:text-ink"
-                    >
-                      <X className="h-3 w-3" strokeWidth={1.75} />
-                    </button>
-                  </div>
-                  <div className="max-h-56 space-y-1.5 overflow-y-auto">
-                    {parallelQueue.jobs.map((job) => (
-                      <div
-                        key={job.id}
-                        onMouseEnter={() => {
-                          if (job.status === 'ready') parallelQueue.onPreview(job);
-                        }}
-                        onMouseLeave={() => parallelQueue.onPreview(null)}
-                        className="space-y-1.5 rounded-[10px] bg-surface-sc-high p-2 ring-1 ring-[var(--morph-hairline)]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate font-mono text-[11px] font-medium text-ink">
-                            &lt;{job.componentName} /&gt;
-                          </span>
-                          <span className="shrink-0 text-[11px] text-ink-muted">
-                            {job.status === 'working'
-                              ? 'Working'
-                              : job.status === 'ready'
-                                ? 'Ready'
-                                : 'Failed'}
-                          </span>
-                        </div>
-                        <p className="line-clamp-2 text-[11px] leading-snug text-ink-subtle">
-                          {job.status === 'working' ? job.prompt : job.summary}
-                        </p>
-                        <div className="flex items-center gap-1.5">
-                          {job.status === 'ready' && (
-                            <button
-                              type="button"
-                              onClick={() => parallelQueue.onAccept(job.id)}
-                              className="morph-press inline-flex h-6 items-center gap-1 rounded-[7px] bg-[var(--morph-emerald-btn)] px-2 text-[11px] font-medium text-white hover:bg-[var(--morph-emerald-btn-hover)]"
-                            >
-                              <Check className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                              <span>Accept</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => parallelQueue.onDiscard(job.id)}
-                            className="morph-press inline-flex h-6 items-center gap-1 rounded-[7px] bg-surface-sc px-2 text-[11px] font-medium text-ink-muted hover:text-ink"
-                          >
-                            <span>Discard</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
         )}
 
-        <div className={`mx-1 h-4 w-px shrink-0 ${dividerClass}`} />
-
-        {onSmartExportAction ? (
-          <SmartExportSplitButton
-            ideBridgeConnected={mcpConnected}
-            ideName={ideName}
-            editCount={activeCount}
-            directPatchCount={directPatchCount}
-            aiPlanCount={aiPlanCount}
-            wcagIssues={wcagIssues}
-            mobileOverflows={mobileOverflows}
-            snapshotArmed={snapshotArmed}
-            onAction={onSmartExportAction}
-            className={exportPulse ? 'morph-export-pulse' : ''}
-          />
-        ) : hasQueuedItems && onQuickCopyPrompt ? (
-          <div
-            data-morph-export-split="true"
-            className={`flex h-8 shrink-0 items-center overflow-hidden rounded-[10px] bg-[var(--morph-emerald-btn)] text-white ${
-              exportPulse ? 'morph-export-pulse' : ''
+        {/* Merged Context-Aware Push / Copy Split Pill (height 36px) */}
+        <div
+          ref={(el) => {
+            triggerRefs.current.export = el;
+          }}
+          data-morph-export-split="true"
+          className="flex h-9 shrink-0 items-center"
+          onMouseOver={() => {
+            if (effectiveStagedCount > 0 && openFlyout === 'none') {
+              setPeekOpen(true);
+            }
+          }}
+          onPointerOver={() => {
+            if (effectiveStagedCount > 0 && openFlyout === 'none') {
+              setPeekOpen(true);
+            }
+          }}
+          onFocus={() => {
+            if (effectiveStagedCount > 0 && openFlyout === 'none') {
+              setPeekOpen(true);
+            }
+          }}
+          onMouseLeave={() => setPeekOpen(false)}
+          onPointerLeave={() => setPeekOpen(false)}
+          onMouseOut={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setPeekOpen(false);
+            }
+          }}
+          onBlur={() => setPeekOpen(false)}
+        >
+          <button
+            type="button"
+            data-morph-primary-cta={primaryAction.mode}
+            aria-label={
+              copiedFlash
+                ? 'Copied prompt'
+                : primaryAction.mode === 'push'
+                  ? `${primaryAction.label} to ${ideName}`
+                  : `${primaryAction.label} AI prompt`
+            }
+            onClick={handlePrimaryExportClick}
+            className={`morph-tool-btn flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-l-[9px] rounded-r-[4px] px-3 text-[12px] font-medium text-white shadow-sm ${
+              copiedFlash ? 'bg-[var(--morph-emerald-btn)]' : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
             }`}
           >
-            <KeycapTooltip label={activeCountTitle || 'Copy AI Prompt · Paste in Cursor/Claude'}>
-              <button
-                type="button"
-                onClick={onQuickCopyPrompt}
-                aria-label={`Copy prompt for ${activeCount} edit${activeCount === 1 ? '' : 's'}`}
-                className="morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 pl-3 pr-2 text-[12px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--morph-emerald-btn-hover)]"
-              >
-                {mcpConnected && (
+            {copiedFlash ? (
+              <>
+                <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                {primaryAction.showEmeraldDot && (
                   <span
-                    aria-label="MCP bridge connected"
-                    title="MCP bridge connected"
-                    className="h-2 w-2 shrink-0 rounded-full bg-[#34D399] ring-1 ring-white/85"
+                    aria-label={`${ideName} bridge connected`}
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#10B981]"
                   />
                 )}
-                <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-                <span>Copy Prompt</span>
-                <span className="rounded-[8px] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
-                  {activeCount}
+                <span className="font-mono text-[12px] font-semibold tabular-nums">
+                  {primaryAction.label}
                 </span>
-              </button>
-            </KeycapTooltip>
-            <div className="h-4 w-px shrink-0 bg-white/25" />
-            <KeycapTooltip label="Open Export (Prompt / Diff / IDE)" shortcut={formatShortcut('Mod+E')}>
-              <button
-                type="button"
-                onClick={onOpenExport}
-                aria-label={`Open full Export modal (${formatShortcut('Mod+E')})`}
-                className="morph-tool-btn flex h-8 w-7 shrink-0 items-center justify-center transition-colors hover:bg-[var(--morph-emerald-btn-hover)]"
-              >
-                <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.75} />
-              </button>
-            </KeycapTooltip>
-          </div>
-        ) : (
-          <KeycapTooltip label={activeCountTitle || 'Export Prompt & Diff'} shortcut={formatShortcut('Mod+E')}>
-            <button
-              type="button"
-              onClick={onOpenExport}
-              aria-label="Export edits [Cmd+E]"
-              className={`morph-tool-btn relative flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[12px] font-medium whitespace-nowrap transition-colors ${
-                hasQueuedItems
-                  ? 'bg-[var(--morph-emerald-btn)] text-white hover:bg-[var(--morph-emerald-btn-hover)]'
-                  : 'bg-surface-sc-high text-ink ring-1 ring-outline-variant/60 hover:bg-surface-sc-highest'
-              } ${exportPulse ? 'morph-export-pulse' : ''}`}
-            >
-              {mcpConnected && (
-                <span
-                  aria-label="MCP bridge connected"
-                  title="MCP bridge connected"
-                  className={`h-2 w-2 shrink-0 rounded-full bg-[#10B981] ${
-                    hasQueuedItems ? 'ring-1 ring-white/85' : ''
-                  }`}
-                />
-              )}
-              <Download className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span>Export</span>
-              {hasQueuedItems && (
-                <span className="rounded-[8px] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums">
-                  {activeCount}
-                </span>
-              )}
-            </button>
-          </KeycapTooltip>
-        )}
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="Open export menu"
+            aria-expanded={openFlyout === 'export'}
+            aria-haspopup="menu"
+            onClick={() => handleToggleFlyout('export')}
+            className={`morph-tool-btn flex h-9 w-5 shrink-0 items-center justify-center rounded-l-[4px] rounded-r-[9px] border-l border-white/20 text-white ${
+              copiedFlash ? 'bg-[var(--morph-emerald-btn)]' : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+            }`}
+          >
+            <ChevronDown className="h-3 w-3 shrink-0" strokeWidth={2.25} />
+          </button>
+        </div>
 
-        <span
-          title={`Environment: ${envInfo.label}`}
-          aria-label={`Environment ${envInfo.label}`}
-          className={`mx-1 hidden h-2 w-2 shrink-0 rounded-full sm:inline-block ${envInfo.dotClass}`}
-        />
-
-        {onCloseStudio && (
-          <>
-            <div className={`mx-0.5 h-4 w-px shrink-0 ${dividerClass}`} />
-            <KeycapTooltip label="Close Morph Studio" shortcut="Alt+M">
-              <button
-                type="button"
-                onClick={onCloseStudio}
-                aria-label="Close Morph Studio [Alt+M]"
-                className={`morph-tool-btn morph-press flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${idleBtn}`}
-              >
-                <X className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </KeycapTooltip>
-          </>
-        )}
+        {/* Far Right · Shortcuts Help (?) circular button */}
+        <KeycapTooltip label="Keyboard shortcuts" shortcut="?">
+          <button
+            ref={(el) => {
+              triggerRefs.current.help = el;
+            }}
+            type="button"
+            aria-label="Keyboard shortcuts [?]"
+            aria-expanded={openFlyout === 'help'}
+            data-morph-help-trigger="true"
+            onClick={() => handleToggleFlyout('help')}
+            className={`morph-tool-btn ml-[2px] flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
+              openFlyout === 'help' ? 'bg-[#2563EB] text-white shadow-sm' : idleBtn
+            }`}
+          >
+            <HelpCircle className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+          </button>
+        </KeycapTooltip>
       </>
     );
   }
 
   return (
-    <div
-      style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[calc(100vw-16px)] -translate-x-1/2 justify-center"
-    >
+    <>
+      {/* Hover-to-Peek Readiness Card (8px above dock when N > 0) */}
+      {peekOpen && effectiveStagedCount > 0 && openFlyout === 'none' && modeKey === 'primary' && (
+        <div
+          role="status"
+          data-morph-readiness-peek="true"
+          style={{ bottom: 58, zIndex: Z_LAYERS.OVERLAY_MENUS + 10 }}
+          className="morph-dock-elevated morph-popover-enter pointer-events-none fixed left-1/2 w-[252px] -translate-x-1/2 rounded-[12px] p-2.5 text-ink"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold">
+            <span>Ready to {primaryAction.mode === 'push' ? 'Push' : 'Copy'}</span>
+            <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+              {effectiveStagedCount} staged
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+            <div className="rounded-md bg-surface-sc-low px-2 py-1">
+              <span className="text-ink-subtle">Files</span>{' '}
+              <span className="font-mono font-semibold text-ink tabular-nums">
+                {affectedFilesCount}
+              </span>
+            </div>
+            <div className="rounded-md bg-surface-sc-low px-2 py-1">
+              <span className="text-ink-subtle">Edits</span>{' '}
+              <span className="font-mono font-semibold text-ink tabular-nums">
+                {directPatchCount}
+              </span>
+            </div>
+            <div className="rounded-md bg-surface-sc-low px-2 py-1">
+              <span className="text-ink-subtle">Notes</span>{' '}
+              <span className="font-mono font-semibold text-ink tabular-nums">
+                {effectivePromptComments}
+              </span>
+            </div>
+            <div className="rounded-md bg-surface-sc-low px-2 py-1">
+              <span
+                className={
+                  wcagIssues > 0 || mobileOverflows > 0
+                    ? 'font-semibold text-[var(--morph-amber-fg)]'
+                    : 'font-semibold text-[var(--morph-emerald-fg)]'
+                }
+              >
+                {wcagIssues > 0 || mobileOverflows > 0
+                  ? `${wcagIssues + mobileOverflows} warn`
+                  : 'WCAG AA ✓'}
+              </span>
+            </div>
+          </div>
+          {snapshotArmed && (
+            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" aria-hidden="true" />
+              <span>Snapshot Armed</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mutually Exclusive Flyout Popover anchored 8px above the 48px dock */}
+      {openFlyout !== 'none' && (
+        <div
+          ref={flyoutRef}
+          role={openFlyout === 'help' ? 'dialog' : 'menu'}
+          aria-label={
+            openFlyout === 'help'
+              ? 'Keyboard shortcuts'
+              : openFlyout === 'interact'
+                ? 'Interact tools'
+                : openFlyout === 'draw'
+                  ? 'Draw tools'
+                  : openFlyout === 'skills'
+                    ? 'AI & Skills'
+                    : 'Export options'
+          }
+          data-morph-dock-flyout={openFlyout}
+          style={{
+            left: flyoutLeft,
+            bottom: 58,
+            width: openFlyout === 'help' ? 316 : openFlyout === 'export' ? 256 : 228,
+            zIndex: Z_LAYERS.OVERLAY_MENUS,
+          }}
+          className="morph-dock-elevated morph-popover-enter pointer-events-auto fixed rounded-[12px] p-1.5 text-ink"
+        >
+          {openFlyout === 'interact' && (
+            <div className="space-y-0.5">
+              {INTERACT_FLYOUT_ITEMS.map((item) => {
+                const isActive = item.id !== 'play' && activeTool === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    aria-checked={isActive}
+                    onClick={() => handlePickInteractItem(item.id)}
+                    className={`morph-tool-btn flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium ${
+                      isActive ? 'bg-[#2563EB] text-white' : 'text-ink hover:bg-surface-sc-high'
+                    }`}
+                  >
+                    <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                      {isActive && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <kbd
+                      className={`shrink-0 font-mono text-[11px] font-medium tabular-nums ${
+                        isActive ? 'text-white/90' : 'text-ink-subtle'
+                      }`}
+                    >
+                      {item.shortcut}
+                    </kbd>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {openFlyout === 'draw' && (
+            <div className="space-y-0.5">
+              {DRAW_FLYOUT_ITEMS.map((item) => {
+                const isClear = item.id === 'clear';
+                const isActive = !isClear && activeTool === 'draw' && drawSubTool === item.id;
+                const Icon =
+                  item.id === 'sketch-pen'
+                    ? PenTool
+                    : item.id === 'sketch-box'
+                      ? Square
+                      : item.id === 'sketch-arrow'
+                        ? ArrowUpRight
+                        : Trash2;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    aria-checked={isClear ? undefined : isActive}
+                    onClick={() => handlePickDrawItem(item.id)}
+                    className={`morph-tool-btn flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium ${
+                      isActive
+                        ? 'bg-[#2563EB] text-white'
+                        : isClear
+                          ? 'text-ink-muted hover:bg-rose-500/15 hover:text-rose-400'
+                          : 'text-ink hover:bg-surface-sc-high'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    <kbd
+                      className={`shrink-0 font-mono text-[11px] font-medium tabular-nums ${
+                        isActive ? 'text-white/90' : 'text-ink-subtle'
+                      }`}
+                    >
+                      {item.shortcut}
+                    </kbd>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {openFlyout === 'skills' && (
+            <div className="space-y-0.5">
+              {AI_SKILLS_FLYOUT_ITEMS.map((item) => {
+                const Icon = getAiSkillIcon(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDockFlyout('none');
+                      onAiSkillAction?.(item.id);
+                    }}
+                    className="morph-tool-btn flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium text-ink hover:bg-surface-sc-high"
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.shortcut && (
+                      <kbd className="shrink-0 font-mono text-[11px] font-medium text-ink-subtle tabular-nums">
+                        {item.shortcut}
+                      </kbd>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {openFlyout === 'export' && (
+            <div className="space-y-0.5">
+              {EXPORT_FLYOUT_ITEMS.map((item) => {
+                const Icon = getExportItemIcon(item.id);
+                const disabled = item.id === 'push-ide' && !mcpConnected;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="menuitem"
+                    disabled={disabled}
+                    aria-disabled={disabled}
+                    onClick={() => handleExportFlyoutItem(item.id)}
+                    className={`morph-tool-btn flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] font-medium ${
+                      disabled
+                        ? 'cursor-not-allowed text-ink-subtle opacity-70'
+                        : 'text-ink hover:bg-surface-sc-high'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {disabled && item.offlineHint ? (
+                      <span className="shrink-0 text-[11px] font-normal text-ink-subtle">
+                        {item.offlineHint}
+                      </span>
+                    ) : (
+                      item.shortcut && (
+                        <kbd className="shrink-0 font-mono text-[11px] font-medium text-ink-subtle tabular-nums">
+                          {item.shortcut}
+                        </kbd>
+                      )
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {openFlyout === 'help' && (
+            <div className="space-y-1">
+              <div className="px-2 py-1 text-[11px] font-semibold tracking-tight text-ink-muted">
+                Shortcuts
+              </div>
+              {DOCK_SHORTCUT_HELP_ROWS.map((row) => (
+                <div
+                  key={row.keys}
+                  className="flex h-7 items-center justify-between gap-3 rounded-md px-2 text-[12px]"
+                >
+                  <span className="truncate text-ink">{row.label}</span>
+                  <kbd className="shrink-0 rounded bg-surface-sc-high px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+                    {row.keys}
+                  </kbd>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Dock Container: fixed bottom-center, 48px tall, 14px radius, 0 6px pad, 4px gap */}
       <div
-        ref={shellRef}
-        role={role}
-        aria-live={role === 'status' ? 'polite' : undefined}
-        aria-label={ariaLabel}
-        data-morph-rail-mode={modeKey}
-        className="morph-pill-surface morph-enter pointer-events-auto flex w-fit max-w-full items-center overflow-visible rounded-[16px] p-1 text-ink"
+        style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
+        className="pointer-events-none fixed bottom-4 left-1/2 flex w-fit max-w-[96vw] -translate-x-1/2 justify-center"
       >
         <div
-          key={modeKey}
-          className="morph-tool-pill-spring flex items-center gap-1 whitespace-nowrap"
+          ref={shellRef}
+          role={role}
+          aria-live={role === 'status' ? 'polite' : undefined}
+          aria-label={ariaLabel}
+          data-morph-rail-mode={modeKey}
+          className="morph-dock-surface morph-pill-surface morph-enter no-scrollbar pointer-events-auto flex h-[48px] w-fit max-w-[96vw] items-center gap-[4px] overflow-x-auto rounded-[14px] px-[6px] text-ink"
         >
-          {content}
+          <div
+            key={modeKey}
+            className="morph-tool-pill-spring flex items-center gap-[4px] whitespace-nowrap"
+          >
+            {content}
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
 });

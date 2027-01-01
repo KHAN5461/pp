@@ -210,12 +210,14 @@ export const ScrubLabel: React.FC<{
   const baseTitle = title || 'Drag horizontally to scrub (Shift for larger steps)';
   const fullTitle = modified && onReset ? `${baseTitle} · Alt+Click to reset` : baseTitle;
 
+  const isCompactLabel = typeof label === 'string' && label.length <= 2;
+
   return (
     <>
       <span
         onPointerDown={startScrub}
         title={fullTitle}
-        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-0.5 font-mono text-[11px] font-medium transition-colors duration-[120ms] hover:text-[var(--morph-primary-fg)] group-focus-within:text-[var(--morph-primary-fg)] active:text-[var(--morph-primary-fg)] ${
+        className={`relative inline-flex shrink-0 cursor-ew-resize select-none items-center justify-center gap-1 font-mono text-[11px] font-medium transition-colors duration-[120ms] hover:text-[var(--morph-primary-fg)] group-focus-within:text-[var(--morph-primary-fg)] active:text-[var(--morph-primary-fg)] ${
           modified ? 'text-[var(--morph-primary-fg)]' : 'text-ink-subtle'
         } ${className}`}
       >
@@ -223,7 +225,11 @@ export const ScrubLabel: React.FC<{
         {modified && (
           <span
             aria-hidden="true"
-            className="h-[5px] w-[5px] shrink-0 rounded-full bg-primary"
+            className={
+              isCompactLabel
+                ? 'absolute -right-1 -top-0.5 h-[4px] w-[4px] rounded-full bg-primary'
+                : 'h-[5px] w-[5px] shrink-0 rounded-full bg-primary'
+            }
           />
         )}
       </span>

@@ -500,74 +500,90 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
             </div>
           </div>
 
-          {/* Single Compact Context Bar (1 row): Viewport · State · Reset */}
+          {/* Balanced 2-Row Context Bar: Row 1 Viewport + Split 390 + Reset · Row 2 Pseudo-State */}
           {(onSetViewportMode || onChangePseudoState || hasOverrides) && (
-            <div className="flex items-center gap-1.5 border-b border-[var(--morph-hairline)] px-4 pb-3">
-              {onSetViewportMode && (
-                <div
-                  role="group"
-                  aria-label="Viewport breakpoint preview"
-                  className="relative grid grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-[6px] bg-[#2563EB] shadow-sm"
-                    style={
-                      {
-                        '--morph-seg-idx':
-                          viewportMode === 'tablet' ? 1 : viewportMode === 'mobile' ? 2 : 0,
-                      } as React.CSSProperties
-                    }
-                  />
-                  {(
-                    [
-                      { id: 'full', label: 'Full' },
-                      { id: 'tablet', label: '768' },
-                      { id: 'mobile', label: '390' },
-                    ] as const
-                  ).map((opt) => {
-                    const active = viewportMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => onSetViewportMode(opt.id)}
-                        className={`morph-press relative z-10 h-6 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
-                          active
-                            ? 'text-white'
-                            : 'text-ink-muted hover:text-ink'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+            <div className="flex flex-col gap-1.5 border-b border-[var(--morph-hairline)] px-4 pb-3">
+              {(onSetViewportMode || onToggleSplitPreview390 || hasOverrides) && (
+                <div className="flex items-center gap-1.5">
+                  {onSetViewportMode && (
+                    <div
+                      role="group"
+                      aria-label="Viewport breakpoint preview"
+                      className="relative grid min-w-0 flex-1 grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="morph-segmented-indicator pointer-events-none absolute bottom-0.5 left-0.5 top-0.5 w-[calc((100%-4px)/3)] rounded-[6px] bg-[#2563EB] shadow-sm"
+                        style={
+                          {
+                            '--morph-seg-idx':
+                              viewportMode === 'tablet' ? 1 : viewportMode === 'mobile' ? 2 : 0,
+                          } as React.CSSProperties
+                        }
+                      />
+                      {(
+                        [
+                          { id: 'full', label: 'Full' },
+                          { id: 'tablet', label: '768' },
+                          { id: 'mobile', label: '390' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = viewportMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => onSetViewportMode(opt.id)}
+                            className={`morph-press relative z-10 h-6 rounded-[6px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                              active
+                                ? 'text-white'
+                                : 'text-ink-muted hover:text-ink'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-              {onToggleSplitPreview390 && (
-                <button
-                  type="button"
-                  aria-pressed={splitPreview390}
-                  title="Side-by-side desktop + 390px mobile preview"
-                  onClick={onToggleSplitPreview390}
-                  className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
-                    splitPreview390
-                      ? 'bg-[#2563EB] text-white'
-                      : 'bg-surface-input text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Smartphone className="h-3 w-3 shrink-0" strokeWidth={1.75} />
-                  <span>Split 390</span>
-                </button>
+                  {onToggleSplitPreview390 && (
+                    <button
+                      type="button"
+                      aria-pressed={splitPreview390}
+                      title="Side-by-side desktop + 390px mobile preview"
+                      onClick={onToggleSplitPreview390}
+                      className={`morph-press inline-flex h-7 shrink-0 items-center gap-1 rounded-[8px] px-2 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums transition-colors ${
+                        splitPreview390
+                          ? 'bg-[#2563EB] text-white'
+                          : 'bg-surface-input text-ink-muted hover:text-ink'
+                      }`}
+                    >
+                      <Smartphone className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+                      <span>Split 390</span>
+                    </button>
+                  )}
+
+                  {hasOverrides && (
+                    <button
+                      type="button"
+                      onClick={onResetSelected}
+                      aria-label="Reset element overrides"
+                      title="Reset overrides"
+                      className="morph-press ml-auto inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted hover:bg-surface-hover hover:text-ink"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                  )}
+                </div>
               )}
 
               {onChangePseudoState && (
                 <div
                   role="group"
                   aria-label="Interactive pseudo-state preview"
-                  className="relative grid grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
+                  className="relative grid w-full grid-cols-3 rounded-[8px] bg-surface-input p-0.5"
                 >
                   <span
                     aria-hidden="true"
@@ -613,18 +629,6 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
                   })}
                 </div>
               )}
-
-              {hasOverrides && (
-                <button
-                  type="button"
-                  onClick={onResetSelected}
-                  aria-label="Reset element overrides"
-                  title="Reset overrides"
-                  className="morph-press ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted hover:bg-surface-hover hover:text-ink"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
-                </button>
-              )}
             </div>
           )}
 
@@ -651,7 +655,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
 
           {/* Body */}
           {tab === 'changes' ? (
-            <div className="flex-1 overflow-y-auto px-4 pb-16 pt-3">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-3">
               {edits.length > 0 && (
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-ink-muted tabular-nums">
@@ -704,7 +708,7 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               />
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto px-4 pb-16">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
               {!selectedNode ? (
                 <div className="py-6">
                   <MorphEmptyState
@@ -923,8 +927,8 @@ export const InspectorDock: React.FC<InspectorDockProps> = React.memo(({
               )}
             </div>
           )}
-          {/* Token Blast Radius bar (shown when selected background/color matches live token) */}
-          {selectedNode && typeof document !== 'undefined' && typeof window !== 'undefined' && (() => {
+          {/* Token Blast Radius bar (Design tab only, when selected background matches live token) */}
+          {tab === 'design' && selectedNode && typeof document !== 'undefined' && typeof window !== 'undefined' && (() => {
             const bgVal = getVal('backgroundColor');
             const blast = bgVal
               ? matchTokenBlastRadius({

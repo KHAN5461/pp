@@ -1002,3 +1002,106 @@ def check_reduced_motion_active(page: Page, *, in_shadow: bool = True) -> list[d
         }""",
         [SHADOW_HOST, in_shadow],
     )
+
+
+def assert_zero_overlap(page: Page, label: str = "") -> None:
+    """Assert major visible Morph floating surfaces do not collide (AABB) or exit viewport."""
+    result = page.evaluate(
+        """(hostSel) => {
+            const host = document.querySelector(hostSel);
+            const root = host && host.shadowRoot;
+            if (!root) return { rects: [], overlaps: [], outOfBounds: [] };
+            const selectors = [
+                '[role="toolbar"][aria-label="Morph Canvas Controls"]',
+                '[aria-label="Morph Lens"]',
+                '[aria-label="Inspector"]',
+                '[role="dialog"][aria-label="Ask Morph"]',
+                '[role="toolbar"][aria-label="Selection quick actions"]',
+            ];
+            const rects = [];
+            for (const sel of selectors) {
+                for (const el of root.querySelectorAll(sel)) {
+                    const cs = getComputedStyle(el);
+                    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.width < 8 || r.height < 8) continue;
+                    rects.push({
+                        label: el.getAttribute('aria-label') || sel,
+                        x: r.left,
+                        y: r.top,
+                        width: r.width,
+                        height: r.height,
+                        right: r.right,
+                        bottom: r.bottom,
+                    });
+                }
+            }
+            const overlaps = [];
+            for (let i = 0; i < rects.length; i++) {
+                for (let j = i + 1; j < rects.length; j++) {
+                    const a = rects[i];
+                    const b = rects[j];
+                    const ix = Math.max(0, Math.min(a.right, b.right) - Math.max(a.x, b.x));
+                    const iy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y));
+                    if (ix > 2 && iy > 2) {
+                        overlaps.push({ a: a.label, b: b.label, area: Math.round(ix * iy) });
+                    }
+                }
+            }
+            const outOfBounds = [];
+            for (const r of rects) {
+                if (r.x < -2 || r.right > window.innerWidth + 2 || r.bottom > window.innerHeight + 2) {
+                    outOfBounds.push({
+                        label: r.label,
+                        left: Math.round(r.x),
+                        right: Math.round(r.right),
+                        bottom: Math.round(r.bottom),
+                        vw: window.innerWidth,
+                        vh: window.innerHeight,
+                    });
+                }
+            }
+            return { rects, overlaps, outOfBounds };
+        }""",
+        SHADOW_HOST,
+    )
+    prefix = f"[{label}] " if label else ""
+    if result["overlaps"]:
+        raise AssertionError(f"{prefix}Floating surface AABB overlap(s): {result['overlaps']}")
+    if result["outOfBounds"]:
+        raise AssertionError(f"{prefix}Floating surface(s) outside viewport: {result['outOfBounds']}")
+
+
+def assert_typography_and_overflow(page: Page, *, min_font_px: float = 11.0, label: str = "") -> None:
+    """Assert visible Morph Shadow DOM text is >= min_font_px and no panel/document clips horizontally."""
+    assert_no_horizontal_overflow(page, label=label)
+    offenders = page.evaluate(
+        """([hostSel, minPx]) => {
+            const host = document.querySelector(hostSel);
+            const root = host && host.shadowRoot;
+            if (!root) return [];
+            const bad = [];
+            for (const el of root.querySelectorAll('button, span, p, a, label, kbd, input, h1, h2, h3')) {
+                const cs = getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 2 || r.height < 2) continue;
+                const directText = Array.from(el.childNodes)
+                    .filter((n) => n.nodeType === 3)
+                    .map((n) => (n.textContent || '').trim())
+                    .join('');
+                if (!directText && el.tagName.toLowerCase() !== 'input') continue;
+                const fs = parseFloat(cs.fontSize) || 0;
+                if (fs > 0 && fs < minPx - 0.1) {
+                    bad.push({ tag: el.tagName.toLowerCase(), fontSize: fs, text: directText.slice(0, 32) });
+                    if (bad.length >= 12) break;
+                }
+            }
+            return bad;
+        }""",
+        [SHADOW_HOST, min_font_px],
+    )
+    prefix = f"[{label}] " if label else ""
+    if offenders:
+        raise AssertionError(f"{prefix}Sub-{min_font_px}px typography inside Morph UI: {offenders}")
+

@@ -58,11 +58,17 @@ import {
   toggleMultiSelectId,
 } from '../../core/dom/multiSelect';
 import { computePreExportGuardrails } from '../../core/export/preExportGuardrails';
+import { buildReviewSnapshotHtml } from '../../core/export/reviewSnapshot';
 import {
   setGlobalActivePopover,
   setGlobalInteractionMode,
   setGlobalSafeArea,
+  useCanvasUiState,
+  type DockMode,
+  type DockSlotId,
+  type DockSubToolId,
 } from '../hooks/useCanvasUiState';
+import { isEventTyping } from '../hooks/useShortcuts';
 import {
   buildIdeOpenUrl,
   formatIdeLabel,
@@ -126,7 +132,16 @@ import { toAcceptedCodePlan } from './companion/ApprovalDeck';
 import { DesignDiffOverlay, type DesignDiffState } from './DesignDiffOverlay';
 import { useHmrVerifier } from '../hooks/useHmrVerifier';
 import { StitchToolRail } from './StitchToolRail';
+import { resolveDockShortcut, type AiSkillsFlyoutItem } from './dockConfig';
+import { SketchOverlay, type SketchToolKind } from './SketchOverlay';
+import { PromptCommentPinsOverlay } from './PromptCommentPinsOverlay';
 import type { SmartExportActionId } from './SmartExportSplitButton';
+import {
+  addGlobalPromptComment,
+  getCanvasUiStateSnapshot,
+  setGlobalActiveTool,
+  setGlobalDrawSubTool,
+} from '../hooks/useCanvasUiState';
 import { FirstLaunchHint } from './FirstLaunchHint';
 import { ShortcutsModal } from './ShortcutsModal';
 import { SelectionMiniToolbar } from './SelectionMiniToolbar';
@@ -572,7 +587,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       inlineStatusTimerRef.current = null;
       setInlineStatus(null);
       setMutatedGlowVreId(null);
-    }, 1500);
+    }, 2000);
   }, []);
 
   useEffect(() => {
@@ -655,11 +670,13 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const showLayers = leftDrawer === 'layers';
   const partnerOpen = leftDrawer === 'companion';
   const openCompanionFocus = useCallback(() => {
+    setGlobalActivePopover('none');
+    closeBaseFloatingSurfaces('none');
     if (rightDrawer === 'inspector' && !inspectorPinned) {
       onChangeRightDrawer?.('none');
     }
     onChangeLeftDrawer?.('companion');
-  }, [inspectorPinned, onChangeLeftDrawer, onChangeRightDrawer, rightDrawer]);
+  }, [closeBaseFloatingSurfaces, inspectorPinned, onChangeLeftDrawer, onChangeRightDrawer, rightDrawer]);
 
   const handleReviewPageWithAi = useCallback(() => {
     openCompanionFocus();
@@ -1123,6 +1140,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   useEffect(() => {
     syncHoveredNode(hoveredNode);
   }, [hoveredNode, syncHoveredNode]);
+
+  useEffect(() => {
+    if (rightDrawer === 'system') {
+      setHoveredNode(null);
+    }
+  }, [rightDrawer]);
 
   useEffect(() => {
     syncSelectedNode(selectedNode);
@@ -2029,12 +2052,31 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       setSelectedNode(node);
       setContextMenu(null);
       if (e.altKey) {
-        openDirectPrompt(node, true);
+        const rect = el.getBoundingClientRect();
+        addGlobalPromptComment({
+          vreId: node.vreId,
+          componentName: node.componentName,
+          filePath: node.sourceLocation?.fileName ?? null,
+          selector: node.fallbackSelector,
+          top: rect.top + 6,
+          left: rect.left + 6,
+        });
+        flashAppliedStatus('Pinned prompt comment — add your instruction');
         return;
       }
       if (activeTool === 'comment') {
-        setOpenCommentTrigger((t) => t + 1);
+        const rect = el.getBoundingClientRect();
+        addGlobalPromptComment({
+          vreId: node.vreId,
+          componentName: node.componentName,
+          filePath: node.sourceLocation?.fileName ?? null,
+          selector: node.fallbackSelector,
+          top: rect.top + 6,
+          left: rect.left + 6,
+        });
         setActiveTool('select');
+        setGlobalActiveTool('select');
+        flashAppliedStatus('Pinned prompt comment — add your instruction');
       } else if (activeTool === 'text' && node.textContent !== null) {
         closeDirectPrompt();
         const beforeTxt = el.textContent ?? '';
@@ -2093,6 +2135,72 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       }
     };
 
+    const onDblClick = (e: MouseEvent) => {
+      if (isIgnored(e.target)) return;
+      if (activeTool !== 'select' || getCanvasUiStateSnapshot().activeTool === 'draw') return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      if (!el || el === document.body || el === document.documentElement) return;
+      const node = inspectElementFallback(el);
+      if (node.textContent === null || node.textContent.trim().length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setSelectedNode(node);
+      closeDirectPrompt();
+      const beforeTxt = el.textContent ?? '';
+      inlineEditElRef.current = el;
+      el.contentEditable = 'true';
+      setIsInlineEditing(true);
+      el.focus();
+      const finish = () => {
+        el.contentEditable = 'false';
+        setIsInlineEditing(false);
+        if (inlineEditElRef.current === el) inlineEditElRef.current = null;
+        el.removeEventListener('blur', finish);
+        const nextTxt = el.textContent ?? '';
+        if (nextTxt === beforeTxt) return;
+        setSelectedNode((prev) => (prev && prev.vreId === node.vreId ? { ...prev, textContent: nextTxt } : prev));
+        pushTextOnlyHistory();
+        commitEdits((prev) => {
+          const idx = prev.findIndex((item) => item.vreId === node.vreId);
+          if (idx >= 0) {
+            const next = prev.slice();
+            next[idx] = {
+              ...next[idx],
+              enabled: true,
+              textDelta: { before: next[idx].textDelta?.before ?? beforeTxt, after: nextTxt },
+              updatedAt: Date.now(),
+            };
+            return next;
+          }
+          return [
+            ...prev,
+            {
+              id: `session_${node.vreId}_${Date.now()}`,
+              vreId: node.vreId,
+              enabled: true,
+              viewportContext: viewportMode,
+              target: {
+                component_name: node.componentName,
+                source_file: node.sourceLocation?.fileName ?? null,
+                source_line: node.sourceLocation?.lineNumber ?? null,
+                fallback_selector: node.fallbackSelector,
+                props_context: node.propsSnapshot,
+              },
+              userIntentNote: '',
+              textDelta: { before: beforeTxt, after: nextTxt },
+              styleDeltas: [],
+              layoutReorder: null,
+              motionSpec: null,
+              overrides: {},
+              baselineBox: node.computedBox,
+              updatedAt: Date.now(),
+            },
+          ];
+        });
+      };
+      el.addEventListener('blur', finish);
+    };
+
     const onContext = (e: MouseEvent) => {
       if (isIgnored(e.target)) return;
       const el = e.target instanceof HTMLElement ? e.target : null;
@@ -2107,10 +2215,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
 
     document.addEventListener('mouseover', onHover, true);
     document.addEventListener('click', onClick, true);
+    document.addEventListener('dblclick', onDblClick, true);
     document.addEventListener('contextmenu', onContext, true);
     return () => {
       document.removeEventListener('mouseover', onHover, true);
       document.removeEventListener('click', onClick, true);
+      document.removeEventListener('dblclick', onDblClick, true);
       document.removeEventListener('contextmenu', onContext, true);
     };
   }, [active, activeTool, bridgeConnected, inspectElementFallback, minimized]);
@@ -2148,7 +2258,16 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         e.preventDefault();
         e.stopPropagation();
         const node = inspectElementFallback(target);
-        openDirectPrompt(node, true);
+        const rect = target.getBoundingClientRect();
+        addGlobalPromptComment({
+          vreId: node.vreId,
+          componentName: node.componentName,
+          filePath: node.sourceLocation?.fileName ?? null,
+          selector: node.fallbackSelector,
+          top: rect.top + 6,
+          left: rect.left + 6,
+        });
+        flashAppliedStatus('Pinned prompt comment — add your instruction');
       }
     };
     document.addEventListener('click', onModifierClick, true);
@@ -3278,6 +3397,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
       { width: window.innerWidth, height: window.innerHeight },
       'react-tailwind'
     );
+    const currentPromptComments = getCanvasUiStateSnapshot().promptComments;
     const promptText = buildAgentPrompt(
       manifest,
       detectFramework(typeof document !== 'undefined' ? document : null),
@@ -3288,14 +3408,17 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         designMdSummary: importedDesignMd || undefined,
         scoreBefore: sessionScoreBefore ?? latestScanScore ?? null,
         scoreAfter: latestScanScore ?? sessionScoreBefore ?? null,
+        promptComments: currentPromptComments,
       }
     );
     const copied = await copyToClipboardSafe(promptText);
-    const count = exportQueueCount || edits.filter((e) => e.enabled).length;
+    const count =
+      (exportQueueCount || edits.filter((e) => e.enabled).length) +
+      currentPromptComments.filter((c) => c.text.trim().length > 0).length;
     if (copied) {
       markChecklistStep('exportedPrompt');
       onToast({
-        message: `Copied prompt for ${count} edit${count === 1 ? '' : 's'} · Paste in Cursor/Claude`,
+        message: `Copied prompt for ${count} item${count === 1 ? '' : 's'} · Paste in Cursor/Claude`,
         tone: 'success',
       });
     } else {
@@ -4202,7 +4325,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   const isRightDocked = rightDrawer !== 'none' && panelWindowMode !== 'floating';
   const rightDrawerReserve = isRightDocked
     ? rightDrawer === 'system'
-      ? 356
+      ? 408
       : dockSide === 'left'
         ? 0
         : (compactMode ? 280 : 380) + 28
@@ -4239,6 +4362,328 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
   useEffect(() => {
     setGlobalSafeArea(safeArea);
   }, [safeArea]);
+
+  const {
+    dockMode,
+    activeTool: dockActiveTool,
+    activeSubTool,
+    promptComments,
+    activeCommentId,
+    playMode,
+    setDockMode,
+    setPlayMode,
+    setDockFlyout,
+    setStagedCount,
+    setActiveCommentId,
+    updatePromptComment,
+    removePromptComment,
+  } = useCanvasUiState();
+  const [sketchClearVersion, setSketchClearVersion] = useState(0);
+
+  const enabledPromptCommentsCount = useMemo(
+    () => promptComments.filter((c) => c.text.trim().length > 0).length,
+    [promptComments]
+  );
+
+  const affectedFilesCount = useMemo(() => {
+    const files = new Set<string>();
+    for (const ed of edits) {
+      if (ed.enabled && ed.target.source_file) files.add(ed.target.source_file);
+    }
+    for (const c of promptComments) {
+      if (c.text.trim().length > 0 && c.filePath) files.add(c.filePath);
+    }
+    return files.size;
+  }, [edits, promptComments]);
+
+  useEffect(() => {
+    const total =
+      edits.filter((e) => e.enabled).length +
+      enabledPromptCommentsCount +
+      acceptedCodePlans.length;
+    setStagedCount(total);
+  }, [acceptedCodePlans.length, edits, enabledPromptCommentsCount, setStagedCount]);
+
+  const handleDockModeChange = useCallback(
+    (nextMode: DockMode) => {
+      setDockMode(nextMode);
+      setSpecModeOpen(nextMode === 'code');
+      if (interactionMode === 'action') {
+        setInteractionMode('design');
+      }
+      if (nextMode === 'sketch') {
+        flashAppliedStatus('Sketch mode · Draw annotations');
+      } else if (nextMode === 'code') {
+        flashAppliedStatus('Code mode · Spec X-Ray active');
+      }
+    },
+    [flashAppliedStatus, interactionMode, setDockMode, setInteractionMode]
+  );
+
+  const handlePlayModeChange = useCallback(
+    (enabled: boolean) => {
+      setPlayMode(enabled);
+      setInteractionMode(enabled ? 'action' : 'design');
+      if (enabled) {
+        setSpecModeOpen(false);
+      } else if (dockMode === 'code') {
+        setSpecModeOpen(true);
+      }
+    },
+    [dockMode, setInteractionMode, setPlayMode]
+  );
+
+  const handleDockSubToolAction = useCallback(
+    (_slot: DockSlotId, subTool: DockSubToolId) => {
+      switch (subTool) {
+        case 'select':
+          switchTool('select');
+          if (interactionMode === 'action') setInteractionMode('design');
+          setPlayMode(false);
+          break;
+        case 'play':
+          handlePlayModeChange(true);
+          break;
+        case 'multi-select':
+          switchTool('select');
+          flashAppliedStatus('Shift+Click elements to multi-select');
+          break;
+        case 'landmark-swap':
+          if (selectedNode && isTopLevelLandmark(selectedNode)) {
+            flashAppliedStatus(`Swap layout on <${selectedNode.componentName} />`);
+          } else {
+            flashAppliedStatus('Select a section to swap layout');
+          }
+          break;
+        case 'ghost-blueprint':
+          openCompanionFocus();
+          flashAppliedStatus('Choose a blueprint in Morph');
+          break;
+        case 'grab-dna':
+          if (onOpenSystemTab) onOpenSystemTab('design-md');
+          else onSwitchToLens?.();
+          flashAppliedStatus('Grabbed Section DNA in Lens');
+          break;
+        case 'bento-grid':
+        case 'split-60-40':
+        case 'minimal-stack': {
+          const label =
+            subTool === 'bento-grid'
+              ? 'Bento Grid'
+              : subTool === 'split-60-40'
+                ? 'Split 60/40'
+                : 'Minimal Stack';
+          flashAppliedStatus(`Archetype ready: ${label}`);
+          openCompanionFocus();
+          break;
+        }
+        case 'sketch-pen':
+        case 'sketch-box':
+        case 'sketch-arrow':
+          setSpecModeOpen(false);
+          break;
+        case 'inline-text':
+          if (selectedNode && selectedNode.textContent !== null) {
+            postToBridge({
+              source: 'morph-content-script',
+              type: 'START_INLINE_EDIT',
+              vreId: selectedNode.vreId,
+              mode: 'cursor',
+            });
+          } else {
+            switchTool('text');
+            flashAppliedStatus('Text tool active · Click copy to edit');
+          }
+          break;
+        case 'typography-remix':
+          onChangeRightDrawer?.('inspector');
+          flashAppliedStatus('Typography Remix · Inspector open');
+          break;
+        case 'push-ide':
+          if (mcpConnected) {
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('diff');
+            setShowExport(true);
+            flashAppliedStatus(`Ready to push to ${formatIdeLabel(ideProtocol)}`);
+          } else {
+            void handleQuickCopyPrompt();
+          }
+          break;
+        case 'spec-xray':
+          setSpecModeOpen(true);
+          setDockMode('code');
+          flashAppliedStatus('Spec X-Ray enabled');
+          break;
+        case 'copy-diff': {
+          const enabledEdits = edits.filter((e) => e.enabled);
+          const diffLines = enabledEdits
+            .flatMap((ed) =>
+              ed.styleDeltas.map(
+                (d) => `<${ed.target.component_name} /> ${d.property}: ${d.before} -> ${d.after} (${d.tailwindSuggestion})`
+              )
+            )
+            .join('\n');
+          if (diffLines) {
+            void copyToClipboardSafe(diffLines).then((ok) => {
+              if (ok) flashAppliedStatus('Copied CSS / Tailwind diff');
+              else {
+                closeOtherFloatingSurfaces('export');
+                setExportInitialMode('diff');
+                setShowExport(true);
+              }
+            });
+          } else {
+            closeOtherFloatingSurfaces('export');
+            setExportInitialMode('diff');
+            setShowExport(true);
+          }
+          break;
+        }
+        case 'pin-comment':
+          switchTool('comment');
+          flashAppliedStatus('Click any element to pin @morph comment');
+          break;
+        case 'review-snapshot': {
+          const html = buildReviewSnapshotHtml({
+            pageUrl: window.location.href,
+            pageTitle: document.title,
+            edits,
+            acceptedCodePlans,
+          });
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `morph-review-snapshot-${Date.now()}.html`;
+          a.click();
+          URL.revokeObjectURL(url);
+          flashAppliedStatus('Downloaded review snapshot (.html)');
+          break;
+        }
+      }
+    },
+    [
+      acceptedCodePlans,
+      closeOtherFloatingSurfaces,
+      edits,
+      flashAppliedStatus,
+      handlePlayModeChange,
+      handleQuickCopyPrompt,
+      ideProtocol,
+      interactionMode,
+      mcpConnected,
+      onChangeRightDrawer,
+      onOpenSystemTab,
+      onSwitchToLens,
+      openCompanionFocus,
+      postToBridge,
+      selectedNode,
+      setDockMode,
+      setInteractionMode,
+      setPlayMode,
+      switchTool,
+    ]
+  );
+
+  // Keep dock playMode synchronized when keyboard shortcuts toggle interactionMode
+  useEffect(() => {
+    setPlayMode(interactionMode === 'action');
+  }, [interactionMode, setPlayMode]);
+
+  useEffect(() => {
+    if (!active || minimized) return;
+    const onDockKeyDown = (e: KeyboardEvent) => {
+      const action = resolveDockShortcut({
+        key: e.key,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        isTyping: isEventTyping(e),
+        commentEditing: activeCommentId !== null,
+        dockMode,
+        activeTool: dockActiveTool,
+        playMode: playMode || interactionMode === 'action',
+      });
+      if (!action) return;
+      if (action.type === 'exit-play') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        handlePlayModeChange(false);
+        return;
+      }
+      if (action.type === 'skills') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        setDockFlyout('skills');
+        return;
+      }
+      if (action.type === 'help') {
+        // Handled cleanly by StitchToolRail ? flyout / shortcut modal toggle
+        return;
+      }
+      if (action.type === 'clear-sketch') {
+        e.preventDefault();
+        setSketchClearVersion((v) => v + 1);
+        flashAppliedStatus('Cleared sketch canvas');
+        return;
+      }
+      if (action.type === 'tool' && action.tool) {
+        if (!e.defaultPrevented) {
+          switchTool(action.tool === 'comment' ? 'comment' : action.tool === 'text' ? 'text' : 'select');
+        }
+        setGlobalActiveTool(action.tool);
+        return;
+      }
+      if (action.type === 'draw-subtool' && action.drawSubTool) {
+        e.preventDefault();
+        setGlobalDrawSubTool(action.drawSubTool);
+        setSpecModeOpen(false);
+        return;
+      }
+      if (action.type === 'play') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        handlePlayModeChange(true);
+        return;
+      }
+      if (action.type === 'spec-xray') {
+        e.preventDefault();
+        setSpecModeOpen((prev) => !prev);
+        return;
+      }
+      if (action.type === 'push-ide') {
+        e.preventDefault();
+        handleDockSubToolAction('code', 'push-ide');
+        return;
+      }
+      if (action.type === 'copy-prompt') {
+        e.preventDefault();
+        void handleQuickCopyPrompt();
+        return;
+      }
+      if (action.type === 'review-snapshot') {
+        e.preventDefault();
+        handleDockSubToolAction('comment', 'review-snapshot');
+      }
+    };
+    window.addEventListener('keydown', onDockKeyDown);
+    return () => window.removeEventListener('keydown', onDockKeyDown);
+  }, [
+    active,
+    activeCommentId,
+    dockActiveTool,
+    dockMode,
+    flashAppliedStatus,
+    handleDockSubToolAction,
+    handlePlayModeChange,
+    handleQuickCopyPrompt,
+    interactionMode,
+    minimized,
+    playMode,
+    setDockFlyout,
+    switchTool,
+  ]);
 
   useEffect(() => {
     if (minimized || interactionMode === 'action') {
@@ -4458,7 +4903,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         </div>
       )}
 
-      {!minimized && interactionMode !== 'action' && (
+      {!minimized && interactionMode !== 'action' && !playMode && (
         <SurfaceErrorBoundary name="Canvas Overlay">
         <CanvasOverlay
           highlightedInstanceRects={
@@ -4589,10 +5034,39 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
         <SectionMiniMapRail edits={edits} safeArea={safeArea} />
       )}
 
-      {!minimized && interactionMode !== 'action' && specModeOpen && (
+      {!minimized && interactionMode !== 'action' && !playMode && specModeOpen && (
         <SpecXRayOverlay
           active={specModeOpen}
           onCopySpec={(text, label) => onCopyText(text, label)}
+        />
+      )}
+
+      {!minimized && interactionMode !== 'action' && !playMode && (
+        <SketchOverlay
+          active={dockActiveTool === 'draw' || dockMode === 'sketch'}
+          tool={
+            activeSubTool === 'sketch-box' || activeSubTool === 'sketch-arrow'
+              ? (activeSubTool as SketchToolKind)
+              : 'sketch-pen'
+          }
+          clearVersion={sketchClearVersion}
+          onExit={() => handleDockModeChange('design')}
+        />
+      )}
+
+      {!minimized && interactionMode !== 'action' && !playMode && (
+        <PromptCommentPinsOverlay
+          comments={promptComments}
+          activeCommentId={activeCommentId}
+          onSelectComment={setActiveCommentId}
+          onSaveComment={(id, text) => {
+            updatePromptComment(id, text);
+            flashAppliedStatus('Saved prompt comment');
+          }}
+          onDeleteComment={(id) => {
+            removePromptComment(id);
+            flashAppliedStatus('Removed prompt comment');
+          }}
         />
       )}
 
@@ -4699,7 +5173,12 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
           companionOpen={partnerOpen}
           closePopoverTrigger={closeToolbarPopoverTrigger}
           onPopoverOpenChange={(open) => {
-            if (open) closeOtherFloatingSurfaces('toolbar');
+            if (open) {
+              closeOtherFloatingSurfaces('toolbar');
+              if (leftDrawer === 'companion') {
+                onChangeLeftDrawer?.('none');
+              }
+            }
           }}
           editScope={editScope}
           safeBounds={safeBounds}
@@ -6147,7 +6626,7 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
               aria-live="polite"
               data-morph-inline-status="true"
               style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-              className="morph-pill-surface morph-popover-enter pointer-events-none fixed bottom-[68px] left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-medium text-ink shadow-lg"
+              className="morph-pill-surface morph-popover-enter pointer-events-none fixed bottom-[76px] left-1/2 flex h-7 -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[11px] font-medium text-ink shadow-lg"
             >
               {inlineStatus.phase === 'working' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--morph-primary-fg)]" strokeWidth={1.75} />
@@ -6163,18 +6642,43 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
             theme={theme}
             activeTool={activeTool}
             interactionMode={interactionMode}
-            onToggleInteractionMode={toggleInteractionMode}
+            onToggleInteractionMode={() => handlePlayModeChange(!playMode && interactionMode !== 'action')}
+            onDockModeChange={handleDockModeChange}
+            onPlayModeChange={handlePlayModeChange}
+            onDockSubToolAction={handleDockSubToolAction}
+            onClearSketch={() => {
+              setSketchClearVersion((v) => v + 1);
+              flashAppliedStatus('Cleared sketch canvas');
+            }}
+            onOpenSkillsSpotlight={() => setShowCommandPalette(true)}
+            onAiSkillAction={(skillAction: AiSkillsFlyoutItem['id']) => {
+              if (skillAction === 'try-3-directions') {
+                handleStartThreeDirections();
+              } else if (skillAction === 'theme-remix') {
+                if (onOpenSystemTab) onOpenSystemTab('theme-remix');
+                else onSwitchToLens?.();
+                flashAppliedStatus('Opened Theme Remix');
+              } else if (skillAction === 'spec-xray') {
+                setSpecModeOpen((prev) => !prev);
+                flashAppliedStatus(specModeOpen ? 'Spec X-Ray off' : 'Spec X-Ray enabled');
+              } else if (skillAction === 'paste-screenshot') {
+                openCompanionFocus();
+                flashAppliedStatus('Press ⌘V / Ctrl+V in Morph to paste screenshot');
+              }
+            }}
             canUndo={canUndo}
             canRedo={canRedo}
             lastUndoLabel={lastUndoLabel}
             lastRedoLabel={lastRedoLabel}
             systemActive={rightDrawer === 'system'}
             companionOpen={partnerOpen}
-            activeCount={exportQueueCount}
+            activeCount={exportQueueCount + enabledPromptCommentsCount}
             exportPulse={exportPulse}
             ideName={formatIdeLabel(ideProtocol)}
             directPatchCount={edits.filter((e) => e.enabled).length}
             aiPlanCount={acceptedCodePlans.length}
+            affectedFilesCount={affectedFilesCount}
+            promptCommentCount={enabledPromptCommentsCount}
             wcagIssues={readyGateStats.wcagIssues}
             mobileOverflows={readyGateStats.mobileOverflows}
             snapshotArmed={readyGateStats.snapshotArmed}
@@ -6281,27 +6785,41 @@ const StudioWorkspaceInner: React.FC<StudioWorkspaceProps> = ({
                 setShowExport(true);
                 return;
               }
+              if (action === 'review-snapshot') {
+                handleDockSubToolAction('comment', 'review-snapshot');
+                return;
+              }
               if (action === 'push-branch') {
                 handleHybridPush('smart', 'morph/ui-polish');
                 markChecklistStep('exportedPrompt');
                 return;
               }
-              if (mcpConnected && enabledEdits.length > 0 && typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+              if (
+                mcpConnected &&
+                (enabledEdits.length > 0 || promptComments.some((c) => c.text.trim().length > 0)) &&
+                typeof chrome !== 'undefined' &&
+                chrome.runtime?.sendMessage
+              ) {
                 const consolidated =
                   editScope === 'all-instances' && selectedNode && domInstanceGroup && domInstanceGroup.count >= 2
                     ? consolidateInstancePatch(enabledEdits, selectedNode.componentName, domInstanceGroup.instanceVreIds)
                     : null;
                 const payloadEdits = consolidated ? [consolidated] : enabledEdits;
+                const payloadComments = promptComments.filter((c) => c.text.trim().length > 0);
                 void Promise.resolve(
                   chrome.runtime.sendMessage({
                     type: 'PUSH_WS_MCP',
-                    payload: { type: 'EDITS_PUSH', edits: payloadEdits },
+                    payload: {
+                      type: 'EDITS_PUSH',
+                      edits: payloadEdits,
+                      promptComments: payloadComments,
+                    },
                   })
                 );
                 flashAppliedStatus(
                   consolidated
                     ? `Pushed 1 synced <${selectedNode?.componentName} /> patch to ${formatIdeLabel(ideProtocol)}`
-                    : `Pushed ${payloadEdits.length} edit${payloadEdits.length === 1 ? '' : 's'} to ${formatIdeLabel(ideProtocol)}`
+                    : `Pushed ${payloadEdits.length + payloadComments.length} item${payloadEdits.length + payloadComments.length === 1 ? '' : 's'} to ${formatIdeLabel(ideProtocol)}`
                 );
                 markChecklistStep('exportedPrompt');
                 return;

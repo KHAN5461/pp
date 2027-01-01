@@ -169,7 +169,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
         </div>
 
         <div
-          className="flex items-center gap-1.5 px-2.5 py-2"
+          className="flex flex-wrap items-center gap-1 px-2 py-2"
           style={{ borderTop: '1px solid var(--morph-hairline)' }}
         >
           {onToggleAttentionHeatmap && (
@@ -177,14 +177,14 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               type="button"
               aria-pressed={showAttentionHeatmap}
               onClick={onToggleAttentionHeatmap}
-              className={`inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
+              className={`inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-[8px] px-1.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-[120ms] morph-ease ${
                 showAttentionHeatmap
                   ? 'bg-amber-500/15 text-[var(--morph-warning-fg)]'
                   : 'text-ink hover:bg-surface-sc-highest'
               }`}
             >
               <Flame className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-              <span>Attention Check</span>
+              <span className="truncate">Attention</span>
             </button>
           )}
 
@@ -192,7 +192,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
             <button
               type="button"
               onClick={() => onFixAllAuditIssues(snapshot.auditIssues)}
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#2563EB] px-2.5 text-[12px] font-medium text-white whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] bg-[#2563EB] px-2 text-[11px] font-medium text-white whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-[#1D4ED8]"
             >
               <Wand2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               <span>Fix All</span>
@@ -205,7 +205,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               onClick={onRunAiDesignReview}
               title="Open audit findings in Ask Morph"
               aria-label="Open in Ask Morph"
-              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] px-2 text-[12px] font-medium text-ink whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-[8px] px-1.5 text-[11px] font-medium text-ink whitespace-nowrap transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--morph-primary-fg)]" strokeWidth={1.5} />
               <span>Ask Morph</span>
@@ -219,7 +219,7 @@ export const PageAuditTab: React.FC<PageAuditTabProps> = ({
               aria-expanded={menuOpen}
               aria-label="More audit actions"
               onClick={() => setMenuOpen((v) => !v)}
-              className="flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest hover:text-ink"
+              className="flex h-8 w-7 items-center justify-center rounded-[8px] text-ink-muted transition-colors duration-[120ms] morph-ease hover:bg-surface-sc-highest hover:text-ink"
             >
               <MoreHorizontal className="h-4 w-4" strokeWidth={1.5} />
             </button>

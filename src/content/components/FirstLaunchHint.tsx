@@ -8,6 +8,8 @@ import {
   type FirstRunChecklistState,
 } from '../../utils/discoveryState';
 
+import { useCanvasUiState } from '../hooks/useCanvasUiState';
+
 interface FirstLaunchHintProps {
   checklist: FirstRunChecklistState;
   onDismiss: () => void;
@@ -19,6 +21,7 @@ interface FirstLaunchHintProps {
  * Once all 3 finish, it fades out cleanly and stays dismissed permanently.
  */
 export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onDismiss }) => {
+  const { openFlyout } = useCanvasUiState();
   const [fadingOut, setFadingOut] = useState(false);
   const completedCount = countChecklistCompleted(checklist);
   const allComplete = isChecklistComplete(checklist);
@@ -33,7 +36,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
     };
   }, [allComplete, checklist.dismissed, onDismiss]);
 
-  if (checklist.dismissed) return null;
+  if (checklist.dismissed || openFlyout !== 'none') return null;
 
   return (
     <aside
@@ -42,7 +45,7 @@ export const FirstLaunchHint: React.FC<FirstLaunchHintProps> = ({ checklist, onD
       aria-live="polite"
       aria-label="First-run checklist"
       style={{ zIndex: Z_LAYERS.DOCKED_CHROME }}
-      className={`morph-enter pointer-events-auto fixed bottom-[64px] left-1/2 w-[308px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[20px] bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant/85 transition-opacity duration-300 ${
+      className={`morph-enter pointer-events-auto fixed bottom-[76px] left-1/2 w-[308px] max-w-[calc(100vw-24px)] -translate-x-1/2 rounded-[20px] bg-surface-sc p-3 text-ink shadow-2xl ring-1 ring-outline-variant/85 transition-opacity duration-300 sm:left-4 sm:translate-x-0 ${
         fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >

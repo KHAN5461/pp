@@ -31,12 +31,6 @@ import { PopupSettings } from './PopupSettings';
 
 const MESSAGE_TIMEOUT_MS = 4500;
 
-type ViewTransitionDoc = Document & {
-  startViewTransition?: (
-    cbOrOpts: (() => void) | { update: () => void; types?: string[] }
-  ) => { finished?: Promise<void> };
-};
-
 interface SendMessageResult<T> {
   ok: boolean;
   data?: T;
@@ -119,21 +113,9 @@ export const Popup: React.FC<{ onActionTriggered?: () => void }> = ({ onActionTr
   const toggleView = useCallback(() => {
     const nextView = view === 'home' ? 'settings' : 'home';
     const direction = nextView === 'settings' ? 'forward' : 'backward';
-    const apply = () => {
-      setViewDirection(direction);
-      setView(nextView);
-    };
-    const vtDoc = typeof document !== 'undefined' ? (document as ViewTransitionDoc) : null;
-    if (!prefersReducedMotion && vtDoc?.startViewTransition) {
-      try {
-        vtDoc.startViewTransition({ update: apply, types: [direction] });
-        return;
-      } catch {
-        // Fallback when options object overload is unsupported
-      }
-    }
-    apply();
-  }, [view, prefersReducedMotion]);
+    setViewDirection(direction);
+    setView(nextView);
+  }, [view]);
 
   useEffect(() => {
     mountedRef.current = true;

@@ -1520,7 +1520,7 @@ export const StitchCompanion: React.FC<StitchCompanionProps> = React.memo(({
                 {
                   id: 'skill' as const,
                   title: 'Apply Design Skill',
-                  desc: 'Quick-pick skillsStore or Lens DESIGN.md',
+                  desc: 'Quick-pick saved Skills or Lens DESIGN.md',
                   Icon: Wand2,
                   accent: 'text-[#8B5CF6]',
                   actions: [

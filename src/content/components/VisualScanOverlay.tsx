@@ -53,11 +53,11 @@ export function computeAuditPinPosition(
   }
   const inTopBand = rect.top < 56;
   const rawTop = inTopBand
-    ? Math.min(viewportHeight - 30, rect.bottom + 6)
-    : rect.top - 26;
+    ? Math.min(viewportHeight - 30, rect.bottom + 4)
+    : rect.top - 10;
   const rawLeft = inTopBand
-    ? rect.left + rect.width / 2 - 12
-    : rect.left - 8;
+    ? rect.right - 10
+    : rect.right - 10;
   return {
     top: Math.max(8, Math.min(viewportHeight - 30, Math.round(rawTop))),
     left: Math.max(8, Math.min(viewportWidth - 30, Math.round(rawLeft))),
